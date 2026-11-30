@@ -79,7 +79,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * {@link FormsOutcome#SAVED_NOT_RELEASED}, and the retry then releases the saved state. Whether a release is complete is
  * decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose release of v2 failed is
  * resumed, and against the highest release only for a numbered entry, whose byte-identical cycle still reads as
- * released; a failed release of a new numbered entry reports the key of its allocated number, under which the retry
+ * released; a state the release transition leads to but that was reached by a save from another state is not resumed;
+ * a failed release of a new numbered entry reports the key of its allocated number, under which the retry
  * releases it (GDR-FORMS-9). The refused signing and the pin refusal of a moved branch are in
  * {@link DocumentTransitionsTest}.
  * <p>
@@ -263,6 +264,59 @@ class DocumentTransitionsReleaseRetryTest {
                             DocumentTransitions.NOT_IN_CURRENT_STATE), again, "the release is complete"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no v2"));
+        }
+    }
+
+    /** A workflow that reaches {@code approved} by a save from {@code draft} as well as by the release from review. */
+    private static final String SAVE_TO_RELEASED_STATE = """
+            states: [draft, review, approved]
+            transitions:
+              - { name: submit,   from: draft,  to: review,   mechanism: save }
+              - { name: shortcut, from: draft,  to: approved, mechanism: save }
+              - { name: approve,  from: review, to: approved, mechanism: release }
+            """;
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a state reached by a save is not resumed by the release to it, one entered from review is")
+    void stateReachedBySaveIsNotResumed(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var bySave = document();
+        var fromReview = document();
+        commit(remote.repository(), StoreReferences.target(bySave),
+                Map.of(directory(bySave) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "draft")), main);
+        commit(remote.repository(), StoreReferences.target(fromReview),
+                Map.of(directory(fromReview) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+        var operations = new ScriptedOperations();
+        try (var fixture = DocumentTransitionsTest.open(temp, remote,
+                     perDocumentDefinition(WorkflowTest.workflow(SAVE_TO_RELEASED_STATE)), new TestSigning(Integer.MAX_VALUE),
+                     DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            value(fixture.writer().fetch());
+            performed(fixture.perform(AUTHOR, ATTESTATION, bySave, "shortcut", List.of()));
+            var savedApproved = tip(remote.repository(), StoreReferences.target(bySave));
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var refused = fixture.perform(AUTHOR, ATTESTATION, bySave, "approve", List.of());
+
+            var mainAfterRefusal = tip(remote.repository(), StoreReferences.MAIN);
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var failed = fixture.perform(AUTHOR, ATTESTATION, fromReview, "approve", List.of());
+            var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, fromReview, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals("approved", state(remote.repository(), StoreReferences.target(bySave),
+                            directory(bySave) + DocumentLayout.DOCUMENT_FILE), "approved reached by the save"),
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            DocumentTransitions.NOT_IN_CURRENT_STATE), refused, "the release is not resumed"),
+                    () -> assertEquals(mainBefore, mainAfterRefusal, "nothing released onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(bySave, 1)), "no tag"),
+                    () -> assertEquals(savedApproved, tip(remote.repository(), StoreReferences.target(bySave)),
+                            "no second save"),
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
+                            failed.outcome(), "the release from review failed after its save"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(),
+                            "a state entered from review is resumed and released as v1"),
+                    () -> assertEquals(ObjectId.fromString(resumed.commitId()),
+                            tip(remote.repository(), StoreReferences.releaseTag(fromReview, 1)), "the tag v1"));
         }
     }
 

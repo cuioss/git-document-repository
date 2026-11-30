@@ -16,15 +16,20 @@
 package de.cuioss.git.document.forms;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -35,14 +40,17 @@ import org.jspecify.annotations.Nullable;
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
  * transition, the release transition a retry resumes with the commit it releases, decided by commit ancestry for a
- * per-document key and against the release of the highest version for a numbered one, and the step of a save, which
+ * per-document key and against the release of the highest version for a numbered one and resumed only when its
+ * saved state was entered from the transition's {@code from}, and the step of a save, which
  * gets the layout and the numbering of a numbered kind for a new entry whose
  * key is the ULID of its draft, GDR-FORMS-9).
  */
 final class TransitionContext {
 
     private final Definition definition;
+    private final Repository repository;
     private final CloneReader clone;
+    private final RepositoryReader reader = new RepositoryReader();
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
@@ -59,6 +67,7 @@ final class TransitionContext {
      */
     TransitionContext(Repository repository, Definition definition, LinkTargets links) {
         this.clone = new CloneReader(repository);
+        this.repository = repository;
         this.definition = definition;
         this.layout = new DocumentLayout(definition.kind(), definition.schema());
         this.codec = new YamlDocumentCodec(definition.schema());
@@ -211,6 +220,48 @@ final class TransitionContext {
                 ? latestReleaseHolds(key, documentPath, saved.get())
                 : anyReleaseContains(key, tip.get());
         return released ? Optional.empty() : tip;
+    }
+
+    /**
+     * Whether the saved state of a resumed release was entered through that release transition (GDR-FORMS-5): the
+     * trailing run of commits of the target branch whose file holds the {@code to} of the transition was entered from
+     * its {@code from}. The newest commit that changed the file to another state must hold {@code from}; when every
+     * commit that changed the file holds {@code to}, the file was created in that state, and the absent file before it
+     * counts as the initial state. The commits are read with
+     * {@link RepositoryReader#history(Repository, String, String, int)} from the tip, as {@link Deadlines} reads the
+     * entering of a state, in pages of {@value Deadlines#FIRST_PAGE} commits that double while the run goes on.
+     *
+     * @param tipCommitId  the full id of the tip of the target branch, which holds the file in the {@code to} state
+     * @param documentPath the path of the file of the document or entry
+     * @param release      the transition on {@code release} that is resumed
+     * @return {@link FormsOutcome#OK} with whether the run was entered from {@code from}; the passed-on outcome of a
+     *         history that cannot be read; the result of {@link TransitionStep#readState} for a version of the file
+     *         whose state cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading a version of the file
+     */
+    FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition release) {
+        int limit = Deadlines.FIRST_PAGE;
+        while (true) {
+            GitResult<List<CommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
+            if (!history.isOk()) {
+                return FormsResult.passOn(StoreResult.passOn(history));
+            }
+            List<CommitInfo> commits = Objects.requireNonNull(history.value());
+            for (CommitInfo changed : commits) {
+                FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
+                        documentPath, initialState());
+                if (!state.isOk()) {
+                    return new FormsResult<>(state.outcome(), null, state.detail());
+                }
+                if (!release.to().equals(state.value())) {
+                    return FormsResult.ok(release.from().equals(state.value()));
+                }
+            }
+            if (commits.size() < limit || limit > Integer.MAX_VALUE / 2) {
+                return FormsResult.ok(release.from().equals(initialState()));
+            }
+            limit *= 2;
+        }
     }
 
     /** Whether a release tag of a per-document key points at a commit that has the tip in its history. */

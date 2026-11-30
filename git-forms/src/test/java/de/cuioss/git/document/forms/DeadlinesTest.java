@@ -70,7 +70,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code review-interval} with a {@link Period} across a month end and a {@link Duration} with a time part,
  * {@code field} with a date and a date-time), the inclusive bound, the contributor that keeps only the state and the
  * named fields, and {@link Deadlines#due} over a real index of a local remote, which lists a document in
- * {@code review} with {@code within: P14D} entered at T for T plus 14 days and not one millisecond before.
+ * {@code review} with {@code within: P14D} entered at T for T plus 14 days and not one millisecond before, and whose
+ * whole listing ends as the passed-on {@code MALFORMED} naming the key, never a value, when one document cannot be
+ * decoded.
  * <p>
  * The instants, rules and workflows are literals, being the contract; the keys are generated ULIDs.
  */
@@ -370,6 +372,49 @@ class DeadlinesTest {
                                     "passed on, no exception"),
                             () -> assertEquals("deadlines: " + key.id() + ": the file cannot be read", result.detail(),
                                     "the key and the problem"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: one undecodable document ends the whole listing as MALFORMED, naming its key, no value")
+        void oneUndecodableDocumentEndsTheListing(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT));
+            var inReview = new DocumentKey(collection, Ulid.next());
+            var undecodable = new DocumentKey(collection, Ulid.next());
+            var title = "undecodable-title-" + undecodable.id();
+            DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(inReview),
+                    Map.of(directory(inReview) + DocumentLayout.DOCUMENT_FILE,
+                            DocumentTransitionsTest.data("First", "owner", "review")), main);
+            var definition = definition();
+            var deadlines = new Deadlines(definition);
+            // far after 14 days from the commit: the document in review is due
+            var at = Instant.now().plus(Duration.ofDays(365));
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                value(fixture.writer().fetch());
+                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(collection, deadlines.contributor())))) {
+                    var alone = deadlines.due(index, fixture.bareClone(), at);
+                    DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(undecodable),
+                            Map.of(directory(undecodable) + DocumentLayout.DOCUMENT_FILE,
+                                    bytes("title: " + title + "\nowner: [\n")), main);
+                    value(fixture.writer().fetch());
+
+                    var result = deadlines.due(index, fixture.bareClone(), at);
+
+                    assertAll(
+                            () -> assertTrue(alone.isOk(), "the document in review alone is listed"),
+                            () -> assertEquals(List.of(inReview), Objects.requireNonNull(alone.value()).stream()
+                                    .map(Deadlines.Due::key).toList(), "it is due"),
+                            () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                                    "the undecodable document ends the call, passed on"),
+                            () -> assertNull(result.value(), "no partial list, the due document is not listed"),
+                            () -> assertEquals("deadlines: " + undecodable.id() + ": the file cannot be read",
+                                    result.detail(), "the key and the problem"),
+                            () -> assertFalse(String.valueOf(result.detail()).contains(title),
+                                    "the detail names no value of the file"));
                 }
             }
         }

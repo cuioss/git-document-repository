@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -70,7 +71,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The identity verification of a transition (GDR-FORMS-7, ADR-0009) against a {@code git-testing} local remote: the
  * application's {@link IdentityVerifier} is called exactly once per perform of a transition that requires it, a
- * resumed release included, before anything is written, and never for one that does not; only
+ * resumed release included, before anything is written and, for a resumed release, before the fetch of the writer, so a
+ * refusal ends a resumable release the same way whether its release is complete or not, and never for one that does
+ * not; only
  * {@link VerificationResult#VERIFIED} lets the transition run, {@link VerificationResult#NOT_VERIFIED} is
  * {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, {@link VerificationResult#UNAVAILABLE} the passed-on
  * {@link StoreOutcome#UNAVAILABLE}, and a verifier that throws or returns {@code null} the passed-on
@@ -243,6 +246,52 @@ class IdentityVerificationTest {
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state released by the verified resumption"),
                     () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "v1"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a refused resumable release fetches nothing, the same whether its release is complete or not")
+    void refusedResumableReleaseFetchesNothing(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var incomplete = document();
+        var complete = document();
+        commit(remote.repository(), StoreReferences.target(incomplete),
+                Map.of(directory(incomplete) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+        commit(remote.repository(), StoreReferences.target(complete),
+                Map.of(directory(complete) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+        var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+        var decision = new AtomicReference<>(VerificationResult.VERIFIED);
+        List<VerificationRequest> requests = new ArrayList<>();
+        IdentityVerifier verifier = request -> {
+            requests.add(request);
+            return decision.get();
+        };
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                     new TestSigning(Integer.MAX_VALUE), verifier, operations)) {
+            value(fixture.writer().fetch());
+            var failed = fixture.perform(AUTHOR, ATTESTATION, incomplete, "approve", List.of());
+            performed(fixture.perform(AUTHOR, ATTESTATION, complete, "approve", List.of()));
+            decision.set(VerificationResult.NOT_VERIFIED);
+            requests.clear();
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+            int fetchesBefore = operations.fetches();
+
+            var refusedIncomplete = fixture.perform(AUTHOR, ATTESTATION, incomplete, "approve", List.of());
+            var refusedComplete = fixture.perform(AUTHOR, ATTESTATION, complete, "approve", List.of());
+
+            var notVerified = new DocumentTransitions.Result.NotPerformed(FormsOutcome.IDENTITY_NOT_VERIFIED,
+                    "identity: not verified");
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
+                            failed.outcome(), "the first release of one document failed after its save"),
+                    () -> assertEquals(notVerified, refusedIncomplete, "an incomplete release is refused"),
+                    () -> assertEquals(notVerified, refusedComplete, "a complete release is refused the same way"),
+                    () -> assertEquals(fetchesBefore, operations.fetches(), "no fetch before the refusal"),
+                    () -> assertEquals(2, requests.size(), "the verifier called once per perform"),
+                    () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(incomplete, 1)),
+                            "the incomplete release stays without its tag"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(complete, 2)), "no v2"));
         }
     }
 
