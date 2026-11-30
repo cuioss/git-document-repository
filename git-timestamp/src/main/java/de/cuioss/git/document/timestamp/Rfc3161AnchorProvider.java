@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 
-
 import de.cuioss.git.document.store.AnchorProvider;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -69,6 +68,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
     /** The detail of a stored token whose imprint is not that of the subject. */
     static final String IMPRINT_MISMATCH = "rfc3161: the token's imprint is not that of the subject";
 
+    /** The detail of a stored proof larger than {@link TimestampTransport#MAX_REPLY_BYTES}. */
+    static final String PROOF_TOO_LARGE = "rfc3161: the proof is larger than the limit";
+
     private static final CuiLogger LOGGER = new CuiLogger(Rfc3161AnchorProvider.class);
 
     private final @Nullable TimestampConfiguration configuration;
@@ -104,6 +106,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * (required, {@code https} without user information), {@code timestamp.trust} (required, a list of paths to PEM
      * files of X.509 certificates, read without following a symbolic link and at most 1 MiB each) and
      * {@code timestamp.credentials} (optional, a bearer token).
+     * <p>
+     * Every provider built here sends on the one HTTPS client the JVM shares, that of a cui-http 3.2
+     * {@code HttpHandler} (the JVM default trust, TLS 1.2 or 1.3, no redirect followed), built on the first call.
      *
      * @param configuration the root of the configuration, the nested map also handed to
      *                      {@code StoreConfiguration.from}
@@ -119,7 +124,7 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * Builds the configured provider on a given HTTP client, for the tests to trust their in-process authority.
      *
      * @param configuration the root of the configuration
-     * @param client        the client, or {@code null} for the client of {@link TimestampTransport#clientBuilder()}
+     * @param client        the client, or {@code null} for the shared client of {@link SharedHttpClient}
      * @return the provider or the refusal of {@link #from(Map)}
      */
     static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration, @Nullable HttpClient client) {
@@ -132,6 +137,16 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
                 ? new TimestampTransport(section.url(), section.credentials())
                 : new TimestampTransport(section.url(), section.credentials(), client);
         return StoreResult.ok(new Rfc3161AnchorProvider(section, transport, new SecureRandom()));
+    }
+
+    /**
+     * Returns the transport of a configured provider, for the tests to observe the client it sends on.
+     *
+     * @return the transport, or {@code null} for the unconfigured instance
+     */
+    @Nullable
+    TimestampTransport transport() {
+        return transport;
     }
 
     @Override
@@ -219,15 +234,20 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * it states; the rules are those of {@link TimeStampTokens}. Its imprint must then be SHA-256 over the object id as
      * lowercase ASCII hex. {@value #PROVIDER_ID} forms no chain, so the previous proof is ignored and
      * {@link StoreOutcome#CHAIN_BROKEN} is never returned.
+     * <p>
+     * A proof larger than {@link TimestampTransport#MAX_REPLY_BYTES}, the bound under which every proof was obtained,
+     * is refused before it is parsed: the DER reader bounds lengths and nesting, but not the total size or the number
+     * of carried certificates, each of which is parsed.
      *
      * @param subject  the object id of the subject
      * @param proof    the stored token, the DER encoding of the {@code TimeStampToken}
      * @param previous the previous proof, not used
      * @return {@link StoreOutcome#OK} with the time the token states; {@link StoreOutcome#IMPRINT_MISMATCH} with
      *         {@value #IMPRINT_MISMATCH} for a valid token about another object or of another hash algorithm;
-     *         {@link StoreOutcome#SIGNATURE_INVALID} for a token that cannot be read, a signature that does not verify,
-     *         a signer certificate that is not a timestamping certificate or has no valid path to
-     *         {@code timestamp.trust}, or with {@value #UNCONFIGURED} for an unconfigured instance
+     *         {@link StoreOutcome#SIGNATURE_INVALID} for a proof larger than the limit (with
+     *         {@value #PROOF_TOO_LARGE}), a token that cannot be read, a signature that does not verify, a signer
+     *         certificate that is not a timestamping certificate or has no valid path to {@code timestamp.trust}, or
+     *         with {@value #UNCONFIGURED} for an unconfigured instance
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -238,6 +258,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
         TimestampConfiguration section = configuration;
         if (section == null) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, UNCONFIGURED);
+        }
+        if (proof.length > TimestampTransport.MAX_REPLY_BYTES) {
+            return rejected(subject, StoreOutcome.SIGNATURE_INVALID, PROOF_TOO_LARGE);
         }
         StoreResult<TimeStampRequests.TstInfo> verified = TimeStampTokens.verify(proof, section.trust());
         TimeStampRequests.TstInfo info = verified.value();

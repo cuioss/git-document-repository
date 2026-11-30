@@ -19,29 +19,41 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.security.Security;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
-
+import java.util.logging.LogRecord;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.AfterAll;
@@ -65,9 +77,67 @@ class Rfc3161VerifyTest {
     private static final String COMMON_NAME = "2.5.4.3";
     private static final int PRINTABLE_STRING = 0x13;
     private static final long CHILD_TIMEOUT_SECONDS = 120;
+    /** The object identifier of SHA-1 (RFC 3279, 2.2.1). */
+    private static final String SHA_1 = "1.3.14.3.2.26";
+    /** The object identifier of MD5 (RFC 3279, 2.2.1). */
+    private static final String MD5 = "1.2.840.113549.2.5";
+    /** The object identifier of the content type {@code id-data} (RFC 5652, 4). */
+    private static final String ID_DATA = "1.2.840.113549.1.7.1";
+    /** The digests of RFC 5754, 2 by JCA name. */
+    private static final List<String> HASHES = List.of("SHA-256", "SHA-384", "SHA-512");
+    /** An RSA key size the default {@code jdk.certpath.disabledAlgorithms} of OpenJDK disables. */
+    private static final int WEAK_RSA_KEY_SIZE = 512;
+    /** An entry of {@code jdk.certpath.disabledAlgorithms} that limits the RSA key size without a further constraint. */
+    private static final Pattern RSA_KEY_SIZE_CONSTRAINT = Pattern.compile("RSA\\s+keySize\\s*(<=?)\\s*(\\d+)");
+    /** The common name of the signer that carries a {@code dNSName}. */
+    private static final String TSA_COMMON_NAME = "tsa with dns name";
+    /** The {@code dNSName} of that signer, in the domain reserved for examples (RFC 2606, 3). */
+    private static final String TSA_DNS_NAME = "tsa.example.org";
+    /** A DNS name that signer does not carry. */
+    private static final String OTHER_DNS_NAME = "other.example.org";
+    /** The {@code rfc822Name} of the signer with alternative names. */
+    private static final String TSA_MAILBOX = "tsa@example.org";
+    /** A mailbox that signer does not carry. */
+    private static final String OTHER_MAILBOX = "other@example.org";
+    /** An {@code rfc822Name} that is a domain alone, compared exactly as it has no {@code @}. */
+    private static final String TSA_MAIL_DOMAIN = "example.net";
+    /** A {@code uniformResourceIdentifier} without a host, compared exactly. */
+    private static final String TSA_URN = "urn:example:tsa";
+    /** The {@code uniformResourceIdentifier} of the signer with alternative names. */
+    private static final String TSA_URI = "https://tsa.example.org/rfc3161";
+    /** A URI that signer does not carry. */
+    private static final String OTHER_URI = "https://other.example.org/rfc3161";
+    /** The {@code registeredID} of the signer with alternative names, an arc of the example OID tree. */
+    private static final String TSA_REGISTERED_ID = "1.2.3.4.2";
+    /** A registered id that signer does not carry. */
+    private static final String OTHER_REGISTERED_ID = "1.2.3.4.3";
+    /** The type id of the {@code otherName} of the signer with constructed names. */
+    private static final String OTHER_NAME_TYPE = "1.2.3.4.4";
+    /** Another type id of an {@code otherName}. */
+    private static final String OTHER_OTHER_NAME_TYPE = "1.2.3.4.5";
+    /** The value of the {@code otherName} of the signer with constructed names. */
+    private static final String TSA_OTHER_NAME = "tsa other name";
+    /** The value of the {@code x400Address} of the signer with constructed names. */
+    private static final String TSA_X400_ADDRESS = "tsa x400 address";
+    /** A value of an {@code otherName} or {@code x400Address} that signer does not carry. */
+    private static final String OTHER_CONSTRUCTED_VALUE = "another constructed name";
+    /** An octet outside ASCII, so outside an IA5String (X.680, 41). */
+    private static final byte NON_ASCII = (byte) 0xE9;
+    /** The object identifier of {@code id-RSASSA-PSS} (RFC 4055, 3.1). */
+    private static final String ID_RSASSA_PSS = "1.2.840.113549.1.1.10";
+    /** The object identifier of {@code id-mgf1} (RFC 4055, 2.2). */
+    private static final String ID_MGF1 = "1.2.840.113549.1.1.8";
+    /** The form of algorithm parameters that is a NULL with content octets, malformed (X.690, 8.8.2). */
+    private static final String NULL_WITH_CONTENT = "a NULL with content";
+    /** The form of algorithm parameters that is a constructed NULL, malformed (X.690, 8.8.1). */
+    private static final String CONSTRUCTED_NULL = "a constructed NULL";
+    /** The {@code uniformResourceIdentifier} of a signer that names the default port of HTTPS. */
+    private static final String TSA_URI_WITH_PORT = "https://tsa.example.org:443/rfc3161";
 
     private static TestCertificates.Issued ca;
     private static TestCertificates.Issued signer;
+    private static TestCertificates.Issued rsaCa;
+    private static TestCertificates.Issued rsaSigner;
     private static TestTimestampAuthority authority;
     private static HttpClient client;
 
@@ -79,9 +149,10 @@ class Rfc3161VerifyTest {
         ca = TestCertificates.ca("test ca");
         var tls = TestCertificates.tls(ca);
         signer = TestCertificates.signer(ca, "test tsa", true);
+        rsaCa = TestCertificates.rsaCa("test rsa ca");
+        rsaSigner = TestCertificates.rsaSigner(rsaCa, "test rsa tsa");
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, signer), TestTimestampAuthority::close);
-        var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
-        client = FIXTURES.add(builder.build(), HttpClient::close);
+        client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHttpClient();
     }
 
     @AfterAll
@@ -475,5 +546,942 @@ class Rfc3161VerifyTest {
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                 GitTimestampLogMessages.WARN.PROOF_REJECTED.resolveIdentifierString() + ": Rejected the timestamp proof"
                         + " of object " + subject.name() + ": " + StoreOutcome.IMPRINT_MISMATCH);
+    }
+
+    // ---------------------------------------------------------------- one test per verification rule
+
+    /**
+     * Verifies a token of the EC signer, which carries its certificate, whose signed attributes are the given ones.
+     */
+    private static StoreResult<Instant> verifyWithAttributes(ObjectId subject, byte[] tstInfo, List<byte[]> attributes)
+            throws IOException {
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signedAttributes(attributes)
+                .build();
+        return provider().verify(subject, token, new byte[0]);
+    }
+
+    private static byte[] messageDigestOf(byte[] tstInfo) {
+        return TestTimestampAuthority.messageDigestAttribute(TestTimestampAuthority.digest("SHA-256", tstInfo));
+    }
+
+    private static byte[] ess() {
+        return TestTimestampAuthority.signingCertificateV2(signer);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a messageDigest over other octets than the TSTInfo is SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectWrongMessageDigest() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] other = Generators.letterStrings(8, 32).next().getBytes(US_ASCII);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(TestTimestampAuthority.contentTypeAttribute(),
+                TestTimestampAuthority.messageDigestAttribute(TestTimestampAuthority.digest("SHA-256", other)),
+                ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: signed attributes without messageDigest are SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectMissingMessageDigest() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo,
+                List.of(TestTimestampAuthority.contentTypeAttribute(), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a contentType other than id-ct-TSTInfo is SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectWrongContentType() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(
+                TestTimestampAuthority.attribute(TestTimestampAuthority.CONTENT_TYPE, Der.oid(ID_DATA)),
+                messageDigestOf(tstInfo), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: signed attributes without contentType are SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectMissingContentType() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(messageDigestOf(tstInfo), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: contentType twice or with two values is SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectContentTypeNotSingle() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] contentType = TestTimestampAuthority.contentTypeAttribute();
+        // the repeated attribute and the second value are both correct, so only the rule of a single value refuses them
+        byte[] twoValues = TestTimestampAuthority.attribute(TestTimestampAuthority.CONTENT_TYPE,
+                Der.oid(TimeStampRequests.ID_CT_TST_INFO), Der.oid(TimeStampRequests.ID_CT_TST_INFO));
+
+        var repeated = verifyWithAttributes(subject, tstInfo,
+                List.of(contentType, contentType, messageDigestOf(tstInfo), ess()));
+        var withTwoValues = verifyWithAttributes(subject, tstInfo, List.of(twoValues, messageDigestOf(tstInfo), ess()));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, repeated.detail(), "contentType twice"),
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, withTwoValues.detail(),
+                        "contentType with two values"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, withTwoValues.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: messageDigest twice or with two values is SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectMessageDigestNotSingle() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] digest = TestTimestampAuthority.digest("SHA-256", tstInfo);
+        byte[] messageDigest = TestTimestampAuthority.messageDigestAttribute(digest);
+        byte[] twoValues = TestTimestampAuthority.attribute(TestTimestampAuthority.MESSAGE_DIGEST,
+                Der.octetString(digest), Der.octetString(digest));
+        byte[] contentType = TestTimestampAuthority.contentTypeAttribute();
+
+        var repeated = verifyWithAttributes(subject, tstInfo, List.of(contentType, messageDigest, messageDigest, ess()));
+        var withTwoValues = verifyWithAttributes(subject, tstInfo, List.of(contentType, twoValues, ess()));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, repeated.detail(), "messageDigest twice"),
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, withTwoValues.detail(),
+                        "messageDigest with two values"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, withTwoValues.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a SignerInfo without signed attributes is SIGNATURE_INVALID (RFC 5652, 5.3)")
+    void shouldRejectMissingSignedAttributes() throws Exception {
+        var subject = subject();
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .withoutSignedAttributes()
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a token of two signers is SIGNATURE_INVALID, even when both verify (RFC 3161, 2.4.2)")
+    void shouldRejectTwoSigners() throws Exception {
+        var subject = subject();
+        var second = TestCertificates.signer(ca, "second tsa", true);
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer, second)))
+                .alsoSignedBy(second)
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_ONE_SIGNER, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: SHA-1 or MD5 as digestAlgorithm is SIGNATURE_INVALID (RFC 5754, 2)")
+    void shouldRejectWeakDigestAlgorithm() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider();
+
+        for (String weak : List.of(SHA_1, MD5)) {
+            byte[] token = TestTimestampAuthority.builder(signer, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                    .digestAlgorithm(TestTimestampAuthority.algorithmIdentifier(weak))
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + weak);
+            assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, result.detail(), () -> "detail of " + weak);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: SHA-1 or MD5 signature algorithms are SIGNATURE_INVALID (RFC 5754, 3.2 and 3.3)")
+    void shouldRejectWeakSignatureAlgorithm() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] sha1WithRsa = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA1_WITH_RSA,
+                        Der.nullValue()), "SHA1withRSA")
+                .build();
+        byte[] md5WithRsa = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.MD5_WITH_RSA,
+                        Der.nullValue()), "MD5withRSA")
+                .build();
+        byte[] ecdsaWithSha1 = TestTimestampAuthority.builder(signer, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.ECDSA_WITH_SHA1),
+                        "SHA1withECDSA")
+                .build();
+
+        var sha1WithRsaResult = provider(rsaCa.certificate()).verify(subject, sha1WithRsa, new byte[0]);
+        var md5WithRsaResult = provider(rsaCa.certificate()).verify(subject, md5WithRsa, new byte[0]);
+        var ecdsaWithSha1Result = provider().verify(subject, ecdsaWithSha1, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, sha1WithRsaResult.detail(),
+                        "sha1WithRSAEncryption"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, md5WithRsaResult.detail(),
+                        "md5WithRSAEncryption"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, ecdsaWithSha1Result.detail(),
+                        "ecdsa-with-SHA1"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, ecdsaWithSha1Result.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a signature algorithm whose hash is not the digest algorithm is SIGNATURE_INVALID")
+    void shouldRejectSignatureHashOtherThanDigest() throws Exception {
+        var subject = subject();
+        // the digest algorithm is SHA-256, the signature is a valid ECDSA with SHA-384 over the signed attributes
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.ECDSA_WITH_SHA384),
+                        "SHA384withECDSA")
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ALGORITHM_UNSUPPORTED, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an extended key usage that is not critical is SIGNATURE_INVALID (RFC 3161, 2.3)")
+    void shouldRejectNonCriticalExtendedKeyUsage() throws Exception {
+        var subject = subject();
+        var nonCritical = TestCertificates.signerWithExtendedKeyUsage(ca, "tsa non-critical", false,
+                TestCertificates.ID_KP_TIME_STAMPING);
+        byte[] token = TestTimestampAuthority.token(nonCritical, tstInfo(subject), true);
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_TIMESTAMPING, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an extended key usage with a second purpose is SIGNATURE_INVALID (RFC 3161, 2.3)")
+    void shouldRejectSecondExtendedKeyUsagePurpose() throws Exception {
+        var subject = subject();
+        var twoPurposes = TestCertificates.signerWithExtendedKeyUsage(ca, "tsa two purposes", true,
+                TestCertificates.ID_KP_TIME_STAMPING, TestCertificates.ID_KP_SERVER_AUTH);
+        byte[] token = TestTimestampAuthority.token(twoPurposes, tstInfo(subject), true);
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_TIMESTAMPING, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an RSA token verifies under rsaEncryption with SHA-256, SHA-384 and SHA-512 (RFC 5754, 3.2)")
+    void shouldVerifyRsaEncryptionTokens() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider(rsaCa.certificate());
+
+        for (String hash : HASHES) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                    .hash(hash)
+                    .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.RSA_ENCRYPTION,
+                            Der.nullValue()), hash.replace("-", "") + "withRSA")
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "rsaEncryption with " + hash + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an RSA token verifies under sha256-, sha384- and sha512WithRSAEncryption (RFC 5754, 3.2)")
+    void shouldVerifyShaWithRsaTokens() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider(rsaCa.certificate());
+
+        for (String hash : HASHES) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                    .hash(hash)
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "the signature algorithm of " + hash + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a sid by subject key identifier names the signer; another key identifier names none")
+    void shouldIdentifySignerBySubjectKeyIdentifier() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var identifiers = GitGenerators.distinctTexts();
+        byte[] keyIdentifier = identifiers.next().getBytes(US_ASCII);
+        byte[] otherKeyIdentifier = identifiers.next().getBytes(US_ASCII);
+        var byKeyIdentifier = TestCertificates.signerWithKeyIdentifier(ca, "tsa by key identifier", keyIdentifier);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(byKeyIdentifier));
+        byte[] matching = TestTimestampAuthority.builder(byKeyIdentifier, tstInfo).middle(middle)
+                .sidKeyIdentifier(keyIdentifier).build();
+        byte[] other = TestTimestampAuthority.builder(byKeyIdentifier, tstInfo).middle(middle)
+                .sidKeyIdentifier(otherKeyIdentifier).build();
+        var provider = provider();
+
+        var matchingResult = provider.verify(subject, matching, new byte[0]);
+        var otherResult = provider.verify(subject, other, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(matchingResult.isOk(), () -> "the subject key identifier: " + matchingResult.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, otherResult.outcome(), "another key identifier"),
+                () -> assertEquals(TimeStampTokens.SIGNER_UNKNOWN, otherResult.detail(),
+                        "detail of another key identifier"));
+    }
+
+    // ---------------------------------------------------------------- key size of a directly trusted signer
+
+    /**
+     * Tells whether {@code jdk.certpath.disabledAlgorithms} of this JVM disables an RSA key of a given size for every
+     * use, by an entry {@code RSA keySize < n} or {@code RSA keySize <= n} without a further constraint. The default of
+     * OpenJDK is {@code RSA keySize < 1024} (checked in the {@code conf/security/java.security} of Temurin 25.0.3).
+     */
+    private static boolean disablesRsaKeySize(int bits) {
+        String disabled = Security.getProperty("jdk.certpath.disabledAlgorithms");
+        if (disabled == null) {
+            return false;
+        }
+        for (String entry : disabled.split(",")) {
+            Matcher constraint = RSA_KEY_SIZE_CONSTRAINT.matcher(entry.trim());
+            if (constraint.matches()) {
+                int limit = Integer.parseInt(constraint.group(2));
+                if ("<".equals(constraint.group(1)) ? bits < limit : bits <= limit) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a signer with a disabled RSA key size is UNTRUSTED, trusted directly as through a path")
+    void shouldRejectDisabledKeySizeTrustedDirectly() throws Exception {
+        assumeTrue(disablesRsaKeySize(WEAK_RSA_KEY_SIZE),
+                "jdk.certpath.disabledAlgorithms of this JVM does not disable an RSA key of " + WEAK_RSA_KEY_SIZE
+                        + " bits");
+        var subject = subject();
+        var selfSigned = TestCertificates.selfSignedRsaSigner("weak self-signed tsa", WEAK_RSA_KEY_SIZE);
+        var belowCa = TestCertificates.rsaSigner(rsaCa, "weak tsa below ca", WEAK_RSA_KEY_SIZE);
+        byte[] direct = TestTimestampAuthority.token(selfSigned, tstInfo(subject), true);
+        byte[] throughPath = TestTimestampAuthority.token(belowCa, tstInfo(subject), true);
+
+        var directResult = provider(selfSigned.certificate()).verify(subject, direct, new byte[0]);
+        var pathResult = provider(rsaCa.certificate()).verify(subject, throughPath, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, directResult.outcome(), "trusted directly"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, directResult.detail(), "detail of the direct trust"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, pathResult.outcome(), "through a path"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, pathResult.detail(), "detail of the path"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a directly trusted signer verifies, self-signed with an allowed key or issued by a CA")
+    void shouldVerifyDirectlyTrustedSigners() throws Exception {
+        var subject = subject();
+        var selfSigned = TestCertificates.selfSignedSigner("self-signed tsa");
+        var selfSignedRsa = TestCertificates.selfSignedRsaSigner("self-signed rsa tsa", TestCertificates.RSA_KEY_SIZE);
+        byte[] selfSignedToken = TestTimestampAuthority.token(selfSigned, tstInfo(subject), true);
+        byte[] selfSignedRsaToken = TestTimestampAuthority.token(selfSignedRsa, tstInfo(subject), true);
+        byte[] caIssuedToken = TestTimestampAuthority.token(signer, tstInfo(subject), true);
+
+        var selfSignedResult = provider(selfSigned.certificate()).verify(subject, selfSignedToken, new byte[0]);
+        var selfSignedRsaResult = provider(selfSignedRsa.certificate()).verify(subject, selfSignedRsaToken,
+                new byte[0]);
+        var caIssuedResult = provider(signer.certificate()).verify(subject, caIssuedToken, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(selfSignedResult.isOk(), () -> "self-signed EC: " + selfSignedResult.detail()),
+                () -> assertTrue(selfSignedRsaResult.isOk(), () -> "self-signed RSA: " + selfSignedRsaResult.detail()),
+                () -> assertTrue(caIssuedResult.isOk(), () -> "issued by a CA: " + caIssuedResult.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a self-issued signer of timestamp.trust whose signature fails under its own key is UNTRUSTED")
+    void shouldRejectSelfIssuedSignerWithForeignSignature() throws Exception {
+        var subject = subject();
+        var forged = TestCertificates.selfIssuedSignerSignedByOtherKey("self-issued tsa signed by another key");
+        byte[] token = TestTimestampAuthority.token(forged, tstInfo(subject), true);
+
+        var result = provider(forged.certificate()).verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+    }
+
+    // ---------------------------------------------------------------- tsa of the TSTInfo
+
+    /** A {@code TSTInfo} about the subject that carries the optional {@code tsa}, which follows {@code genTime}. */
+    private static byte[] tstInfoWithTsa(ObjectId subject, byte[] generalName) {
+        return Der.sequence(Der.integer(1), Der.oid(TestTimestampAuthority.POLICY),
+                TimeStampRequests.messageImprint(TimeStampRequests.imprint(subject)), Der.integer(1),
+                Der.generalizedTime(Instant.now()), TestTimestampAuthority.tsa(generalName));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa naming the signer's subject or dNSName, or no tsa, verifies (RFC 3161, 2.4.2)")
+    void shouldVerifyTsaNamingSigner() throws Exception {
+        var subject = subject();
+        var named = TestCertificates.signerWithDnsName(ca, TSA_COMMON_NAME, TSA_DNS_NAME);
+        Map<String, byte[]> tsaForms = Map.of(
+                "the subject DN", TestTimestampAuthority.directoryName(TestCertificates.name(named)),
+                "the subject DN as PrintableString", TestTimestampAuthority.directoryName(
+                        name(PRINTABLE_STRING, TSA_COMMON_NAME)),
+                "the dNSName", TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                "the dNSName in upper case", TestTimestampAuthority.dnsName(TSA_DNS_NAME.toUpperCase(Locale.ROOT)));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject, form.getValue()), true);
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "tsa naming " + form.getKey() + ": " + result.detail());
+        }
+        var withoutTsa = provider.verify(subject, TestTimestampAuthority.token(named, tstInfo(subject), true),
+                new byte[0]);
+        assertTrue(withoutTsa.isOk(), () -> "no tsa: " + withoutTsa.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa naming another DN or another DNS name is TSA_NAME_MISMATCH (RFC 3161, 2.4.2)")
+    void shouldRejectTsaNamingAnother() throws Exception {
+        var subject = subject();
+        var named = TestCertificates.signerWithDnsName(ca, TSA_COMMON_NAME, TSA_DNS_NAME);
+        // the subject of another signer of the same CA, and a DNS name the signer does not carry
+        byte[] otherDn = TestTimestampAuthority.directoryName(TestCertificates.name(signer));
+        byte[] otherDns = TestTimestampAuthority.dnsName(OTHER_DNS_NAME);
+        var provider = provider();
+
+        var otherDnResult = provider.verify(subject,
+                TestTimestampAuthority.token(named, tstInfoWithTsa(subject, otherDn), true), new byte[0]);
+        var otherDnsResult = provider.verify(subject,
+                TestTimestampAuthority.token(named, tstInfoWithTsa(subject, otherDns), true), new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, otherDnResult);
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, otherDnsResult);
+        // GDR-NFR-3: the name the token carries is a value of the token, rendered in no log record
+        assertFalse(logTexts().stream().anyMatch(text -> text.contains(OTHER_DNS_NAME)),
+                () -> "log records without the tsa: " + logTexts());
+    }
+
+    /** The {@code iPAddress} of the signer with alternative names, of the block reserved for documentation (RFC 5737). */
+    private static byte[] tsaIpv4() {
+        return new byte[]{(byte) 192, 0, 2, 1};
+    }
+
+    /** The IPv6 {@code iPAddress} of that signer, of the prefix reserved for documentation (RFC 3849). */
+    private static byte[] tsaIpv6() {
+        byte[] address = new byte[16];
+        address[0] = 0x20;
+        address[1] = 0x01;
+        address[2] = 0x0D;
+        address[3] = (byte) 0xB8;
+        address[15] = 1;
+        return address;
+    }
+
+    /** Returns the ASCII octets of a text whose first octet is replaced by one outside ASCII. */
+    private static byte[] withNonAscii(String text) {
+        byte[] octets = text.getBytes(US_ASCII);
+        octets[0] = NON_ASCII;
+        return octets;
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] joined = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
+
+    /**
+     * A signer whose subject alternative names hold one of each primitive form the verification compares, and a
+     * {@code directoryName} of another subject (RFC 5280, 4.2.1.6).
+     */
+    private static TestCertificates.Issued signerWithPrimitiveNames() {
+        return TestCertificates.signerWithAlternativeNames(ca, "tsa with primitive names",
+                TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                TestTimestampAuthority.ipAddress(tsaIpv4()),
+                TestTimestampAuthority.ipAddress(tsaIpv6()),
+                TestTimestampAuthority.registeredId(TSA_REGISTERED_ID),
+                TestTimestampAuthority.directoryName(TestCertificates.name(signer)));
+    }
+
+    /** Verifies a token of a signer, which carries its certificate, whose {@code tsa} is a given name. */
+    private static StoreResult<Instant> verifyTsa(Rfc3161AnchorProvider provider, TestCertificates.Issued named,
+            byte[] generalName) {
+        var subject = subject();
+        return provider.verify(subject, TestTimestampAuthority.token(named, tstInfoWithTsa(subject, generalName), true),
+                new byte[0]);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa equal to an rfc822Name, URI, IPv4, IPv6 or registeredID of the signer verifies")
+    void shouldVerifyTsaNamingAlternativeName() throws Exception {
+        var named = signerWithPrimitiveNames();
+        Map<String, byte[]> tsaForms = Map.of(
+                "the rfc822Name", TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                "the uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                "the iPAddress of four octets", TestTimestampAuthority.ipAddress(tsaIpv4()),
+                "the iPAddress of sixteen octets", TestTimestampAuthority.ipAddress(tsaIpv6()),
+                "the registeredID", TestTimestampAuthority.registeredId(TSA_REGISTERED_ID));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertTrue(result.isOk(), () -> "tsa naming " + form.getKey() + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa of another value, of no IA5String, or that cannot be read is TSA_NAME_MISMATCH")
+    void shouldRejectTsaNamingAnotherAlternativeName() throws Exception {
+        var named = signerWithPrimitiveNames();
+        byte[] subjectName = TestCertificates.name(named);
+        byte[] otherIpv6 = tsaIpv6();
+        otherIpv6[15] = 2;
+        Map<String, byte[]> tsaForms = Map.ofEntries(
+                Map.entry("another rfc822Name", TestTimestampAuthority.rfc822Name(OTHER_MAILBOX)),
+                Map.entry("an rfc822Name with an octet outside ASCII",
+                        TestTimestampAuthority.primitiveName(1, withNonAscii(TSA_MAILBOX))),
+                Map.entry("a dNSName with an octet outside ASCII",
+                        TestTimestampAuthority.primitiveName(2, withNonAscii(TSA_DNS_NAME))),
+                Map.entry("another uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(OTHER_URI)),
+                Map.entry("another iPAddress of four octets",
+                        TestTimestampAuthority.ipAddress(new byte[]{(byte) 192, 0, 2, 2})),
+                Map.entry("another iPAddress of sixteen octets", TestTimestampAuthority.ipAddress(otherIpv6)),
+                Map.entry("an iPAddress of five octets",
+                        TestTimestampAuthority.ipAddress(Arrays.copyOf(tsaIpv4(), 5))),
+                Map.entry("another registeredID", TestTimestampAuthority.registeredId(OTHER_REGISTERED_ID)),
+                Map.entry("a registeredID without content", TestTimestampAuthority.primitiveName(8, new byte[0])),
+                Map.entry("a directoryName in the primitive form",
+                        TestTimestampAuthority.primitiveName(4, TestCertificates.name(signer))),
+                Map.entry("a directoryName that is no Name",
+                        TestTimestampAuthority.directoryName(Der.sequence(Der.integer(1)))),
+                Map.entry("a directoryName of two names",
+                        TestTimestampAuthority.constructedName(4, concat(subjectName, subjectName))));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+        // a signer without the subject alternative name extension carries no name of any other form
+        var withoutAlternativeNames = verifyTsa(provider, signer, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, withoutAlternativeNames);
+        // GDR-NFR-3: the names the tokens carry are values of the tokens, rendered in no log record
+        assertFalse(logTexts().stream().anyMatch(text -> text.contains(OTHER_MAILBOX) || text.contains(OTHER_URI)
+                || text.contains(OTHER_REGISTERED_ID)), () -> "log records without the tsa: " + logTexts());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa of the otherName or x400Address of the signer verifies, another value does not")
+    void shouldCompareConstructedTsaForms() throws Exception {
+        byte[] otherName = TestTimestampAuthority.otherName(OTHER_NAME_TYPE, TSA_OTHER_NAME);
+        byte[] x400Address = TestTimestampAuthority.x400Address(TSA_X400_ADDRESS);
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with constructed names", otherName,
+                x400Address);
+        Map<String, byte[]> mismatching = Map.of(
+                "an otherName of another value",
+                TestTimestampAuthority.otherName(OTHER_NAME_TYPE, OTHER_CONSTRUCTED_VALUE),
+                "an otherName of another type", TestTimestampAuthority.otherName(OTHER_OTHER_NAME_TYPE, TSA_OTHER_NAME),
+                "an x400Address of another value", TestTimestampAuthority.x400Address(OTHER_CONSTRUCTED_VALUE),
+                "an ediPartyName the signer does not carry",
+                TestTimestampAuthority.constructedName(5, Der.utf8String(TSA_OTHER_NAME)));
+        var provider = provider();
+
+        var otherNameResult = verifyTsa(provider, named, otherName);
+        var x400AddressResult = verifyTsa(provider, named, x400Address);
+
+        assertAll(
+                () -> assertTrue(otherNameResult.isOk(), () -> "the otherName: " + otherNameResult.detail()),
+                () -> assertTrue(x400AddressResult.isOk(), () -> "the x400Address: " + x400AddressResult.detail()));
+        for (var form : mismatching.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+    }
+
+    /** Verifies a token of a signer, without its certificate, against the one trusted certificate given. */
+    private static StoreResult<TimeStampRequests.TstInfo> verifyTsaTrusting(X509Certificate trusted,
+            TestCertificates.Issued by, byte[] generalName) {
+        byte[] token = TestTimestampAuthority.token(by, tstInfoWithTsa(subject(), generalName), false);
+        return TimeStampTokens.verify(token, List.of(trusted));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: subject alternative names that cannot be parsed name no tsa, the subject still does")
+    void shouldRejectTsaWhenAlternativeNamesUnparseable() {
+        var named = TestCertificates.signer(ca, "tsa with unparseable names", true);
+        X509Certificate unparseable = TestCertificates.withUnparseableAlternativeNames(named.certificate());
+
+        var bySubject = verifyTsaTrusting(unparseable, named,
+                TestTimestampAuthority.directoryName(TestCertificates.name(named)));
+        var byDnsName = verifyTsaTrusting(unparseable, named, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        assertAll(
+                () -> assertTrue(bySubject.isOk(), () -> "the subject: " + bySubject.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, byDnsName.outcome(), "outcome of the dNSName"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, byDnsName.detail(), "detail of the dNSName"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a subject alternative name of an unknown type or a malformed entry names no tsa")
+    void shouldSkipMalformedAlternativeNames() {
+        var named = TestCertificates.signer(ca, "tsa behind a view", true);
+        byte[] octets = TSA_DNS_NAME.getBytes(US_ASCII);
+        // entries no parsed certificate yields: a type outside 0 to 8, a short entry, a type that is no Integer, a
+        // value of the wrong class for its type, and an encoded value that is no DER
+        List<List<?>> malformed = List.of(
+                List.of(-1, TSA_DNS_NAME),
+                List.of(9, TSA_DNS_NAME),
+                List.of(2),
+                List.of("2", TSA_DNS_NAME),
+                List.of(0, new byte[]{1}),
+                List.of(0, TSA_OTHER_NAME),
+                List.of(1, octets),
+                List.of(2, octets),
+                List.of(6, octets),
+                List.of(7, octets),
+                List.of(8, octets));
+        List<List<?>> withDnsNameLast = new ArrayList<>(malformed);
+        withDnsNameLast.add(List.of(2, TSA_DNS_NAME));
+        X509Certificate malformedOnly = TestCertificates.withAlternativeNames(named.certificate(), malformed);
+        X509Certificate dnsNameLast = TestCertificates.withAlternativeNames(named.certificate(), withDnsNameLast);
+        Map<String, byte[]> tsaForms = Map.of(
+                "a dNSName", TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                "an rfc822Name", TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                "a uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                "an iPAddress", TestTimestampAuthority.ipAddress(tsaIpv4()),
+                "a registeredID", TestTimestampAuthority.registeredId(TSA_REGISTERED_ID),
+                "an otherName", TestTimestampAuthority.otherName(OTHER_NAME_TYPE, TSA_OTHER_NAME));
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsaTrusting(malformedOnly, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+        var afterMalformed = verifyTsaTrusting(dnsNameLast, named, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        assertTrue(afterMalformed.isOk(), () -> "the dNSName after the malformed entries: " + afterMalformed.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an empty directoryName names no signer, not even one whose subject is empty")
+    void shouldRejectEmptyDirectoryName() {
+        // RFC 5280, 4.1.2.6: a subject named only in its alternative names has the empty Name as subject
+        var emptySubject = TestCertificates.signerWithEmptySubject(ca, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        var byEmptyName = verifyTsaTrusting(emptySubject.certificate(), emptySubject,
+                TestTimestampAuthority.directoryName(Der.sequence()));
+        var byDnsName = verifyTsaTrusting(emptySubject.certificate(), emptySubject,
+                TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, byEmptyName.outcome(), "outcome of the empty name"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, byEmptyName.detail(), "detail of the empty name"),
+                () -> assertTrue(byDnsName.isOk(), () -> "the dNSName of the signer: " + byDnsName.detail()));
+    }
+
+    /** The 32 octets of an IPv6 {@code iPAddress} with a network mask whose one bits are not contiguous. */
+    private static byte[] ipv6WithBrokenMask() {
+        byte[] octets = Arrays.copyOf(tsaIpv6(), 32);
+        for (int index = 16; index < 32; index += 2) {
+            octets[index] = (byte) 0xFF;
+        }
+        return octets;
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: alternative names the platform cannot render name no tsa and never escape verify")
+    void shouldRejectTsaWhenAlternativeNamesUnrenderable() {
+        var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
+        byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
+        byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
+        // the certificate parser accepts the entry; the first rendering of the alternative names throws the unchecked
+        // java.lang.RuntimeException "IPAddress cannot be parsed" from X509CertImpl.makeAltNames (observed with OpenJDK
+        // 25.0.3, Temurin). A later call on the same instance returns the names, so the probe uses a certificate of its
+        // own: the certificate factory hands out one instance per encoding.
+        var probe = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
+                dnsName);
+        var probeCertificate = probe.certificate();
+        assertThrows(RuntimeException.class, probeCertificate::getSubjectAlternativeNames,
+                "the JDK reports the entry unchecked");
+        var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
+                dnsName);
+        byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject(), dnsName), true);
+
+        var result = TimeStampTokens.verify(token, List.of(ca.certificate()));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "outcome"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), "detail"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a large tsa is read once and compared against many alternative names")
+    void shouldCompareLargeTsaAgainstManyAlternativeNames() {
+        List<byte[]> names = new ArrayList<>();
+        for (int index = 0; index < 200; index++) {
+            names.add(TestTimestampAuthority.dnsName("tsa" + index + ".example.org"));
+        }
+        names.add(TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with many names",
+                names.toArray(byte[][]::new));
+        // a DNS name of 200 KiB, within the bound of a proof, that is none of the names of the signer
+        String large = "a".repeat(200 * 1024) + ".example.org";
+
+        var mismatch = assertTimeout(Duration.ofSeconds(60),
+                () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(large)));
+        var match = assertTimeout(Duration.ofSeconds(60),
+                () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(TSA_DNS_NAME)));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, mismatch.detail(), "the large name"),
+                () -> assertTrue(match.isOk(), () -> "the last name: " + match.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an rfc822Name matches by exact local-part and host-part of any case (RFC 5280, 7.5)")
+    void shouldCompareMailboxHostWithoutCase() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with mailboxes",
+                TestTimestampAuthority.rfc822Name(TSA_MAILBOX), TestTimestampAuthority.rfc822Name(TSA_MAIL_DOMAIN));
+        List<String> matching = List.of(TSA_MAILBOX, "tsa@EXAMPLE.ORG", "tsa@Example.Org", TSA_MAIL_DOMAIN);
+        List<String> mismatching = List.of("TSA@example.org", "tsa@example.com", "tsa@example.org.", "tsa",
+                "EXAMPLE.NET", OTHER_MAILBOX);
+
+        for (String mailbox : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.rfc822Name(mailbox));
+
+            assertTrue(result.isOk(), () -> "the rfc822Name " + mailbox + ": " + result.detail());
+        }
+        for (String mailbox : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.rfc822Name(mailbox));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the rfc822Name " + mailbox);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a URI matches by scheme and host of any case and the rest exactly (RFC 3986, 6.2.2.1)")
+    void shouldCompareUriSchemeAndHostWithoutCase() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with uris",
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URN));
+        List<String> matching = List.of(TSA_URI, "HTTPS://TSA.EXAMPLE.ORG/rfc3161", "Https://Tsa.Example.Org/rfc3161",
+                TSA_URN);
+        List<String> mismatching = List.of(
+                "https://tsa.example.org/RFC3161",
+                "https://tsa.example.org:8443/rfc3161",
+                "https://tsa.example.org:/rfc3161",
+                "https://user@tsa.example.org/rfc3161",
+                "https://tsa.example.org/rfc3161?query",
+                "https://tsa.example.org/rfc3161#fragment",
+                "http://tsa.example.org/rfc3161",
+                OTHER_URI,
+                "URN:example:tsa",
+                "tsa.example.org/rfc3161",
+                "https://tsa example.org/rfc3161");
+
+        for (String uri : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertTrue(result.isOk(), () -> "the URI " + uri + ": " + result.detail());
+        }
+        for (String uri : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the URI " + uri);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: the port of a URI matches only in its raw form, not as the number it denotes")
+    void shouldCompareUriPortInRawForm() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with port",
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI_WITH_PORT));
+        List<String> matching = List.of(TSA_URI_WITH_PORT, "https://TSA.EXAMPLE.ORG:443/rfc3161");
+        List<String> mismatching = List.of(
+                "https://tsa.example.org:0443/rfc3161",
+                TSA_URI,
+                "https://tsa.example.org:8443/rfc3161");
+
+        for (String uri : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertTrue(result.isOk(), () -> "the URI " + uri + ": " + result.detail());
+        }
+        for (String uri : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the URI " + uri);
+        }
+    }
+
+    private static List<String> logTexts() {
+        List<String> texts = new ArrayList<>();
+        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+        }
+        return texts;
+    }
+
+    // ---------------------------------------------------------------- parameters of the algorithms
+
+    /**
+     * The {@code RSASSA-PSS-params} (RFC 4055, 3.1) of SHA-256, MGF1 with SHA-256 and a salt of 32 octets.
+     */
+    private static byte[] pssParameters() {
+        return Der.sequence(
+                Der.explicit(0, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256)),
+                Der.explicit(1, TestTimestampAuthority.algorithmIdentifier(ID_MGF1,
+                        TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256))),
+                Der.explicit(2, Der.integer(32)));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: RSASSA-PSS, or a supported algorithm with other parameters, is ALGORITHM_UNSUPPORTED")
+    void shouldRejectAlgorithmParameters() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(rsaSigner));
+        // the identifier is refused before the signature value is read, so the value is that of PKCS #1 v1.5
+        byte[] pss = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(ID_RSASSA_PSS, pssParameters()),
+                        TestCertificates.RSA_SIGNATURE_ALGORITHM)
+                .build();
+        // a supported signature algorithm whose value verifies, only its parameters are not NULL
+        byte[] signatureWithParameters = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        Der.integer(1)), TestCertificates.RSA_SIGNATURE_ALGORITHM)
+                .build();
+        byte[] digestWithParameters = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .digestAlgorithm(TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        Der.integer(1)))
+                .build();
+        var provider = provider(rsaCa.certificate());
+
+        var pssResult = provider.verify(subject, pss, new byte[0]);
+        var signatureResult = provider.verify(subject, signatureWithParameters, new byte[0]);
+        var digestResult = provider.verify(subject, digestWithParameters, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, pssResult.outcome(), "outcome of RSASSA-PSS"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, pssResult.detail(), "RSASSA-PSS"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, signatureResult.detail(),
+                        "sha256WithRSAEncryption with parameters"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, digestResult.detail(),
+                        "SHA-256 with parameters"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: absent or empty NULL parameters verify, a NULL with content or constructed is unreadable")
+    void shouldReadNullAlgorithmParameters() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(rsaSigner));
+        // X.690, 8.8.2: a NULL has no content octets
+        byte[] nullWithContent = Der.tlv(Der.NULL, new byte[]{0});
+        // X.690, 8.8.1: the encoding of a null value is primitive
+        byte[] constructedNull = Der.tlv(Der.CONSTRUCTED_NULL, new byte[0]);
+        Map<String, byte[]> digestForms = Map.of(
+                "absent", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256),
+                "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        Der.nullValue()),
+                NULL_WITH_CONTENT, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        nullWithContent),
+                CONSTRUCTED_NULL, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        constructedNull));
+        Map<String, byte[]> signatureForms = Map.of(
+                "absent", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA),
+                "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        Der.nullValue()),
+                NULL_WITH_CONTENT, TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        nullWithContent),
+                CONSTRUCTED_NULL, TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        constructedNull));
+        var provider = provider(rsaCa.certificate());
+
+        for (var form : digestForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                    .digestAlgorithm(form.getValue()).build();
+            assertNullParameters("the digest algorithm with parameters " + form.getKey(), form.getKey(),
+                    provider.verify(subject, token, new byte[0]));
+        }
+        for (var form : signatureForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                    .signatureAlgorithm(form.getValue(), TestCertificates.RSA_SIGNATURE_ALGORITHM).build();
+            assertNullParameters("the signature algorithm with parameters " + form.getKey(), form.getKey(),
+                    provider.verify(subject, token, new byte[0]));
+        }
+    }
+
+    private static void assertNullParameters(String label, String form, StoreResult<Instant> result) {
+        if (NULL_WITH_CONTENT.equals(form) || CONSTRUCTED_NULL.equals(form)) {
+            assertAll(
+                    () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + label),
+                    () -> assertEquals(TimeStampTokens.UNREADABLE, result.detail(), () -> "detail of " + label));
+        } else {
+            assertTrue(result.isOk(), () -> label + ": " + result.detail());
+        }
+    }
+
+    // ---------------------------------------------------------------- size of the proof
+
+    @Test
+    @DisplayName("GDR-TSA-2: a proof larger than the reply limit is refused before parsing, one at the limit is parsed")
+    void shouldRefuseProofLargerThanLimit() throws Exception {
+        var subject = subject();
+        var provider = provider();
+
+        var tooLarge = provider.verify(subject, new byte[TimestampTransport.MAX_REPLY_BYTES + 1], new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, Rfc3161AnchorProvider.PROOF_TOO_LARGE, tooLarge);
+
+        var atLimit = provider.verify(subject, new byte[TimestampTransport.MAX_REPLY_BYTES], new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, atLimit.outcome(), "outcome at the limit"),
+                () -> assertEquals(TimeStampTokens.UNREADABLE, atLimit.detail(), "the parser refuses the octets"));
     }
 }

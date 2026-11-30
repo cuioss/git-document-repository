@@ -8,8 +8,9 @@
 `git-store` (xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15]): proofs from an external RFC 3161 timestamp authority,
 for organisations that need a proof independent of their own operation. It implements <<GDR-TSA-1>> and
 <<GDR-TSA-2>>. It is the alternative to the own
-timestamp `signed` of `git-store`. It depends on `git-store` and adds no third-party dependency (see the decision
-below). Rationale: xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
+timestamp `signed` of `git-store`. It depends on `git-store` and adds one third-party dependency, `de.cuioss:cui-http`
+3.2, for the HTTPS client of its transport; RFC 3161 itself is the module's own code (see the decisions below).
+Rationale: xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
 Anchor].
 
 *Decision (2026-11-24):* RFC 3161 is implemented by an own dependency-free DER/CMS reader and writer in
@@ -20,7 +21,7 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
 `CertPathValidator`]), the transport from `java.net.http`
 (link:https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html[Java SE 21,
 `HttpClient`]). This is the choice `git-store` made for SSHSIG
-(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12]). The module adds no dependency, and Bouncy Castle is not used
+(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12]). RFC 3161 adds no dependency, and Bouncy Castle is not used
 (xref:general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 The alternative considered and rejected was Bouncy Castle, whose time-stamp protocol API ships in `bcpkix`
@@ -31,6 +32,19 @@ POM). Reason: it brings three artifacts instead of none. `bcpkix-jdk18on` 1.87 d
 1.87 POM]; link:https://repo1.maven.org/maven2/org/bouncycastle/bcutil-jdk18on/1.87/bcutil-jdk18on-1.87.pom[`bcutil-jdk18on`
 1.87 POM]; both checked on 2026-11-24). The module needs one request and the verification of one token, which the JDK
 classes above cover with a small own DER/CMS reader and writer.
+
+*Decision (2026-11-30):* the owner approved `de.cuioss:cui-http` 3.2 for `git-timestamp` only, as the source of the
+HTTPS client of the transport: one `HttpHandler` of cui-http, shared by every configured provider of the JVM, supplies
+the JDK `HttpClient` (see the design of <<GDR-TSA-1>>). It replaces the module's own client builder, which built one
+`HttpClient` per configured provider. cui-http supplies the client only: the request, its size bound, its deadline and
+the mapping of an interrupt stay the module's own code, and so does the DER/CMS reader and writer of the decision of
+2026-11-24. The version is managed by `cui-java-parent` 1.7.7 through `cui-java-bom` 1.7.7, which declares
+`de.cuioss:cui-http` without a scope; `mvn dependency:tree -Dscope=runtime` of `git-timestamp` resolves
+`de.cuioss:cui-http:jar:3.2` and no further artifact (checked on 2026-11-30). The cui-http 3.2 POM declares the compile
+dependencies `cui-java-tools` and JSpecify, both already dependencies of the module, and Lombok, which that tree does not
+pass on (link:https://repo1.maven.org/maven2/de/cuioss/cui-http/3.2/cui-http-3.2.pom[`cui-http` 3.2 POM]); its module
+`de.cuioss.http` requires `java.net.http`, `de.cuioss.java.tools` and `org.jspecify` transitively and Lombok statically
+(`jar --describe-module` of the 3.2 jar).
 
 [#GDR-TSA-1]
 == GDR-TSA-1: RFC 3161 Anchor Provider
@@ -59,8 +73,17 @@ header `Authorization: Bearer <token>`
 The forms of `timestamp.trust` and `timestamp.credentials` were decided by the owner on 2026-11-24. The bearer token of
 `timestamp.credentials` is held in memory only and never appears in a result detail, a log message of the module, an
 exception message or a `toString` (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]), and no request that carries it is sent
-while the JDK HTTP client would write it to its own log (see the design below); without `timestamp.credentials` no
-`Authorization` header is sent.
+while the JDK HTTP client or the JDK TLS implementation would write it to a log (see the design below); without
+`timestamp.credentials` no `Authorization` header is sent.
+
+The TLS connection to the authority is checked against the default trust of the JVM, not against `timestamp.trust`,
+which serves the verification of the token alone (<<GDR-TSA-2>>), with TLS 1.2 or 1.3 and the host name of
+`timestamp.url` verified. An authority whose TLS certificate is issued by a private CA is therefore reached only when
+the trust store of the JVM holds that CA: the `cacerts` of the JDK, or the store the system property
+`javax.net.ssl.trustStore` names
+(link:https://docs.oracle.com/en/java/javase/21/security/java-secure-socket-extension-jsse-reference-guide.html[Java SE
+21, JSSE Reference Guide], customising the default trust store). This is a recorded rule, decided by the owner on
+2026-11-30; the module holds no TLS trust setting of its own.
 
 An authority run inside the organisation counts as independent only when it lies under a responsibility other than
 the Git administration and the application's operation; otherwise it proves no more than `signed`.
@@ -69,8 +92,9 @@ the Git administration and the application's operation; otherwise it proves no m
 
 The module exports the package `de.cuioss.git.document.timestamp` with two public top-level types, `Rfc3161AnchorProvider` and
 the `LogRecord` holder `GitTimestampLogMessages`; everything else is package-private: `TimestampConfiguration` (the
-section `timestamp`), `TimestampTransport` (the HTTP exchange), `TimeStampRequests` (the request and the reading of the
-reply), `TimeStampTokens` (the verification of <<GDR-TSA-2>>) and `Der`, the bounded DER reader and writer.
+section `timestamp`), `TimestampTransport` (the HTTP exchange), `SharedHttpClient` (the one HTTPS client the JVM
+shares), `TimeStampRequests` (the request and the reading of the reply), `TimeStampTokens` (the verification of
+<<GDR-TSA-2>>) and `Der`, the bounded DER reader and writer.
 
 * *Building the provider.* An application builds the configured provider with the public factory
   `Rfc3161AnchorProvider.from(Map)` from the same already-parsed nested configuration map it hands to
@@ -98,9 +122,32 @@ reply), `TimeStampTokens` (the verification of <<GDR-TSA-2>>) and `Der`, the bou
   ASCII hex, a random 64-bit nonce from `SecureRandom` and `certReq = TRUE`, without a policy and without extensions;
   the algorithm identifier of SHA-256 carries no parameters, as
   link:https://www.rfc-editor.org/rfc/rfc5754#section-2[RFC 5754, 2] asks of an encoder.
-* *The transport.* The request is posted over `java.net.http.HttpClient` with HTTP/1.1, redirects never followed, a
-  connect timeout of 10 seconds and one deadline of 30 seconds from sending the request to the end of the reply body,
-  as `Content-Type: application/timestamp-query`; the reply is accepted only with the HTTP status 200 and the media
+* *The shared client.* Every provider built by `from` sends on one JDK `HttpClient` that `SharedHttpClient` shares
+  across the JVM: the client of one `HttpHandler` of cui-http 3.2, built on the first call. Its builder requires a URI,
+  so it is built with the `timestamp.url` of the first configured provider, which the client never uses on its own:
+  each request names its own URL. Two first calls racing publish exactly one handler through a single compare-and-set,
+  and the loser closes the handler it built. The shared handler is never closed: like the scheduler of the deadline
+  below, it lives for the JVM, and its idle connections are the JDK client's own pool. The handler is built for HTTPS
+  only, with `verifyHostname(true)`, a connect timeout of 10 seconds and the JVM default context
+  `SSLContext.getDefault()` as its `sslContext`: the default trust of the JVM and the client key material the JVM is
+  configured with (`javax.net.ssl.keyStore`), so an authority that requires a client certificate stays reachable, as it
+  was over the JDK default `HttpClient` the transport used before. A context left to cui-http would hold no key
+  material: `SecureSSLContextProvider` initialises its own context with a `TrustManagerFactory` of the default
+  algorithm and no key managers. cui-http hands a context the caller supplies to the client unchanged
+  (`SecureSSLContextProvider.getOrCreateSecureSSLContext` returns it) and pins the protocols TLS 1.2 and 1.3 through the
+  SSL parameters of the client, a policy kept on purpose: a deployment that must forbid TLS 1.2 does so through the
+  security property `jdk.tls.disabledAlgorithms`, which still applies. cui-http builds the client with
+  `HttpClient.newBuilder()`, the connect timeout, that context and its SSL parameters, and never sets
+  `followRedirects`, whose default is `NEVER`; `createHttpClient()` returns that one client. The redirect policy of the
+  handler applies only to its own `send`, which the transport does not use. (Read in the sources of cui-http at
+  `7bb0f39`, a 3.2-SNAPSHOT, and checked against the released 3.2 jar with `javap` on 2026-11-30, the hand-over of a
+  supplied context included.) The JDK client sets
+  the endpoint identification algorithm `HTTPS` on every connection itself (`AbstractAsyncSSLConnection` of
+  `java.net.http`, read in OpenJDK 25), so the SSL parameters of the handler do not switch off the check of the host
+  name; `ProductionTransportTest` below shows it.
+* *The transport.* The request is posted over the shared client with HTTP/1.1, asked for on every request, redirects
+  never followed, so a redirect is `REFUSED` with its HTTP status, a connect timeout of 10 seconds and one deadline of
+  30 seconds from sending the request to the end of the reply body, as `Content-Type: application/timestamp-query`; the reply is accepted only with the HTTP status 200 and the media
   type `application/timestamp-reply`, the two media types of
   link:https://www.rfc-editor.org/rfc/rfc3161#section-3.4[RFC 3161, 3.4], and at most 1 MiB of it is read. The request
   timeout of `HttpRequest.Builder` covers only the wait for the response headers ("If the response is not received
@@ -114,7 +161,7 @@ reply), `TimeStampTokens` (the verification of <<GDR-TSA-2>>) and `Der`, the bou
   and the interrupt flag stays set; every other I/O failure, the close at the deadline included, is
   `rfc3161: authority unreachable`. With `timestamp.credentials` the header `Authorization: Bearer <token>` is sent;
   without it no `Authorization` header is sent.
-* *No credentialed request under header logging.* The JDK client writes the complete request headers, `Authorization`
+* *No credentialed request under header or TLS debug logging.* The JDK client writes the complete request headers, `Authorization`
   included and not redacted, to its logger `jdk.httpclient.HttpClient` when the system property
   `jdk.httpclient.HttpClient.log` names the item `headers` or `all` (checked in the sources of
   `jdk.internal.net.http.common.Log` and `Http1Request` of OpenJDK 21 (`jdk21u`) and 25.0.3). A request that carries
@@ -129,6 +176,25 @@ reply), `TimeStampTokens` (the verification of <<GDR-TSA-2>>) and `Der`, the bou
   later change: a setting enabled later refuses more than needed, and a setting cleared after the JDK read it lets a
   credentialed request through while headers are still logged. An application that enables the client's header
   logging must leave the setting in place.
++
+The JDK TLS implementation prints the plaintext of every record it encrypts, the request with its `Authorization`
+header included, under its debug checkpoint `plaintext` (`SSLCipher`, OpenJDK 25), which
+`sun.security.ssl.SSLLogger` turns on when the system property `javax.net.debug` is set and empty (then every
+checkpoint, through `System.getLogger("javax.net.ssl")`), or contains `all` or `plaintext` (OpenJDK 21 and 25;
+`SSLLogger` matches the options as substrings of the whole value). A credentialed request is therefore refused as well,
+before the authority is contacted, while `javax.net.debug` is empty or contains, compared case-insensitively, `all`,
+`plaintext`, `ssl` or `keygen`: `REFUSED` with the detail
+`rfc3161: credentialed requests are refused while TLS debug logging (javax.net.debug) is enabled`, logged as
+`GIT_TIMESTAMP-101`. `ssl` and `keygen` are refused because `ssl` turns on key generation tracing, whose output was not
+read; `sslctx` contains `ssl` and is refused with it, which can only refuse more than the JDK prints. The property is
+read on every credentialed request, as the system property alone, the only source `SSLLogger` reads. Values made only
+of other options are not refused, since they reach no `plaintext` checkpoint: `record` prints the type and length of a
+record, `packet` the encrypted bytes, and `handshake`, `data`, `verbose`, `session`, `defaultctx`, `sessioncache`,
+`keymanager`, `trustmanager`, `pluggability` and `expand` print no plaintext. The limit of the guard, recorded: the
+internal debug switches of `java.net.http` (`jdk.internal.httpclient.debug` and its kin), `java.security.debug` and a
+`System.Logger` configuration that enables the logger `javax.net.ssl` by other means are not read; and the JDK caches
+the setting when its logging class initialises and exposes it through no public API, so a property cleared after the
+JDK began to log lets a credentialed request through while the records are still printed.
 * *The reply.* The token is granted only with the `PKIStatus` `granted` (0) or `grantedWithMods` (1). The reply is
   unreadable, and `REFUSED` as such, when an element of its `statusString` is no well-formed UTF-8 (`PKIFreeText`, a
   `SEQUENCE OF UTF8String`, link:https://www.rfc-editor.org/rfc/rfc4210#section-5.1.1[RFC 4210, 5.1.1]), when its
@@ -149,23 +215,42 @@ reply), `TimeStampTokens` (the verification of <<GDR-TSA-2>>) and `Der`, the bou
   either. A token obtained is logged as `GIT_TIMESTAMP-1`, an unavailable authority as `GIT_TIMESTAMP-100` and a
   refusal as `GIT_TIMESTAMP-101`, with the repository alias, the object id and the fixed detail only
   (xref:../../git-timestamp/doc/LogMessages.adoc[log-message catalogue]).
-* *No secret leaves the module* (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]): no result detail, log message or
-  `toString` of `TimestampConfiguration`, `TimestampTransport` or `Rfc3161AnchorProvider` carries the URL of the
-  authority, the bearer token, the body of a reply or the content of a certificate file.
+* *No secret leaves the module* (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]): no result detail or log message carries the
+  URL of the authority, the bearer token, the body of a reply or the content of a certificate file. The `toString` of
+  `TimestampConfiguration`, `TimestampTransport` and `Rfc3161AnchorProvider` carries the host of `timestamp.url` as
+  `host=<url host>`, which names the authority and is no secret, and never the URL, its path, its query, the bearer
+  token (the configuration and the transport render only whether one is configured), the body of a reply or the content of a certificate
+  file (decided by the owner on 2026-11-30).
 
 Tests: `Rfc3161ObtainTest` (the request, the fresh nonce, the bearer header and its absence, every refusal including a
 reply of one octet above 1 MiB beside one of exactly 1 MiB, a token that does not verify, the defined and undefined
 `PKIStatus` values and the fields of `PKIStatusInfo` and `TSTInfo`, a body stalled past the deadline, proved stalled
 inside the body by the test authority, also with the common pool saturated, a read that ends after the deadline while
 the scheduled close never runs, an interrupt of the body read, a request of another version than 1 refused by the test
-authority, the unreachable authority, the unconfigured instance and the `provides` directive),
+authority, the unreachable authority, the unconfigured instance and the `provides` directive, a granted token whose
+`tsa` names no name of its signer `REFUSED` with the detail of a token that does not verify, two providers built by
+`from` sending on one client, the JVM-wide one, concurrent first calls of a holder publishing exactly one client, closed
+after each round, the client of a holder carrying the JVM default `SSLContext` itself, and a
+redirect `REFUSED` with the HTTP status 302 while the authority sees no second request),
 `TimestampConfigurationTest` (the keys and refusals of the section `timestamp`), `DerTest` (the bounds of the DER
 reader) and `TimestampSecretsTest` (GDR-NFR-3, including no credentialed request under the values `headers` and `all`
 of `jdk.httpclient.HttpClient.log`, as a system property and as a default of a `net.properties` the test supplies, a
 system property `errors` beating a `headers` default, a missing or unreadable `net.properties`, and a request sent
-under `errors` and without the property). They run against an in-process authority on the JDK `HttpsServer`
-bound to the loopback address, with certificates generated at run time, so no test needs network access and no
-private key is committed.
+under `errors` and without the property; no credentialed request while `javax.net.debug` is empty, `all`, `ALL`,
+`plaintext`, `ssl`, `ssl:handshake`, `sslctx`, `keygen` or `ssl:record:plaintext`, with the authority not contacted,
+while `record`, `handshake`, `packet` and no value send it and a request without a token is sent under `all`; the
+classification of those values; and the renderings of `TimestampConfiguration`, `TimestampTransport` and
+`Rfc3161AnchorProvider` carrying `host=<url host>` and neither the URL, its path, its query nor the token). They run
+against an in-process authority on the JDK `HttpsServer` bound to the loopback address, with certificates generated at
+run time, so no test needs network access and no private key is committed; their client is built through an
+`HttpHandler` of cui-http with an SSL context that trusts the test CA. `ProductionTransportTest` runs the production
+path instead, in a JVM of its own (`ProductionTransportProbe`) started with `javax.net.ssl.trustStore` naming a PKCS #12
+trust store that holds the test CA: a provider built through the public `from(Map)` obtains a token from an authority
+whose TLS certificate names its address, and is `UNAVAILABLE` with `rfc3161: authority unreachable`, without any
+exchange, for an authority whose TLS certificate names another address (the host name check) and for one whose
+certificate chains to a CA outside the trust store; a fourth authority, trusted and correctly named on a port of its
+own and asked last, yields a token in exactly one exchange, so the shared client sends to a URL other than the one it
+was built with.
 
 [#GDR-TSA-2]
 == GDR-TSA-2: Timestamp Verification
@@ -207,8 +292,14 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
   are not evaluated: trust comes only from `timestamp.trust`, so ignoring them cannot widen it.
 . The signature verifies over the DER of the signed attributes under the explicit SET OF tag (RFC 5652, 5.4), with
   ECDSA or RSA PKCS #1 v1.5 and SHA-256, SHA-384 or SHA-512, the hash of the signature algorithm equal to the digest
-  algorithm (link:https://www.rfc-editor.org/rfc/rfc5754#section-3[RFC 5754, 3.2 and 3.3]); any other algorithm is
-  refused.
+  algorithm (link:https://www.rfc-editor.org/rfc/rfc5754#section-3[RFC 5754, 3.2 and 3.3]), the parameters of the
+  `digestAlgorithm` and the `signatureAlgorithm` absent or an empty NULL; any other algorithm is refused as
+  unsupported, and so is a supported one with other parameters. RSASSA-PSS, whose identifier carries its
+  `RSASSA-PSS-params` (link:https://www.rfc-editor.org/rfc/rfc4056#section-2[RFC 4056, 2]), is therefore refused as an
+  unsupported algorithm, with the detail `rfc3161: the token uses an unsupported algorithm`, not as a token that cannot
+  be read; a malformed `AlgorithmIdentifier` stays unreadable, and so do a NULL that carries content octets and a NULL
+  encoded constructed, neither of which is a NULL value (the encoding of a null value is primitive, X.690, 8.8.1, and
+  has no content octets, 8.8.2).
 . The signer certificate carries the extended key usage extension, critical, with the single purpose
   `id-kp-timeStamping` (link:https://www.rfc-editor.org/rfc/rfc3161#section-2.3[RFC 3161, 2.3]); when it carries the
   key usage extension, that holds `digitalSignature` or `nonRepudiation`, the key usages consistent with
@@ -230,11 +321,48 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
   cannot be switched off for one call, and the certificates of a token are untrusted input. Newer OpenJDK updates
   additionally deny every such URI unless the property `com.sun.security.allowedAIALocations` admits it (observed in
   OpenJDK 25.0.3, whose builder fetches once both properties allow it); an application may set either. No AIA
-  retrieval takes place. Revocation checking is off: a verification reaches no network, and the token holds no revocation status of
-  the time of stamping.
+  retrieval takes place. A signer of `timestamp.trust` that is self-issued (its subject is its issuer,
+  link:https://www.rfc-editor.org/rfc/rfc5280#section-6.1[RFC 5280, 6.1]) is validated by the same `CertPathValidator`
+  as a path of itself alone, anchored at itself, so the algorithm constraints of the JVM, the security property
+  `jdk.certpath.disabledAlgorithms`, refuse a disabled key of it as they refuse one on a path: a self-signed signer
+  with a 512-bit RSA key is untrusted under the entry `RSA keySize < 1024` of that property, its default in the
+  `conf/security/java.security` of OpenJDK 25.0.3 (Temurin). A signer of `timestamp.trust` issued by another
+  certificate has no path to itself and is only checked for its validity at the time the token states
+  (`X509Certificate.checkValidity`), so those constraints do not reach its key: a recorded limit, decided by the owner
+  on 2026-11-30. Reason: `AlgorithmChecker` of OpenJDK 25.0.3 checks the key of the trust anchor only within the check
+  of the first certificate of a path, and the PKIX validator runs no checker on an empty path, so a validation of an
+  empty path anchored at the signer applies no constraint, and a one-certificate path anchored at the signer chains
+  only for a self-issued signer. Both observations were made in OpenJDK 25.0.3 only (its sources and a run of the
+  tests); OpenJDK 21 was not checked here, and the build of the CI on Java 21 is the first run of these tests there.
+  Revocation checking is off: a verification reaches no network, and the token holds no revocation status of the time
+  of stamping.
+. When the `TSTInfo` carries the optional `tsa`, it is one of the subject names of the signer certificate (RFC 3161,
+  2.4.2: "MUST correspond to one of the subject names included in the certificate"), a check the owner chose on
+  2026-11-30: a `directoryName` equal to the subject distinguished name by `X500Principal.equals`, so another string
+  encoding of an equal name matches, while an empty `Name` names nothing, since it would equal the empty subject of a
+  certificate named only in its subject alternative names
+  (link:https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.6[RFC 5280, 4.1.2.6]); every other form equal by type
+  and value to a subject alternative name of the certificate as `X509Certificate.getSubjectAlternativeNames` returns
+  it, the name of the token read once and compared with each. A `dNSName` is compared without regard to case
+  (link:https://www.rfc-editor.org/rfc/rfc5280#section-7.2[RFC 5280, 7.2]: "a case-insensitive exact match on the
+  entire DNS name"); an `rfc822Name` by its local-part exactly and its host-part, after the last `@`, without regard to
+  ASCII case (link:https://www.rfc-editor.org/rfc/rfc5280#section-7.5[RFC 5280, 7.5]), a value without `@` exactly; a
+  `uniformResourceIdentifier` by its scheme and host without regard to ASCII case and its user information, port,
+  path, query and fragment exactly, in their raw form
+  (link:https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.1[RFC 3986, 6.2.2.1]: "the scheme and host are
+  case-insensitive"), a value that is no absolute URI with a host exactly; no further normalization is applied.
+  Alternative names the platform cannot render name nothing: for an `iPAddress` of 32 octets whose mask is not
+  contiguous, `getSubjectAlternativeNames` of OpenJDK 25.0.3 throws the unchecked `RuntimeException` "IPAddress cannot
+  be parsed" on its first call (and returns the names on a later call on the same instance), which the verification
+  treats like a `CertificateParsingException`, so `verify` never throws. Otherwise the token is refused with the
+  detail `rfc3161: the token's tsa is not a name of the signer certificate`, which names no value of the token. A token
+  without `tsa` is not restricted by it.
 
-A token that cannot be read, or that breaks any of these rules, is `SIGNATURE_INVALID` with a fixed detail naming the
-rule, never a value of the token. A token that passes them and whose imprint is not SHA-256 over the lowercase hex of
+A proof larger than 1 MiB, the bound of a reply under which every proof was obtained, is `SIGNATURE_INVALID` with the
+detail `rfc3161: the proof is larger than the limit` before it is parsed: the DER reader bounds lengths and nesting,
+but not the total size or the number of carried certificates, each of which is parsed. A token that cannot be read, or
+that breaks any of these rules, is `SIGNATURE_INVALID` with a fixed detail naming the rule, never a value of the
+token. A token that passes them and whose imprint is not SHA-256 over the lowercase hex of
 the object id is `IMPRINT_MISMATCH`; otherwise the result is `OK` with the `genTime` of the token, the time it proves.
 `rfc3161` forms no chain: the previous proof is ignored and `CHAIN_BROKEN` is never returned. Every rejected proof is
 logged as `GIT_TIMESTAMP-102` with the object id, the outcome and the detail. The same provider instance serves the
@@ -254,7 +382,31 @@ name as `PrintableString` verifies, another name and a malformed one are an unkn
 started with `-Dcom.sun.security.enableAIAcaIssuers=true` and with `com.sun.security.allowedAIALocations` admitting
 the URI (`AiaRetrievalProbe`), a token whose intermediate is only
 reachable over the AIA URI of its signer is untrusted and the loopback HTTP server serving the intermediate sees no
-request, while a plain `CertPathBuilder` over the same certificates in that JVM, the control, does make it see one)
+request, while a plain `CertPathBuilder` over the same certificates in that JVM, the control, does make it see one;
+further one test per rule, each failing when its rule is removed: a `messageDigest` over other octets, a missing
+`messageDigest` or `contentType`, a `contentType` other than `id-ct-TSTInfo`, either attribute repeated or with two
+values, no signed attributes, two signers that both verify, SHA-1 or MD5 as digest algorithm, `sha1WithRSAEncryption`,
+`md5WithRSAEncryption` and `ecdsa-with-SHA1`, a signature hash other than the digest algorithm, an extended key usage
+that is not critical or carries a second purpose, all `SIGNATURE_INVALID` with the detail of their rule; RSA tokens
+verifying under `rsaEncryption` and under `sha256WithRSAEncryption`, `sha384WithRSAEncryption` and
+`sha512WithRSAEncryption` with SHA-256, SHA-384 and SHA-512, on an RSA test PKI beside the EC P-256 one; a `sid` by
+subject key identifier naming the signer, another key identifier naming none; a self-signed signer with a 512-bit RSA
+key trusted directly untrusted like one below a CA, skipped by an assumption when the
+`jdk.certpath.disabledAlgorithms` of the JVM does not disable that key size; a self-signed EC or RSA signer with an
+allowed key and a CA-issued signer trusted directly verifying, and a self-issued signer of `timestamp.trust` whose own
+signature fails under its key untrusted; a `tsa` naming the subject distinguished name, also as `PrintableString`, or
+the `dNSName`, also in upper case, verifying like a token without `tsa`, and a `tsa` naming another distinguished name
+or another DNS name `TSA_NAME_MISMATCH` with no log record carrying it; an empty `directoryName` against a directly
+trusted signer whose subject is empty, a signer whose alternative names hold an `iPAddress` with a mask that is not
+contiguous, an `rfc822Name` whose local-part differs in case and a `uniformResourceIdentifier` whose path, port, user
+information, query, fragment or scheme differs `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
+a port and, against a signer URI with the port 443, the same URI with the port `0443`, with no port or with the port
+8443, while the host-part of an `rfc822Name` and the scheme and host of a URI in another case verify, the latter also
+with the port 443; a `tsa` of a 200 KiB DNS name against 201 alternative names compared within a generous bound;
+RSASSA-PSS with its parameters, and `sha256WithRSAEncryption` or SHA-256 with parameters other than NULL, as
+unsupported algorithms; a NULL with content and a constructed NULL as the parameters of either algorithm unreadable,
+absent parameters and an empty NULL verifying; and a proof of one octet above 1 MiB refused before parsing while one of
+exactly 1 MiB reaches the parser)
 and `Rfc3161AnchoringTest`, end to end with `anchor.provider = rfc3161`: `StoreProviders.select` with the
 configured provider, a release onto a `git-testing` local remote, `StoreWriter.anchor()` and
 `AnchorVerification.verifyAnchors` reporting a complete anchoring with every proof verified, and an unreachable
@@ -266,3 +418,15 @@ authority that leaves the release commit pending without failing the release.
 `git-timestamp` ships no native-image metadata (xref:general.adoc#GDR-NFR-4[GDR-NFR-4]): its main code uses no
 reflection, resource or resource bundle of its own, and a consumer receives the metadata of `git-core` through the
 dependency, on the same grounds as `git-store`. The reasons and what stays unchecked are stated in GDR-NFR-4.
+
+cui-http 3.2 ships no native-image metadata either, and the part of it the transport uses needs none of its own: the
+3.2 jar holds no `META-INF/native-image/` entry and no resource file besides its manifest, its Maven descriptors, its
+`module-info.class` and a Jandex index (`jar tf`), and the class files of its package `de.cuioss.http.client.handler`,
+which holds `HttpHandler` with its builder, `SecureSSLContextProvider` and `RedirectPolicy`, reference no
+`java.lang.reflect` API, no `Class.forName`, no `getResource`, no `ResourceBundle` and no `ServiceLoader`; the
+`java.lang.invoke.MethodHandles.Lookup` they name is the one javac writes for lambdas, string concatenation and the
+methods of records (a scan of the class files of the 3.2 jar and `javap` of `HttpHandler` and
+`SecureSSLContextProvider`, 2026-11-30). Not checked: the other packages of cui-http, which the transport does not
+call; `CuiLogger` of `cui-java-tools`, which `HttpHandler` logs through and which every module already uses; and, as for
+the JDK classes the module calls itself, whether the JDK HTTP client and TLS implementation need metadata beyond what
+the native-image builder registers for the JDK. No native image of `git-timestamp` is built here.

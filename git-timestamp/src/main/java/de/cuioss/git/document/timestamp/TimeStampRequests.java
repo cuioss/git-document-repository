@@ -30,7 +30,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
-
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.ObjectId;
@@ -381,6 +380,7 @@ final class TimeStampRequests {
         private final byte[] hashedMessage;
         private final @Nullable BigInteger nonce;
         private final Instant genTime;
+        private final Der.@Nullable Element tsa;
 
         /** The rank of {@code accuracy} among the optional fields. */
         private static final int ACCURACY_RANK = 0;
@@ -402,11 +402,12 @@ final class TimeStampRequests {
         /** The largest value of {@code millis} and {@code micros}. */
         private static final BigInteger MAX_SUBSECOND = BigInteger.valueOf(999);
 
-        private TstInfo(String hashAlgorithm, byte[] hashedMessage, @Nullable BigInteger nonce, Instant genTime) {
+        private TstInfo(String hashAlgorithm, byte[] hashedMessage, Instant genTime, OptionalFields optional) {
             this.hashAlgorithm = hashAlgorithm;
             this.hashedMessage = hashedMessage;
-            this.nonce = nonce;
+            this.nonce = optional.nonce();
             this.genTime = genTime;
+            this.tsa = optional.tsa();
         }
 
         /**
@@ -431,8 +432,7 @@ final class TimeStampRequests {
             byte[] hashed = imprint.get(1).octets();
             fields.get(3).integer();
             Instant genTime = fields.get(4).generalizedTime();
-            BigInteger nonce = optionalFields(fields.subList(5, fields.size()));
-            return new TstInfo(algorithm, hashed, nonce, genTime);
+            return new TstInfo(algorithm, hashed, genTime, optionalFields(fields.subList(5, fields.size())));
         }
 
         /**
@@ -443,11 +443,12 @@ final class TimeStampRequests {
          * refused.
          *
          * @param optional the fields after {@code genTime}
-         * @return the nonce, or {@code null} when the token carries none
+         * @return the nonce and the {@code GeneralName} of {@code tsa}, each {@code null} when the token carries none
          * @throws Der.DerException if a field is unknown, duplicate, out of order or malformed
          */
-        private static @Nullable BigInteger optionalFields(List<Der.Element> optional) throws Der.DerException {
+        private static OptionalFields optionalFields(List<Der.Element> optional) throws Der.DerException {
             BigInteger nonce = null;
+            Der.Element tsa = null;
             int next = 0;
             for (Der.Element field : optional) {
                 int rank = OPTIONAL_TAGS.indexOf(field.tag());
@@ -460,11 +461,21 @@ final class TimeStampRequests {
                     case ACCURACY_RANK -> accuracy(field);
                     case ORDERING_RANK -> field.bool();
                     case NONCE_RANK -> nonce = field.integer();
-                    case TSA_RANK -> field.inner();
+                    // tsa [0] GeneralName: the tag is explicit, because GeneralName is a CHOICE (X.680, 31.2.7)
+                    case TSA_RANK -> tsa = field.inner();
                     default -> extensions(field);
                 }
             }
-            return nonce;
+            return new OptionalFields(nonce, tsa);
+        }
+
+        /**
+         * The optional fields of a {@code TSTInfo} the verification reads.
+         *
+         * @param nonce the nonce, or {@code null}
+         * @param tsa   the {@code GeneralName} of {@code tsa}, or {@code null}
+         */
+        private record OptionalFields(@Nullable BigInteger nonce, Der.@Nullable Element tsa) {
         }
 
         /**
@@ -527,17 +538,60 @@ final class TimeStampRequests {
          *
          * @param identifier the element
          * @return the dotted object identifier of the algorithm
-         * @throws Der.DerException if the element is no such identifier
+         * @throws Der.DerException if the element is no such identifier, or carries other parameters
          */
         static String algorithm(Der.Element identifier) throws Der.DerException {
+            Algorithm algorithm = algorithmIdentifier(identifier);
+            if (!algorithm.plainParameters()) {
+                throw new Der.DerException("algorithm parameters not supported");
+            }
+            return algorithm.oid();
+        }
+
+        /**
+         * Reads an {@code AlgorithmIdentifier ::= SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY OPTIONAL }}
+         * (<a href="https://www.rfc-editor.org/rfc/rfc5280#section-4.1.1.2">RFC 5280, 4.1.1.2</a>) and tells whether
+         * its parameters are absent or an empty NULL (X.690, 8.8.2), so a caller can tell parameters it does not
+         * support, such as those of RSASSA-PSS, from a malformed identifier. A NULL that carries content octets
+         * (X.690, 8.8.2) or is encoded constructed (X.690, 8.8.1: the encoding of a null value is primitive) is no NULL
+         * value and is malformed.
+         *
+         * @param identifier the element
+         * @return the dotted object identifier and whether the parameters are absent or an empty NULL
+         * @throws Der.DerException if the element is no well-formed identifier, a NULL with content or a constructed
+         *                          NULL included
+         */
+        static Algorithm algorithmIdentifier(Der.Element identifier) throws Der.DerException {
             List<Der.Element> parts = identifier.children(Der.TAG_SEQUENCE);
             if (parts.isEmpty() || parts.size() > 2) {
                 throw new Der.DerException("algorithm identifier malformed");
             }
-            if (parts.size() == 2 && (parts.get(1).tag() != Der.NULL || parts.get(1).content().length != 0)) {
-                throw new Der.DerException("algorithm parameters not supported");
+            String oid = parts.getFirst().oid();
+            if (parts.size() == 1) {
+                return new Algorithm(oid, true);
             }
-            return parts.getFirst().oid();
+            Der.Element parameters = parts.get(1);
+            if (parameters.tag() == Der.CONSTRUCTED_NULL) {
+                throw new Der.DerException("algorithm parameters: constructed NULL");
+            }
+            if (parameters.tag() != Der.NULL) {
+                return new Algorithm(oid, false);
+            }
+            if (parameters.content().length != 0) {
+                throw new Der.DerException("algorithm parameters: NULL with content");
+            }
+            return new Algorithm(oid, true);
+        }
+
+        /**
+         * Returns the {@code GeneralName} of the optional field {@code tsa}, which names the authority (RFC 3161,
+         * 2.4.2).
+         *
+         * @return the element of the {@code GeneralName} under its own tag, or {@code null} when the token carries no
+         *         {@code tsa}
+         */
+        Der.@Nullable Element tsa() {
+            return tsa;
         }
 
         /** @return the dotted object identifier of the hash algorithm of the imprint */
@@ -562,7 +616,7 @@ final class TimeStampRequests {
         }
 
         /**
-         * Renders the fields that carry no secret.
+         * Renders the fields that carry no secret; the imprint, the nonce and the {@code tsa} are not rendered.
          *
          * @return {@code TstInfo[hashAlgorithm=..., genTime=...]}
          */
@@ -570,5 +624,14 @@ final class TimeStampRequests {
         public String toString() {
             return "TstInfo[hashAlgorithm=" + hashAlgorithm + ", genTime=" + genTime + "]";
         }
+    }
+
+    /**
+     * An {@code AlgorithmIdentifier} as far as the verification needs it.
+     *
+     * @param oid             the dotted object identifier of the algorithm
+     * @param plainParameters whether the parameters are absent or an empty NULL
+     */
+    record Algorithm(String oid, boolean plainParameters) {
     }
 }

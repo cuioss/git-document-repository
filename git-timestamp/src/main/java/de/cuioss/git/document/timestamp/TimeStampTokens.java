@@ -17,6 +17,11 @@ package de.cuioss.git.document.timestamp;
 
 import java.io.ByteArrayInputStream;
 import java.io.Serial;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.MessageDigest;
@@ -33,6 +38,7 @@ import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -40,7 +46,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import javax.security.auth.x500.X500Principal;
-
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -72,8 +77,10 @@ import org.jspecify.annotations.Nullable;
  * (RFC 5652, 5.3), whose issuer is compared as a distinguished name, not by its octets (RFC 5652, 10.2.4).</li>
  * <li>The signature verifies with {@link Signature} over the DER of the signed attributes under the explicit SET OF tag
  * (RFC 5652, 5.4), with ECDSA or RSA PKCS #1 v1.5 and SHA-256, SHA-384 or SHA-512
- * (<a href="https://www.rfc-editor.org/rfc/rfc5754">RFC 5754</a>, 2, 3.2 and 3.3); any other algorithm is
- * refused.</li>
+ * (<a href="https://www.rfc-editor.org/rfc/rfc5754">RFC 5754</a>, 2, 3.2 and 3.3), the parameters of the
+ * {@code digestAlgorithm} and the {@code signatureAlgorithm} absent or NULL; any other algorithm is refused as
+ * unsupported, so is one with other parameters, such as RSASSA-PSS with its {@code RSASSA-PSS-params}
+ * (<a href="https://www.rfc-editor.org/rfc/rfc4056">RFC 4056</a>, 2).</li>
  * <li>The signer certificate carries the extended key usage extension, critical, with the single purpose
  * {@code id-kp-timeStamping} (RFC 3161, 2.3), and, when it carries the key usage extension, the bit
  * {@code digitalSignature} or {@code nonRepudiation} (RFC 5280, 4.2.1.3 and 4.2.1.12: both extensions are processed
@@ -85,9 +92,21 @@ import org.jspecify.annotations.Nullable;
  * intermediates of one subject name are both tried, and {@link CertPathValidator} of the type PKIX validates each.
  * {@code CertPathBuilder} is not used, because its PKIX implementation in OpenJDK (checked in OpenJDK 21) retrieves
  * missing issuers over the Authority Information Access extension when the JVM enables it; no such retrieval takes
- * place. Revocation checking is
+ * place. A signer of {@code timestamp.trust} that is self-issued (its subject is its issuer, RFC 5280, 6.1) is
+ * validated the same way, as a path of itself alone anchored at itself, so the algorithm constraints of the JVM
+ * ({@code jdk.certpath.disabledAlgorithms}) refuse a disabled key of it as they refuse one on a path (observed in
+ * OpenJDK 25.0.3; no other JDK was checked). A signer of {@code timestamp.trust} issued by another certificate has no
+ * path to itself and is only checked for its validity at the time the token states, so those constraints do not reach
+ * its key: a recorded limit. Revocation checking is
  * off: the module reaches no network for a verification, and a revocation status of the time of stamping is not part
  * of the token.</li>
+ * <li>When the {@code TSTInfo} carries the optional {@code tsa}, it is one of the subject names of the signer
+ * certificate (RFC 3161, 2.4.2: "MUST correspond to one of the subject names included in the certificate"): a
+ * non-empty {@code directoryName} equal to the subject distinguished name by {@link X500Principal#equals}, every other
+ * form equal by type and value to a subject alternative name, a {@code dNSName} without regard to case, the host-part
+ * of an {@code rfc822Name} and the scheme and host of a {@code uniformResourceIdentifier} without regard to ASCII case
+ * (RFC 5280, 7.2 and 7.5; RFC 3986, 6.2.2.1). Alternative names the platform cannot render name nothing. A token
+ * without {@code tsa} is not restricted by it.</li>
  * </ol>
  * A token that cannot be read, or that breaks any rule, is {@link StoreOutcome#SIGNATURE_INVALID} with a fixed detail
  * that names the rule, never a value of the token. The imprint is not compared here: the provider compares it with the
@@ -118,6 +137,9 @@ final class TimeStampTokens {
 
     /** The detail of a signer certificate without a valid path to {@code timestamp.trust}. */
     static final String UNTRUSTED = "rfc3161: the signer certificate has no valid path to timestamp.trust";
+
+    /** The detail of a token whose {@code tsa} is not a name of the signer certificate. */
+    static final String TSA_NAME_MISMATCH = "rfc3161: the token's tsa is not a name of the signer certificate";
 
     /** The object identifier of the attribute {@code contentType} (RFC 5652, 11.1). */
     static final String CONTENT_TYPE = "1.2.840.113549.1.9.3";
@@ -182,6 +204,24 @@ final class TimeStampTokens {
     /** The bit {@code nonRepudiation}, now {@code contentCommitment}, of the key usage extension (RFC 5280, 4.2.1.3). */
     private static final int NON_REPUDIATION = 1;
 
+    /** The tag number of {@code rfc822Name} of a {@code GeneralName} (RFC 5280, 4.2.1.6). */
+    private static final int RFC822_NAME = 1;
+
+    /** The tag number of {@code dNSName}. */
+    private static final int DNS_NAME = 2;
+
+    /** The tag number of {@code directoryName}. */
+    private static final int DIRECTORY_NAME = 4;
+
+    /** The tag number of {@code uniformResourceIdentifier}. */
+    private static final int URI = 6;
+
+    /** The tag number of {@code iPAddress}. */
+    private static final int IP_ADDRESS = 7;
+
+    /** The tag number of {@code registeredID}, the last form of a {@code GeneralName}. */
+    private static final int REGISTERED_ID = 8;
+
     private TimeStampTokens() {
         // static helpers only
     }
@@ -225,10 +265,11 @@ final class TimeStampTokens {
             throw new Rejected(NOT_ONE_SIGNER);
         }
         var signer = SignerInfo.parse(signerInfos.getFirst());
-        String digest = algorithmName(DIGESTS, signer.digestAlgorithm());
+        String digest = algorithmName(DIGESTS, plain(signer.digestAlgorithm()));
         List<EssCertId> identifiers = checkAttributes(signer, content, digest);
         X509Certificate certificate = signerCertificate(signer, identifiers, carried, trust);
         checkSignature(signer, certificate, digest);
+        checkTsaName(info.tsa(), certificate);
         checkTimeStamping(certificate);
         checkPath(certificate, carried, trust, info.genTime());
         return info;
@@ -409,7 +450,8 @@ final class TimeStampTokens {
         }
     }
 
-    private static String signatureName(String oid, String digest) throws Rejected {
+    private static String signatureName(TimeStampRequests.Algorithm algorithm, String digest) throws Rejected {
+        String oid = plain(algorithm);
         // RFC 5754, 3.2: rsaEncryption names RSA PKCS #1 v1.5 with the digest of the SignerInfo
         if (RSA_ENCRYPTION.equals(oid)) {
             return algorithmName(RSA_BY_DIGEST, digest);
@@ -420,6 +462,278 @@ final class TimeStampTokens {
             throw new Rejected(ALGORITHM_UNSUPPORTED);
         }
         return named.get(1);
+    }
+
+    /**
+     * Returns the object identifier of an algorithm whose parameters are absent or an empty NULL, the only form of the
+     * supported algorithms (RFC 5754, 2, 3.2 and 3.3); an algorithm with other parameters, such as RSASSA-PSS with its
+     * {@code RSASSA-PSS-params} (<a href="https://www.rfc-editor.org/rfc/rfc4056">RFC 4056</a>, 2), is not
+     * supported.
+     */
+    private static String plain(TimeStampRequests.Algorithm algorithm) throws Rejected {
+        if (!algorithm.plainParameters()) {
+            throw new Rejected(ALGORITHM_UNSUPPORTED);
+        }
+        return algorithm.oid();
+    }
+
+    // ---------------------------------------------------------------- name of the authority
+
+    /**
+     * Checks the optional {@code tsa} of the {@code TSTInfo}: when present, it names the authority and must be one of
+     * the subject names of the signer certificate (RFC 3161, 2.4.2). A non-empty {@code directoryName} is compared with
+     * the subject distinguished name by {@link X500Principal#equals}; every other form with the subject alternative
+     * names of the certificate, by type and value (see {@link TokenName}).
+     */
+    private static void checkTsaName(Der.@Nullable Element tsa, X509Certificate certificate) throws Rejected {
+        if (tsa != null && !namesSigner(tsa, certificate)) {
+            throw new Rejected(TSA_NAME_MISMATCH);
+        }
+    }
+
+    private static boolean namesSigner(Der.Element name, X509Certificate certificate) {
+        if (name.tag() == Der.contextConstructed(DIRECTORY_NAME)) {
+            return namesSubject(name, certificate);
+        }
+        // the name of the token is read once, for its tag, and compared with every alternative name
+        TokenName expected = TokenName.of(name);
+        if (expected == null) {
+            return false;
+        }
+        Collection<List<?>> alternatives;
+        try {
+            alternatives = certificate.getSubjectAlternativeNames();
+        }
+        // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not contiguous, for
+        // which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot be parsed" (observed
+        // in OpenJDK 25.0.3): no narrower type exists to catch, and no alternative name can be compared
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (CertificateParsingException | RuntimeException e) {
+            return false;
+        }
+        if (alternatives == null) {
+            return false;
+        }
+        for (List<?> alternative : alternatives) {
+            if (alternative.size() >= 2 && alternative.getFirst() instanceof Integer type
+                    && expected.matches(type, alternative.get(1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Compares a {@code directoryName} with the subject of the certificate by {@link X500Principal#equals}. An empty
+     * {@code Name} names nothing: it would equal the empty subject of a certificate whose names are all in its subject
+     * alternative names (RFC 5280, 4.1.2.6), none of which it names.
+     */
+    private static boolean namesSubject(Der.Element name, X509Certificate certificate) {
+        // directoryName [4] Name: the tag is explicit, because Name is a CHOICE (X.680, 31.2.7)
+        try {
+            Der.Element inner = name.inner();
+            if (inner.children(Der.TAG_SEQUENCE).isEmpty()) {
+                return false;
+            }
+            return new X500Principal(inner.encoded()).equals(certificate.getSubjectX500Principal());
+        } catch (Der.DerException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * A {@code GeneralName} of the token other than a {@code directoryName}, read once for its tag and compared with
+     * the subject alternative names in the form {@link X509Certificate#getSubjectAlternativeNames()} returns them:
+     * {@code rfc822Name}, {@code dNSName} and {@code uniformResourceIdentifier} as the string, {@code iPAddress} in the
+     * notation of {@link InetAddress#getHostAddress()}, {@code registeredID} as the dotted object identifier, and
+     * {@code otherName}, {@code x400Address} and {@code ediPartyName} as a DER encoding whose content is compared, its
+     * universal tag in place of the context-specific one (OpenJDK, {@code X509CertImpl.makeAltNames}, checked in
+     * OpenJDK 25.0.3).
+     * <p>
+     * A {@code dNSName} is compared without regard to case (RFC 5280, 7.2: "a case-insensitive exact match on the
+     * entire DNS name"). An {@code rfc822Name} matches when its local-part is an exact match and its host-part, after
+     * the last {@code @}, matches without regard to ASCII case (RFC 5280, 7.5); a value without {@code @} is compared
+     * exactly. A {@code uniformResourceIdentifier} matches when its scheme and host match without regard to ASCII case
+     * and every other component exactly (<a href="https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.1">RFC 3986,
+     * 6.2.2.1</a>: "the scheme and host are case-insensitive"; RFC 5280, 7.4 normalizes both to lowercase before a
+     * case-sensitive exact match); a value that is no absolute URI with a host is compared exactly. No further
+     * normalization is applied.
+     */
+    private static final class TokenName {
+
+        /** The tag number of the form. */
+        private final int type;
+
+        /** The value of a primitive form, or {@code null} for a constructed one. */
+        private final @Nullable String text;
+
+        /** The content of a constructed form, or {@code null} for a primitive one. */
+        private final byte @Nullable [] constructed;
+
+        private TokenName(int type, @Nullable String text, byte @Nullable [] constructed) {
+            this.type = type;
+            this.text = text;
+            this.constructed = constructed;
+        }
+
+        /**
+         * Reads a {@code GeneralName} of the token.
+         *
+         * @param name the element under its own tag
+         * @return the name, or {@code null} when it is of no form compared here or its value cannot be read
+         */
+        static @Nullable TokenName of(Der.Element name) {
+            for (int type = 0; type <= REGISTERED_ID; type++) {
+                if (name.tag() == Der.contextPrimitive(type)) {
+                    String text = primitive(type, name.content());
+                    return text == null ? null : new TokenName(type, text, null);
+                }
+                if (name.tag() == Der.contextConstructed(type) && type != DIRECTORY_NAME) {
+                    return new TokenName(type, null, name.content());
+                }
+            }
+            return null;
+        }
+
+        private static @Nullable String primitive(int type, byte[] content) {
+            return switch (type) {
+                case RFC822_NAME, DNS_NAME, URI -> ascii(content);
+                case IP_ADDRESS -> ipAddress(content);
+                case REGISTERED_ID -> registeredId(content);
+                default -> null;
+            };
+        }
+
+        /**
+         * Compares this name with one subject alternative name.
+         *
+         * @param alternativeType the type of the alternative name
+         * @param value           its value
+         * @return whether both are of the same form and equal
+         */
+        boolean matches(int alternativeType, Object value) {
+            if (alternativeType != type) {
+                return false;
+            }
+            if (constructed != null) {
+                return value instanceof byte[] encoded && Arrays.equals(constructed, content(encoded));
+            }
+            if (!(value instanceof String other)) {
+                return false;
+            }
+            String own = Objects.requireNonNull(text, "text");
+            return switch (type) {
+                case RFC822_NAME -> sameMailbox(own, other);
+                case DNS_NAME -> own.equalsIgnoreCase(other);
+                case URI -> sameUri(own, other);
+                default -> own.equals(other);
+            };
+        }
+
+        /**
+         * Compares two {@code rfc822Name}s: the local-part exactly, the host-part after the last {@code @} without regard
+         * to ASCII case (RFC 5280, 7.5); two values without {@code @} exactly.
+         */
+        private static boolean sameMailbox(String first, String second) {
+            int firstAt = first.lastIndexOf('@');
+            int secondAt = second.lastIndexOf('@');
+            if (firstAt < 0 || secondAt < 0) {
+                return first.equals(second);
+            }
+            return first.substring(0, firstAt).equals(second.substring(0, secondAt))
+                    && asciiEqualsIgnoreCase(first.substring(firstAt + 1), second.substring(secondAt + 1));
+        }
+
+        /**
+         * Compares two {@code uniformResourceIdentifier}s: the scheme and the host without regard to ASCII case, the user
+         * information, the port, the path, the query and the fragment exactly, each in its raw, percent-encoded form (RFC
+         * 3986, 6.2.2.1). The port is compared through the raw authority without regard to ASCII case: with the user
+         * information equal and the host equal without case, the rest of the authority is the port with its delimiter,
+         * whose digits carry no case, so {@code :443} differs from {@code :0443} and from no port. Two values of which
+         * one is no absolute URI with a host are compared exactly.
+         */
+        private static boolean sameUri(String first, String second) {
+            if (first.equals(second)) {
+                return true;
+            }
+            URI one;
+            URI two;
+            try {
+                one = new URI(first);
+                two = new URI(second);
+            } catch (URISyntaxException e) {
+                return false;
+            }
+            if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null
+                    || two.getHost() == null) {
+                return false;
+            }
+            return asciiEqualsIgnoreCase(one.getScheme(), two.getScheme())
+                    && asciiEqualsIgnoreCase(one.getHost(), two.getHost())
+                    && Objects.equals(one.getRawUserInfo(), two.getRawUserInfo())
+                    && asciiEqualsIgnoreCase(one.getRawAuthority(), two.getRawAuthority())
+                    && Objects.equals(one.getRawPath(), two.getRawPath())
+                    && Objects.equals(one.getRawQuery(), two.getRawQuery())
+                    && Objects.equals(one.getRawFragment(), two.getRawFragment());
+        }
+
+        /** Compares two texts, folding only the ASCII letters A to Z onto a to z. */
+        private static boolean asciiEqualsIgnoreCase(String first, String second) {
+            if (first.length() != second.length()) {
+                return false;
+            }
+            for (int index = 0; index < first.length(); index++) {
+                if (asciiLower(first.charAt(index)) != asciiLower(second.charAt(index))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static char asciiLower(char character) {
+            return character >= 'A' && character <= 'Z' ? (char) (character + ('a' - 'A')) : character;
+        }
+
+        /** Reads an IA5String, ASCII only (X.680, 41); {@code null} for an octet outside it. */
+        private static @Nullable String ascii(byte[] content) {
+            for (byte octet : content) {
+                if ((octet & 0xFF) > 0x7F) {
+                    return null;
+                }
+            }
+            return new String(content, StandardCharsets.US_ASCII);
+        }
+
+        /** Renders the four or sixteen octets of an {@code iPAddress} (RFC 5280, 4.2.1.6); {@code null} otherwise. */
+        private static @Nullable String ipAddress(byte[] content) {
+            if (content.length != 4 && content.length != 16) {
+                return null;
+            }
+            try {
+                // an address of octets is never looked up
+                return InetAddress.getByAddress(content).getHostAddress();
+            } catch (UnknownHostException e) {
+                return null;
+            }
+        }
+
+        /** Reads the content of a {@code registeredID} as an object identifier; {@code null} if it is none. */
+        private static @Nullable String registeredId(byte[] content) {
+            try {
+                return Der.parse(Der.tlv(Der.TAG_OID, content)).oid();
+            } catch (Der.DerException e) {
+                return null;
+            }
+        }
+
+        /** Reads the content of a DER encoding; {@code null} if it is none. */
+        private static byte @Nullable [] content(byte[] encoded) {
+            try {
+                return Der.parse(encoded.clone()).content();
+            } catch (Der.DerException e) {
+                return null;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- purpose and path
@@ -455,6 +769,16 @@ final class TimeStampTokens {
             Instant at) throws Rejected {
         Date date = Date.from(at);
         if (trust.contains(signer)) {
+            if (selfIssued(signer)) {
+                // RFC 5280, 6.1: a self-issued certificate is validated as a path of itself, anchored at itself, so
+                // the algorithm constraints of the PKIX validator reach its key as they reach the key of a path
+                List<X509Certificate> alone = List.of(signer);
+                if (!new PathSearch(List.of(), alone, parameters(alone, date)).search(signer)) {
+                    throw new Rejected(UNTRUSTED);
+                }
+                return;
+            }
+            // a directly trusted certificate issued by another has no path to itself; only its validity is checked
             try {
                 signer.checkValidity(date);
                 return;
@@ -462,13 +786,32 @@ final class TimeStampTokens {
                 throw new Rejected(UNTRUSTED);
             }
         }
-        Set<TrustAnchor> anchors = new HashSet<>();
-        for (X509Certificate certificate : trust) {
-            anchors.add(new TrustAnchor(certificate, null));
+        if (!new PathSearch(carried, trust, parameters(trust, date)).search(signer)) {
+            throw new Rejected(UNTRUSTED);
+        }
+    }
+
+    /** Tells whether a certificate is self-issued: its subject is its issuer (RFC 5280, 6.1). */
+    private static boolean selfIssued(X509Certificate certificate) {
+        return certificate.getSubjectX500Principal().equals(certificate.getIssuerX500Principal());
+    }
+
+    /**
+     * Builds the parameters of a PKIX validation: the anchors, the date of the token and no revocation checking.
+     *
+     * @param anchors the trusted certificates, never empty
+     * @param date    the time the token states
+     * @return the parameters
+     * @throws Rejected if the anchors are refused, which an empty set alone is
+     */
+    private static PKIXParameters parameters(List<X509Certificate> anchors, Date date) throws Rejected {
+        Set<TrustAnchor> trustAnchors = new HashSet<>();
+        for (X509Certificate certificate : anchors) {
+            trustAnchors.add(new TrustAnchor(certificate, null));
         }
         PKIXParameters parameters;
         try {
-            parameters = new PKIXParameters(anchors);
+            parameters = new PKIXParameters(trustAnchors);
         } catch (InvalidAlgorithmParameterException e) {
             // only an empty set of anchors is refused, and timestamp.trust is never empty
             throw new Rejected(UNTRUSTED);
@@ -476,9 +819,7 @@ final class TimeStampTokens {
         // no network is reached for a verification; the token holds no revocation status of its time
         parameters.setRevocationEnabled(false);
         parameters.setDate(date);
-        if (!new PathSearch(carried, trust, parameters).search(signer)) {
-            throw new Rejected(UNTRUSTED);
-        }
+        return parameters;
     }
 
     /**
@@ -598,13 +939,13 @@ final class TimeStampTokens {
     private static final class SignerInfo {
 
         private final Der.Element sid;
-        private final String digestAlgorithm;
+        private final TimeStampRequests.Algorithm digestAlgorithm;
         private final Der.Element signedAttributes;
-        private final String signatureAlgorithm;
+        private final TimeStampRequests.Algorithm signatureAlgorithm;
         private final byte[] signature;
 
-        private SignerInfo(Der.Element sid, String digestAlgorithm, Der.Element signedAttributes,
-                String signatureAlgorithm, byte[] signature) {
+        private SignerInfo(Der.Element sid, TimeStampRequests.Algorithm digestAlgorithm, Der.Element signedAttributes,
+                TimeStampRequests.Algorithm signatureAlgorithm, byte[] signature) {
             this.sid = sid;
             this.digestAlgorithm = digestAlgorithm;
             this.signedAttributes = signedAttributes;
@@ -614,7 +955,9 @@ final class TimeStampTokens {
 
         /**
          * Reads a {@code SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs [0] IMPLICIT OPTIONAL,
-         * signatureAlgorithm, signature, unsignedAttrs [1] IMPLICIT OPTIONAL }} (RFC 5652, 5.3).
+         * signatureAlgorithm, signature, unsignedAttrs [1] IMPLICIT OPTIONAL }} (RFC 5652, 5.3). An algorithm
+         * identifier with parameters is read here and refused as unsupported by the verification; a malformed one is
+         * unreadable.
          */
         static SignerInfo parse(Der.Element element) throws Der.DerException, Rejected {
             List<Der.Element> fields = element.children(Der.TAG_SEQUENCE);
@@ -623,7 +966,7 @@ final class TimeStampTokens {
             }
             fields.getFirst().integer();
             Der.Element sid = fields.get(1);
-            String digest = TimeStampRequests.TstInfo.algorithm(fields.get(2));
+            TimeStampRequests.Algorithm digest = TimeStampRequests.TstInfo.algorithmIdentifier(fields.get(2));
             // RFC 5652, 5.3: signed attributes MUST be present when the content type is not id-data
             if (fields.get(3).tag() != Der.contextConstructed(0)) {
                 throw new Rejected(ATTRIBUTES_MISMATCH);
@@ -631,7 +974,7 @@ final class TimeStampTokens {
             if (fields.size() < 6) {
                 throw new Der.DerException("signer info malformed");
             }
-            String algorithm = TimeStampRequests.TstInfo.algorithm(fields.get(4));
+            TimeStampRequests.Algorithm algorithm = TimeStampRequests.TstInfo.algorithmIdentifier(fields.get(4));
             byte[] signature = fields.get(5).octets();
             if (fields.size() == 7 && fields.get(6).tag() != Der.contextConstructed(1)) {
                 throw new Der.DerException("signer info malformed");
@@ -639,7 +982,7 @@ final class TimeStampTokens {
             return new SignerInfo(sid, digest, fields.get(3), algorithm, signature);
         }
 
-        String digestAlgorithm() {
+        TimeStampRequests.Algorithm digestAlgorithm() {
             return digestAlgorithm;
         }
 
@@ -647,7 +990,7 @@ final class TimeStampTokens {
             return signedAttributes;
         }
 
-        String signatureAlgorithm() {
+        TimeStampRequests.Algorithm signatureAlgorithm() {
             return signatureAlgorithm;
         }
 

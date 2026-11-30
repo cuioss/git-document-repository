@@ -35,7 +35,6 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
@@ -45,17 +44,39 @@ import org.jspecify.annotations.Nullable;
  * one {@code POST} of the DER request with {@code Content-Type: application/timestamp-query}, answered by a reply of
  * {@code Content-Type: application/timestamp-reply}.
  * <p>
- * The transport runs on {@link HttpClient} of {@code java.net.http}: redirects are never followed, the connection
- * times out after {@link #CONNECT_TIMEOUT}, one deadline of {@link #REQUEST_TIMEOUT} runs from sending the request to
- * the end of the reply body, and at most {@value #MAX_REPLY_BYTES} octets of a reply are read. When a bearer token is
- * configured, it is sent as {@code Authorization: Bearer <token>}, unless the setting {@value #CLIENT_LOG_PROPERTY}
- * makes the client log request headers: then the request is refused without contacting the authority. The setting is
- * read on every credentialed request as a JVM start would read it, the system property when it is set and otherwise
- * the default of {@code conf/net.properties} under {@code java.home}. The JDK caches its logging flags when its
- * logging class initialises and exposes them through no public API, so a change of the setting after that is not seen:
- * a property cleared after the client began to log headers lets the request through. Without a token no
- * {@code Authorization} header is sent. No detail and no {@link #toString()} carries the token, the URL or the body of
- * a reply (GDR-NFR-3).
+ * The transport runs on the JDK {@link HttpClient} of {@code java.net.http} that {@link SharedHttpClient} shares
+ * across the JVM, the client of one {@code HttpHandler} of cui-http 3.2: HTTPS only, the JVM default trust, TLS 1.2 or
+ * 1.3, redirects never followed, the connection timing out after
+ * {@value SharedHttpClient#CONNECT_TIMEOUT_SECONDS} seconds. Each request asks for
+ * HTTP/1.1. The rest is the transport's own: one deadline of {@link #REQUEST_TIMEOUT} runs from sending the request to
+ * the end of the reply body, and at most {@value #MAX_REPLY_BYTES} octets of a reply are read.
+ * <p>
+ * When a bearer token is configured, it is sent as {@code Authorization: Bearer <token>}, unless a JDK debug switch
+ * would write it to a log; then the request is refused without contacting the authority:
+ * <ul>
+ * <li>{@value #CLIENT_LOG_PROPERTY} naming {@code headers} or {@code all} makes the client log request headers
+ * ({@value #HEADER_LOGGING}). The setting is read on every credentialed request as a JVM start would read it, the
+ * system property when it is set and otherwise the default of {@code conf/net.properties} under {@code java.home}.</li>
+ * <li>{@value #TLS_DEBUG_PROPERTY} set to a value that can print the plaintext of TLS records ({@value #TLS_DEBUG}),
+ * read as the system property on every credentialed request, the only source {@code sun.security.ssl.SSLLogger} reads
+ * (OpenJDK 21 and 25). The plaintext of a record, the request with its {@code Authorization} header included, is
+ * printed under the checkpoint {@code plaintext} ({@code SSLCipher}, OpenJDK 25), which {@code SSLLogger} turns on
+ * for an empty value (every checkpoint, through {@code System.getLogger("javax.net.ssl")}), for a value containing
+ * {@code all} and for a value containing {@code plaintext}; these are refused. A value containing {@code ssl} or
+ * {@code keygen} is refused as well, since {@code ssl} turns on key generation tracing, whose output was not read;
+ * {@code sslctx} contains {@code ssl} and is refused with it.</li>
+ * </ul>
+ * Not guarded, since they print no record plaintext: {@value #TLS_DEBUG_PROPERTY} values made only of other options
+ * ({@code record} prints the type and length of a record, {@code packet} the encrypted bytes, and {@code handshake},
+ * {@code data}, {@code verbose}, {@code session}, {@code defaultctx}, {@code sessioncache}, {@code keymanager},
+ * {@code trustmanager}, {@code pluggability} and {@code expand} reach no {@code plaintext} checkpoint), and
+ * {@value #CLIENT_LOG_PROPERTY} values without {@code headers} or {@code all}. Not read, and so the limit of the guard:
+ * the internal debug switches of {@code java.net.http} ({@code jdk.internal.httpclient.debug} and its kin),
+ * {@code java.security.debug}, and a {@code System.Logger} configuration that enables the logger
+ * {@code javax.net.ssl} by other means. The JDK caches both settings when its logging class initialises and exposes
+ * them through no public API, so a change after that is not seen: a property cleared after the JDK began to log lets
+ * the request through. Without a token no {@code Authorization} header is sent. No detail and no {@link #toString()}
+ * carries the token, the URL or the body of a reply (GDR-NFR-3).
  * <p>
  * The body of a reply is read within the deadline; a close at the deadline, scheduled on a daemon thread the transport
  * owns, ends a read the authority stalls. An interrupt of the waiting thread, in the header wait or in the body read,
@@ -68,9 +89,6 @@ final class TimestampTransport {
 
     /** The media type of a reply. */
     static final String REPLY = "application/timestamp-reply";
-
-    /** The time to establish the connection. */
-    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     /** The time to wait for the reply once the request is sent. */
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
@@ -97,8 +115,15 @@ final class TimestampTransport {
     static final String HEADER_LOGGING = "rfc3161: credentialed requests are refused while HTTP client header logging"
             + " is enabled";
 
+    /** The detail of a credentialed request refused because the TLS debug logging could print the request. */
+    static final String TLS_DEBUG = "rfc3161: credentialed requests are refused while TLS debug logging"
+            + " (javax.net.debug) is enabled";
+
     /** The system property that enables the logging of the JDK {@link HttpClient}. */
     static final String CLIENT_LOG_PROPERTY = "jdk.httpclient.HttpClient.log";
+
+    /** The system property that enables the debug logging of the JDK TLS implementation. */
+    static final String TLS_DEBUG_PROPERTY = "javax.net.debug";
 
     private static final int HTTP_OK = 200;
 
@@ -115,13 +140,13 @@ final class TimestampTransport {
     private final @Nullable Path javaHome;
 
     /**
-     * Creates the transport on a client of {@link #clientBuilder()}.
+     * Creates the transport on the client of {@link SharedHttpClient}.
      *
-     * @param url    the URL of the authority
+     * @param url    the URL of the authority, {@code https}
      * @param bearer the bearer token, or {@code null} for none
      */
     TimestampTransport(URI url, @Nullable String bearer) {
-        this(url, bearer, clientBuilder().build());
+        this(url, bearer, SharedHttpClient.client(url));
     }
 
     /**
@@ -167,22 +192,18 @@ final class TimestampTransport {
         this.javaHome = javaHome;
     }
 
+    /**
+     * Returns the client this transport sends on, for the tests to observe the shared client.
+     *
+     * @return the client
+     */
+    HttpClient client() {
+        return client;
+    }
+
     private static @Nullable Path javaHomeOfJvm() {
         String home = System.getProperty("java.home");
         return home == null ? null : Path.of(home);
-    }
-
-    /**
-     * Returns the builder of the client this transport uses: redirects never followed, HTTP/1.1, the connect timeout
-     * {@link #CONNECT_TIMEOUT}.
-     *
-     * @return a new builder
-     */
-    static HttpClient.Builder clientBuilder() {
-        return HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(CONNECT_TIMEOUT);
     }
 
     /**
@@ -192,8 +213,9 @@ final class TimestampTransport {
      * @return {@link StoreOutcome#OK} with the octets of the reply; {@link StoreOutcome#UNAVAILABLE} with
      *         {@value #UNREACHABLE} (also for a reply not complete within the deadline) or {@value #INTERRUPTED};
      *         {@link StoreOutcome#REFUSED} for another HTTP status than 200, with {@value #WRONG_CONTENT_TYPE}, with
-     *         {@value #REPLY_TOO_LARGE}, or with {@value #HEADER_LOGGING} for a credentialed request while the HTTP
-     *         client would log its headers, in which case the authority is not contacted
+     *         {@value #REPLY_TOO_LARGE}, with {@value #HEADER_LOGGING} for a credentialed request while the HTTP client
+     *         would log its headers, or with {@value #TLS_DEBUG} for a credentialed request while the TLS debug logging
+     *         could print it; in these two cases the authority is not contacted
      */
     StoreResult<byte[]> post(byte[] request) {
         // the JDK HttpClient writes the complete request headers, Authorization included and not redacted, to its
@@ -203,7 +225,13 @@ final class TimestampTransport {
                 && headerLoggingEnabled(effectiveClientLog(System.getProperty(CLIENT_LOG_PROPERTY), javaHome))) {
             return StoreResult.of(StoreOutcome.REFUSED, HEADER_LOGGING);
         }
+        // the JDK TLS implementation prints the plaintext of every record, the request headers included, when
+        // javax.net.debug turns on its checkpoint plaintext (SSLLogger, OpenJDK 21 and 25; SSLCipher, OpenJDK 25)
+        if (bearer != null && tlsDebugEnabled(System.getProperty(TLS_DEBUG_PROPERTY))) {
+            return StoreResult.of(StoreOutcome.REFUSED, TLS_DEBUG);
+        }
         var builder = HttpRequest.newBuilder(url)
+                .version(HttpClient.Version.HTTP_1_1)
                 .timeout(timeout)
                 .header("Content-Type", QUERY)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(request.clone()));
@@ -355,6 +383,30 @@ final class TimestampTransport {
             }
         }
         return false;
+    }
+
+    /**
+     * Tells whether a value of {@value #TLS_DEBUG_PROPERTY} is refused for a credentialed request: set and empty
+     * ({@code sun.security.ssl.SSLLogger} then turns on every checkpoint, OpenJDK 21 and 25), or containing
+     * {@code all}, {@code plaintext}, {@code ssl} or {@code keygen}, compared case-insensitively. {@code SSLLogger}
+     * matches the options as substrings of the whole value, as here; {@code all} and {@code plaintext} turn on the
+     * checkpoint that prints the plaintext of a record, {@code ssl} and {@code keygen} are refused as well because the
+     * key generation tracing they turn on was not read. A value containing {@code sslctx} contains {@code ssl}, so it
+     * is refused, which can only refuse more than the JDK prints.
+     *
+     * @param value the value of the property, or {@code null} when it is not set
+     * @return whether the value is refused
+     */
+    static boolean tlsDebugEnabled(@Nullable String value) {
+        if (value == null) {
+            return false;
+        }
+        String normalized = value.toLowerCase(Locale.ENGLISH);
+        return normalized.isEmpty()
+                || normalized.contains("all")
+                || normalized.contains("plaintext")
+                || normalized.contains("ssl")
+                || normalized.contains("keygen");
     }
 
     /**

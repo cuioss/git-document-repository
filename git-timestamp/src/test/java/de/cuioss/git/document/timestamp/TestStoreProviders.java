@@ -28,7 +28,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 
-
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;

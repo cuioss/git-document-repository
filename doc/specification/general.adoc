@@ -136,7 +136,7 @@ JUnit 5 in `git-testing`; JGit, `cui-java-tools` and Lombok in `git-core`, with 
 `cui-java-tools` and Lombok in `git-store`, with `git-testing`, JUnit 5, `cui-test-generator`,
 `cui-test-juli-logger` and JOL in its test scope; and `cui-java-tools`, Lombok, `org.snakeyaml:snakeyaml-engine` 3.2
 and `dev.harrel:json-schema` 1.9.1 in `git-forms`, with `git-testing`, JUnit 5, `cui-test-generator` and
-`cui-test-juli-logger` in its test scope; and `cui-java-tools` in `git-timestamp`, with `git-testing`, JUnit 5,
+`cui-test-juli-logger` in its test scope; and `cui-java-tools` and `cui-http` in `git-timestamp`, with `git-testing`, JUnit 5,
 `cui-test-generator` and `cui-test-juli-logger` in its test scope. snakeyaml-engine 3.2 brings no further artifact: its POM declares test-scope
 dependencies only
 (link:https://repo1.maven.org/maven2/org/snakeyaml/snakeyaml-engine/3.2/snakeyaml-engine-3.2.pom[snakeyaml-engine 3.2
@@ -162,8 +162,13 @@ logic-less Mustache library such as `com.samskivert:jmustache` and a full engine
 were not checked against Maven Central because neither was chosen, and the owner gave no reasons, so none are
 recorded. On 2026-11-24 the owner decided that `git-timestamp` adds no dependency for RFC 3161: like SSHSIG in
 `git-store`, the RFC 3161 support is an own DER/CMS reader and writer on the JDK, and Bouncy Castle is not used
-(alternative and reason: xref:git-timestamp.adoc[`git-timestamp`]). Every other dependency below is open and needs the
-owner's approval before it is added:
+(alternative and reason: xref:git-timestamp.adoc[`git-timestamp`]). On 2026-11-30 the owner approved
+`de.cuioss:cui-http` 3.2 for `git-timestamp` only, as the HTTPS client of its transport: one shared `HttpHandler`
+supplies the JDK `HttpClient`, while the request, its bound and its deadline and the DER/CMS reader and writer of the
+decision of 2026-11-24 stay the module's own code. Its version is managed by `cui-java-parent`, and it adds no further
+artifact to the compile or runtime closure of `git-timestamp`: its compile dependencies `cui-java-tools` and JSpecify
+are already in it, and Lombok is not passed on (versions and sources checked: xref:git-timestamp.adoc[`git-timestamp`]).
+Every other dependency below is open and needs the owner's approval before it is added:
 
 [cols="1,3"]
 |===
@@ -183,11 +188,11 @@ is an own encoder of `git-store` and Ed25519 comes from the JDK, JGit's `org.ecl
 |`git-forms` |`git-store`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope `git-testing`,
 `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); `org.snakeyaml:snakeyaml-engine` and
 `dev.harrel:json-schema` (each declared, decided); no template engine (decided 2026-11-23)
-|`git-timestamp` |`git-store` (`requires transitive`), `cui-java-tools` for `CuiLogger`; in test scope `git-testing`,
-`cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); no dependency for RFC 3161 (decided
-2026-11-24): the time-stamp request and the verification of the token are an own DER/CMS reader and writer of
-`git-timestamp` on the JDK (`java.security`, `java.net.http`), Bouncy Castle is not adopted
-(xref:git-timestamp.adoc[`git-timestamp`])
+|`git-timestamp` |`git-store` (`requires transitive`), `cui-java-tools` for `CuiLogger`, `cui-http` for the HTTPS
+client of the transport (declared, decided 2026-11-30, version managed by `cui-java-parent`); in test scope
+`git-testing`, `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); no dependency for RFC 3161
+(decided 2026-11-24): the time-stamp request and the verification of the token are an own DER/CMS reader and writer of
+`git-timestamp` on the JDK (`java.security`), Bouncy Castle is not adopted (xref:git-timestamp.adoc[`git-timestamp`])
 |`git-directory` |none beyond those of `git-forms`
 |===
 
@@ -516,10 +521,14 @@ every class-path entry (link:https://www.graalvm.org/latest/reference-manual/nat
 Reachability Metadata]), so a consumer receives that of `git-core` through the dependency, and an empty placeholder
 file is neither recommended nor a valid `resource-config.json`. The main code of `git-timestamp` has no reflection,
 resource or resource-bundle access of its own: its DER/CMS reader and writer is plain code, the trusted certificates
-are files named by the configuration and read through `java.nio.file`, and the signature check, the certification path
-and the transport are calls of `java.security` and `java.net.http` by algorithm name and by API. Whether the JDK's own
-providers of those algorithms and its HTTP client need metadata beyond what the native-image builder registers for
-the JDK is not checked here; like the rest of this requirement it is left to the native build of a consumer. The
+are files named by the configuration and read through `java.nio.file`, the signature check and the certification path
+are calls of `java.security` by algorithm name and by API, and the transport sends on the JDK `HttpClient` that one
+`HttpHandler` of cui-http 3.2 supplies. cui-http 3.2 ships no native-image metadata, and the classes of its package the
+transport uses reference no reflection, resource, resource bundle or `ServiceLoader` (checked against the 3.2 jar; what
+was checked and what stays unchecked: xref:git-timestamp.adoc#native-image[`git-timestamp`, Native Image]). Whether
+the JDK's own providers of those algorithms and its HTTP client need metadata beyond what the native-image builder
+registers for the JDK is not checked here; like the rest of this requirement it is left to the native build of a
+consumer. The
 module registers `rfc3161` by the `provides` directive of its `module-info.java` only, with no
 `META-INF/services` file, so the open question of `git-store` above, whether such a provider is found in a native
 image, applies to it; it concerns only the unconfigured instance, since an application builds the configured provider
