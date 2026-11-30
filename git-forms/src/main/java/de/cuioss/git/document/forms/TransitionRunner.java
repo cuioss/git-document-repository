@@ -100,31 +100,86 @@ final class TransitionRunner {
         }
         String state = Objects.requireNonNull(current.value());
         FormsResult<Transition> found = context.transition(transition, state);
-        Transition allowed;
-        @Nullable String unreleased = null;
-        if (found.isOk()) {
-            allowed = Objects.requireNonNull(found.value());
-        } else {
-            Optional<Transition> release = context.resumable(transition, state);
-            if (release.isEmpty()) {
-                return report(NO_MECHANISM, TransitionOutcomes.notPerformed(found));
-            }
-            StoreResult<List<String>> fetched = writer.fetch();
-            if (!fetched.isOk()) {
-                return report(NO_MECHANISM, TransitionOutcomes.passOn(fetched));
-            }
-            Optional<String> tip;
-            try {
-                tip = context.unreleasedTip(key, documentPath, release.get());
-            } catch (ReadFailure e) {
-                return report(NO_MECHANISM, TransitionOutcomes.readFailed(e));
-            }
-            if (tip.isEmpty()) {
-                return report(NO_MECHANISM, TransitionOutcomes.notPerformed(found));
-            }
-            allowed = release.get();
-            unreleased = tip.get();
+        Resolution resolution = found.isOk() ? new Allowed(Objects.requireNonNull(found.value()), null)
+                : resume(key, documentPath, transition, state, found);
+        return switch (resolution) {
+            case Ended(Result ended) -> report(NO_MECHANISM, ended);
+            case Allowed allowed -> run(author, attestation, key, change, documentPath, allowed);
+        };
+    }
+
+    /** How the lookup of a transition in the current state ended: a transition to run, or a result that ends it. */
+    private sealed interface Resolution permits Allowed, Ended {
+    }
+
+    /**
+     * A transition to run.
+     *
+     * @param transition the transition
+     * @param unreleased the commit id of the saved, unreleased tip a resumed release transition releases, {@code null}
+     *                   for a transition found in the current state
+     */
+    private record Allowed(Transition transition, @Nullable String unreleased) implements Resolution {
+    }
+
+    /**
+     * A result that ends the transition before its mechanism runs.
+     *
+     * @param result the result, logged with the mechanism {@code none}
+     */
+    private record Ended(Result result) implements Resolution {
+    }
+
+    /**
+     * Looks up the resumption of a release transition whose release did not complete, for a transition not found in the
+     * current state: the resumable release transition, then a fetch of the writer, so the clone mirrors the remote's
+     * release tags, then the saved tip no release tag holds.
+     *
+     * @param key          the document or entry
+     * @param documentPath the path of its document file
+     * @param transition   the name of the transition
+     * @param state        the current state
+     * @param found        the failed lookup of the transition in the current state
+     * @return {@link Allowed} with the release transition and the unreleased tip; otherwise {@link Ended} with the
+     *         lookup failure when no release transition of that name leads to the state or no unreleased tip exists,
+     *         the passed-on failure of the fetch, or the read failure of the tip
+     */
+    private Resolution resume(DocumentKey key, String documentPath, String transition, String state,
+            FormsResult<Transition> found) {
+        Optional<Transition> release = context.resumable(transition, state);
+        if (release.isEmpty()) {
+            return new Ended(TransitionOutcomes.notPerformed(found));
         }
+        StoreResult<List<String>> fetched = writer.fetch();
+        if (!fetched.isOk()) {
+            return new Ended(TransitionOutcomes.passOn(fetched));
+        }
+        Optional<String> tip;
+        try {
+            tip = context.unreleasedTip(key, documentPath, release.get());
+        } catch (ReadFailure e) {
+            return new Ended(TransitionOutcomes.readFailed(e));
+        }
+        return tip.<Resolution>map(commitId -> new Allowed(release.get(), commitId))
+                .orElseGet(() -> new Ended(TransitionOutcomes.notPerformed(found)));
+    }
+
+    /**
+     * Runs an allowed transition: the one call of the verifier when the transition requires identity verification,
+     * then the mechanism, or the resumption of the release of the unreleased tip.
+     *
+     * @param author       the author
+     * @param attestation  what the caller attests about the author
+     * @param key          the document or entry
+     * @param change       the edits, the expected blob ids and the message of the call
+     * @param documentPath the path of its document file
+     * @param resolution   the allowed transition and, for a resumed release, the unreleased tip
+     * @return the result, logged with the mechanism of the transition
+     */
+    private Result run(Author author, Attestation attestation, DocumentKey key, Change change, String documentPath,
+            Allowed resolution) {
+        Transition allowed = resolution.transition();
+        @Nullable String unreleased = resolution.unreleased();
         String mechanism = allowed.mechanism().fileName();
         boolean verified = false;
         if (allowed.verifyIdentity()) {
