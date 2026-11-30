@@ -61,7 +61,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 import javax.net.ssl.SSLContext;
 
-
 import de.cuioss.git.document.store.AnchorProvider;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -767,12 +766,8 @@ class Rfc3161ObtainTest {
     void shouldBuildSharedClientOnJvmDefaultContext() throws Exception {
         var holder = new SharedHttpClient();
 
-        HttpClient published = holder.get(authority.url());
-
-        try {
+        try (HttpClient published = holder.get(authority.url())) {
             assertSame(SSLContext.getDefault(), published.sslContext(), "the JVM default context, not a derived one");
-        } finally {
-            published.close();
         }
     }
 

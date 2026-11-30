@@ -18,6 +18,7 @@ package de.cuioss.git.document.timestamp;
 import java.io.ByteArrayInputStream;
 import java.io.Serial;
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -45,7 +46,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import javax.security.auth.x500.X500Principal;
-
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -503,8 +503,8 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException | RuntimeException e) {
-            // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
+        } catch (CertificateParsingException | RuntimeException e) { // cui-rewrite:disable InvalidExceptionUsageRecipe
+            // the JDK throws the unchecked RuntimeException here, so no narrower type can be caught: an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
             // contiguous, for which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot
             // be parsed" (observed in OpenJDK 25.0.3): no alternative name can be compared
             return false;
@@ -652,11 +652,11 @@ final class TimeStampTokens {
         if (first.equals(second)) {
             return true;
         }
-        java.net.URI one;
-        java.net.URI two;
+        URI one;
+        URI two;
         try {
-            one = new java.net.URI(first);
-            two = new java.net.URI(second);
+            one = new URI(first);
+            two = new URI(second);
         } catch (URISyntaxException e) {
             return false;
         }

@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
-
 import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.ObjectId;
 

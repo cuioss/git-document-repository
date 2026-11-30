@@ -22,7 +22,6 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
 
-
 import de.cuioss.http.client.handler.HttpHandler;
 import org.jspecify.annotations.Nullable;
 

@@ -37,7 +37,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AnchorVerification;

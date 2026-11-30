@@ -39,7 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.LogRecord;
 
-
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.http.client.handler.HttpHandler;
