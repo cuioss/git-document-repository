@@ -204,6 +204,12 @@ pattern and the whole string, user information included, becomes the path
 7.8.0 `URIish`]), where it cannot be told apart from the rest of the path. A remote policy that admits local
 repositories would otherwise admit it and store it.
 
+The same refusal covers a value that starts with `//` alone, the POSIX and UNC form `//server/share/repo.git`: `URIish`
+parses it as a local path without a host as well, so under a local-only policy it would be admitted as a local
+repository, with any user information in it kept as part of the path. Not accepting that form is the
+owner's decision: a value starting with `//` is `REFUSED_BY_POLICY` with the detail `not a URL`, beside the upper-case
+scheme followed by `//`, and an absolute local path names its repository with a single leading `/` or as a `file:` URL.
+
 Accepted exception: an existing bare repository at the git directory is opened without comparing its `origin` with the
 URL of the call. The clone is a disposable cache owned by its caller
 (xref:../adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]), and the

@@ -167,7 +167,10 @@ switch-over:
 * *Hardening.* `CapabilityRefusedException` is a top-level class instead of a class nested in `RefusingFS`; every
   repository the operations open or create is built on `RefusingFS`.
 * *Operations.* `open` accepts the git directory of a bare repository; `init` is a method of its own; the bare clone
-  of a remote (`cloneIfMissing`) is new; `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
+  of a remote (`cloneIfMissing`) is new, and refuses `REFUSED_BY_POLICY` with the detail `not a URL` a URL whose origin
+  cannot be stored without its user information, an upper-case scheme followed by `//` and a value starting with `//`
+  (the POSIX and UNC form `//server/share/repo.git`, not accepted by the owner's decision) included, also under a
+  local-only policy (xref:../specification/git-core.adoc#GDR-CORE-3[GDR-CORE-3]); `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
   7.8.0 ignores the destination of a fetch refspec whose source is an object id (`FetchProcess.expandSingle`); the
   operations log through `CuiLogger`.
 * *Reading a file.* `readFile` reads a blob of at most 16 MiB

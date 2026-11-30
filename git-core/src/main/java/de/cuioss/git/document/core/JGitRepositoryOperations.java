@@ -275,6 +275,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The URL is refused as {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL} before anything is
+     * created when it cannot be stored as an origin ({@link #storedOrigin(URIish)}): among them the two shapes JGit
+     * 7.8.0 {@link URIish} parses as a local path although they start like an authority, an upper-case scheme followed
+     * by {@code //} ({@code HTTPS://user:secret@host/repo.git}) and a value starting with {@code //} (the POSIX or UNC
+     * form {@code //server/share/repo.git}). Both are refused under a local-only {@link RemotePolicy} as well, which
+     * admits local paths; the refusal of the {@code //} form is the owner's decision.
+     */
     @Override
     public GitResult<RepositoryInfo> cloneIfMissing(CloneInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
@@ -378,9 +388,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * local-file pattern keeps the whole value literally as the path, so a {@code #}, a {@code ?} or a {@code %} is part
      * of a file name there, and cutting at the first {@code #} or {@code ?} or percent-decoding the path through
      * {@link URIish#setRawPath(String)} would store and clone another directory.
+     * <p>
+     * Two shapes that JGit 7.8.0 {@link URIish} parses as a local path without a host are no origin, so
+     * {@link #cloneIfMissing(CloneInput)} ends them {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL}
+     * even under a local-only {@link RemotePolicy}, which would admit a local path: an upper-case scheme followed by
+     * {@code //}, such as {@code HTTPS://user:secret@host/repo.git} (any scheme that is not all lower case), and a value
+     * starting with {@code //}, such as the POSIX or UNC form {@code //server/share/repo.git}. Both start like an
+     * authority, so user information in them would be part of the path. The refusal of the {@code //} form is the
+     * owner's decision: that form is not accepted as a local path.
      *
      * @param parsed the caller's URL
-     * @return the origin; empty for a URL that JGit parsed as a local path although it starts like an authority (see
+     * @return the origin; empty for a URL that JGit parsed as a local path although it starts like an authority, an
+     *         upper-case scheme followed by {@code //} or a value starting with {@code //} (see
      *         {@link #display(URIish)}), whose user information is part of the path and cannot be told apart from it,
      *         and empty for an explicit port {@code 0}, which JGit 7.8.0 {@link URIish#setPort(int)} would turn into
      *         the default port, a port the caller did not give

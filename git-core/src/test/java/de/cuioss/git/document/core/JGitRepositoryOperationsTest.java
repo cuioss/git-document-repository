@@ -1472,6 +1472,62 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-3, GDR-NFR-3: the stored origin of an https clone carries no query data and no fragment")
+        void httpsCloneStoresNoQueryData(@Remote LocalRemote remote) throws Exception {
+            var ref = branchRef();
+            var commit = TestCommits.commitOn(remote.repository(), ref);
+            // a distinct value: it occurs in the configuration text only if the query or fragment was stored
+            var token = distinctTexts.next();
+            var marker = TestCommits.name();
+            var origin = "https://" + FOREIGN_HOST + "/" + marker + ".git";
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+            var httpsOnly = new JGitRepositoryOperations(RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST)));
+            var input = CloneInput.builder().gitDir(gitDir).url(origin + "?access_token=" + token + "#" + token)
+                    .pushRefSpecs(List.of()).build();
+
+            // the https URL is served by the local remote, so the clone's fetch runs through the stored origin
+            GitResult<?> result;
+            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            })) {
+                result = httpsOnly.cloneIfMissing(input);
+            }
+
+            var config = Files.readString(gitDir.resolve(Constants.CONFIG));
+            try (Repository clone = openBare(gitDir)) {
+                var stored = new RemoteConfig(clone.getConfig(), ORIGIN).getURIs();
+                assertAll(
+                        () -> assertEquals(GitOutcome.OK, result.outcome(), "the clone fetches from the stored origin"),
+                        () -> assertEquals(commit, refId(clone, ref), "the clone mirrors the remote"),
+                        () -> assertEquals(List.of(new URIish(origin)), stored,
+                                "the stored origin is scheme, host and path of the URL"),
+                        () -> assertFalse(config.contains(token),
+                                "the configuration file holds neither the query nor the fragment"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: a value starting with two slashes, the POSIX and UNC form, is refused under a local-only policy")
+        void doubleSlashPathRefused() throws Exception {
+            var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
+            var gitDir = parent.resolve(TestCommits.name() + ".git");
+            var url = "//" + distinctTexts.next() + "/" + distinctTexts.next() + "/repo.git";
+            // pinned local-only: a policy that admits local paths cannot be the reason of the refusal
+            var localOnly = new JGitRepositoryOperations(RemotePolicy.localOnly());
+            var parsed = new URIish(url);
+
+            var result = localOnly.cloneIfMissing(CloneInput.builder().gitDir(gitDir).url(url)
+                    .pushRefSpecs(List.of()).build());
+
+            assertAll(
+                    () -> assertNull(parsed.getHost(), "JGit parses the value as a local path without a host"),
+                    () -> assertTrue(RemotePolicy.localOnly().permits(parsed),
+                            "the local-only policy would admit the parsed value"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the value is refused"),
+                    () -> assertEquals("not a URL", result.detail(), "the detail carries nothing of the value"),
+                    () -> assertEquals(List.of(), entries(parent), "neither a clone nor a staging directory is made"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-3, GDR-NFR-3: a URL with an upper-case scheme, read as a local path, is refused unstored")
         void upperCaseSchemeRefused() throws Exception {
             var credential = GitGenerators.credentials().next();

@@ -72,8 +72,11 @@ public interface RepositoryOperations {
      * <p>
      * The origin is stored without user information, query data and fragment: scheme, host, port and path of the URL
      * only, so no secret the caller passed in the URL reaches the clone's configuration. A URL that cannot be stored
-     * that way, such as one with an upper-case scheme that JGit reads as a local path with its user information in it,
-     * is refused.
+     * that way is refused with the detail {@code not a URL}, among them the two shapes JGit reads as a local path
+     * although they start like an authority, with any user information in the path: an upper-case scheme followed by
+     * {@code //} ({@code HTTPS://user:secret@host/repo.git}) and a value starting with {@code //} (the POSIX or UNC form
+     * {@code //server/share/repo.git}). Both are refused under a local-only {@link RemotePolicy} as well, which admits
+     * local paths; the {@code //} form is not accepted as a local path.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#NOT_A_REPOSITORY} if the directory

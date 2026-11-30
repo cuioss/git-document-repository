@@ -258,7 +258,9 @@ reservation release; besides the reference names JGit refuses, the names git rea
 `HEAD`, `@`, a leading `-`, a component ending `.lock` and a name starting `refs/`) or notes reference (notes), an
 invalid reference name for compare-and-swap and compare-and-delete (JGit's `Repository.isValidRefName`, before any
 file is touched), the detail naming the field only; a bare clone whose URL cannot be stored without its user
-information (detail `not a URL`); cache repository: `readFile` of a blob larger than 16 MiB, before its content is
+information, among them an upper-case scheme followed by `//` and a value starting with `//` (the POSIX and UNC form
+`//server/share/repo.git`, not accepted by the owner's decision), also under a local-only policy (detail `not a URL`,
+xref:git-core.adoc#GDR-CORE-3[GDR-CORE-3]); cache repository: `readFile` of a blob larger than 16 MiB, before its content is
 read (detail `path: larger than the limit of 16 MiB`); `git-store`: a registered remote the policy does not permit,
 the detail naming the alias
 |`NOT_FOUND` |not found |an unknown revision, reference, remote or path, an abbreviated commit id given as identity:
