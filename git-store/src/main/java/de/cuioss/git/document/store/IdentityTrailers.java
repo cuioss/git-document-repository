@@ -106,16 +106,6 @@ final class IdentityTrailers {
      */
     record Verified(Attestation attestation) implements Attestation {
 
-        /**
-         * Checks that the attestation is present.
-         *
-         * @param attestation the attestation
-         * @throws NullPointerException if {@code attestation} is {@code null}
-         */
-        Verified {
-            Objects.requireNonNull(attestation, "attestation");
-        }
-
         @Override
         public List<Trailer> trailers() {
             return attestation.trailers();

@@ -258,8 +258,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Author author, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return clone.writes().save(author, Objects.requireNonNull(attestation, "attestation"), key, expectedBlobIds,
-                message, null);
+        return clone.writes().save(author, attestation, key, expectedBlobIds, message, null);
     }
 
     /**
@@ -294,8 +293,8 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Author author, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return clone.writes().save(author, Objects.requireNonNull(attestation, "attestation"), key, expectedBlobIds,
-                message, Objects.requireNonNull(step, "step"));
+        return clone.writes().save(author, attestation, key, expectedBlobIds, message,
+                Objects.requireNonNull(step, "step"));
     }
 
     /**
@@ -347,7 +346,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key) {
-        return clone.writes().release(author, Objects.requireNonNull(attestation, "attestation"), key, null);
+        return clone.writes().release(author, attestation, key, null);
     }
 
     /**
@@ -374,7 +373,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return clone.writes().release(author, Objects.requireNonNull(attestation, "attestation"), key,
+        return clone.writes().release(author, attestation, key,
                 Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
     }
 
