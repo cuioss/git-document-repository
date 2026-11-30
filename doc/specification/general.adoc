@@ -261,9 +261,11 @@ whose name conflicts with an existing one (detail `refName: name conflict`, neve
 reference that points at no commit, such as an annotated tag; save after the last attempt, and a save or release whose
 push the remote refuses permanently, at once
 |`LEASE_REFUSED` |lease refused |push with lease that lost a race on the remote reference, seen in the advertisement or
-as a reference the remote could not lock for the update or found no longer at the old value the push sent
-(`git-core`, xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the store retries and reports rejected after the
-last attempt
+reported by the remote with one of the recognised texts, compared whole: `failed to lock` (JGit),
+`incorrect old value provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git
+2.56.1) and `failed to update ref` (Git 2.49.0); a stale lock on the remote, which the text cannot tell from a live
+one, is reported the same way (`git-core`, xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the store retries and reports
+rejected after the last attempt
 |`UNREACHABLE` |unreachable |fetch, push, bare clone or cache fetch when the remote cannot be reached; the save keeps
 the draft
 |`CREDENTIALS_INVALID` |credentials expired or invalid |fetch, push, bare clone, save

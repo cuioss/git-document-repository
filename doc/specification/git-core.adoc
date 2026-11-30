@@ -544,14 +544,44 @@ outcomes:
   a reference that no longer holds the old id the push sent, with `ng <ref> incorrect old value provided`, while the
   reason that names both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client only as a
   sideband error line and never as the message. This was observed with native Git 2.56.1 as the remote (files
-  backend), the client being JGit 7.8.0; the reftable backend and the source of `builtin/receive-pack.c` were not
-  checked. A leased update whose message is exactly `failed to lock` or exactly `incorrect old value provided`, each
-  compared whole, is `LEASE_REFUSED`; either message on a plain push without a lease, and every other message of a
-  leased push, stays `REJECTED`. Another remote that words a lost race differently again is reported as `REJECTED`.
-  Accepted as a documented limit (owner decision of 2026-11-24): a remote that answers a lost race with a wording
-  not named above, for example `failed to update ref` (a wording reported in review, not checked against any Git
-  release), makes the leased push `REJECTED`, so a save of `git-store` is not retried; its draft remains and the
-  caller saves again (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]);
+  backend), the client being JGit 7.8.0, and is checked in the Git sources below. Native Git words the other lost races
+  of a lease, and the same race in another version or backend, with further texts, each read from the source at its
+  release tag:
++
+--
+** `incorrect old value provided`, `reference already exists` and `reference does not exist`: Git 2.56.1
+   `refs.c` `ref_transaction_error_msg` words the rejections `INCORRECT_OLD_VALUE`, `CREATE_EXISTS` and
+   `NONEXISTENT_REF` so, and `builtin/receive-pack.c` `execute_commands_non_atomic` reports each rejected update of its
+   batched transaction with that text
+   (link:https://github.com/git/git/blob/v2.56.1/refs.c[Git 2.56.1 `refs.c`],
+   link:https://github.com/git/git/blob/v2.56.1/builtin/receive-pack.c[`builtin/receive-pack.c`]). The reftable backend
+   rejects a reference that no longer holds the old id, that was created although the update expected none, and that
+   was deleted although the update expected it, with these three
+   (link:https://github.com/git/git/blob/v2.56.1/refs/reftable-backend.c[`refs/reftable-backend.c`
+   `prepare_single_update`]); the files backend reports a reference lock another writer holds, an existing `.lock`
+   file, as `CREATE_EXISTS`, that is `reference already exists`
+   (link:https://github.com/git/git/blob/v2.56.1/refs/files-backend.c[`refs/files-backend.c` `lock_raw_ref`, `EEXIST`]).
+** `failed to update refs`: Git 2.56.1 `execute_commands_non_atomic` answers every command of a batched transaction
+   whose commit failed with this text, which the reftable backend causes when another writer holds the lock of its
+   stack (`cannot lock references` as a sideband error line only, `prepare_transaction_update`).
+** `failed to update ref`: Git 2.49.0 `execute_commands_non_atomic` commits every command in its own transaction and
+   answers a failed commit, a reference no longer at the old id or locked by another writer, with this text
+   (link:https://github.com/git/git/blob/v2.49.0/builtin/receive-pack.c[Git 2.49.0 `builtin/receive-pack.c`]); Git
+   2.56.1 `update()` still answers a generic failure of `ref_transaction_update` with it.
+--
++
+A leased update whose message is exactly one of `failed to lock`, `incorrect old value provided`,
+  `failed to update ref`, `failed to update refs`, `reference already exists` and `reference does not exist`
+  (`JGitRepositoryOperations.LOST_RACE_MESSAGES`), each compared whole and with its case, is `LEASE_REFUSED`; every one
+  of these messages on a plain push without a lease, and every other message of a leased push, stays `REJECTED`. This
+  set replaces the limit accepted by the owner on 2026-11-24, under which `failed to update ref` was not recognised;
+  a remote that words a lost race with a text outside the set still makes the leased push `REJECTED`, so a save of
+  `git-store` is not retried; its draft remains and the caller saves again
+  (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
+  remote by an ended writer is answered with the same text as a lock a live writer holds (`failed to lock`,
+  `reference already exists`, `failed to update ref` or `failed to update refs`), so a leased push against it is
+  `LEASE_REFUSED` and is retried as a lost race until the caller's attempts are used up; the text cannot tell the two
+  apart. A pause between those retries is not part of `git-core`;
 * `CREDENTIALS_INVALID`: the remote refuses the authentication, HTTP 401 or 403, recognised by the wordings of JGit's
   `JGitText` and `TransportHttp` for it (`notAuthorized`, `noCredentialsProvider`, `authenticationNotSupported`,
   `serviceNotPermitted`;

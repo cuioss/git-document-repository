@@ -42,8 +42,9 @@ repository fixtures (`@LocalRepository`, `@InMemory`, `@Remote`) and the host-co
 `pm-provider-git` as a plain copy: `RefusingFS` with `CapabilityRefusedException`, `RemotePolicy`, `GitIdentity`,
 `GitResult` and `GitOutcome`, `RepositoryOperations` with `JGitRepositoryOperations` (open, init, `cloneIfMissing`,
 log, fetch, push, whose leased push that the advertisement already refuses (the remote reference differs from the lease)
-or that lost a race on the remote reference and was refused with one of the two recognised remote messages is
-`LEASE_REFUSED` and whose every other refusal, a lost race reported in any other wording included, is `REJECTED`, cache
+or that lost a race on the remote reference and was refused with a message of the recognised set
+`JGitRepositoryOperations.LOST_RACE_MESSAGES` (JGit and native Git wordings, each compared whole) is `LEASE_REFUSED`
+and whose every other refusal, a lost race reported in any other wording included, is `REJECTED`, cache
 repository with `initCache`, `fetchCommit` and `readFile`, whose blob read is bounded by
 `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 MiB, a larger blob `REFUSED_BY_POLICY` before its content is
 read) and the `LogRecord` holder `GitCoreLogMessages`, and with in-core writing and
