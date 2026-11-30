@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 
 import org.junit.jupiter.api.DisplayName;
@@ -66,6 +68,9 @@ class NativeImageMetadataTest {
     private static final String JGIT_TEXT = "org.eclipse.jgit.internal.JGitText";
 
     private static final ClassLoader LOADER = NativeImageMetadataTest.class.getClassLoader();
+
+    /** The largest metadata file the test reads, in bytes: far above the few hundred bytes the files hold. */
+    static final int MAX_METADATA_BYTES = 64 * 1024;
 
     @Test
     @DisplayName("Should ship reflect-config.json as an array holding exactly the JGitText entry")
@@ -131,9 +136,67 @@ class NativeImageMetadataTest {
         String content;
         try (InputStream in = LOADER.getResourceAsStream(resource)) {
             assertNotNull(in, resource + " must be on the class path");
-            content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            content = new String(readBounded(in, resource), StandardCharsets.UTF_8);
         }
         return MinimalJson.parse(content);
+    }
+
+    /**
+     * Reads a metadata file of at most {@link #MAX_METADATA_BYTES}. At most one byte more than the bound is read, so the
+     * size is decided before the content is taken and a file of any size is never read whole.
+     *
+     * @param in       the stream of the file
+     * @param resource the class-path location of the file, for the message
+     * @return the content
+     * @throws IllegalArgumentException if the file is larger than the bound
+     */
+    static byte[] readBounded(InputStream in, String resource) throws IOException {
+        byte[] content = in.readNBytes(MAX_METADATA_BYTES + 1);
+        if (content.length > MAX_METADATA_BYTES) {
+            throw new IllegalArgumentException(resource + " is larger than " + MAX_METADATA_BYTES + " bytes");
+        }
+        return content;
+    }
+
+    /** The bounded read refuses a file above the bound and reads no further than one byte past it. */
+    @Nested
+    @DisplayName("Bounded read of a metadata file")
+    class BoundedRead {
+
+        @Test
+        @DisplayName("Should read a file of exactly the bound")
+        void shouldReadFileAtBound() throws IOException {
+            var content = new byte[MAX_METADATA_BYTES];
+
+            var read = readBounded(new ByteArrayInputStream(content), RESOURCE_CONFIG);
+
+            assertEquals(MAX_METADATA_BYTES, read.length, "a file of exactly the bound is read whole");
+        }
+
+        @Test
+        @DisplayName("Should refuse a file one byte above the bound, reading no further than that byte")
+        void shouldRefuseFileAboveBound() {
+            var served = new AtomicLong();
+            // four times the bound: a read of the whole stream would serve all of it
+            var stream = new InputStream() {
+
+                private long remaining = 4L * MAX_METADATA_BYTES;
+
+                @Override
+                public int read() {
+                    if (remaining == 0) {
+                        return -1;
+                    }
+                    remaining--;
+                    served.incrementAndGet();
+                    return ' ';
+                }
+            };
+
+            assertThrows(IllegalArgumentException.class, () -> readBounded(stream, RESOURCE_CONFIG),
+                    "a file above the bound is refused");
+            assertEquals(MAX_METADATA_BYTES + 1L, served.get(), "no byte past the first one above the bound is read");
+        }
     }
 
     /** The structural reader refuses what is not one well-formed JSON value, so a malformed file fails the tests above. */
