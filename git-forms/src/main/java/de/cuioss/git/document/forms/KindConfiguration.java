@@ -345,7 +345,7 @@ public final class KindConfiguration {
             }
         }
         if (!path.startsWith("/")) {
-            path = "/" + path;
+            path = "/" + path; // NOSONAR java:S1075 - the separator of a URI path, not a file-system delimiter
         }
         int port = uri.getPort();
         String lowerHost = host.toLowerCase(Locale.ROOT);
