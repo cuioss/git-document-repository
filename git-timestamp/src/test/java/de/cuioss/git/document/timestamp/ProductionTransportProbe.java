@@ -37,12 +37,14 @@ import org.eclipse.jgit.lib.ObjectId;
  * <p>
  * It builds every provider through the public {@link Rfc3161AnchorProvider#from(Map)}, so each request runs on the
  * production transport path: the one shared cui-http client, the JVM default trust, the check of the host name. It
- * obtains a token from three in-process authorities on the loopback address {@code 127.0.0.1}:
+ * obtains a token from four in-process authorities on the loopback address {@code 127.0.0.1}:
  * <ol>
  * <li>{@value #NAMED}: its TLS certificate names {@code 127.0.0.1} and chains to the trusted CA;</li>
  * <li>{@value #OTHER_HOST}: its TLS certificate chains to the trusted CA but names {@code 127.0.0.2}, so the check of
  * the host name refuses it;</li>
- * <li>{@value #UNTRUSTED}: its TLS certificate names {@code 127.0.0.1} but chains to a CA outside the trust store.</li>
+ * <li>{@value #UNTRUSTED}: its TLS certificate names {@code 127.0.0.1} but chains to a CA outside the trust store;</li>
+ * <li>{@value #SECOND_NAMED}: trusted and named like the first, on a port of its own and asked last, so the shared
+ * client, built with the URL of the first authority, sends to a URL other than the one it was built with.</li>
  * </ol>
  * For each it writes the outcome, the detail and the number of HTTP exchanges the authority handled, as properties to
  * the file named by the first argument. The second argument names the CA written by
@@ -59,6 +61,9 @@ final class ProductionTransportProbe {
 
     /** The case of the authority whose TLS certificate chains to a CA outside the trust store. */
     static final String UNTRUSTED = "untrusted";
+
+    /** The case of a second trusted, correctly named authority, asked after the negative cases. */
+    static final String SECOND_NAMED = "second-named";
 
     /** The suffix of the property of the outcome of a case. */
     static final String OUTCOME = ".outcome";
@@ -92,6 +97,7 @@ final class ProductionTransportProbe {
         run(properties, OTHER_HOST, new TestTimestampAuthority(TestCertificates.tls(ca, new byte[]{127, 0, 0, 2}),
                 ca, signer), trust);
         run(properties, UNTRUSTED, new TestTimestampAuthority(TestCertificates.tls(otherCa), otherCa, signer), trust);
+        run(properties, SECOND_NAMED, new TestTimestampAuthority(TestCertificates.tls(ca), ca, signer), trust);
         try (Writer writer = Files.newBufferedWriter(report)) {
             properties.store(writer, null);
         }

@@ -94,7 +94,12 @@ class ProductionTransportTest {
                 () -> assertEquals(TimestampTransport.UNREACHABLE,
                         detail(properties, ProductionTransportProbe.UNTRUSTED), "detail of the untrusted CA"),
                 () -> assertEquals("0", calls(properties, ProductionTransportProbe.UNTRUSTED),
-                        "no exchange past the failed TLS handshake"));
+                        "no exchange past the failed TLS handshake"),
+                () -> assertEquals(StoreOutcome.OK.toString(),
+                        outcome(properties, ProductionTransportProbe.SECOND_NAMED),
+                        () -> "a token from a second authority, not the URL the client was built with: " + properties),
+                () -> assertEquals("1", calls(properties, ProductionTransportProbe.SECOND_NAMED),
+                        "one exchange with the second authority"));
     }
 
     private static String outcome(Properties properties, String name) {

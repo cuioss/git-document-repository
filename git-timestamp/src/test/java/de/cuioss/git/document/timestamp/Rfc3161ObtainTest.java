@@ -59,6 +59,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
+import javax.net.ssl.SSLContext;
 
 
 import de.cuioss.git.document.store.AnchorProvider;
@@ -744,15 +745,34 @@ class Rfc3161ObtainTest {
                     }));
                 }
                 Set<HttpClient> distinct = Collections.newSetFromMap(new IdentityHashMap<>());
-                for (Future<HttpClient> call : calls) {
-                    distinct.add(call.get(30, TimeUnit.SECONDS));
-                }
+                try {
+                    for (Future<HttpClient> call : calls) {
+                        distinct.add(call.get(30, TimeUnit.SECONDS));
+                    }
 
-                assertEquals(1, distinct.size(), "one client instance in round " + round);
-                assertSame(distinct.iterator().next(), holder.get(authority.url()), "the published client stays");
+                    assertEquals(1, distinct.size(), "one client instance in round " + round);
+                    assertSame(distinct.iterator().next(), holder.get(authority.url()), "the published client stays");
+                } finally {
+                    // the holder of the round is the test's own; the JVM-wide holder stays open
+                    distinct.forEach(HttpClient::close);
+                }
             }
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: the shared client sends with the JVM default SSL context and its key material")
+    void shouldBuildSharedClientOnJvmDefaultContext() throws Exception {
+        var holder = new SharedHttpClient();
+
+        HttpClient published = holder.get(authority.url());
+
+        try {
+            assertSame(SSLContext.getDefault(), published.sslContext(), "the JVM default context, not a derived one");
+        } finally {
+            published.close();
         }
     }
 

@@ -327,6 +327,23 @@ final class TestCertificates {
     }
 
     /**
+     * Issues a timestamp signer certificate on the curve P-256 whose subject is the empty {@code Name} and whose names
+     * are all in a critical subject alternative name extension, as RFC 5280, 4.1.2.6 asks of a subject named only
+     * there, with the critical extended key usage {@code id-kp-timeStamping}.
+     *
+     * @param issuer       the issuing CA
+     * @param generalNames the DER of each {@code GeneralName}, in order
+     * @return the signer
+     */
+    static Issued signerWithEmptySubject(Issued issuer, byte[]... generalNames) {
+        KeyPair keys = keyPair();
+        return new Issued(keys, sign(name(issuer), Der.sequence(), keys, issuer.keys(), Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
+                extension(SUBJECT_ALT_NAME, true, Der.sequence(generalNames)))));
+    }
+
+    /**
      * Returns a view of a certificate that answers every call as the certificate does, except
      * {@link X509Certificate#getSubjectAlternativeNames()}, which returns the given entries, in the form of that
      * method: a list of the type and the value. The entries need not be any a parsed certificate could yield, such as a

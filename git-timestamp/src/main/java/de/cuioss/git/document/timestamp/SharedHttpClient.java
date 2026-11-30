@@ -17,8 +17,10 @@ package de.cuioss.git.document.timestamp;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.security.NoSuchAlgorithmException;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.SSLContext;
 
 
 import de.cuioss.http.client.handler.HttpHandler;
@@ -30,9 +32,15 @@ import org.jspecify.annotations.Nullable;
  * handler's single JDK {@link HttpClient}.
  * <p>
  * The handler is built for HTTPS only ({@code allowInsecureHttp} left at its default {@code false}), with
- * {@code verifyHostname(true)} and no {@code sslContext}, so cui-http 3.2 derives its context from the JVM default
- * trust store through {@code SecureSSLContextProvider} (minimum TLS 1.2, protocols TLS 1.2 and 1.3), and with
- * {@code connectionTimeoutSeconds(}{@value #CONNECT_TIMEOUT_SECONDS}{@code )}. Its client follows no redirect:
+ * {@code verifyHostname(true)}, with {@code connectionTimeoutSeconds(}{@value #CONNECT_TIMEOUT_SECONDS}{@code )} and
+ * with the JVM default context {@link SSLContext#getDefault()} as {@code sslContext}: it holds the JVM default trust and
+ * the client key material the JVM is configured with ({@code javax.net.ssl.keyStore}), so an authority that requires a
+ * client certificate stays reachable, as it was over the JDK default {@link HttpClient}. A context left to cui-http 3.2
+ * would hold no key material: its {@code SecureSSLContextProvider} initialises its own context with no key managers.
+ * cui-http 3.2 hands a context the caller supplies to the client unchanged ({@code SecureSSLContextProvider
+ * .getOrCreateSecureSSLContext} returns it, {@code HttpClient.Builder.sslContext} receives it; checked with
+ * {@code javap} on cui-http 3.2) and pins the protocols TLS 1.2 and TLS 1.3 through the SSL parameters of the client,
+ * which {@code jdk.tls.disabledAlgorithms} can narrow further. Its client follows no redirect:
  * cui-http 3.2 builds it with {@code HttpClient.newBuilder()}, the connect timeout, the context and parameters naming
  * the protocols only, and never sets {@code followRedirects}, whose default is {@link HttpClient.Redirect#NEVER}; the
  * redirect policy of the handler applies only to its own {@code send}, which the transport does not use. The JDK
@@ -87,6 +95,7 @@ final class SharedHttpClient {
         if (handler == null) {
             HttpHandler built = HttpHandler.builder()
                     .uri(url)
+                    .sslContext(defaultContext())
                     .verifyHostname(true)
                     .connectionTimeoutSeconds(CONNECT_TIMEOUT_SECONDS)
                     .build();
@@ -99,5 +108,19 @@ final class SharedHttpClient {
             }
         }
         return handler.createHttpClient();
+    }
+
+    /**
+     * Returns the JVM default context, with the JVM default trust and key material.
+     *
+     * @return the context {@link SSLContext#getDefault()} returns
+     */
+    private static SSLContext defaultContext() {
+        try {
+            return SSLContext.getDefault();
+        } catch (NoSuchAlgorithmException e) {
+            // the default context is part of every JSSE provider configuration; without it no HTTPS is possible
+            throw new IllegalStateException("the default SSL context is not available", e);
+        }
     }
 }

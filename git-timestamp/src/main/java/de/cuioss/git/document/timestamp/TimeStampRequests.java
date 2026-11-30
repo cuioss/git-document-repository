@@ -553,11 +553,12 @@ final class TimeStampRequests {
          * Reads an {@code AlgorithmIdentifier ::= SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY OPTIONAL }}
          * (<a href="https://www.rfc-editor.org/rfc/rfc5280#section-4.1.1.2">RFC 5280, 4.1.1.2</a>) and tells whether
          * its parameters are absent or an empty NULL (X.690, 8.8.2), so a caller can tell parameters it does not
-         * support, such as those of RSASSA-PSS, from a malformed identifier.
+         * support, such as those of RSASSA-PSS, from a malformed identifier. A NULL that carries content octets is not
+         * a NULL value (X.690, 8.8.2) and is malformed.
          *
          * @param identifier the element
          * @return the dotted object identifier and whether the parameters are absent or an empty NULL
-         * @throws Der.DerException if the element is no well-formed identifier
+         * @throws Der.DerException if the element is no well-formed identifier, a NULL with content included
          */
         static Algorithm algorithmIdentifier(Der.Element identifier) throws Der.DerException {
             List<Der.Element> parts = identifier.children(Der.TAG_SEQUENCE);
@@ -565,9 +566,17 @@ final class TimeStampRequests {
                 throw new Der.DerException("algorithm identifier malformed");
             }
             String oid = parts.getFirst().oid();
-            boolean plain = parts.size() == 1
-                    || parts.get(1).tag() == Der.NULL && parts.get(1).content().length == 0;
-            return new Algorithm(oid, plain);
+            if (parts.size() == 1) {
+                return new Algorithm(oid, true);
+            }
+            Der.Element parameters = parts.get(1);
+            if (parameters.tag() != Der.NULL) {
+                return new Algorithm(oid, false);
+            }
+            if (parameters.content().length != 0) {
+                throw new Der.DerException("algorithm parameters: NULL with content");
+            }
+            return new Algorithm(oid, true);
         }
 
         /**

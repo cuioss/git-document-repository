@@ -18,6 +18,7 @@ package de.cuioss.git.document.timestamp;
 import java.io.ByteArrayInputStream;
 import java.io.Serial;
 import java.net.InetAddress;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -101,8 +102,11 @@ import org.jspecify.annotations.Nullable;
  * of the token.</li>
  * <li>When the {@code TSTInfo} carries the optional {@code tsa}, it is one of the subject names of the signer
  * certificate (RFC 3161, 2.4.2: "MUST correspond to one of the subject names included in the certificate"): a
- * {@code directoryName} equal to the subject distinguished name by {@link X500Principal#equals}, every other form
- * equal by type and value to a subject alternative name. A token without {@code tsa} is not restricted by it.</li>
+ * non-empty {@code directoryName} equal to the subject distinguished name by {@link X500Principal#equals}, every other
+ * form equal by type and value to a subject alternative name, a {@code dNSName} without regard to case, the host-part
+ * of an {@code rfc822Name} and the scheme and host of a {@code uniformResourceIdentifier} without regard to ASCII case
+ * (RFC 5280, 7.2 and 7.5; RFC 3986, 6.2.2.1). Alternative names the platform cannot render name nothing. A token
+ * without {@code tsa} is not restricted by it.</li>
  * </ol>
  * A token that cannot be read, or that breaks any rule, is {@link StoreOutcome#SIGNATURE_INVALID} with a fixed detail
  * that names the rule, never a value of the token. The imprint is not compared here: the provider compares it with the
@@ -477,9 +481,9 @@ final class TimeStampTokens {
 
     /**
      * Checks the optional {@code tsa} of the {@code TSTInfo}: when present, it names the authority and must be one of
-     * the subject names of the signer certificate (RFC 3161, 2.4.2). A {@code directoryName} is compared with the
-     * subject distinguished name by {@link X500Principal#equals}; every other form with the subject alternative names
-     * of the certificate, by type and value.
+     * the subject names of the signer certificate (RFC 3161, 2.4.2). A non-empty {@code directoryName} is compared with
+     * the subject distinguished name by {@link X500Principal#equals}; every other form with the subject alternative
+     * names of the certificate, by type and value (see {@link TokenName}).
      */
     private static void checkTsaName(Der.@Nullable Element tsa, X509Certificate certificate) throws Rejected {
         if (tsa != null && !namesSigner(tsa, certificate)) {
@@ -489,17 +493,20 @@ final class TimeStampTokens {
 
     private static boolean namesSigner(Der.Element name, X509Certificate certificate) {
         if (name.tag() == Der.contextConstructed(DIRECTORY_NAME)) {
-            // directoryName [4] Name: the tag is explicit, because Name is a CHOICE (X.680, 31.2.7)
-            try {
-                return new X500Principal(name.inner().encoded()).equals(certificate.getSubjectX500Principal());
-            } catch (Der.DerException | IllegalArgumentException e) {
-                return false;
-            }
+            return namesSubject(name, certificate);
+        }
+        // the name of the token is read once, for its tag, and compared with every alternative name
+        TokenName expected = TokenName.of(name);
+        if (expected == null) {
+            return false;
         }
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException e) {
+        } catch (CertificateParsingException | RuntimeException e) {
+            // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
+            // contiguous, for which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot
+            // be parsed" (observed in OpenJDK 25.0.3): no alternative name can be compared
             return false;
         }
         if (alternatives == null) {
@@ -507,7 +514,7 @@ final class TimeStampTokens {
         }
         for (List<?> alternative : alternatives) {
             if (alternative.size() >= 2 && alternative.getFirst() instanceof Integer type
-                    && sameName(name, type, alternative.get(1))) {
+                    && expected.matches(type, alternative.get(1))) {
                 return true;
             }
         }
@@ -515,30 +522,171 @@ final class TimeStampTokens {
     }
 
     /**
-     * Compares a {@code GeneralName} of the token with one subject alternative name in the form
-     * {@link X509Certificate#getSubjectAlternativeNames()} returns it: {@code rfc822Name}, {@code dNSName} and
-     * {@code uniformResourceIdentifier} as the string, {@code iPAddress} in the notation of
-     * {@link InetAddress#getHostAddress()}, {@code registeredID} as the dotted object identifier, and
-     * {@code otherName}, {@code x400Address} and {@code ediPartyName} as a DER encoding whose content is compared, its
-     * universal tag in place of the context-specific one (OpenJDK, {@code X509CertImpl.makeAltNames}, checked in
-     * OpenJDK 25.0.3). A {@code dNSName} is compared without regard to case (RFC 5280, 7.2).
+     * Compares a {@code directoryName} with the subject of the certificate by {@link X500Principal#equals}. An empty
+     * {@code Name} names nothing: it would equal the empty subject of a certificate whose names are all in its subject
+     * alternative names (RFC 5280, 4.1.2.6), none of which it names.
      */
-    private static boolean sameName(Der.Element name, int type, Object value) {
-        if (type < 0 || type > REGISTERED_ID) {
+    private static boolean namesSubject(Der.Element name, X509Certificate certificate) {
+        // directoryName [4] Name: the tag is explicit, because Name is a CHOICE (X.680, 31.2.7)
+        try {
+            Der.Element inner = name.inner();
+            if (inner.children(Der.TAG_SEQUENCE).isEmpty()) {
+                return false;
+            }
+            return new X500Principal(inner.encoded()).equals(certificate.getSubjectX500Principal());
+        } catch (Der.DerException | IllegalArgumentException e) {
             return false;
         }
-        if (name.tag() == Der.contextPrimitive(type)) {
-            byte[] content = name.content();
+    }
+
+    /**
+     * A {@code GeneralName} of the token other than a {@code directoryName}, read once for its tag and compared with
+     * the subject alternative names in the form {@link X509Certificate#getSubjectAlternativeNames()} returns them:
+     * {@code rfc822Name}, {@code dNSName} and {@code uniformResourceIdentifier} as the string, {@code iPAddress} in the
+     * notation of {@link InetAddress#getHostAddress()}, {@code registeredID} as the dotted object identifier, and
+     * {@code otherName}, {@code x400Address} and {@code ediPartyName} as a DER encoding whose content is compared, its
+     * universal tag in place of the context-specific one (OpenJDK, {@code X509CertImpl.makeAltNames}, checked in
+     * OpenJDK 25.0.3).
+     * <p>
+     * A {@code dNSName} is compared without regard to case (RFC 5280, 7.2: "a case-insensitive exact match on the
+     * entire DNS name"). An {@code rfc822Name} matches when its local-part is an exact match and its host-part, after
+     * the last {@code @}, matches without regard to ASCII case (RFC 5280, 7.5); a value without {@code @} is compared
+     * exactly. A {@code uniformResourceIdentifier} matches when its scheme and host match without regard to ASCII case
+     * and every other component exactly (<a href="https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.1">RFC 3986,
+     * 6.2.2.1</a>: "the scheme and host are case-insensitive"; RFC 5280, 7.4 normalizes both to lowercase before a
+     * case-sensitive exact match); a value that is no absolute URI with a host is compared exactly. No further
+     * normalization is applied.
+     */
+    private static final class TokenName {
+
+        /** The tag number of the form. */
+        private final int type;
+
+        /** The value of a primitive form, or {@code null} for a constructed one. */
+        private final @Nullable String text;
+
+        /** The content of a constructed form, or {@code null} for a primitive one. */
+        private final byte @Nullable [] constructed;
+
+        private TokenName(int type, @Nullable String text, byte @Nullable [] constructed) {
+            this.type = type;
+            this.text = text;
+            this.constructed = constructed;
+        }
+
+        /**
+         * Reads a {@code GeneralName} of the token.
+         *
+         * @param name the element under its own tag
+         * @return the name, or {@code null} when it is of no form compared here or its value cannot be read
+         */
+        static @Nullable TokenName of(Der.Element name) {
+            for (int type = 0; type <= REGISTERED_ID; type++) {
+                if (name.tag() == Der.contextPrimitive(type)) {
+                    String text = primitive(type, name.content());
+                    return text == null ? null : new TokenName(type, text, null);
+                }
+                if (name.tag() == Der.contextConstructed(type) && type != DIRECTORY_NAME) {
+                    return new TokenName(type, null, name.content());
+                }
+            }
+            return null;
+        }
+
+        private static @Nullable String primitive(int type, byte[] content) {
             return switch (type) {
-                case RFC822_NAME, URI -> value instanceof String text && text.equals(ascii(content));
-                case DNS_NAME -> value instanceof String text && text.equalsIgnoreCase(ascii(content));
-                case IP_ADDRESS -> value instanceof String text && text.equals(ipAddress(content));
-                case REGISTERED_ID -> value instanceof String text && text.equals(registeredId(content));
-                default -> false;
+                case RFC822_NAME, DNS_NAME, URI -> ascii(content);
+                case IP_ADDRESS -> ipAddress(content);
+                case REGISTERED_ID -> registeredId(content);
+                default -> null;
             };
         }
-        return name.tag() == Der.contextConstructed(type) && type != DIRECTORY_NAME
-                && value instanceof byte[] encoded && Arrays.equals(name.content(), content(encoded));
+
+        /**
+         * Compares this name with one subject alternative name.
+         *
+         * @param alternativeType the type of the alternative name
+         * @param value           its value
+         * @return whether both are of the same form and equal
+         */
+        boolean matches(int alternativeType, Object value) {
+            if (alternativeType != type) {
+                return false;
+            }
+            if (constructed != null) {
+                return value instanceof byte[] encoded && Arrays.equals(constructed, content(encoded));
+            }
+            if (!(value instanceof String other)) {
+                return false;
+            }
+            String own = Objects.requireNonNull(text, "text");
+            return switch (type) {
+                case RFC822_NAME -> sameMailbox(own, other);
+                case DNS_NAME -> own.equalsIgnoreCase(other);
+                case URI -> sameUri(own, other);
+                default -> own.equals(other);
+            };
+        }
+    }
+
+    /**
+     * Compares two {@code rfc822Name}s: the local-part exactly, the host-part after the last {@code @} without regard to
+     * ASCII case (RFC 5280, 7.5); two values without {@code @} exactly.
+     */
+    private static boolean sameMailbox(String first, String second) {
+        int firstAt = first.lastIndexOf('@');
+        int secondAt = second.lastIndexOf('@');
+        if (firstAt < 0 || secondAt < 0) {
+            return first.equals(second);
+        }
+        return first.substring(0, firstAt).equals(second.substring(0, secondAt))
+                && asciiEqualsIgnoreCase(first.substring(firstAt + 1), second.substring(secondAt + 1));
+    }
+
+    /**
+     * Compares two {@code uniformResourceIdentifier}s: the scheme and the host without regard to ASCII case, the user
+     * information, the port, the path, the query and the fragment exactly, each in its raw, percent-encoded form (RFC
+     * 3986, 6.2.2.1). Two values of which one is no absolute URI with a host are compared exactly.
+     */
+    private static boolean sameUri(String first, String second) {
+        if (first.equals(second)) {
+            return true;
+        }
+        java.net.URI one;
+        java.net.URI two;
+        try {
+            one = new java.net.URI(first);
+            two = new java.net.URI(second);
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null || two.getHost() == null) {
+            return false;
+        }
+        return asciiEqualsIgnoreCase(one.getScheme(), two.getScheme())
+                && asciiEqualsIgnoreCase(one.getHost(), two.getHost())
+                && one.getPort() == two.getPort()
+                && Objects.equals(one.getRawUserInfo(), two.getRawUserInfo())
+                && Objects.equals(one.getRawPath(), two.getRawPath())
+                && Objects.equals(one.getRawQuery(), two.getRawQuery())
+                && Objects.equals(one.getRawFragment(), two.getRawFragment());
+    }
+
+    /** Compares two texts, folding only the ASCII letters A to Z onto a to z. */
+    private static boolean asciiEqualsIgnoreCase(String first, String second) {
+        if (first.length() != second.length()) {
+            return false;
+        }
+        for (int index = 0; index < first.length(); index++) {
+            if (asciiLower(first.charAt(index)) != asciiLower(second.charAt(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static char asciiLower(char character) {
+        return character >= 'A' && character <= 'Z' ? (char) (character + ('a' - 'A')) : character;
     }
 
     /** Reads an IA5String, ASCII only (X.680, 41); {@code null} for an octet outside it. */

@@ -20,6 +20,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -98,6 +100,10 @@ class Rfc3161VerifyTest {
     private static final String TSA_MAILBOX = "tsa@example.org";
     /** A mailbox that signer does not carry. */
     private static final String OTHER_MAILBOX = "other@example.org";
+    /** An {@code rfc822Name} that is a domain alone, compared exactly as it has no {@code @}. */
+    private static final String TSA_MAIL_DOMAIN = "example.net";
+    /** A {@code uniformResourceIdentifier} without a host, compared exactly. */
+    private static final String TSA_URN = "urn:example:tsa";
     /** The {@code uniformResourceIdentifier} of the signer with alternative names. */
     private static final String TSA_URI = "https://tsa.example.org/rfc3161";
     /** A URI that signer does not carry. */
@@ -1186,6 +1192,135 @@ class Rfc3161VerifyTest {
         assertTrue(afterMalformed.isOk(), () -> "the dNSName after the malformed entries: " + afterMalformed.detail());
     }
 
+    @Test
+    @DisplayName("GDR-TSA-2: an empty directoryName names no signer, not even one whose subject is empty")
+    void shouldRejectEmptyDirectoryName() {
+        // RFC 5280, 4.1.2.6: a subject named only in its alternative names has the empty Name as subject
+        var emptySubject = TestCertificates.signerWithEmptySubject(ca, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        var byEmptyName = verifyTsaTrusting(emptySubject.certificate(), emptySubject,
+                TestTimestampAuthority.directoryName(Der.sequence()));
+        var byDnsName = verifyTsaTrusting(emptySubject.certificate(), emptySubject,
+                TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, byEmptyName.outcome(), "outcome of the empty name"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, byEmptyName.detail(), "detail of the empty name"),
+                () -> assertTrue(byDnsName.isOk(), () -> "the dNSName of the signer: " + byDnsName.detail()));
+    }
+
+    /** The 32 octets of an IPv6 {@code iPAddress} with a network mask whose one bits are not contiguous. */
+    private static byte[] ipv6WithBrokenMask() {
+        byte[] octets = Arrays.copyOf(tsaIpv6(), 32);
+        for (int index = 16; index < 32; index += 2) {
+            octets[index] = (byte) 0xFF;
+        }
+        return octets;
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: alternative names the platform cannot render name no tsa and never escape verify")
+    void shouldRejectTsaWhenAlternativeNamesUnrenderable() {
+        var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
+        byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
+        byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
+        // the certificate parser accepts the entry; the first rendering of the alternative names throws the unchecked
+        // java.lang.RuntimeException "IPAddress cannot be parsed" from X509CertImpl.makeAltNames (observed with OpenJDK
+        // 25.0.3, Temurin). A later call on the same instance returns the names, so the probe uses a certificate of its
+        // own: the certificate factory hands out one instance per encoding.
+        var probe = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
+                dnsName);
+        assertThrows(RuntimeException.class, () -> probe.certificate().getSubjectAlternativeNames(),
+                "the JDK reports the entry unchecked");
+        var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
+                dnsName);
+        byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject(), dnsName), true);
+
+        var result = TimeStampTokens.verify(token, List.of(ca.certificate()));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "outcome"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), "detail"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a large tsa is read once and compared against many alternative names")
+    void shouldCompareLargeTsaAgainstManyAlternativeNames() {
+        List<byte[]> names = new ArrayList<>();
+        for (int index = 0; index < 200; index++) {
+            names.add(TestTimestampAuthority.dnsName("tsa" + index + ".example.org"));
+        }
+        names.add(TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with many names",
+                names.toArray(byte[][]::new));
+        // a DNS name of 200 KiB, within the bound of a proof, that is none of the names of the signer
+        String large = "a".repeat(200 * 1024) + ".example.org";
+
+        var mismatch = assertTimeout(Duration.ofSeconds(60),
+                () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(large)));
+        var match = assertTimeout(Duration.ofSeconds(60),
+                () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(TSA_DNS_NAME)));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, mismatch.detail(), "the large name"),
+                () -> assertTrue(match.isOk(), () -> "the last name: " + match.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an rfc822Name matches by exact local-part and host-part of any case (RFC 5280, 7.5)")
+    void shouldCompareMailboxHostWithoutCase() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with mailboxes",
+                TestTimestampAuthority.rfc822Name(TSA_MAILBOX), TestTimestampAuthority.rfc822Name(TSA_MAIL_DOMAIN));
+        List<String> matching = List.of(TSA_MAILBOX, "tsa@EXAMPLE.ORG", "tsa@Example.Org", TSA_MAIL_DOMAIN);
+        List<String> mismatching = List.of("TSA@example.org", "tsa@example.com", "tsa@example.org.", "tsa",
+                "EXAMPLE.NET", OTHER_MAILBOX);
+
+        for (String mailbox : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.rfc822Name(mailbox));
+
+            assertTrue(result.isOk(), () -> "the rfc822Name " + mailbox + ": " + result.detail());
+        }
+        for (String mailbox : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.rfc822Name(mailbox));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the rfc822Name " + mailbox);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a URI matches by scheme and host of any case and the rest exactly (RFC 3986, 6.2.2.1)")
+    void shouldCompareUriSchemeAndHostWithoutCase() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with uris",
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URN));
+        List<String> matching = List.of(TSA_URI, "HTTPS://TSA.EXAMPLE.ORG/rfc3161", "Https://Tsa.Example.Org/rfc3161",
+                TSA_URN);
+        List<String> mismatching = List.of(
+                "https://tsa.example.org/RFC3161",
+                "https://tsa.example.org:8443/rfc3161",
+                "https://user@tsa.example.org/rfc3161",
+                "https://tsa.example.org/rfc3161?query",
+                "https://tsa.example.org/rfc3161#fragment",
+                "http://tsa.example.org/rfc3161",
+                OTHER_URI,
+                "URN:example:tsa",
+                "tsa.example.org/rfc3161",
+                "https://tsa example.org/rfc3161");
+
+        for (String uri : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertTrue(result.isOk(), () -> "the URI " + uri + ": " + result.detail());
+        }
+        for (String uri : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the URI " + uri);
+        }
+    }
+
     private static List<String> logTexts() {
         List<String> texts = new ArrayList<>();
         for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
@@ -1245,6 +1380,52 @@ class Rfc3161VerifyTest {
                         "sha256WithRSAEncryption with parameters"),
                 () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, digestResult.detail(),
                         "SHA-256 with parameters"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: algorithm parameters absent or an empty NULL verify, a NULL with content is unreadable")
+    void shouldReadNullAlgorithmParameters() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(rsaSigner));
+        // X.690, 8.8.2: a NULL has no content octets
+        byte[] nullWithContent = Der.tlv(Der.NULL, new byte[]{0});
+        Map<String, byte[]> digestForms = Map.of(
+                "absent", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256),
+                "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        Der.nullValue()),
+                "a NULL with content", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        nullWithContent));
+        Map<String, byte[]> signatureForms = Map.of(
+                "absent", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA),
+                "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        Der.nullValue()),
+                "a NULL with content", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        nullWithContent));
+        var provider = provider(rsaCa.certificate());
+
+        for (var form : digestForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                    .digestAlgorithm(form.getValue()).build();
+            assertNullParameters("the digest algorithm with parameters " + form.getKey(), form.getKey(),
+                    provider.verify(subject, token, new byte[0]));
+        }
+        for (var form : signatureForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                    .signatureAlgorithm(form.getValue(), TestCertificates.RSA_SIGNATURE_ALGORITHM).build();
+            assertNullParameters("the signature algorithm with parameters " + form.getKey(), form.getKey(),
+                    provider.verify(subject, token, new byte[0]));
+        }
+    }
+
+    private static void assertNullParameters(String label, String form, StoreResult<Instant> result) {
+        if ("a NULL with content".equals(form)) {
+            assertAll(
+                    () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + label),
+                    () -> assertEquals(TimeStampTokens.UNREADABLE, result.detail(), () -> "detail of " + label));
+        } else {
+            assertTrue(result.isOk(), () -> label + ": " + result.detail());
+        }
     }
 
     // ---------------------------------------------------------------- size of the proof
