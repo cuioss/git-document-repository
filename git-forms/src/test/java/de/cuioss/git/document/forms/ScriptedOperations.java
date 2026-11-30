@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,7 +39,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The kinds are those a release makes and a save does not: the push of {@code main} and the push of a release tag, and
  * the fetch of one tag a release makes when the remote refused its tag. A save pushes its working or collection branch
- * only, so a script never fails the save before the release. A double serves the thread of one test.
+ * only, so a script never fails the save before the release. Besides failing calls, the double runs an action once
+ * right before the next push of a named reference reaches the remote, as a rival writer that wins the race for that
+ * reference would, and counts the pushes of every reference. A double serves the thread of one test.
  */
 final class ScriptedOperations implements RepositoryOperations {
 
@@ -55,7 +58,31 @@ final class ScriptedOperations implements RepositoryOperations {
     private final RepositoryOperations delegate = new JGitRepositoryOperations(RemotePolicy.localOnly());
     private final Map<Call, Deque<GitOutcome>> scripted = new EnumMap<>(Call.class);
     private final Map<Call, Integer> failed = new EnumMap<>(Call.class);
+    private final Map<String, Runnable> beforePush = new HashMap<>();
+    private final Map<String, Integer> pushes = new HashMap<>();
     private int fetches;
+
+    /**
+     * Runs an action once, right before the next push of a reference is passed to the remote.
+     *
+     * @param remoteRef the reference on the remote, for example a collection branch
+     * @param action    the action, for example the save of a rival writer onto that reference
+     * @return this double
+     */
+    ScriptedOperations beforePush(String remoteRef, Runnable action) {
+        beforePush.put(remoteRef, action);
+        return this;
+    }
+
+    /**
+     * How many pushes of a reference the writer asked for, scripted or delegated.
+     *
+     * @param remoteRef the reference on the remote
+     * @return the number of calls of {@link #push(PushInput)} for that reference
+     */
+    int pushes(String remoteRef) {
+        return pushes.getOrDefault(remoteRef, 0);
+    }
 
     /**
      * Fails the next calls of a kind.
@@ -133,6 +160,11 @@ final class ScriptedOperations implements RepositoryOperations {
 
     @Override
     public GitResult<RefUpdate> push(PushInput input) {
+        pushes.merge(input.remoteRef(), 1, Integer::sum);
+        @Nullable Runnable action = beforePush.remove(input.remoteRef());
+        if (action != null) {
+            action.run();
+        }
         @Nullable GitOutcome outcome = null;
         if (StoreReferences.MAIN.equals(input.remoteRef())) {
             outcome = next(Call.PUSH_MAIN);

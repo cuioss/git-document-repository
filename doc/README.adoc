@@ -145,7 +145,7 @@ xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the si
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
 holds the kinds of documents as configuration, schema validation, the data layout with its codecs, the generated
 output with its check, the workflow with its transitions over the mechanisms of the store, the deadlines per state
-computed from the index, the identity verification per transition, the typed links checked on save and the running numbers
+computed from the index and the history of the state, the identity verification per transition, the typed links checked on save and the running numbers
 allocated on the first save, with its outcome list and its result
 (xref:specification/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
 xref:specification/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],

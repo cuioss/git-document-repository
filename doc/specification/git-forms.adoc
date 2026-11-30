@@ -8,8 +8,8 @@
 documents on top of `git-store`, on which alone it depends. It holds the kinds of documents as configuration
 (<<GDR-FORMS-1>>), schema validation (<<GDR-FORMS-2>>), the data layout with the codecs of the YAML data and the
 counter file (<<GDR-FORMS-3>>), the generated output with its check (<<GDR-FORMS-4>>), the workflow with its
-transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines per state computed from the index
-(<<GDR-FORMS-6>>), the identity verification per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
+transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines per state computed from the index and
+the history of the state (<<GDR-FORMS-6>>), the identity verification per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
 the running numbers allocated on the first save (<<GDR-FORMS-9>>), with
 its closed outcome list `FormsOutcome`, its result `FormsResult` and its log messages
 (xref:general.adoc#GDR-GEN-3[GDR-GEN-3], xref:general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
@@ -808,7 +808,8 @@ outcome only (`git-forms/doc/LogMessages.adoc`).
 
 * A workflow must declare deadlines per state: `within` (due after entering the state), `review-interval` (due
   periodically while in the state) or `field` (due at the date of a data field).
-* The library must list the documents whose deadline is due at or before a given instant, computed from the index.
+* The library must list the documents whose deadline is due at or before a given instant, computed from the index and
+  the history of the state of each document.
 * Deadlines must not be stored as separate data.
 
 Further forms of a deadline rule are an open question of
@@ -826,7 +827,9 @@ the entry of the indexed target branch of the key (the working branch of a docum
 entry), else that of `main`, as `DocumentTransitions` reads it (<<GDR-FORMS-5>>); the deadlines of that state are
 `Workflow.deadlines(state)`.
 
-The instant a document entered its current state is the commit time of the oldest commit of the trailing run of
+The instant a document entered its current state comes from the history of that state, not from the index: an entry of
+the index holds what the contributor kept from the file at one commit, the state and the named fields, and so cannot
+hold when the state was entered. That instant is the commit time of the oldest commit of the trailing run of
 commits that changed its file and whose file holds that state, read with `RepositoryReader.history` of `git-core` from
 the commit the index holds for the source (`StoreIndex.commitId`). A save that keeps the state, a self-loop for example,
 continues the run; a state left and entered again starts a new one,
