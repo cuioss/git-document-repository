@@ -24,9 +24,12 @@ import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.RemotePolicy;
@@ -116,7 +119,9 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * {@value Commit#DEFAULT_EMAIL}) and {@code commit.required-trailers} (a list of trailer keys, default none; an
      * entry outside the form of a trailer key, longer than 64 characters or reserved, {@code Actor} or
      * {@code Identity-Verification} without regard to case, is malformed with the detail
-     * {@code commit.required-trailers[<index>] is malformed}); only an omitted key takes its default, a key supplied with a {@code null} value
+     * {@code commit.required-trailers[<index>] is malformed}; more than 32 distinct keys, compared without regard to
+     * case, are malformed with the detail {@code commit.required-trailers has more than 32 distinct keys}, because no
+     * attestation carries more than 32 trailers); only an omitted key takes its default, a key supplied with a {@code null} value
      * is malformed. A
      * missing required key, a malformed value (among them an {@code anchor.provider} outside {@code [a-z0-9-]+}, the
      * alphabet of a repository alias), a refused repository of the registry and an anchor key
@@ -229,12 +234,19 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
             return retype(required);
         }
         List<String> keys = orDefault(required.value(), List.of());
+        Set<String> distinct = new HashSet<>();
         for (int index = 0; index < keys.size(); index++) {
             String key = keys.get(index);
             if (!IdentityTrailers.isKey(key) || key.length() > IdentityTrailers.MAX_KEY_LENGTH
                     || IdentityTrailers.isReserved(key)) {
                 return tree.malformed(COMMIT_REQUIRED_TRAILERS + "[" + index + "]");
             }
+            distinct.add(key.toLowerCase(Locale.ROOT));
+        }
+        // no attestation carries more than MAX_TRAILERS trailers, so more required keys would refuse every save
+        if (distinct.size() > IdentityTrailers.MAX_TRAILERS) {
+            return StoreResult.of(StoreOutcome.MALFORMED, COMMIT_REQUIRED_TRAILERS + " has more than "
+                    + IdentityTrailers.MAX_TRAILERS + " distinct keys");
         }
         return StoreResult.ok(new Commit(orDefault(email.value(), Commit.DEFAULT_EMAIL), keys));
     }

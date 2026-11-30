@@ -730,6 +730,55 @@ class StoreConfigurationTest {
         }
     }
 
+    @Nested
+    @DisplayName("Limit of commit.required-trailers (GDR-STORE-13)")
+    class RequiredTrailerLimit {
+
+        /** The detail of a list with more distinct keys than an attestation can carry trailers. */
+        private static final String REFUSAL = "commit.required-trailers has more than 32 distinct keys";
+
+        /** {@code count} distinct keys of the form of a trailer key. */
+        private static List<String> distinctKeys(int count) {
+            List<String> keys = new ArrayList<>();
+            for (int index = 1; index <= count; index++) {
+                keys.add("Key-" + index);
+            }
+            return keys;
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: exactly 32 distinct required keys are accepted")
+        void thirtyTwoAccepted() {
+            var tree = minimal();
+            var keys = distinctKeys(IdentityTrailers.MAX_TRAILERS);
+            put(tree, "commit.required-trailers", keys);
+
+            assertEquals(keys, configuration(StoreConfiguration.from(tree, HTTPS)).commit().requiredTrailers(),
+                    "32 keys are read");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: 33 distinct required keys are MALFORMED, naming the count rule, never a key")
+        void thirtyThreeRefused() {
+            var tree = minimal();
+            put(tree, "commit.required-trailers", distinctKeys(IdentityTrailers.MAX_TRAILERS + 1));
+
+            assertMalformed(REFUSAL, StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a 33rd entry repeating a key in another case leaves 32 distinct keys, accepted")
+        void repeatedKeyCountedOnce() {
+            var tree = minimal();
+            var keys = distinctKeys(IdentityTrailers.MAX_TRAILERS);
+            keys.add("KEY-1");
+            put(tree, "commit.required-trailers", keys);
+
+            assertEquals(keys, configuration(StoreConfiguration.from(tree, HTTPS)).commit().requiredTrailers(),
+                    "33 entries with 32 distinct keys are read");
+        }
+    }
+
     static Stream<Arguments> nullSections() {
         return Stream.of(
                 Arguments.of("save", "save.max-attempts"),

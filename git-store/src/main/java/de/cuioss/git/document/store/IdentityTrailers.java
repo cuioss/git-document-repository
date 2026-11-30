@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -182,12 +183,15 @@ final class IdentityTrailers {
     }
 
     /**
-     * Checks the syntax of the trailers of an attestation.
+     * Checks the syntax of the trailers of an attestation. The list is copied once before the check, and the result
+     * holds exactly the entries of that copy, so a list the caller changes afterwards cannot put an unchecked entry
+     * into a commit.
      *
      * @param trailers the trailers, as the attestation returned them; a {@code null} element is reported as
      *                 {@code missing}
-     * @return {@link StoreOutcome#OK} with an immutable copy; {@link StoreOutcome#MALFORMED} with the detail
-     *         {@code attestation: more than 32 trailers} or {@code attestation: trailer <n>: <rule>}, the rule one of
+     * @return {@link StoreOutcome#OK} with an immutable copy of the checked entries; {@link StoreOutcome#MALFORMED}
+     *         with the detail {@code attestation: more than 32 trailers} or {@code attestation: trailer <n>: <rule>},
+     *         the rule one of
      *         {@code missing}, {@code key invalid}, {@code key too long}, {@code key reserved}, {@code key repeated},
      *         {@code value not on one line}, {@code value control character} and {@code value too long}; never a key
      *         or a value
@@ -195,18 +199,23 @@ final class IdentityTrailers {
      */
     static StoreResult<List<Trailer>> check(List<Trailer> trailers) {
         Objects.requireNonNull(trailers, "trailers");
-        if (trailers.size() > MAX_TRAILERS) {
+        // the caller's list may change after it was read: validate a private copy and return that same copy, so no
+        // entry that was not checked reaches the commit; ArrayList keeps a null entry for the rule "missing"
+        List<@Nullable Trailer> copy = new ArrayList<>(trailers);
+        if (copy.size() > MAX_TRAILERS) {
             return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "more than " + MAX_TRAILERS + " trailers");
         }
         Set<String> seen = new HashSet<>();
-        for (int index = 0; index < trailers.size(); index++) {
-            @Nullable Trailer trailer = trailers.get(index);
+        List<Trailer> validated = new ArrayList<>(copy.size());
+        for (int index = 0; index < copy.size(); index++) {
+            @Nullable Trailer trailer = copy.get(index);
             @Nullable String rule = trailer == null ? "missing" : violated(trailer, seen);
             if (rule != null) {
                 return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "trailer " + (index + 1) + ": " + rule);
             }
+            validated.add(trailer);
         }
-        return StoreResult.ok(List.copyOf(trailers));
+        return StoreResult.ok(List.copyOf(validated));
     }
 
     /** The first rule the trailer violates, or {@code null}; records its key among the seen ones. */

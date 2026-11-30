@@ -1383,8 +1383,8 @@ xref:../concepts/data-protection.adoc#_the_person_directory[Data Protection, The
 range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at configuration time
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
-|`commit.required-trailers` |list of trailer keys, default none: the keys every save and release commit must carry
-(<<GDR-STORE-13>>)
+|`commit.required-trailers` |list of trailer keys, default none: the keys every save and release commit must carry,
+at most 32 distinct ones (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods
@@ -1417,7 +1417,10 @@ it, keys nested by dot segment (`anchor.signed.key` is the key `key` of the map 
   key, never the value. `commit.required-trailers` must be a list of strings, each of the form of a trailer key of
   <<GDR-STORE-13>> (ASCII letters, digits and `-`, at most 64 characters) and neither `Actor` nor
   `Identity-Verification`, without regard to case; an entry outside that form is `MALFORMED` with the detail
-  `commit.required-trailers[<index>] is malformed`, by zero-based position.
+  `commit.required-trailers[<index>] is malformed`, by zero-based position. The list may hold at most 32 distinct
+  keys, compared without regard to case, because no attestation carries more than 32 trailers (<<GDR-STORE-13>>);
+  more are `MALFORMED` with the detail `commit.required-trailers has more than 32 distinct keys`, which names the
+  rule, never a key.
 * `anchor.provider`, when present, must match `[a-z0-9-]+`, because the id names the notes reference
   `refs/notes/anchors/<id>` (<<GDR-STORE-15>>); `signing.key-source` and `directory.persons.provider` only have to be
   non-blank.
@@ -1441,6 +1444,6 @@ it, keys nested by dot segment (`anchor.signed.key` is the key `key` of the map 
 
 The first refusal is returned and logged once as `GIT_STORE-100`. Its outcome is `MALFORMED`, or the passed-on
 `REFUSED_BY_POLICY` of the registry; its detail names the dotted key or the alias, never the value:
-`<key> is missing`, `<key> is malformed` (a key of a repository as `repositories[<n>].<key>`), or
-`anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only whether
+`<key> is missing`, `<key> is malformed` (a key of a repository as `repositories[<n>].<key>`),
+`commit.required-trailers has more than 32 distinct keys`, or `anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only whether
 a key reference is set (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).

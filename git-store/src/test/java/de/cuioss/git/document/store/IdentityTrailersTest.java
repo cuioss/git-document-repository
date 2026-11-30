@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.AbstractList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -256,6 +257,38 @@ class IdentityTrailersTest {
 
             assertEquals(StoreResult.of(StoreOutcome.REFUSED, "attestation: java.lang.IllegalStateException"), result,
                     "the class, never the message");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a list that changes an entry after it was read yields only checked trailers")
+        void listChangedAfterRead() {
+            var checkedTrailer = new Trailer("Example-Key", word());
+            var replacement = new Trailer("Example-Key", word() + "\n" + word());
+            int[] reads = {0};
+            List<Trailer> changing = new AbstractList<>() {
+
+                @Override
+                public Trailer get(int index) {
+                    return reads[0]++ == 0 ? checkedTrailer : replacement;
+                }
+
+                @Override
+                public int size() {
+                    return 1;
+                }
+            };
+
+            var result = IdentityTrailers.check(changing);
+
+            if (result.isOk()) {
+                var trailers = Objects.requireNonNull(result.value(), "a success carries its value");
+                assertAll(
+                        () -> assertEquals(List.of(checkedTrailer), trailers, "only the checked entry"),
+                        () -> assertTrue(trailers.stream().noneMatch(trailer -> trailer.value().contains("\n")),
+                                "no line feed reaches the result"));
+            } else {
+                assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused as malformed");
+            }
         }
     }
 
