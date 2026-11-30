@@ -65,10 +65,7 @@ class LeasePauseTest {
 
         assertAll(
                 () -> assertEquals(94_260, LeasePause.MAX_TOTAL_MILLIS, "the documented bound"),
-                () -> assertEquals(LeasePause.MAX_TOTAL_MILLIS, LeasePause.maximumTotalMillis(100),
-                        "the bound of 100 attempts"),
-                () -> assertEquals(total, LeasePause.maximumTotalMillis(100), "the sum of the 99 bounds"),
-                () -> assertEquals(0, LeasePause.maximumTotalMillis(1), "one attempt never pauses"));
+                () -> assertEquals(LeasePause.MAX_TOTAL_MILLIS, total, "the sum of the 99 bounds"));
     }
 
     @Test
@@ -87,13 +84,11 @@ class LeasePauseTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-3: a lost-attempt count or an attempt count below 1 is refused")
+    @DisplayName("GDR-STORE-3: a lost-attempt count below 1 is refused")
     void countBelowOneIsRefused() {
         var below = Generators.integers(Integer.MIN_VALUE, 0).next();
 
-        assertAll(
-                () -> assertThrows(IllegalArgumentException.class, () -> LeasePause.maximumDelayMillis(below)),
-                () -> assertThrows(IllegalArgumentException.class, () -> LeasePause.maximumTotalMillis(below)));
+        assertThrows(IllegalArgumentException.class, () -> LeasePause.maximumDelayMillis(below));
     }
 
     @Test

@@ -30,7 +30,7 @@ import java.util.random.RandomGenerator;
  * that bound per further lost attempt up to {@value #CAP_MILLIS} ms, and waits a random time between half the bound
  * and the bound (jitter), so two writers that lost to each other do not retry in step. For the largest
  * {@code save.max-attempts}, 100, the 99 pauses of a save or release together last at most {@value #MAX_TOTAL_MILLIS}
- * ms ({@link #maximumTotalMillis(int)}).
+ * ms, the sum of {@link #maximumDelayMillis(int)} over them.
  * <p>
  * The pause is a seam: the tests of the package pass one that records the calls and never sleeps.
  */
@@ -102,24 +102,5 @@ interface LeasePause {
     static long delayMillis(int lostAttempts, RandomGenerator random) {
         long bound = maximumDelayMillis(lostAttempts);
         return random.nextLong(bound / 2, bound + 1);
-    }
-
-    /**
-     * Returns the bound of all pauses of a save or release of a number of attempts: the sum of
-     * {@link #maximumDelayMillis(int)} over the pauses between them, one fewer than the attempts.
-     *
-     * @param attempts the attempts of a save or release, at least 1
-     * @return the bound in milliseconds
-     * @throws IllegalArgumentException if {@code attempts} is less than 1
-     */
-    static long maximumTotalMillis(int attempts) {
-        if (attempts < 1) {
-            throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
-        }
-        long total = 0;
-        for (int lost = 1; lost < attempts; lost++) {
-            total += maximumDelayMillis(lost);
-        }
-        return total;
     }
 }
