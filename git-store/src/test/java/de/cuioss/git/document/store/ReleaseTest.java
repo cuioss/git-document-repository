@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -1361,8 +1362,54 @@ class ReleaseTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-6: the tag-only recovery of a pinned release is not refused after the branch moved")
+        @DisplayName("GDR-STORE-6: a release pinned to a later save completes the earlier tag, naming it; a retry releases the save")
         void tagOnlyRecoveryAfterTheBranchMoved(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var firstTag = StoreReferences.releaseTag(key, 1);
+            var secondTag = StoreReferences.releaseTag(key, 2);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(firstTag, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.release(author, key, forked.working());
+                var releaseA = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var savedB = moveBranch(remote.repository(), key, forked.working());
+
+                var completed = fixture.release(author, key, savedB);
+
+                var mainAfterCompletion = tip(remote.repository(), StoreReferences.MAIN);
+                var secondTagAfterCompletion = tip(remote.repository(), secondTag);
+                var localSecondTagAfterCompletion = tip(fixture.writer().storeClone().repository(), secondTag);
+                long mainPushesAfterCompletion = fixture.operations().pushes().stream()
+                        .filter(push -> StoreReferences.MAIN.equals(push.remoteRef())).count();
+
+                var releaseB = value(fixture.release(author, key, savedB));
+
+                var releaseBCommit = ObjectId.fromString(releaseB.commitId());
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "A incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Release(firstTag, releaseA.name(), 1, true)), completed,
+                                "OK naming A's release commit and v1, not the pin; the branch moved on since"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), firstTag), "v1 on A's release commit"),
+                        () -> assertEquals(releaseA, mainAfterCompletion, "main unchanged: no release commit for B"),
+                        () -> assertEquals(1, mainPushesAfterCompletion, "only A's release pushed main"),
+                        () -> assertNull(secondTagAfterCompletion, "no v2 on the remote after the completion"),
+                        () -> assertNull(localSecondTagAfterCompletion, "no local v2 after the completion"),
+                        () -> assertEquals(secondTag, releaseB.tag(), "the retry releases v2"),
+                        () -> assertEquals(2, releaseB.version(), "version 2"),
+                        () -> assertFalse(releaseB.branchMovedOn(), "the retry releases the saved commit"),
+                        () -> assertEquals(List.of(releaseA, savedB), parents(remote.repository(), releaseBCommit),
+                                "B's release commit merges the pinned save onto A's release"),
+                        () -> assertEquals(releaseBCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main on B's release commit"),
+                        () -> assertEquals(releaseBCommit, tip(remote.repository(), secondTag), "v2 on the remote"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a release pinned to the commit the earlier release merged completes its tag, unmoved")
+        void tagOnlyRecoveryPinnedToTheMergedCommit(@Remote LocalRemote remote) throws Exception {
             var key = document();
             var forked = fork(remote.repository(), key);
             var tag = StoreReferences.releaseTag(key, 1);
@@ -1371,17 +1418,17 @@ class ReleaseTest {
             try (var fixture = open(remote)) {
                 fixture.operations().failPushTo(tag, GitOutcome.UNREACHABLE);
                 var incomplete = fixture.release(author, key, forked.working());
-                var mainTip = requiredTip(remote.repository(), StoreReferences.MAIN);
-                moveBranch(remote.repository(), key, forked.working());
+                var releaseA = requiredTip(remote.repository(), StoreReferences.MAIN);
 
-                var repeated = fixture.release(author, key, forked.working());
+                var completed = fixture.release(author, key, forked.working());
 
                 assertAll(
-                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
-                        () -> assertEquals(StoreResult.ok(new Release(tag, mainTip.name(), 1, true)), repeated,
-                                "the tag on the merged release; the branch moved on since"),
-                        () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN), "no new merge"),
-                        () -> assertEquals(mainTip, tip(remote.repository(), tag), "the tag on the remote"));
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "A incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Release(tag, releaseA.name(), 1, false)), completed,
+                                "OK naming A's release commit; the branch did not move on"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), tag), "v1 on A's release commit"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), StoreReferences.MAIN), "no new merge"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no v2"));
             }
         }
 

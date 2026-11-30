@@ -356,16 +356,21 @@ public final class StoreWriter implements AutoCloseable {
      * {@code expectedCommitId} and refuses the release when they differ, and the merge input is that commit itself, so
      * the release publishes exactly the saved commit. A save of the same document by another writer or clone after the
      * caller's save therefore refuses the release instead of being released under the caller's attestation; the check
-     * is a comparison of the fetched tip, not a lease on the branch. A merged release whose tag is missing is completed by its
-     * tag as before, also when the branch moved on since, since that publishes nothing new. This is the form for a caller
-     * that saves and then releases what it saved.
+     * is a comparison of the fetched tip, not a lease on the branch. The pin guards the writing of a new release commit
+     * only: a merged release of the same version whose tag is missing is completed by its tag as before, whatever the
+     * pin, since that publishes nothing new. The {@link Release} of such a completion names that earlier release commit
+     * and its version, not {@code expectedCommitId}, and {@link Release#branchMovedOn()} tells whether the branch moved on
+     * since that release, comparing its fetched tip as the unpinned form does; a caller that gets
+     * {@code branchMovedOn} {@code true} releases again to publish its saved commit as the next version. This is the form
+     * for a caller that saves and then releases what it saved.
      *
      * @param author           the user who releases, author of the release commit and its trailer {@code Actor}
      * @param attestation      what the application attests about that user, written after {@code Actor}
      * @param key              the document or numbered entry
      * @param expectedCommitId the full id of the commit to release, 40 lower-case hexadecimal digits, as
      *                         {@link SaveResult.Saved} returns it
-     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, and
+     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, among them {@link StoreOutcome#OK}
+     *         with a {@link Release} that names an earlier release commit whose missing tag this release completed, and
      *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
      *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed

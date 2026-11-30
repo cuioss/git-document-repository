@@ -105,8 +105,13 @@ import org.jspecify.annotations.Nullable;
  * change what an object id names. The pin is that comparison of the fetched tip with the saved commit id plus the use
  * of that id as the merge input; it is no lease on the branch reference, and the only compare-and-swap of the release
  * is the push of {@code main} against the lease of its fetched tip. The pin guards the writing of a new release commit
- * only: a merged release whose tag is missing is completed by its tag, as above, even when the branch moved on since,
- * because that publishes nothing new.
+ * only: a merged release of the same version whose tag is missing is completed by its tag, as above, whatever the pin,
+ * because that publishes nothing new. The {@link Release} of such a completion names the earlier release commit and
+ * its version, not the pinned commit, and its {@link Release#branchMovedOn()} compares the fetched tip of the branch
+ * with what that earlier release merged, as for an unpinned release; a pinned release whose saved commit came after the
+ * earlier release therefore gets {@code branchMovedOn} {@code true}, and the caller releases again to publish its saved
+ * commit as the next version. Refusing the completion instead would never end: nothing else completes the earlier tag,
+ * so every retry of the pinned release would find the same untagged release commit and be refused again.
  * <p>
  * The local tag is written by an update that expects it absent and writes no reflog. Then {@code main} is pushed with
  * the lease of the fetched tip (the zero id for an absent {@code main}), and after that the tag against the zero-id
@@ -199,9 +204,13 @@ final class DocumentRelease {
      * @param key              the document or entry
      * @param expectedCommitId the full commit id the working or collection branch must point to on every attempt that
      *                         writes a release commit, which is then the merge input; {@code null} to release the tip
-     *                         of the branch as each attempt finds it
+     *                         of the branch as each attempt finds it. It is not compared when the attempt only
+     *                         completes the missing tag of a merged release of the same version
      * @return {@link StoreOutcome#OK} with the {@link Release}, also when the remote refused the tag because it already
-     *         holds it at the released commit; {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the tag is
+     *         holds it at the released commit, and also when the attempt only completed the missing tag of a merged
+     *         release, whose commit the {@link Release} then names, pinned or not, with
+     *         {@link Release#branchMovedOn()} {@code true} when the branch moved on since that release;
+     *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the tag is
      *         missing or held at another commit; {@link StoreOutcome#MALFORMED} for content without release, an
      *         invalid pseudonym, an expected commit id that is no full commit id or a gitlink among the paths
      *         ({@value #GITLINK}); {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key
