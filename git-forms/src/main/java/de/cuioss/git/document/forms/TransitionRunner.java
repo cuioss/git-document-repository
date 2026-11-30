@@ -159,10 +159,10 @@ final class TransitionRunner {
         }
         // the verifier is the application's callback; its failure ends the transition as a result, never as a throw
         // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException | Error e) {
+        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
             return TransitionOutcomes.verifierFailed(e);
         }
-        if (decision == null) {
+        if (decision == null) { // NOSONAR java:S2583 - an application verifier may return null against its contract
             return TransitionOutcomes.verifierNoResult();
         }
         return switch (decision) {

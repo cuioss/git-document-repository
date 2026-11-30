@@ -162,7 +162,7 @@ final class IdentityTrailers {
             StoreEvents.rethrowIfFatal(e);
             return StoreResult.of(StoreOutcome.REFUSED, DETAIL + e.getClass().getName());
         }
-        if (trailers == null) {
+        if (trailers == null) { // NOSONAR java:S2583 - an application attestation may return null against its contract
             return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "no trailers");
         }
         var checked = check(trailers);

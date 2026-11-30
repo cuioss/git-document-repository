@@ -41,8 +41,10 @@ xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catal
   the date of the last confirmation `confirmed`, and no further field unless the operator extends the schema; an
   unbound entry (<<GDR-DIR-7>>) holds the same without subject hash and `confirmed`.
 * The subject hash must be the SHA-256 over the UTF-8 bytes of the authority, a line feed and the subject, in
-  lowercase hex; the entry must hold neither authority nor subject, and the subject must never be written to a
-  repository. The key of a person is the pair of authority and subject of
+  lowercase hex; the module must refuse an authority that contains a line feed, so that the first line feed
+  separates the two and distinct pairs never give the same input; the subject may contain one. The entry must hold
+  neither authority nor subject, and the subject must never be written to a repository. The key of a person is the pair
+  of authority and subject of
   xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
 * A new pseudonym must be `p-` followed by 26 characters of Crockford base32 (5 bits per character, digits and
   letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over

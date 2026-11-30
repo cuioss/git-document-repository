@@ -396,11 +396,12 @@ class StoreConfigurationTest {
 
             var commit = new Commit(false, keys);
             keys.add("Other-Key");
+            var required = commit.requiredTrailers();
 
             assertAll(
-                    () -> assertEquals(List.of("Example-Key"), commit.requiredTrailers(), "a copy"),
+                    () -> assertEquals(List.of("Example-Key"), required, "a copy"),
                     () -> assertThrows(UnsupportedOperationException.class,
-                            () -> commit.requiredTrailers().add("Other-Key"), "immutable"),
+                            () -> required.add("Other-Key"), "immutable"),
                     () -> assertThrows(NullPointerException.class, () -> new Commit(false, null), "no null list"));
         }
 

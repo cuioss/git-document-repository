@@ -192,10 +192,11 @@ class AttestationTest {
             var attestation = Objects.requireNonNull(of(trailers).value(), "accepted");
             trailers[0] = valid(9);
             List<Trailer> returned = attestation.trailers();
+            var extra = valid(4);
 
             assertAll(
                     () -> assertEquals(expected, returned, "the trailers in their order"),
-                    () -> assertThrows(UnsupportedOperationException.class, () -> returned.add(valid(4)),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> returned.add(extra),
                             "immutable"));
         }
 

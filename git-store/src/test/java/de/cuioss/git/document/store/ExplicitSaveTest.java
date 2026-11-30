@@ -1081,7 +1081,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-13: a missing required trailer is MALFORMED, draft and branch unchanged")
-        void requiredTrailerMissing(@Remote LocalRemote remote) throws Exception {
+        void requiredTrailerMissing(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var tipId = commit(remote.repository(), target, files(word()));
@@ -1120,7 +1120,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-13: a malformed attestation of the application is MALFORMED, nothing written")
-        void malformedAttestation(@Remote LocalRemote remote) throws Exception {
+        void malformedAttestation(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var tipId = commit(remote.repository(), target, files(word()));
@@ -1145,7 +1145,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-13: trailers() throwing on save is REFUSED naming only the class, nothing written")
-        void throwingTrailersOnSave(@Remote LocalRemote remote) throws Exception {
+        void throwingTrailersOnSave(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var tipId = commit(remote.repository(), target, files(word()));
@@ -1191,7 +1191,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-13: trailers() is read once per save, also when a lost lease re-applies the save")
-        void readOncePerSave(@Remote LocalRemote remote) throws Exception {
+        void readOncePerSave(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(word()));
