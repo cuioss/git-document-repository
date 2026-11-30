@@ -110,8 +110,9 @@ final class TransitionSave {
     /**
      * Continues after a save: a save that did not run the step was unchanged and is verified first, then the
      * transition is performed with the saved commit, released for {@code release}. A save whose step allocated a
-     * running number (GDR-FORMS-9) continues with the key of that number: the release releases the entry under it, and
-     * {@link Result.Performed#key()} reports it.
+     * running number (GDR-FORMS-9) continues with the key of that number: the release releases the entry under it,
+     * {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a release
+     * that failed or released no saved state, under which the caller performs the transition again.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId) {
         String saved = commitId;
@@ -122,9 +123,10 @@ final class TransitionSave {
             }
             saved = performed.commitId();
         }
-        DocumentKey key = step.allocated().map(number -> new DocumentKey(call.key().collection(), number))
-                .orElse(call.key());
-        return call.transition().mechanism() == Mechanism.RELEASE ? release(call, key, saved)
+        @Nullable DocumentKey allocated = step.allocated()
+                .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);
+        DocumentKey key = allocated == null ? call.key() : allocated;
+        return call.transition().mechanism() == Mechanism.RELEASE ? release(call, key, saved, allocated)
                 : new Result.Performed(saved, key, null);
     }
 
@@ -135,10 +137,10 @@ final class TransitionSave {
      *
      * @param call        the resumed transition, which may run
      * @param tipCommitId the full id of the tip of the target branch, which holds the saved state
-     * @return the result of the release, see {@link #release(TransitionCall, DocumentKey, String)}
+     * @return the result of the release, see {@link #release(TransitionCall, DocumentKey, String, DocumentKey)}
      */
     Result resumeRelease(TransitionCall call, String tipCommitId) {
-        return release(call, call.key(), tipCommitId);
+        return release(call, call.key(), tipCommitId, null);
     }
 
     /**
@@ -148,16 +150,22 @@ final class TransitionSave {
      * that release and reports {@link Release#branchMovedOn()}: its commit holds an older state, so the transition is
      * {@link FormsOutcome#SAVED_NOT_RELEASED} and performing it again releases the saved state. A failure leaves the
      * saved state in place, and so does a branch that moved after the save, which the store refuses with the passed-on
-     * outcome it returns; no compensating write is made.
+     * outcome it returns; no compensating write is made. A failed release and a release of no saved state carry the key
+     * of the running number the save of this call allocated, under which the caller performs the transition again: the
+     * retry resumes the release and allocates no second number.
+     *
+     * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
+     *                  none, and for a resumed release
      */
-    private Result release(TransitionCall call, DocumentKey key, String savedCommitId) {
+    private Result release(TransitionCall call, DocumentKey key, String savedCommitId,
+            @Nullable DocumentKey allocated) {
         StoreResult<Release> released = writer.release(call.author(), call.commitAttestation(), key, savedCommitId);
         if (!released.isOk()) {
-            return TransitionOutcomes.passOn(released);
+            return TransitionOutcomes.passOn(released, allocated);
         }
         Release release = Objects.requireNonNull(released.value());
         if (release.branchMovedOn()) {
-            return TransitionOutcomes.savedNotReleased();
+            return TransitionOutcomes.savedNotReleased(allocated);
         }
         return new Result.Performed(release.commitId(), key, release);
     }
