@@ -127,6 +127,12 @@ class Rfc3161VerifyTest {
     private static final String ID_RSASSA_PSS = "1.2.840.113549.1.1.10";
     /** The object identifier of {@code id-mgf1} (RFC 4055, 2.2). */
     private static final String ID_MGF1 = "1.2.840.113549.1.1.8";
+    /** The form of algorithm parameters that is a NULL with content octets, malformed (X.690, 8.8.2). */
+    private static final String NULL_WITH_CONTENT = "a NULL with content";
+    /** The form of algorithm parameters that is a constructed NULL, malformed (X.690, 8.8.1). */
+    private static final String CONSTRUCTED_NULL = "a constructed NULL";
+    /** The {@code uniformResourceIdentifier} of a signer that names the default port of HTTPS. */
+    private static final String TSA_URI_WITH_PORT = "https://tsa.example.org:443/rfc3161";
 
     private static TestCertificates.Issued ca;
     private static TestCertificates.Issued signer;
@@ -1298,6 +1304,7 @@ class Rfc3161VerifyTest {
         List<String> mismatching = List.of(
                 "https://tsa.example.org/RFC3161",
                 "https://tsa.example.org:8443/rfc3161",
+                "https://tsa.example.org:/rfc3161",
                 "https://user@tsa.example.org/rfc3161",
                 "https://tsa.example.org/rfc3161?query",
                 "https://tsa.example.org/rfc3161#fragment",
@@ -1306,6 +1313,31 @@ class Rfc3161VerifyTest {
                 "URN:example:tsa",
                 "tsa.example.org/rfc3161",
                 "https://tsa example.org/rfc3161");
+
+        for (String uri : matching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertTrue(result.isOk(), () -> "the URI " + uri + ": " + result.detail());
+        }
+        for (String uri : mismatching) {
+            var result = verifyTsaTrusting(named.certificate(), named,
+                    TestTimestampAuthority.uniformResourceIdentifier(uri));
+
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "the URI " + uri);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: the port of a URI matches only in its raw form, not as the number it denotes")
+    void shouldCompareUriPortInRawForm() {
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with port",
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI_WITH_PORT));
+        List<String> matching = List.of(TSA_URI_WITH_PORT, "https://TSA.EXAMPLE.ORG:443/rfc3161");
+        List<String> mismatching = List.of(
+                "https://tsa.example.org:0443/rfc3161",
+                TSA_URI,
+                "https://tsa.example.org:8443/rfc3161");
 
         for (String uri : matching) {
             var result = verifyTsaTrusting(named.certificate(), named,
@@ -1383,25 +1415,31 @@ class Rfc3161VerifyTest {
     }
 
     @Test
-    @DisplayName("GDR-TSA-2: algorithm parameters absent or an empty NULL verify, a NULL with content is unreadable")
+    @DisplayName("GDR-TSA-2: absent or empty NULL parameters verify, a NULL with content or constructed is unreadable")
     void shouldReadNullAlgorithmParameters() throws Exception {
         var subject = subject();
         byte[] tstInfo = tstInfo(subject);
         List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(rsaSigner));
         // X.690, 8.8.2: a NULL has no content octets
         byte[] nullWithContent = Der.tlv(Der.NULL, new byte[]{0});
+        // X.690, 8.8.1: the encoding of a null value is primitive
+        byte[] constructedNull = Der.tlv(Der.CONSTRUCTED_NULL, new byte[0]);
         Map<String, byte[]> digestForms = Map.of(
                 "absent", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256),
                 "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
                         Der.nullValue()),
-                "a NULL with content", TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
-                        nullWithContent));
+                NULL_WITH_CONTENT, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        nullWithContent),
+                CONSTRUCTED_NULL, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        constructedNull));
         Map<String, byte[]> signatureForms = Map.of(
                 "absent", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA),
                 "an empty NULL", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
                         Der.nullValue()),
-                "a NULL with content", TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
-                        nullWithContent));
+                NULL_WITH_CONTENT, TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        nullWithContent),
+                CONSTRUCTED_NULL, TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        constructedNull));
         var provider = provider(rsaCa.certificate());
 
         for (var form : digestForms.entrySet()) {
@@ -1419,7 +1457,7 @@ class Rfc3161VerifyTest {
     }
 
     private static void assertNullParameters(String label, String form, StoreResult<Instant> result) {
-        if ("a NULL with content".equals(form)) {
+        if (NULL_WITH_CONTENT.equals(form) || CONSTRUCTED_NULL.equals(form)) {
             assertAll(
                     () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + label),
                     () -> assertEquals(TimeStampTokens.UNREADABLE, result.detail(), () -> "detail of " + label));

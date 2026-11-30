@@ -69,6 +69,11 @@ final class Der {
 
     /** The constructed bit of a tag. */
     private static final int CONSTRUCTED = 0x20;
+    /**
+     * The tag of NULL with the constructed bit set, which no DER encoding carries: the encoding of a null value is
+     * primitive (X.690, 8.8.1).
+     */
+    static final int CONSTRUCTED_NULL = NULL | CONSTRUCTED;
     /** The class bits of a context-specific tag. */
     private static final int CONTEXT = 0x80;
     /** The low tag bits that announce the multi-octet tag form. */

@@ -647,7 +647,10 @@ final class TimeStampTokens {
         /**
          * Compares two {@code uniformResourceIdentifier}s: the scheme and the host without regard to ASCII case, the user
          * information, the port, the path, the query and the fragment exactly, each in its raw, percent-encoded form (RFC
-         * 3986, 6.2.2.1). Two values of which one is no absolute URI with a host are compared exactly.
+         * 3986, 6.2.2.1). The port is compared through the raw authority without regard to ASCII case: with the user
+         * information equal and the host equal without case, the rest of the authority is the port with its delimiter,
+         * whose digits carry no case, so {@code :443} differs from {@code :0443} and from no port. Two values of which
+         * one is no absolute URI with a host are compared exactly.
          */
         private static boolean sameUri(String first, String second) {
             if (first.equals(second)) {
@@ -667,8 +670,8 @@ final class TimeStampTokens {
             }
             return asciiEqualsIgnoreCase(one.getScheme(), two.getScheme())
                     && asciiEqualsIgnoreCase(one.getHost(), two.getHost())
-                    && one.getPort() == two.getPort()
                     && Objects.equals(one.getRawUserInfo(), two.getRawUserInfo())
+                    && asciiEqualsIgnoreCase(one.getRawAuthority(), two.getRawAuthority())
                     && Objects.equals(one.getRawPath(), two.getRawPath())
                     && Objects.equals(one.getRawQuery(), two.getRawQuery())
                     && Objects.equals(one.getRawFragment(), two.getRawFragment());

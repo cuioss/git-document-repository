@@ -297,8 +297,9 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
   unsupported, and so is a supported one with other parameters. RSASSA-PSS, whose identifier carries its
   `RSASSA-PSS-params` (link:https://www.rfc-editor.org/rfc/rfc4056#section-2[RFC 4056, 2]), is therefore refused as an
   unsupported algorithm, with the detail `rfc3161: the token uses an unsupported algorithm`, not as a token that cannot
-  be read; a malformed `AlgorithmIdentifier` stays unreadable, and so does a NULL that carries content octets, which is
-  no NULL value (a NULL has no content octets, X.690, 8.8.2).
+  be read; a malformed `AlgorithmIdentifier` stays unreadable, and so do a NULL that carries content octets and a NULL
+  encoded constructed, neither of which is a NULL value (the encoding of a null value is primitive, X.690, 8.8.1, and
+  has no content octets, 8.8.2).
 . The signer certificate carries the extended key usage extension, critical, with the single purpose
   `id-kp-timeStamping` (link:https://www.rfc-editor.org/rfc/rfc3161#section-2.3[RFC 3161, 2.3]); when it carries the
   key usage extension, that holds `digitalSignature` or `nonRepudiation`, the key usages consistent with
@@ -398,11 +399,13 @@ the `dNSName`, also in upper case, verifying like a token without `tsa`, and a `
 or another DNS name `TSA_NAME_MISMATCH` with no log record carrying it; an empty `directoryName` against a directly
 trusted signer whose subject is empty, a signer whose alternative names hold an `iPAddress` with a mask that is not
 contiguous, an `rfc822Name` whose local-part differs in case and a `uniformResourceIdentifier` whose path, port, user
-information, query, fragment or scheme differs `TSA_NAME_MISMATCH`, while the host-part of an `rfc822Name` and the
-scheme and host of a URI in another case verify; a `tsa` of a 200 KiB DNS name against 201 alternative names compared
+information, query, fragment or scheme differs `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
+a port and, against a signer URI with the port 443, the same URI with the port `0443`, with no port or with the port
+8443, while the host-part of an `rfc822Name` and the scheme and host of a URI in another case verify, the latter also
+with the port 443; a `tsa` of a 200 KiB DNS name against 201 alternative names compared
 within a generous bound; RSASSA-PSS with its parameters, and
-`sha256WithRSAEncryption` or SHA-256 with parameters other than NULL, as unsupported algorithms; a NULL with content as
-the parameters of either algorithm unreadable, absent parameters and an empty NULL verifying; and a proof of one
+`sha256WithRSAEncryption` or SHA-256 with parameters other than NULL, as unsupported algorithms; a NULL with content and a
+constructed NULL as the parameters of either algorithm unreadable, absent parameters and an empty NULL verifying; and a proof of one
 octet above 1 MiB refused before parsing while one of exactly 1 MiB reaches the parser)
 and `Rfc3161AnchoringTest`, end to end with `anchor.provider = rfc3161`: `StoreProviders.select` with the
 configured provider, a release onto a `git-testing` local remote, `StoreWriter.anchor()` and
