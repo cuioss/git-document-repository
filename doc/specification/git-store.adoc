@@ -1096,10 +1096,22 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   newest commit time first as `RevWalk` does, and reads each commit once: its size is asked first
   (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.0); a commit within the blob bound of
   <<blob-bound>> is read bounded, parsed (`RevCommit.parse`), checked, and its body, which that parse keeps in the pool
-  of the walk, is released (`RevCommit.disposeBody`), so the memory of the verification does not grow with the
-  history. A larger commit is never loaded: it is `MALFORMED`, its header is read as a stream for its parents and its
-  commit time only, and the commits behind it are verified as well, so an oversized commit is one finding and never
-  ends the verification. A
+  of the walk, is released (`RevCommit.disposeBody`), so no commit body is retained beyond its check and no single
+  commit is read beyond that bound. The walk still keeps one `RevCommit` per visited commit in its pool, with its id,
+  parents and commit time, so the memory of the verification grows with the number of commits of the history, not with
+  the size of their bodies, and the list of findings grows with the number of failing commits. A larger commit is
+  never loaded: it is `MALFORMED`, its header is read as a stream for its parents and its commit time only, and the
+  commits behind it are verified as well, so an oversized commit is one finding and never ends the verification. The
+  tests cross-check the signature format against stock `ssh-keygen` and `git` where these are on the `PATH`; a
+  cross-check that cannot run logs `GIT_STORE_TEST-1` and is skipped, and fails instead only when the environment
+  variable `GIT_STORE_REQUIRE_CROSS_CHECKS` is `true`. No file of this repository sets it: `.github/workflows/maven.yml`
+  calls the reusable workflow `reusable-maven-build.yml` of `cuioss/cuioss-organization` (pinned to commit
+  `a7e76c841bc9bf8bb91be66c979762724956016c`, `v0.46.0`) and passes only secrets, and the environment of a calling
+  workflow does not reach a called reusable workflow
+  (link:https://docs.github.com/en/actions/sharing-automations/reusing-workflows#limitations[GitHub Docs, Reusing
+  workflows, Limitations]), so the variable can be set in CI only if that reusable workflow
+  declares an input or environment for it. Whether it does is open: that workflow was not readable when this was
+  written (2026-11-30), so a green CI build does not yet prove that the cross-checks ran there. A
   finished verification is logged as `GIT_STORE-6` with the counts only, never the reference, whose name may carry a
   document id.
 * *Limit: validity at the committer time.* Like `git verify-commit`, the verification checks the validity of a key at
@@ -1189,6 +1201,16 @@ lock held by a due check of another thread that waits for the callback's lock in
 anchoring lock is requested, with or without an active provider, and returns `REFUSED` with the detail
 `anchor: refused inside a callback that holds a lock of the clone`; the refusal takes no lock, logs nothing and emits
 nothing to the index and the listeners.
+
+`close()` waits for one thing only: a due check running on another thread, through the anchoring lock it takes. It
+takes neither side of the maintenance lock, no draft lock and not the transport lock, so it does not wait for a save,
+a release, a draft write or a draft expiry running on another thread, which may then meet the released repository.
+Nor does it wait for the delivery of events: the index refresh
+and the listeners run after the operation released every lock (<<GDR-STORE-10>>), so a close between the end of an
+operation and that delivery releases the repository first, and the reads of the delivery fail on it, each isolated
+and logged at DEBUG by the observer rule. Holding the repository open until the delivery ended was not chosen,
+because it would let a close wait for a listener. A caller therefore ends its own operations and schedules
+(`FetchSchedule`, `AnchorSchedule`) before it closes the writer.
 
 The anchor verification (<<GDR-STORE-17>>) checks the chain of the checkpoints: checkpoint `n` must have the commit of
 checkpoint `n-1` as its only parent and the first one none (`CHECKPOINT_CHAIN_BROKEN`, which reports a moved checkpoint
