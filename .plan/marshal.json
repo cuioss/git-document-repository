@@ -67,6 +67,7 @@
     },
     "phase-6-finalize": {
       "max_iterations": 3,
+      "max_wait_iterations": 3,
       "finalize_without_asking": true,
       "loop_back_without_asking": true,
       "checks_wait_timeout_seconds": 600,
@@ -78,6 +79,10 @@
         "default:finalize-step-simplify": {
           "lane": "standard"
         },
+        "default:finalize-step-security-audit": {},
+        "default:functional-review": {},
+        "default:code-review": {},
+        "default:architecture-refresh": {},
         "default:pre-push-quality-gate": {
           "lane": "minimal"
         },
@@ -140,7 +145,8 @@
         "default": "level-3",
         "verification-feedback": "level-3",
         "post-run-review": "level-4"
-      }
+      },
+      "removed_steps": []
     }
   },
   "orchestrator": {
@@ -258,7 +264,7 @@
       "plugin_cache_keep_versions": 5,
       "plugin_cache_keep_days": 3
     },
-    "provisioned_version": "0.1.2149",
-    "config_seed_fingerprint": "2bb2254b"
+    "provisioned_version": "0.1.2210",
+    "config_seed_fingerprint": "f0ec7e2d"
   }
 }
