@@ -15,8 +15,8 @@
  */
 package de.cuioss.git.document.forms;
 
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.MFA;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
@@ -149,14 +149,14 @@ class RunningNumbersTest {
         var author = Author.of("p-author");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
-            var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, MFA,
+            var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
                     first, "submit", List.of(new TreeEdit.Put(COLLECTION + "/" + first.id() + ".yaml",
                             data("First", "owner", null)))));
             var target = StoreReferences.target(first);
             var afterFirst = files(remote.repository(), target);
             ObjectId firstCommit = Objects.requireNonNull(tip(remote.repository(), target));
 
-            var next = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, MFA,
+            var next = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
                     second, "submit", List.of(new TreeEdit.Put(COLLECTION + "/" + second.id() + ".yaml",
                             data("Second", "owner", null)))));
 

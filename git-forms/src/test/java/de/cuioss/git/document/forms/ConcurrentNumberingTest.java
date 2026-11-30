@@ -15,8 +15,8 @@
  */
 package de.cuioss.git.document.forms;
 
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.MFA;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
@@ -97,7 +97,7 @@ class ConcurrentNumberingTest {
                     data("Entry " + draft.id(), "owner", null)));
             DocumentTransitions.@Nullable Result result = null;
             for (int attempt = 0; attempt < TRIES; attempt++) {
-                result = fixture.perform(author, MFA, draft, "submit", edits);
+                result = fixture.perform(author, ATTESTATION, draft, "submit", edits);
                 if (result instanceof DocumentTransitions.Result.Performed) {
                     break;
                 }

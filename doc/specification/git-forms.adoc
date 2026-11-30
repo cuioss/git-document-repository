@@ -13,8 +13,8 @@ transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines pe
 the running numbers allocated on the first save (<<GDR-FORMS-9>>), with
 its closed outcome list `FormsOutcome`, its result `FormsResult` and its log messages
 (xref:general.adoc#GDR-GEN-3[GDR-GEN-3], xref:general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
-`FormsOutcome`: `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `STEP_UP_REQUIRED` and
-`SAVED_NOT_RELEASED`, and passes on the outcomes of the store, `MALFORMED` among them. Every requirement below,
+`FormsOutcome`: `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`,
+`IDENTITY_NOT_VERIFIED` and `SAVED_NOT_RELEASED`, and passes on the outcomes of the store, `MALFORMED` among them. Every requirement below,
 <<GDR-FORMS-1>> to <<GDR-FORMS-9>>, is implemented. Rationale:
 xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents].
 

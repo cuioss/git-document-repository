@@ -340,7 +340,8 @@ the constant, and the table lists exactly the constants of `FormsOutcome`:
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
 |`MISMATCH` |mismatch |check of the generated output
 |`TRANSITION_REFUSED` |transition refused |workflow
-|`STEP_UP_REQUIRED` |step-up required |workflow
+|`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the verifier
+of the application returns that the identity is not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
 |`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
 |===
 

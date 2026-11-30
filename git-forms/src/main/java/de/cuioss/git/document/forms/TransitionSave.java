@@ -31,11 +31,12 @@ import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The mechanism of a transition of {@link DocumentTransitions} whose step-up check passed: {@code intermediate-save}
+ * The mechanism of a transition of {@link DocumentTransitions} that may run: {@code intermediate-save}
  * writes the caller's edits as a draft; {@code save} and {@code release} write the draft with the state through
  * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
  * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} only releases the
- * saved state of the tip ({@link #resumeRelease}).
+ * saved state of the tip ({@link #resumeRelease}). Every save and release passes the store the attestation of
+ * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
  */
 final class TransitionSave {
 
@@ -60,7 +61,7 @@ final class TransitionSave {
     /**
      * Runs the mechanism of a transition.
      *
-     * @param call the transition, whose step-up check passed
+     * @param call the transition, which may run
      * @return the result of the transition
      */
     Result perform(TransitionCall call) {
@@ -97,8 +98,8 @@ final class TransitionSave {
             return drafted;
         }
         var step = context.step(call, Objects.requireNonNull(base.value()));
-        SaveResult saved = writer.save(call.author(), call.claims(), call.key(), call.change().expectedBlobIds(),
-                call.change().message(), step);
+        SaveResult saved = writer.save(call.author(), call.commitAttestation(), call.key(),
+                call.change().expectedBlobIds(), call.change().message(), step);
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
             case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);
@@ -132,7 +133,7 @@ final class TransitionSave {
      * the target branch is released, pinned to that tip, without a second state write and without a save. A branch
      * that moved since the clone was read is refused by the pin of the store with nothing written.
      *
-     * @param call        the resumed transition, whose step-up check passed
+     * @param call        the resumed transition, which may run
      * @param tipCommitId the full id of the tip of the target branch, which holds the saved state
      * @return the result of the release, see {@link #release(TransitionCall, DocumentKey, String)}
      */
@@ -150,7 +151,7 @@ final class TransitionSave {
      * outcome it returns; no compensating write is made.
      */
     private Result release(TransitionCall call, DocumentKey key, String savedCommitId) {
-        StoreResult<Release> released = writer.release(call.author(), call.claims(), key, savedCommitId);
+        StoreResult<Release> released = writer.release(call.author(), call.commitAttestation(), key, savedCommitId);
         if (!released.isOk()) {
             return TransitionOutcomes.passOn(released);
         }

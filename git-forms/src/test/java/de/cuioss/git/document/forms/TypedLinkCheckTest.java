@@ -15,8 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.MFA;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.NOW;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
@@ -30,8 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
-import java.time.Clock;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -123,7 +120,7 @@ class TypedLinkCheckTest {
                     new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                             new YamlDocumentCodec(schema()).encode(data)),
                     new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
-            return transitions.perform(Author.of("p-author"), MFA, key, "submit",
+            return transitions.perform(Author.of("p-author"), ATTESTATION, key, "submit",
                     DocumentTransitions.Change.of(edits, "Submit"));
         }
 
@@ -139,7 +136,7 @@ class TypedLinkCheckTest {
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), CATALOGS);
         return new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                DocumentTransitionsTest.STEP_UP, Clock.fixed(NOW, ZoneOffset.UTC)));
+                DocumentTransitionsTest.VERIFY_EVERY));
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -306,13 +303,13 @@ class TypedLinkCheckTest {
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                    DocumentTransitionsTest.STEP_UP, Clock.fixed(NOW, ZoneOffset.UTC));
+                    DocumentTransitionsTest.VERIFY_EVERY);
             var linking = new Linking(fixture, transitions);
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
 
-            var result = transitions.perform(Author.of("p-author"), MFA, key, "keep",
+            var result = transitions.perform(Author.of("p-author"), ATTESTATION, key, "keep",
                     DocumentTransitions.Change.of(List.of(), "Keep"));
 
             var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,

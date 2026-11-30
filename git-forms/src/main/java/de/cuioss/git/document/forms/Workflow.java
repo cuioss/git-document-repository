@@ -40,21 +40,22 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The workflow file holds the keys {@code states} (a list of state names, the first being the initial state),
  * {@code transitions} (a list of transitions with the keys {@code name}, {@code from}, {@code to}, {@code mechanism}
- * and the optional boolean {@code step-up}) and the optional {@code deadlines} (a list of entries with the key
+ * and the optional boolean {@code verify-identity}) and the optional {@code deadlines} (a list of entries with the key
  * {@code state} and exactly one of {@code within}, {@code review-interval} and {@code field}). The mechanisms are
- * {@code intermediate-save}, {@code save} and {@code release}; without {@code step-up} a transition on
- * {@code release} requires step-up and every other does not. The deadlines are evaluated by {@link Deadlines}
- * (GDR-FORMS-6), computed from the index and never stored. {@link #defaultWorkflow()} is the default workflow of the
- * specification.
+ * {@code intermediate-save}, {@code save} and {@code release}; without {@code verify-identity} a transition on
+ * {@code release} requires identity verification and every other does not. The deadlines are evaluated by
+ * {@link Deadlines} (GDR-FORMS-6), computed from the index and never stored. {@link #defaultWorkflow()} is the default
+ * workflow of the specification.
  * <p>
  * The file is read as YAML within the JSON data model of ADR-0008 through the reader of the other files of the
  * configuration, with its bounds, and at most {@value #MAX_FILE_BYTES} bytes. A workflow the loader does not accept is
  * the passed-on {@link StoreOutcome#MALFORMED}: a file too large, not UTF-8 or not YAML of the data model, a root that
  * is not a mapping, a missing or unknown key, a value of the wrong type, an empty list of states, a blank or duplicate
  * state, a transition whose {@code from} or {@code to} names no state, a duplicate transition name, an unknown
- * mechanism, a {@code step-up} that is not a boolean, a transition on {@code intermediate-save} that declares
- * {@code step-up: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline without
- * or with more than one rule, a duration that is not a positive ISO 8601 duration, and a {@code field} that is blank.
+ * mechanism, a {@code verify-identity} that is not a boolean, a transition on {@code intermediate-save} that declares
+ * {@code verify-identity: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline
+ * without or with more than one rule, a duration that is not a positive ISO 8601 duration, and a {@code field} that is
+ * blank. The former key {@code step-up} is an unknown key.
  * The detail names the file, the key path, positions counted from 0, and the rule
  * ({@code workflows/approval.yaml: transitions[1].mechanism: unknown mechanism}), or the line and column of the text,
  * never a configured value (GDR-NFR-3). A workflow is immutable and may serve every thread.
@@ -73,14 +74,14 @@ public final class Workflow {
     private static final String FROM = "from";
     private static final String TO = "to";
     private static final String MECHANISM = "mechanism";
-    private static final String STEP_UP = "step-up";
+    private static final String VERIFY_IDENTITY = "verify-identity";
     private static final String STATE = "state";
     private static final String WITHIN = "within";
     private static final String REVIEW_INTERVAL = "review-interval";
     private static final String FIELD = "field";
 
     private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, TRANSITIONS, DEADLINES);
-    private static final Set<String> TRANSITION_KEYS = Set.of(NAME, FROM, TO, MECHANISM, STEP_UP);
+    private static final Set<String> TRANSITION_KEYS = Set.of(NAME, FROM, TO, MECHANISM, VERIFY_IDENTITY);
     private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD);
 
     /** The path the default workflow is read under. */
@@ -119,7 +120,7 @@ public final class Workflow {
     /**
      * The default workflow of the specification: the states {@code draft}, {@code review}, {@code approved} and
      * {@code superseded}; the transitions {@code edit} (intermediate-save), {@code submit}, {@code rework} and
-     * {@code revise} (save), {@code approve} and {@code supersede} (release, with step-up); the deadlines
+     * {@code revise} (save), {@code approve} and {@code supersede} (release, with identity verification); the deadlines
      * {@code within: P14D} in {@code review} and {@code review-interval: P1Y} in {@code approved}.
      *
      * @return the default workflow
@@ -207,20 +208,20 @@ public final class Workflow {
         String to = state(keys, TO, path, states);
         Mechanism mechanism = Mechanism.fromFileName(string(keys, MECHANISM, path))
                 .orElseThrow(() -> new Malformed(path + "." + MECHANISM + ": unknown mechanism"));
-        boolean stepUp = Transition.defaultStepUp(mechanism);
-        if (keys.containsKey(STEP_UP)) {
-            if (!(keys.get(STEP_UP) instanceof Boolean declared)) {
-                throw new Malformed(path + "." + STEP_UP + ": not a boolean");
+        boolean verifyIdentity = Transition.defaultVerifyIdentity(mechanism);
+        if (keys.containsKey(VERIFY_IDENTITY)) {
+            if (!(keys.get(VERIFY_IDENTITY) instanceof Boolean declared)) {
+                throw new Malformed(path + "." + VERIFY_IDENTITY + ": not a boolean");
             }
-            stepUp = declared;
+            verifyIdentity = declared;
         }
-        if (mechanism == Mechanism.INTERMEDIATE_SAVE && stepUp) {
-            throw new Malformed(path + "." + STEP_UP + ": not allowed for the mechanism intermediate-save");
+        if (mechanism == Mechanism.INTERMEDIATE_SAVE && verifyIdentity) {
+            throw new Malformed(path + "." + VERIFY_IDENTITY + ": not allowed for the mechanism intermediate-save");
         }
         if (mechanism == Mechanism.INTERMEDIATE_SAVE && !from.equals(to)) {
             throw new Malformed(path + "." + TO + ": an intermediate-save keeps the state");
         }
-        return new Transition(name, from, to, mechanism, stepUp);
+        return new Transition(name, from, to, mechanism, verifyIdentity);
     }
 
     private static Deadline deadline(@Nullable Object entry, String path, List<String> states) {

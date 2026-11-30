@@ -29,7 +29,7 @@ import de.cuioss.git.document.store.StoreResult;
 
 /**
  * The results of {@link DocumentTransitions} that end a transition without performing it, and the name of an outcome
- * in the log. A detail names a path, a reference or the problem, never a data value, a pseudonym or a claim
+ * in the log. A detail names a path, a reference or the problem, never a data value, a pseudonym or an attested value
  * (GDR-NFR-3).
  */
 final class TransitionOutcomes {
@@ -65,12 +65,49 @@ final class TransitionOutcomes {
     }
 
     /**
-     * The result of a refused step-up check (GDR-FORMS-7).
+     * The result of a transition whose verifier returned {@link VerificationResult#NOT_VERIFIED} (GDR-FORMS-7).
      *
-     * @return {@link FormsOutcome#STEP_UP_REQUIRED} with {@link DocumentTransitions#STEP_UP_DETAIL}
+     * @return {@link FormsOutcome#IDENTITY_NOT_VERIFIED} with {@link DocumentTransitions#IDENTITY_NOT_VERIFIED_DETAIL}
      */
-    static Result stepUpRequired() {
-        return new Result.NotPerformed(FormsOutcome.STEP_UP_REQUIRED, DocumentTransitions.STEP_UP_DETAIL);
+    static Result identityNotVerified() {
+        return new Result.NotPerformed(FormsOutcome.IDENTITY_NOT_VERIFIED,
+                DocumentTransitions.IDENTITY_NOT_VERIFIED_DETAIL);
+    }
+
+    /**
+     * The result of a transition whose verifier returned {@link VerificationResult#UNAVAILABLE} (GDR-FORMS-7): a
+     * verifier that could not decide is never read as not verified.
+     *
+     * @return the passed-on {@link StoreOutcome#UNAVAILABLE} with
+     *         {@link DocumentTransitions#VERIFIER_UNAVAILABLE_DETAIL}
+     */
+    static Result verifierUnavailable() {
+        return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE),
+                DocumentTransitions.VERIFIER_UNAVAILABLE_DETAIL);
+    }
+
+    /**
+     * The result of a verifier that threw a {@link RuntimeException} or an {@link Error} other than a
+     * {@link VirtualMachineError} (GDR-FORMS-7): the passed-on {@link GitOutcome#FAILED}, its detail naming the class of
+     * the throwable by {@link Class#getName()} only, never its message.
+     *
+     * @param failure the throwable of the verifier
+     * @return the result
+     */
+    static Result verifierFailed(Throwable failure) {
+        return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                DocumentTransitions.VERIFIER_FAILED_DETAIL + failure.getClass().getName());
+    }
+
+    /**
+     * The result of a verifier that returned {@code null} instead of a decision (GDR-FORMS-7): the passed-on
+     * {@link GitOutcome#FAILED}.
+     *
+     * @return the result with {@link DocumentTransitions#VERIFIER_NO_RESULT_DETAIL}
+     */
+    static Result verifierNoResult() {
+        return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                DocumentTransitions.VERIFIER_NO_RESULT_DETAIL);
     }
 
     /**

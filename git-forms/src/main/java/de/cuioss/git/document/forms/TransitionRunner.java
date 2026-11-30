@@ -15,19 +15,19 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.IdentityClaims;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -38,9 +38,9 @@ import org.jspecify.annotations.Nullable;
  * The run of one transition of {@link DocumentTransitions}: the collection check of the key, the current state, the
  * lookup of the transition in that state, the resumption of a release transition whose release did not complete (a
  * transition on {@code release} of that name whose {@code to} is the current state, checked after a fetch of the
- * writer, so the clone mirrors the remote's release tags, and only when no release tag holds the saved file), the
- * step-up check against the {@link StepUpPolicy} at the instant of the clock before anything is written, and the
- * mechanism through {@link TransitionSave}. Every result is logged as
+ * writer, so the clone mirrors the remote's release tags, and only when no release tag holds the saved file), the one
+ * call of the {@link IdentityVerifier} for a transition that requires verification, before anything is written and
+ * outside every lock of the store, and the mechanism through {@link TransitionSave}. Every result is logged as
  * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
  * under the logger of {@link DocumentTransitions}.
  */
@@ -54,8 +54,7 @@ final class TransitionRunner {
     private final StoreWriter writer;
     private final TransitionContext context;
     private final TransitionSave save;
-    private final StepUpPolicy policy;
-    private final Clock clock;
+    private final @Nullable IdentityVerifier verifier;
 
     /**
      * Creates the run of the transitions of a kind.
@@ -64,31 +63,30 @@ final class TransitionRunner {
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields
-     * @param policy     the step-up setting of the application
-     * @param clock      the clock of the step-up check
+     * @param verifier   the verification of the identity of the user, {@code null} only when no transition of the
+     *                   workflow requires it
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
     TransitionRunner(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            StepUpPolicy policy, Clock clock) {
+            @Nullable IdentityVerifier verifier) {
         this.writer = writer;
         this.context = new TransitionContext(repository, definition, links);
         this.save = new TransitionSave(writer, context);
-        this.policy = policy;
-        this.clock = clock;
+        this.verifier = verifier;
     }
 
     /**
      * Performs a transition of the workflow on a document or entry, see {@link DocumentTransitions#perform}.
      *
-     * @param author     the author
-     * @param claims     the claims of the author's authentication
-     * @param key        the document or entry
-     * @param transition the name of the transition
-     * @param change     the edits, the expected blob ids and the message of the call
+     * @param author      the author
+     * @param attestation what the caller attests about the author
+     * @param key         the document or entry
+     * @param transition  the name of the transition
+     * @param change      the edits, the expected blob ids and the message of the call
      * @return the result of the transition, logged
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    Result perform(Author author, IdentityClaims claims, DocumentKey key, String transition, Change change) {
+    Result perform(Author author, Attestation attestation, DocumentKey key, String transition, Change change) {
         context.requireCollection(key);
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
@@ -128,11 +126,50 @@ final class TransitionRunner {
             unreleased = tip.get();
         }
         String mechanism = allowed.mechanism().fileName();
-        if (policy.requires(allowed) && !policy.holds(claims, clock.instant())) {
-            return report(mechanism, TransitionOutcomes.stepUpRequired());
+        boolean verified = false;
+        if (allowed.verifyIdentity()) {
+            @Nullable Result refusal = verify(new VerificationRequest(attestation, author.pseudonym(), key, allowed));
+            if (refusal != null) {
+                return report(mechanism, refusal);
+            }
+            verified = true;
         }
-        var call = new TransitionCall(author, claims, key, allowed, change, documentPath);
+        var call = new TransitionCall(author, attestation, verified, key, allowed, change, documentPath);
         return report(mechanism, unreleased == null ? save.perform(call) : save.resumeRelease(call, unreleased));
+    }
+
+    /**
+     * Calls the verifier once for a transition that requires identity verification, before anything is written and
+     * outside every lock of the store.
+     *
+     * @param request the transition to verify
+     * @return {@code null} when the verifier returned {@link VerificationResult#VERIFIED}; otherwise the result that
+     *         ends the transition: {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, the passed-on
+     *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE}, or the passed-on {@link GitOutcome#FAILED}
+     *         for a verifier that threw or returned no result
+     */
+    private @Nullable Result verify(VerificationRequest request) {
+        // the constructor of DocumentTransitions refuses a workflow that requires verification without a verifier
+        IdentityVerifier identityVerifier = Objects.requireNonNull(verifier, "verifier");
+        VerificationResult decision;
+        try {
+            decision = identityVerifier.verifyIdentity(request);
+        } catch (VirtualMachineError e) {
+            throw e;
+        }
+        // the verifier is the application's callback; its failure ends the transition as a result, never as a throw
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException | Error e) {
+            return TransitionOutcomes.verifierFailed(e);
+        }
+        if (decision == null) {
+            return TransitionOutcomes.verifierNoResult();
+        }
+        return switch (decision) {
+            case VERIFIED -> null;
+            case NOT_VERIFIED -> TransitionOutcomes.identityNotVerified();
+            case UNAVAILABLE -> TransitionOutcomes.verifierUnavailable();
+        };
     }
 
     /** Logs the result of a transition, naming the mechanism and the commit id or the outcome only, and returns it. */

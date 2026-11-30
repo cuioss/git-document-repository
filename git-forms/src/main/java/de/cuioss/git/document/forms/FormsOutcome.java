@@ -41,8 +41,11 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Transition refused: raised by the workflow for a transition it does not allow. */
     TRANSITION_REFUSED,
 
-    /** Step-up required: raised by the workflow for a transition that requires step-up the caller does not hold. */
-    STEP_UP_REQUIRED,
+    /**
+     * Identity not verified: raised by a transition that requires identity verification when the verifier of the
+     * application returned that the identity of the user is not verified (GDR-FORMS-7); nothing is written.
+     */
+    IDENTITY_NOT_VERIFIED,
 
     /**
      * Saved, not released: raised by a transition on {@code release} whose save succeeded but whose release only

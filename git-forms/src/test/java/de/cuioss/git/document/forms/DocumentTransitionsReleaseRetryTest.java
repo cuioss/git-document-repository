@@ -15,8 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.MFA;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.PASSWORD;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
@@ -85,7 +84,7 @@ class DocumentTransitionsReleaseRetryTest {
 
     private Fixture open(LocalRemote remote, ScriptedOperations operations) {
         return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
-                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.STEP_UP, operations);
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations);
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -126,10 +125,10 @@ class DocumentTransitionsReleaseRetryTest {
         try (var fixture = open(remote, operations)) {
             value(fixture.writer().fetch());
 
-            var first = fixture.perform(AUTHOR, MFA, key, "approve", List.of());
+            var first = fixture.perform(AUTHOR, ATTESTATION,key, "approve", List.of());
             var saved = tip(remote.repository(), target);
             var tagAfterFirst = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
-            var retried = performed(fixture.perform(AUTHOR, MFA, key, "approve", List.of()));
+            var retried = performed(fixture.perform(AUTHOR, ATTESTATION,key, "approve", List.of()));
 
             var mainTip = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             assertAll(
@@ -154,16 +153,16 @@ class DocumentTransitionsReleaseRetryTest {
         var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_TAG, GitOutcome.UNREACHABLE, 1);
         try (var fixture = open(remote, operations)) {
             value(fixture.writer().fetch());
-            var incomplete = fixture.perform(AUTHOR, MFA, key, "approve", List.of());
+            var incomplete = fixture.perform(AUTHOR, ATTESTATION,key, "approve", List.of());
             var firstRelease = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
-            performed(fixture.perform(AUTHOR, PASSWORD, key, "revise",
+            performed(fixture.perform(AUTHOR, ATTESTATION,key, "revise",
                     List.of(new TreeEdit.Put(document, data("Second", "owner", null)))));
-            performed(fixture.perform(AUTHOR, PASSWORD, key, "submit", List.of()));
+            performed(fixture.perform(AUTHOR, ATTESTATION,key, "submit", List.of()));
 
-            var notReleased = fixture.perform(AUTHOR, MFA, key, "approve", List.of());
+            var notReleased = fixture.perform(AUTHOR, ATTESTATION,key, "approve", List.of());
             var saved = tip(remote.repository(), target);
             var tagV1 = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
-            var retried = performed(fixture.perform(AUTHOR, MFA, key, "approve", List.of()));
+            var retried = performed(fixture.perform(AUTHOR, ATTESTATION,key, "approve", List.of()));
 
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.INCOMPLETE), incomplete.outcome(),

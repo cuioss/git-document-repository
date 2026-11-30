@@ -108,8 +108,8 @@ final class UnchangedSave {
             return TransitionOutcomes.passOn(drafted);
         }
         var step = context.step(call, Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
-        SaveResult result = writer.save(call.author(), call.claims(), call.key(), Map.of(), call.change().message(),
-                step);
+        SaveResult result = writer.save(call.author(), call.commitAttestation(), call.key(), Map.of(),
+                call.change().message(), step);
         return switch (result) {
             case SaveResult.Saved(String commitId) -> new Result.Performed(commitId, call.key(), null);
             case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);

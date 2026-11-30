@@ -36,7 +36,6 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -46,11 +45,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -58,10 +55,10 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.IdentityClaims;
 import de.cuioss.git.document.store.RepositoryRegistry;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreConfiguration;
@@ -72,6 +69,7 @@ import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.TechnicalUser;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -101,34 +99,33 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The transitions of a workflow over the mechanisms of the store against a {@code git-testing} local remote
- * (GDR-FORMS-2, GDR-FORMS-4, GDR-FORMS-5, GDR-FORMS-7): every transition of the default workflow on its mechanism with
- * the field {@code state} it writes, the refusal of a transition the current state does not allow, {@code required} on
- * leaving the initial state and on every release, an invalid document, the output regenerated in the save commit also
- * on a moved remote tip and absent for a numbered kind without a template, the step-up check before any write, a
- * release that fails after its save, which leaves the saved state and is resumed by performing the transition again,
- * the bounds of a draft (a blob over 16 MiB, a part nested at the limit) and the output replaced by every save. The
- * failures of the first release that need a scripted transport are in {@link DocumentTransitionsReleaseRetryTest}.
+ * (GDR-FORMS-2, GDR-FORMS-4, GDR-FORMS-5): every transition of the default workflow on its mechanism with the field
+ * {@code state} it writes, the refusal of a transition the current state does not allow, {@code required} on leaving
+ * the initial state and on every release, an invalid document, the output regenerated in the save commit also on a
+ * moved remote tip and absent for a numbered kind without a template, a release that fails after its save, which leaves
+ * the saved state and is resumed by performing the transition again, the bounds of a draft (a blob over 16 MiB, a part
+ * nested at the limit) and the output replaced by every save. The fixtures pass a verifier that verifies every
+ * transition; the identity verification itself (GDR-FORMS-7) is in {@link IdentityVerificationTest}. The failures of
+ * the first release that need a scripted transport are in {@link DocumentTransitionsReleaseRetryTest}.
  * <p>
- * The schema, the template, the workflows and the claims are literals, being the contract; ULIDs and the values of the
- * data are generated or fixed per test.
+ * The schema, the template, the workflows and the attestation are literals, being the contract; ULIDs and the values
+ * of the data are generated or fixed per test.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
-@DisplayName("DocumentTransitions (GDR-FORMS-4, GDR-FORMS-5, GDR-FORMS-7)")
+@DisplayName("DocumentTransitions (GDR-FORMS-4, GDR-FORMS-5)")
 class DocumentTransitionsTest {
 
-    /** The instant of every commit and of every step-up check. */
+    /** The instant of every commit. */
     static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
 
     /** The collection of the test kinds. */
     static final String COLLECTION = "items";
 
-    static final String ISSUER = "https://issuer.example.invalid";
+    /** The attestation of every call: one trailer, as an application might record the method of a sign-in. */
+    static final Attestation ATTESTATION = value(Attestation.of(new Trailer("Auth-Method", "mfa")));
 
-    /** Claims of a multi-factor authentication one minute ago. */
-    static final IdentityClaims MFA = new IdentityClaims(ISSUER, NOW.minusSeconds(60), null, List.of("pwd", "mfa"));
-
-    /** Claims of a password authentication one minute ago. */
-    static final IdentityClaims PASSWORD = new IdentityClaims(ISSUER, NOW.minusSeconds(60), null, List.of("pwd"));
+    /** The verifier of the fixtures: it verifies every transition that requires verification. */
+    static final IdentityVerifier VERIFY_EVERY = request -> VerificationResult.VERIFIED;
 
     static final String SCHEMA = """
             {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -277,9 +274,9 @@ class DocumentTransitionsTest {
     record Fixture(StoreWriter writer, Repository bareClone, DocumentTransitions transitions, StoreIndex<Boolean> index)
             implements AutoCloseable {
 
-        DocumentTransitions.Result perform(Author author, IdentityClaims claims, DocumentKey key, String transition,
+        DocumentTransitions.Result perform(Author author, Attestation attestation, DocumentKey key, String transition,
                 List<TreeEdit> edits) {
-            return transitions.perform(author, claims, key, transition, DocumentTransitions.Change.of(edits,
+            return transitions.perform(author, attestation, key, transition, DocumentTransitions.Change.of(edits,
                     "Transition " + transition));
         }
 
@@ -338,22 +335,20 @@ class DocumentTransitionsTest {
                 kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT));
     }
 
-    /** The step-up setting of the fixtures: enabled, the default {@code mfa}, five minutes. */
-    static final StepUpPolicy STEP_UP = StepUpPolicy.of(Duration.parse("PT5M"));
-
     static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
             SigningKeySource signing) {
-        return open(temp, remote, definition, signing, STEP_UP);
+        return open(temp, remote, definition, signing, VERIFY_EVERY);
     }
 
     static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
-            SigningKeySource signing, StepUpPolicy policy) {
-        return open(temp, remote, definition, signing, policy, new JGitRepositoryOperations(RemotePolicy.localOnly()));
+            SigningKeySource signing, @Nullable IdentityVerifier verifier) {
+        return open(temp, remote, definition, signing, verifier,
+                new JGitRepositoryOperations(RemotePolicy.localOnly()));
     }
 
     /** Opens the fixture over the given repository operations, a test double of the transport included. */
     static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
-            SigningKeySource signing, StepUpPolicy policy, RepositoryOperations operations) {
+            SigningKeySource signing, @Nullable IdentityVerifier verifier, RepositoryOperations operations) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", "P30D"));
@@ -369,8 +364,8 @@ class DocumentTransitionsTest {
             StoreIndex<Boolean> index = value(StoreIndex.open(writer,
                     Map.of(collection(definition.kind()), document -> Boolean.TRUE)));
             LinkTargets links = links(temp, remote, definition.kind(), index);
-            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links, policy,
-                    Clock.fixed(NOW, ZoneOffset.UTC)), index);
+            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links, verifier),
+                    index);
         } catch (IOException e) {
             writer.close();
             throw new UncheckedIOException(e);
@@ -400,28 +395,12 @@ class DocumentTransitionsTest {
                 () -> "performed: " + result.outcome() + " " + result.detail());
     }
 
-    /**
-     * The transitions of the default workflow that require step-up, performed with {@link #MFA}: derived from the
-     * {@link Transition#stepUp()} flags of {@link Workflow#defaultWorkflow()}, so a change of the workflow moves them.
-     */
-    private static final Set<String> STEP_UP_TRANSITIONS = stepUpTransitions();
-
-    private static Set<String> stepUpTransitions() {
-        Set<String> names = Workflow.defaultWorkflow().transitions().stream().filter(Transition::stepUp)
-                .map(Transition::name).collect(Collectors.toUnmodifiableSet());
-        if (names.isEmpty()) {
-            throw new IllegalStateException("the default workflow has no transition that requires step-up");
-        }
-        return names;
-    }
-
     /** The transitions up to and including the first release of the default workflow. */
     private static final String[] TO_FIRST_RELEASE = {"edit", "submit", "rework", "submit", "approve"};
 
     /**
      * Performs transitions of the default workflow in order, each asserted performed: {@code edit} with a complete
-     * document, every other transition without edits; {@link #MFA} for a transition that requires step-up,
-     * {@link #PASSWORD} otherwise.
+     * document, every other transition without edits, each with {@link #ATTESTATION}.
      *
      * @return the last transition performed
      */
@@ -429,9 +408,8 @@ class DocumentTransitionsTest {
             String... transitions) {
         DocumentTransitions.Result.@Nullable Performed last = null;
         for (String transition : transitions) {
-            IdentityClaims claims = STEP_UP_TRANSITIONS.contains(transition) ? MFA : PASSWORD;
             List<TreeEdit> edits = "edit".equals(transition) ? complete(key, "First") : List.of();
-            last = performed(fixture.perform(Author.of("p-author"), claims, key, transition, edits));
+            last = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, transition, edits));
         }
         return Objects.requireNonNull(last, "at least one transition");
     }
@@ -537,8 +515,8 @@ class DocumentTransitionsTest {
         var key = document();
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
-            var notAllowed = fixture.perform(author, MFA, key, "approve", complete(key, "First"));
-            var unknown = fixture.perform(author, MFA, key, "publish", complete(key, "First"));
+            var notAllowed = fixture.perform(author, ATTESTATION,key, "approve", complete(key, "First"));
+            var unknown = fixture.perform(author, ATTESTATION,key, "publish", complete(key, "First"));
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
@@ -563,7 +541,7 @@ class DocumentTransitionsTest {
             var edits = List.<TreeEdit>of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                     data("First", null, null)));
 
-            var result = fixture.perform(author, PASSWORD, key, "submit", edits);
+            var result = fixture.perform(author, ATTESTATION,key, "submit", edits);
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -590,8 +568,8 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
-            var release = fixture.perform(author, MFA, inReview, "approve", List.of());
-            var revise = fixture.perform(author, PASSWORD, approved, "revise", List.of());
+            var release = fixture.perform(author, ATTESTATION,inReview, "approve", List.of());
+            var revise = fixture.perform(author, ATTESTATION,approved, "revise", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -612,7 +590,7 @@ class DocumentTransitionsTest {
         var key = document();
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
-            var result = fixture.perform(author, PASSWORD, key, "submit", complete(key, "x".repeat(41)));
+            var result = fixture.perform(author, ATTESTATION,key, "submit", complete(key, "x".repeat(41)));
 
             var refused = assertInstanceOf(DocumentTransitions.Result.Refused.class, result);
             var invalid = assertInstanceOf(ValidationResult.Invalid.class, refused.findings());
@@ -640,14 +618,14 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, PASSWORD, key, "edit",
+            performed(fixture.perform(author, ATTESTATION,key, "edit",
                     List.of(new TreeEdit.Put(document, data("Second", "owner", "draft")))));
             Map<String, byte[]> moved = new TreeMap<>();
             moved.put(document, data("First", "owner", "draft"));
             moved.put(summary, bytes("A concurrent summary.\n"));
             commit(remote.repository(), target, moved, first);
 
-            var saved = performed(fixture.perform(author, PASSWORD, key, "submit", List.of()));
+            var saved = performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
 
             var files = files(remote.repository(), target);
             var output = Objects.requireNonNull(files.get(directory(key) + DocumentLayout.OUTPUT_FILE));
@@ -672,7 +650,7 @@ class DocumentTransitionsTest {
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = Author.of("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
-            performed(fixture.perform(author, PASSWORD, key, "submit",
+            performed(fixture.perform(author, ATTESTATION,key, "submit",
                     List.of(new TreeEdit.Put(entry, data("First", "owner", null)))));
 
             var files = files(remote.repository(), StoreReferences.target(key));
@@ -686,103 +664,7 @@ class DocumentTransitionsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: a release without step-up claims is STEP_UP_REQUIRED and changes nothing")
-    void releaseWithoutStepUp(@Remote LocalRemote remote) {
-        var main = seedMain(remote);
-        var key = document();
-        var target = StoreReferences.target(key);
-        var working = commit(remote.repository(), target,
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
-        var author = Author.of("p-author");
-        var stale = new IdentityClaims(ISSUER, NOW.minus(Duration.parse("PT5M")).minusSeconds(1), null,
-                List.of("mfa"));
-        try (var fixture = open(remote)) {
-            value(fixture.writer().fetch());
-
-            var password = fixture.perform(author, PASSWORD, key, "approve", List.of());
-            var old = fixture.perform(author, stale, key, "approve", List.of());
-
-            var refused = new DocumentTransitions.Result.NotPerformed(FormsOutcome.STEP_UP_REQUIRED,
-                    "step-up: the claims do not hold step-up");
-            assertAll(
-                    () -> assertEquals(refused, password, "a single method"),
-                    () -> assertEquals(refused, old, "an authentication older than step-up.max-age"),
-                    () -> assertEquals(working, tip(remote.repository(), target), "the working branch unchanged"),
-                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
-                            "no draft written"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
-        }
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-7: a release without step-up claims is Performed with step-up.enabled false")
-    void releaseWithStepUpSwitchedOff(@Remote LocalRemote remote) throws Exception {
-        Files.createDirectories(temp.resolve("off"));
-        Files.createDirectories(temp.resolve("on"));
-        var main = seedMain(remote);
-        var switchedOff = document();
-        var switchedOn = document();
-        for (DocumentKey key : List.of(switchedOff, switchedOn)) {
-            commit(remote.repository(), StoreReferences.target(key),
-                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
-        }
-        var author = Author.of("p-author");
-        var definition = perDocumentDefinition(Workflow.defaultWorkflow());
-        DocumentTransitions.Result off;
-        try (var fixture = open(temp.resolve("off"), remote, definition, new TestSigning(Integer.MAX_VALUE),
-                     StepUpPolicy.disabled())) {
-            value(fixture.writer().fetch());
-            off = fixture.perform(author, PASSWORD, switchedOff, "approve", List.of());
-        }
-        DocumentTransitions.Result on;
-        try (var fixture = open(temp.resolve("on"), remote, definition, new TestSigning(Integer.MAX_VALUE))) {
-            value(fixture.writer().fetch());
-            on = fixture.perform(author, PASSWORD, switchedOn, "approve", List.of());
-        }
-
-        var released = performed(off);
-        assertAll(
-                () -> assertEquals(1, Objects.requireNonNull(released.release()).version(), "released as v1"),
-                () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN,
-                        directory(switchedOff) + DocumentLayout.DOCUMENT_FILE), "on main"),
-                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.STEP_UP_REQUIRED,
-                        "step-up: the claims do not hold step-up"), on, "the same call with the switch on"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(switchedOn, 1)),
-                        "nothing released with the switch on"));
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-7: a save declared with step-up: true is refused without step-up claims, performed with")
-    void saveWithStepUp(@Remote LocalRemote remote) {
-        seedMain(remote);
-        var workflow = Objects.requireNonNull(Workflow.parse("workflows/strict.yaml", bytes("""
-                states: [draft, review, approved]
-                transitions:
-                  - { name: submit,  from: draft,  to: review,   mechanism: save,    step-up: true }
-                  - { name: approve, from: review, to: approved, mechanism: release, step-up: false }
-                """)).value());
-        var key = document();
-        var target = StoreReferences.target(key);
-        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var author = Author.of("p-author");
-        try (var fixture = open(temp, remote, perDocumentDefinition(workflow), new TestSigning(Integer.MAX_VALUE))) {
-            var refused = fixture.perform(author, PASSWORD, key, "submit", complete(key, "First"));
-            var saved = fixture.perform(author, MFA, key, "submit", complete(key, "First"));
-            var approved = fixture.perform(author, PASSWORD, key, "approve", List.of());
-
-            assertAll(
-                    () -> assertEquals(FormsOutcome.STEP_UP_REQUIRED, refused.outcome(), "without step-up"),
-                    () -> performed(saved),
-                    () -> performed(approved),
-                    () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
-                            "a release declared without step-up"),
-                    () -> assertEquals("approved", state(remote.repository(), target, document), "the saved state"));
-        }
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-7: a release with step-up claims is one save with the step and then the release")
+    @DisplayName("GDR-FORMS-5: a verified release is one save with the step and then the release")
     void releaseIsOneSaveThenRelease(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = document();
@@ -793,7 +675,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
 
-            var released = performed(fixture.perform(author, MFA, key, "approve", List.of()));
+            var released = performed(fixture.perform(author, ATTESTATION,key, "approve", List.of()));
 
             var saveCommit = Objects.requireNonNull(tip(remote.repository(), target));
             var files = files(remote.repository(), target);
@@ -823,18 +705,15 @@ class DocumentTransitionsTest {
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()), signing)) {
             value(fixture.writer().fetch());
 
-            var first = fixture.perform(author, MFA, key, "approve", List.of());
+            var first = fixture.perform(author, ATTESTATION, key, "approve", List.of());
             var saved = Objects.requireNonNull(tip(remote.repository(), target));
             signing.allowEvery();
-            var withoutStepUp = fixture.perform(author, PASSWORD, key, "approve", List.of());
-            var retried = performed(fixture.perform(author, MFA, key, "approve", List.of()));
+            var retried = performed(fixture.perform(author, ATTESTATION, key, "approve", List.of()));
 
             var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, first);
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), notPerformed.outcome(),
                             "the outcome of the first release, passed on"),
-                    () -> assertEquals(FormsOutcome.STEP_UP_REQUIRED, withoutStepUp.outcome(),
-                            "the resumed release checks step-up unchanged"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second state write"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state is released"),
@@ -856,8 +735,8 @@ class DocumentTransitionsTest {
             perform(fixture, key, TO_FIRST_RELEASE);
             var released = tip(remote.repository(), StoreReferences.MAIN);
 
-            var again = fixture.perform(Author.of("p-author"), MFA, key, "approve", List.of());
-            var submit = fixture.perform(Author.of("p-author"), PASSWORD, key, "submit", List.of());
+            var again = fixture.perform(Author.of("p-author"), ATTESTATION,key, "approve", List.of());
+            var submit = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
@@ -884,7 +763,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()), signing)) {
             value(fixture.writer().fetch());
             assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
-                    fixture.perform(author, MFA, key, "approve", List.of()), "the first release is refused");
+                    fixture.perform(author, ATTESTATION,key, "approve", List.of()), "the first release is refused");
             var other = commit(remote.repository(), target, Map.of(document, data("Other", "owner", "approved")),
                     Objects.requireNonNull(tip(remote.repository(), target)));
             signing.allowEvery();
@@ -895,7 +774,7 @@ class DocumentTransitionsTest {
                                  other);
                      }
                  })) {
-                var result = fixture.perform(author, MFA, key, "approve", List.of());
+                var result = fixture.perform(author, ATTESTATION,key, "approve", List.of());
 
                 var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result);
                 assertAll(
@@ -919,7 +798,7 @@ class DocumentTransitionsTest {
                 new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new TreeEdit.Put(directory(key) + "narrative/summary.adoc", fragment));
         try (var fixture = open(remote)) {
-            var result = fixture.perform(Author.of("p-author"), PASSWORD, key, "submit", edits);
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits);
 
             assertAll(
                     () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
@@ -948,7 +827,7 @@ class DocumentTransitionsTest {
                 new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
         try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
-            var result = fixture.perform(Author.of("p-author"), PASSWORD, key, "submit", edits);
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits);
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
@@ -968,7 +847,7 @@ class DocumentTransitionsTest {
         List<TreeEdit> edits = new ArrayList<>(complete(key, "First"));
         edits.add(new TreeEdit.Put(output, bytes("foreign content\n")));
         try (var fixture = open(remote)) {
-            performed(fixture.perform(Author.of("p-author"), PASSWORD, key, "submit", edits));
+            performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits));
 
             var committed = Objects.requireNonNull(files(remote.repository(), StoreReferences.target(key)).get(output));
             assertAll(
@@ -1028,7 +907,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), MFA, key, "republish", List.of());
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "the validation of the saved commit"),
@@ -1049,7 +928,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), MFA, key, "republish", List.of());
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -1069,7 +948,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var saved = tip(remote.repository(), target);
 
-            var republished = performed(fixture.perform(Author.of("p-author"), MFA, key, "republish", List.of()));
+            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of()));
 
             var release = ObjectId.fromString(republished.commitId());
             assertAll(
@@ -1093,7 +972,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var republished = performed(fixture.perform(Author.of("p-author"), MFA, key, "republish", List.of()));
+            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of()));
 
             var rewritten = tip(remote.repository(), target);
             assertAll(
@@ -1116,7 +995,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var before = tip(remote.repository(), target);
 
-            var saved = performed(fixture.perform(Author.of("p-author"), PASSWORD, key, "resave",
+            var saved = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "resave",
                     List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner",
                             null)))));
 
@@ -1142,7 +1021,7 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "review")), first);
 
-            performed(fixture.perform(Author.of("p-author"), PASSWORD, key, "rework", List.of()));
+            performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "rework", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "draft"),
                     decoded(remote, target, key), "the concurrent title and the new state");
@@ -1160,11 +1039,11 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, PASSWORD, key, "edit",
+            performed(fixture.perform(author, ATTESTATION,key, "edit",
                     List.of(new TreeEdit.Put(document, data("First", "other", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "draft")), first);
 
-            performed(fixture.perform(author, PASSWORD, key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "other", "state", "review"),
                     decoded(remote, target, key), "the draft's owner, the tip's title");
@@ -1182,11 +1061,11 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, PASSWORD, key, "edit",
+            performed(fixture.perform(author, ATTESTATION,key, "edit",
                     List.of(new TreeEdit.Put(document, data("Mine", "owner", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Theirs", "owner", "draft")), first);
 
-            performed(fixture.perform(author, PASSWORD, key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
 
             assertEquals("Mine", decoded(remote, target, key).get("title"), "the draft changed the title");
         }
@@ -1208,13 +1087,13 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, PASSWORD, key, "edit",
+            performed(fixture.perform(author, ATTESTATION,key, "edit",
                     List.of(new TreeEdit.Put(document, data("First", "owner", "draft")))));
             Map<String, @Nullable Object> moved = new LinkedHashMap<>(withNote);
             moved.put("title", "Changed");
             commit(remote.repository(), target, Map.of(document, fields(moved)), first);
 
-            performed(fixture.perform(author, PASSWORD, key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "review"),
                     decoded(remote, target, key), "the note removed, the tip's title kept");
@@ -1259,7 +1138,7 @@ class DocumentTransitionsTest {
                                  saved[0]);
                      }
                  })) {
-                var result = fixture.perform(Author.of("p-author"), MFA, key, "approve", List.of());
+                var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "approve", List.of());
 
                 var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result);
                 assertAll(
@@ -1305,9 +1184,8 @@ class DocumentTransitionsTest {
 
     /** Edits an item with a link and submits it, the save that checks the link. */
     private static DocumentTransitions.Result submitLinking(Fixture fixture, DocumentKey key, String related) {
-        performed(fixture.perform(Author.of("p-author"), PASSWORD, key, "edit", linking(key, related)));
-        return fixture.perform(Author.of("p-author"), STEP_UP_TRANSITIONS.contains("submit") ? MFA : PASSWORD, key,
-                "submit", List.of());
+        performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "edit", linking(key, related)));
+        return fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", List.of());
     }
 
     @Test
