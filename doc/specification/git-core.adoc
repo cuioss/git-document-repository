@@ -258,8 +258,9 @@ mode `100644`, unless the caller names an executable file, `100755`, or a symbol
 `TreeEdit.Delete`, which removes it. `CommitMetadata` carries author, committer, message and an optional
 `CommitSigning`; the caller sets them all, and the parents are full commit ids of the repository.
 
-Every path of the edits is checked before anything is written, with one strictness on every host: a JGit
-`ObjectChecker` with `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever the platform the library runs on
+Every path of the edits is checked before anything is written. The path a `TreeEdit.Put` creates is checked with one
+strictness on every host: a JGit `ObjectChecker` with `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever
+the platform the library runs on
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectChecker.java[JGit
 7.8.0 `ObjectChecker`]). Besides what JGit refuses everywhere (an empty component, `.`, `..`, `.git` in any case and
 `git~1`), it refuses a component ending in a dot or a space, a character Windows forbids, a Windows device name such as
@@ -268,13 +269,28 @@ the checks of the running platform only
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
 7.8.0 `SystemReader`]), so a tree written on a Linux server could hold a path a client on Windows or macOS cannot check
 out; one strictness for every host keeps every tree the library writes portable, at the cost of refusing on Linux a
-name Linux would store. The edits are also checked against each other, compared after Unicode normalization to form
-NFC and without case: two edits of the same path are refused (`edits: duplicate path`), and so are two edits of which
-one names a directory of the other's path, such as `a` and `a/b` (`edits: overlapping path`), because JGit 7.8.0
+name Linux would store. The strict check applies to a created name only, the path of a put, and never to a
+`TreeEdit.Delete`: the path of a delete is checked with a plain `ObjectChecker`, which applies only what JGit refuses
+everywhere, so a name valid on Linux and invalid on Windows, such as `aux.txt`, `trailing.` or `a:b`, that another tool
+left in the tree can be deleted. `TreeEdit` has no rename, so a put is the only edit that creates a name. A put that
+overwrites an existing entry whose name the strict check refuses stays refused (`edits: invalid path`): the put names
+the created name, and the owner decided on 2026-11-30 to keep that refusal.
+
+The edits are also checked against each other, compared after Unicode normalization to form NFC and without case: two
+edits of the same path are refused (`edits: duplicate path`), and so are two edits of which one names a directory of
+the other's path, such as a put of `a` and a put of `a/b` (`edits: overlapping path`), because JGit 7.8.0
 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`) and the caller's other edit would be lost without
-a word. The normalization makes the composed and the decomposed spelling of one name, such as `é.txt` as one code point
-and as `e` with a combining accent, one path: both are distinct names to Git, but HFS+ stores names decomposed, so a
-tree holding both cannot be checked out on it. The edit itself keeps the path as the caller spelled it.
+a word. One overlap is allowed: a delete of a path that is a directory of a put's path, such as a delete of `a` with a
+put of `a/b`; `DirCacheEditor` applies the delete of the file `a` and the put of `a/b` without losing either edit, the
+file replaced by the directory. Every other overlap, a put of `a` with a put or a delete of `a/b` included, stays
+refused. The puts are also compared with the first parent's tree: a put whose path, or a directory of it, equals an
+entry or a directory of that tree in the same comparison but is spelled differently, such as a put of `README` onto a
+tree holding `readme` or of `Docs/x` onto a tree holding `docs/y`, is refused (`edits: duplicate path`). This comparison
+runs on every write against the tree that write reads, so in a compare-and-swap (<<GDR-CORE-5>>) on every attempt
+against the tree the attempt read. The normalization makes the composed and the decomposed spelling of one name, such
+as `é.txt` as one code point and as `e` with a combining accent, one path: both are distinct names to Git, but HFS+
+stores names decomposed, so a tree holding both cannot be checked out on it. The edit itself keeps the path as the
+caller spelled it.
 
 With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before it is inserted through
@@ -285,8 +301,10 @@ is signed before it is inserted through
 
 The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
 Moving a reference to the commit is <<GDR-CORE-5>>, which writes no reflog. The outcomes: `OK` with the full id of the
-commit; `NOT_FOUND` when a parent is no full commit id or no commit of the repository, or an edit names an invalid, a
-repeated or an overlapping path, the detail naming the field (`parents` or `edits`) and nothing being written; `FAILED`
+commit; `NOT_FOUND` when a parent is no full commit id or no commit of the repository, or an edit names an invalid
+path (a put by the strict check, a delete by the plain one), a repeated path or a put path the first parent's tree
+holds under another spelling, or an overlapping path other than a deleted directory of a put path, the detail naming
+the field (`parents` or `edits`) and nothing being written; `FAILED`
 for an I/O or a signing failure, the detail naming the exception class. `FAILED` also covers three failures JGit
 raises unchecked, each named by its class only:
 

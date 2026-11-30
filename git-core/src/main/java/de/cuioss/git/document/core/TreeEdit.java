@@ -26,7 +26,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The path is repository-relative, its segments separated by {@code /}, without a leading or trailing {@code /}. The
  * edit does not check it; {@link InCoreWriter} validates every path before it writes anything and reports an invalid
- * one as {@link GitOutcome#NOT_FOUND}.
+ * one as {@link GitOutcome#NOT_FOUND}: the path of a {@link Put}, the name it creates, against the rules of all three
+ * platforms, Linux, Windows and macOS; the path of a {@link Delete} only against the rules JGit applies on every host.
+ * There is no rename edit.
  *
  * @since 0.1
  */
@@ -141,6 +143,11 @@ public sealed interface TreeEdit permits TreeEdit.Put, TreeEdit.Delete {
 
     /**
      * Deletes the file at a path. A path that holds no file leaves the tree unchanged.
+     * <p>
+     * The path is checked only against the rules JGit applies on every host (an empty segment, {@code .}, {@code ..},
+     * {@code .git} and {@code git~1} in any case), not against the rules of Windows and macOS, so a name such as
+     * {@code aux.txt}, {@code trailing.} or {@code a:b} that the tree already holds can be deleted. A delete of a
+     * directory of a {@link Put}'s path in the same write is allowed, the file replaced by the directory.
      *
      * @param path the repository-relative path
      * @since 0.1

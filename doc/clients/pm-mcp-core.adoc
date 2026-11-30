@@ -183,8 +183,10 @@ switch-over:
   meets these outcomes besides the ones the table below maps: `REFUSED_BY_POLICY` for a reference name JGit's
   `Repository.isValidRefName` rejects, before any file is touched; `REJECTED` with the detail `refName: name conflict`
   for a reference that does not exist and overlaps an existing one, and for a reference at no commit, never retried as a
-  lost race; `NOT_FOUND` for edits whose paths are invalid on any of Linux, Windows and macOS, repeated without regard to
-  case, or of which one is a directory of the other; and `FAILED` for a stored tree JGit cannot take in (a path such as
+  lost race; `NOT_FOUND` for edits of which a put creates a path invalid on any of Linux, Windows and macOS or a delete
+  names a path JGit refuses on every host, whose paths are repeated without regard to case, also a put path the parent
+  tree holds under another spelling, or of which one is a directory of the other, except a deleted directory of a put
+  path; and `FAILED` for a stored tree JGit cannot take in (a path such as
   `.GIT`, a tree too large to be read in one piece) and for an invalid `gpg.format` of a signed commit. An exception of
   the client's own `TreeOperation` or `Signer` propagates unchanged.
 
