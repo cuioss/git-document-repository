@@ -166,12 +166,18 @@ its tests run on the class path as well. `git-timestamp` exports
 `Rfc3161AnchorProvider.from` from the section `timestamp` of the shared configuration map and passed to
 `StoreProviders.select` as a candidate; the instance `ServiceLoader` creates is unconfigured and never reaches the
 network) and the `LogRecord` holder `GitTimestampLogMessages`, over the package-private `TimestampConfiguration`
-(`timestamp.url`, `timestamp.trust`, `timestamp.credentials`), `TimestampTransport` (HTTPS on `java.net.http`, no
-redirects, bounded reply), `TimeStampRequests` (the `TimeStampReq` and the reading of the reply), `TimeStampTokens`
-(the verification of a token: CMS signature, ESS signing certificate, `id-kp-timeStamping`, PKIX path to
-`timestamp.trust` without revocation checking) and `Der` (the bounded DER reader and writer); it adds no dependency.
+(`timestamp.url`, `timestamp.trust`, `timestamp.credentials`), `TimestampTransport` (HTTPS, HTTP/1.1 per request, no
+redirects, bounded reply and deadline, no credentialed request under HTTP client header logging or `javax.net.debug`),
+`SharedHttpClient` (the one JDK `HttpClient` every configured provider of the JVM sends on, that of a lazily built
+cui-http 3.2 `HttpHandler`: the JVM default trust, TLS 1.2 or 1.3, the host name verified, never closed),
+`TimeStampRequests` (the `TimeStampReq` and the reading of the reply), `TimeStampTokens` (the verification of a token:
+CMS signature, algorithms without parameters, so RSASSA-PSS is unsupported, ESS signing certificate, the `tsa` name,
+`id-kp-timeStamping`, PKIX path to `timestamp.trust` without revocation checking, a self-issued trusted signer
+validated as a path of itself) and `Der` (the bounded DER reader and writer); a stored proof above 1 MiB is refused
+before parsing. Its one third-party dependency beyond `cui-java-tools` is `de.cuioss:cui-http` (3.2, owner's decision
+of 2026-11-30, version managed by `cui-java-parent`) for the HTTPS client; RFC 3161 stays its own DER/CMS code.
 Its tests run on the class path against an in-process authority on the JDK `HttpsServer` and the `git-testing`
-fixtures.
+fixtures, and `ProductionTransportTest` runs the production transport path in a child JVM with its own trust store.
 Add an `exports` directive together with the first
 public class of a package: javac rejects exporting a package that contains only `package-info.java`.
 
@@ -187,7 +193,8 @@ a domain term. `git-core` ships native-image metadata (`reflect-config.json`, `r
 `META-INF/native-image/de.cuioss/git-core/`, checked by `NativeImageMetadataTest`) for the one JGit translation class
 and bundle it reaches (`JGitText`), its worktrees package included; `git-store` ships none and relies on that of `git-core`; `git-forms` ships
 `resource-config.json` only, for the bundle and the meta-schema its JSON Schema validator loads; `git-timestamp` ships
-none, since its code uses no reflection, resource or resource bundle of its own (GDR-NFR-4).
+none, since its code uses no reflection, resource or resource bundle of its own, and cui-http 3.2 ships none and the package
+`de.cuioss.http.client.handler` it uses needs none either (GDR-NFR-4).
 
 ## Build
 
