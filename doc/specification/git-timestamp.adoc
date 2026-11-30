@@ -402,11 +402,11 @@ contiguous, an `rfc822Name` whose local-part differs in case and a `uniformResou
 information, query, fragment or scheme differs `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
 a port and, against a signer URI with the port 443, the same URI with the port `0443`, with no port or with the port
 8443, while the host-part of an `rfc822Name` and the scheme and host of a URI in another case verify, the latter also
-with the port 443; a `tsa` of a 200 KiB DNS name against 201 alternative names compared
-within a generous bound; RSASSA-PSS with its parameters, and
-`sha256WithRSAEncryption` or SHA-256 with parameters other than NULL, as unsupported algorithms; a NULL with content and a
-constructed NULL as the parameters of either algorithm unreadable, absent parameters and an empty NULL verifying; and a proof of one
-octet above 1 MiB refused before parsing while one of exactly 1 MiB reaches the parser)
+with the port 443; a `tsa` of a 200 KiB DNS name against 201 alternative names compared within a generous bound;
+RSASSA-PSS with its parameters, and `sha256WithRSAEncryption` or SHA-256 with parameters other than NULL, as
+unsupported algorithms; a NULL with content and a constructed NULL as the parameters of either algorithm unreadable,
+absent parameters and an empty NULL verifying; and a proof of one octet above 1 MiB refused before parsing while one of
+exactly 1 MiB reaches the parser)
 and `Rfc3161AnchoringTest`, end to end with `anchor.provider = rfc3161`: `StoreProviders.select` with the
 configured provider, a release onto a `git-testing` local remote, `StoreWriter.anchor()` and
 `AnchorVerification.verifyAnchors` reporting a complete anchoring with every proof verified, and an unreachable
