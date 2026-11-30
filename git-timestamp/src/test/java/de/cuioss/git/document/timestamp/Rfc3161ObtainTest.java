@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -41,12 +42,18 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -57,6 +64,7 @@ import java.util.logging.LogRecord;
 import de.cuioss.git.document.store.AnchorProvider;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
@@ -96,8 +104,7 @@ class Rfc3161ObtainTest {
         var tls = TestCertificates.tls(ca);
         var signer = TestCertificates.signer(ca, "test tsa", true);
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, signer), TestTimestampAuthority::close);
-        var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
-        client = FIXTURES.add(builder.build(), HttpClient::close);
+        client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHttpClient();
         trust = Files.writeString(directory.resolve("ca.pem"), TestCertificates.pem(ca.certificate()), US_ASCII);
     }
 
@@ -702,6 +709,65 @@ class Rfc3161ObtainTest {
                         "critical TRUE"),
                 () -> assertTrue(TimeStampRequests.token(grantedReply(tstInfo(Der.integer(42), Der.tlv(
                         Der.contextConstructed(1), Der.sequence(oid, value))))).isOk(), "without the BOOLEAN"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: two providers configured through from() send on one shared HTTP client")
+    void shouldShareOneClientAcrossProviders() {
+        var first = Rfc3161AnchorProvider.from(configuration(authority.url(), null));
+        var second = Rfc3161AnchorProvider.from(configuration(URI.create("https://127.0.0.1:1/other"), null));
+
+        assertTrue(first.isOk(), () -> "the first provider is built: " + first.detail());
+        assertTrue(second.isOk(), () -> "the second provider is built: " + second.detail());
+        var firstTransport = first.value().transport();
+        var secondTransport = second.value().transport();
+        assertNotNull(firstTransport, "the first provider is configured");
+        assertNotNull(secondTransport, "the second provider is configured");
+        assertSame(firstTransport.client(), secondTransport.client(), "one client instance");
+        assertSame(firstTransport.client(), SharedHttpClient.client(authority.url()), "the JVM-wide shared client");
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: concurrent first calls of a holder publish exactly one client")
+    void shouldPublishOneClientUnderConcurrentFirstCalls() throws Exception {
+        int callers = 8;
+        var pool = Executors.newFixedThreadPool(callers);
+        try {
+            for (int round = 0; round < 5; round++) {
+                var holder = new SharedHttpClient();
+                var start = new CyclicBarrier(callers);
+                List<Future<HttpClient>> calls = new ArrayList<>();
+                for (int caller = 0; caller < callers; caller++) {
+                    calls.add(pool.submit(() -> {
+                        start.await(10, TimeUnit.SECONDS);
+                        return holder.get(authority.url());
+                    }));
+                }
+                Set<HttpClient> distinct = Collections.newSetFromMap(new IdentityHashMap<>());
+                for (Future<HttpClient> call : calls) {
+                    distinct.add(call.get(30, TimeUnit.SECONDS));
+                }
+
+                assertEquals(1, distinct.size(), "one client instance in round " + round);
+                assertSame(distinct.iterator().next(), holder.get(authority.url()), "the published client stays");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: a redirect is REFUSED with its HTTP status, never followed")
+    void shouldRefuseRedirect() {
+        authority.answer(TestTimestampAuthority.Answer.REDIRECT);
+        long before = authority.calls();
+
+        var result = provider().obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "outcome"),
+                () -> assertEquals(TimestampTransport.HTTP_STATUS_PREFIX + "302", result.detail(), "detail"),
+                () -> assertEquals(before + 1, authority.calls(), "the authority sees no second request"));
     }
 
     @Test

@@ -48,6 +48,7 @@ import java.util.regex.Pattern;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -116,8 +117,7 @@ class Rfc3161VerifyTest {
         rsaCa = TestCertificates.rsaCa("test rsa ca");
         rsaSigner = TestCertificates.rsaSigner(rsaCa, "test rsa tsa");
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, signer), TestTimestampAuthority::close);
-        var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
-        client = FIXTURES.add(builder.build(), HttpClient::close);
+        client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHttpClient();
     }
 
     @AfterAll

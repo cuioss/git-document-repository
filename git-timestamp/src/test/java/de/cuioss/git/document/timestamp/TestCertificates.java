@@ -19,12 +19,17 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.cert.CertificateFactory;
@@ -46,8 +51,10 @@ import javax.net.ssl.TrustManagerFactory;
  * {@code id-kp-timeStamping}, critical, as RFC 3161, 2.3 requires), also with an Authority Information Access URI, with
  * the subject key identifier extension, with a subject alternative name {@code dNSName}, with a non-critical extended
  * key usage or a second purpose, or a signer without it, self-signed and self-issued signers (one whose signature does
- * not verify under its own key), and the TLS server certificate of the in-process test authority for the loopback address, with the key store and
- * the {@link SSLContext}s of server and client.
+ * not verify under its own key), and the TLS server certificate of the in-process test authority for the loopback address
+ * (or for another address, which the hostname check refuses), with the key store and the {@link SSLContext}s of server
+ * and client. For a child JVM it writes a PKCS #12 trust store of one CA ({@link #trustStore(Path, Issued)}) and a CA
+ * with its private key ({@link #writeCa(Path, Issued)}, {@link #readCa(Path)}).
  * <p>
  * Two test PKIs exist side by side: the EC one, whose keys are on the curve P-256 and whose certificates are signed with
  * ECDSA and SHA-256, and the RSA one ({@link #rsaCa(String)}, {@link #rsaSigner(Issued, String)}), whose keys are RSA
@@ -113,7 +120,10 @@ final class TestCertificates {
     private static final String SUBJECT_ALT_NAME = "2.5.29.17";
     private static final String AUTHORITY_INFO_ACCESS = "1.3.6.1.5.5.7.1.1";
     private static final String ID_AD_CA_ISSUERS = "1.3.6.1.5.5.7.48.2";
-    private static final char[] STORE_PASSWORD = "test-store".toCharArray();
+    /** The password of the PKCS #12 files the tests write for a child JVM. */
+    static final String STORE_FILE_PASSWORD = "test-store";
+
+    private static final char[] STORE_PASSWORD = STORE_FILE_PASSWORD.toCharArray();
     private static final AtomicLong SERIALS = new AtomicLong(1);
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -377,12 +387,90 @@ final class TestCertificates {
      * @return the TLS certificate
      */
     static Issued tls(Issued issuer) {
+        return tls(issuer, new byte[]{127, 0, 0, 1});
+    }
+
+    /**
+     * Issues a TLS server certificate whose only subject alternative name is a given IPv4 address, such as
+     * {@code 127.0.0.2} for a certificate that does not name the loopback address the test authority listens on.
+     *
+     * @param issuer    the issuing CA
+     * @param ipAddress the four octets of the {@code iPAddress} (RFC 5280, 4.2.1.6)
+     * @return the TLS certificate
+     */
+    static Issued tls(Issued issuer, byte[] ipAddress) {
         KeyPair keys = keyPair();
-        byte[] ipAddress = Der.tlv(Der.contextPrimitive(7), new byte[]{127, 0, 0, 1});
+        byte[] alternative = Der.tlv(Der.contextPrimitive(7), ipAddress.clone());
         byte[] extensions = Der.sequence(
-                extension(SUBJECT_ALT_NAME, false, Der.sequence(ipAddress)),
+                extension(SUBJECT_ALT_NAME, false, Der.sequence(alternative)),
                 extension(EXTENDED_KEY_USAGE, false, Der.sequence(Der.oid(ID_KP_SERVER_AUTH))));
         return new Issued(keys, sign(name(issuer), name("test authority tls"), keys, issuer.keys(), extensions));
+    }
+
+    /**
+     * Writes a PKCS #12 trust store holding the certificate of one CA as a trusted entry, for a JVM started with
+     * {@code -Djavax.net.ssl.trustStore}.
+     *
+     * @param file the file to write
+     * @param ca   the CA to trust
+     * @return the file
+     * @throws IOException if the file cannot be written
+     */
+    static Path trustStore(Path file, Issued ca) throws IOException {
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            store.load(null, null);
+            store.setCertificateEntry("ca", ca.certificate());
+            try (OutputStream out = Files.newOutputStream(file)) {
+                store.store(out, STORE_FILE_PASSWORD.toCharArray());
+            }
+            return file;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("the trust store cannot be written", e);
+        }
+    }
+
+    /**
+     * Writes a CA with its private key to a PKCS #12 key store, so a child JVM can issue certificates under the same
+     * CA ({@link #readCa(Path)}).
+     *
+     * @param file the file to write
+     * @param ca   the CA
+     * @return the file
+     * @throws IOException if the file cannot be written
+     */
+    static Path writeCa(Path file, Issued ca) throws IOException {
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            store.load(null, null);
+            store.setKeyEntry("ca", ca.keys().getPrivate(), STORE_FILE_PASSWORD.toCharArray(),
+                    new X509Certificate[]{ca.certificate()});
+            try (OutputStream out = Files.newOutputStream(file)) {
+                store.store(out, STORE_FILE_PASSWORD.toCharArray());
+            }
+            return file;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("the CA cannot be written", e);
+        }
+    }
+
+    /**
+     * Reads a CA written by {@link #writeCa(Path, Issued)}.
+     *
+     * @param file the file
+     * @return the CA with its key pair
+     * @throws IOException if the file cannot be read
+     */
+    static Issued readCa(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            store.load(in, STORE_FILE_PASSWORD.toCharArray());
+            var certificate = (X509Certificate) store.getCertificate("ca");
+            var key = (PrivateKey) store.getKey("ca", STORE_FILE_PASSWORD.toCharArray());
+            return new Issued(new KeyPair(certificate.getPublicKey(), key), certificate);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("the CA cannot be read", e);
+        }
     }
 
     /**

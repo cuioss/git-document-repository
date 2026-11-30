@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import de.cuioss.http.client.handler.HttpHandler;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,7 +59,8 @@ import org.jspecify.annotations.Nullable;
  * SHA-256 over signed attributes that carry the content type, the message digest and the ESS
  * {@code signingCertificateV2} (RFC 5035) of the signer; the signer certificate is included when the request asks for
  * it. It records the {@code Authorization} header and the parsed request of every call, and can be scripted to answer
- * otherwise ({@link Answer}).
+ * otherwise ({@link Answer}), a redirect included. Its {@link #clientHandler(TestCertificates.Issued)} builds the test
+ * client through the cui-http {@code HttpHandler}, as production does, with a context that trusts the test CA.
  * <p>
  * Every token is made by the {@link TokenBuilder} ({@link #builder(TestCertificates.Issued, byte[])}), whose overrides
  * let a test break exactly one verification rule: the signed attributes, the digest and signature algorithms, the
@@ -104,7 +106,9 @@ final class TestTimestampAuthority implements AutoCloseable {
         /** A granted token signed by a certificate of the trusted CA without {@code id-kp-timeStamping}. */
         SIGNER_WITHOUT_TIME_STAMPING,
         /** A granted token whose {@code tsa} names another authority than the signer (RFC 3161, 2.4.2). */
-        WRONG_TSA
+        WRONG_TSA,
+        /** The HTTP status 302 with a {@code Location} naming the URL of this authority itself. */
+        REDIRECT
     }
 
     /**
@@ -167,6 +171,24 @@ final class TestTimestampAuthority implements AutoCloseable {
      */
     URI url() {
         return URI.create("https://127.0.0.1:" + server.getAddress().getPort() + PATH);
+    }
+
+    /**
+     * Builds the client handler of the tests: the same cui-http {@link HttpHandler} construction as
+     * {@link SharedHttpClient}, with a client context that trusts the given CA in place of the JVM default trust. Its
+     * {@link HttpHandler#createHttpClient()} is the client the tests hand to the transport; the caller closes the
+     * handler.
+     *
+     * @param ca the CA the client trusts
+     * @return the handler
+     */
+    HttpHandler clientHandler(TestCertificates.Issued ca) {
+        return HttpHandler.builder()
+                .uri(url())
+                .sslContext(TestCertificates.clientContext(ca))
+                .verifyHostname(true)
+                .connectionTimeoutSeconds(SharedHttpClient.CONNECT_TIMEOUT_SECONDS)
+                .build();
     }
 
     /**
@@ -261,6 +283,10 @@ final class TestTimestampAuthority implements AutoCloseable {
             }
             Answer current = answer.get();
             switch (current) {
+                case REDIRECT -> {
+                    exchange.getResponseHeaders().set("Location", url().toString());
+                    send(exchange, 302, TimestampTransport.REPLY, new byte[]{0});
+                }
                 case HTTP_ERROR -> send(exchange, 500, TimestampTransport.REPLY, new byte[]{0});
                 case UNREADABLE -> send(exchange, 200, TimestampTransport.REPLY, new byte[]{0x30, 0x05, 0x01});
                 case REJECTION -> send(exchange, 200, TimestampTransport.REPLY,

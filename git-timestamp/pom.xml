@@ -15,8 +15,11 @@
     <properties>
         <maven.jar.plugin.automatic.module.name>de.cuioss.git.document.timestamp</maven.jar.plugin.automatic.module.name>
     </properties>
-    <!-- No dependency for RFC 3161 (owner's decision, 2026-11-24): the time-stamp request and the verification of the
-         token are an own DER/CMS reader and writer on the JDK (java.security, java.net.http). -->
+    <!-- No dependency for RFC 3161 itself (owner's decision, 2026-11-24): the time-stamp request and the verification
+         of the token are an own DER/CMS reader and writer on the JDK (java.security). The transport client is
+         de.cuioss:cui-http (owner's decision, 2026-11-30): one shared HttpHandler of cui-http 3.2 supplies the JDK
+         HttpClient (HTTPS only, the JVM default trust, TLS 1.2 or 1.3); the request, its bound and its deadline stay
+         own code. Its version is managed by cui-java-parent. -->
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
@@ -30,6 +33,10 @@
         <dependency>
             <groupId>de.cuioss</groupId>
             <artifactId>cui-java-tools</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.cuioss</groupId>
+            <artifactId>cui-http</artifactId>
         </dependency>
         <dependency>
             <groupId>de.cuioss</groupId>

@@ -107,6 +107,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * (required, {@code https} without user information), {@code timestamp.trust} (required, a list of paths to PEM
      * files of X.509 certificates, read without following a symbolic link and at most 1 MiB each) and
      * {@code timestamp.credentials} (optional, a bearer token).
+     * <p>
+     * Every provider built here sends on the one HTTPS client the JVM shares, that of a cui-http 3.2
+     * {@code HttpHandler} (the JVM default trust, TLS 1.2 or 1.3, no redirect followed), built on the first call.
      *
      * @param configuration the root of the configuration, the nested map also handed to
      *                      {@code StoreConfiguration.from}
@@ -122,7 +125,7 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * Builds the configured provider on a given HTTP client, for the tests to trust their in-process authority.
      *
      * @param configuration the root of the configuration
-     * @param client        the client, or {@code null} for the client of {@link TimestampTransport#clientBuilder()}
+     * @param client        the client, or {@code null} for the shared client of {@link SharedHttpClient}
      * @return the provider or the refusal of {@link #from(Map)}
      */
     static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration, @Nullable HttpClient client) {
@@ -135,6 +138,16 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
                 ? new TimestampTransport(section.url(), section.credentials())
                 : new TimestampTransport(section.url(), section.credentials(), client);
         return StoreResult.ok(new Rfc3161AnchorProvider(section, transport, new SecureRandom()));
+    }
+
+    /**
+     * Returns the transport of a configured provider, for the tests to observe the client it sends on.
+     *
+     * @return the transport, or {@code null} for the unconfigured instance
+     */
+    @Nullable
+    TimestampTransport transport() {
+        return transport;
     }
 
     @Override

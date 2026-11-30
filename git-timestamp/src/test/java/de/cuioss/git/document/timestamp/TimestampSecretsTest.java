@@ -18,6 +18,7 @@ package de.cuioss.git.document.timestamp;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,6 +33,7 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +42,7 @@ import java.util.logging.LogRecord;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
@@ -81,12 +84,11 @@ class TimestampSecretsTest {
         var tls = TestCertificates.tls(ca);
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, TestCertificates.signer(ca, "test tsa", true)),
                 TestTimestampAuthority::close);
-        var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
-        client = FIXTURES.add(builder.build(), HttpClient::close);
+        client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHttpClient();
         trust = Files.writeString(directory.resolve("ca.pem"), TestCertificates.pem(ca.certificate()), US_ASCII);
-        // the JDK client reads jdk.httpclient.HttpClient.log once, when its logging is first initialised; one exchange
-        // without the property initialises it here, so a test that sets the property never turns logging on for the
-        // rest of the run
+        // the JDK client reads jdk.httpclient.HttpClient.log, and the TLS implementation javax.net.debug, once, when
+        // its logging is first initialised; one exchange without either property initialises both here, so a test that
+        // sets a property never turns logging on for the rest of the run
         new TimestampTransport(authority.url(), null, client).post(TimeStampRequests.request(subject(),
                 new SecureRandom()).encoded());
     }
@@ -333,6 +335,101 @@ class TimestampSecretsTest {
         var result = obtainWithClientLog(built.value(), "headers");
 
         assertTrue(result.isOk(), () -> "sent: " + result.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the renderings carry the host of the URL, never the URL, its path, its query or the token")
+    void shouldRenderHostOnly() {
+        String token = secret();
+        String path = "/" + secret();
+        String query = "q=" + secret();
+        URI url = URI.create("https://127.0.0.1:" + authority.url().getPort() + path + "?" + query);
+        var section = TimestampConfiguration.from(configuration(url.toString(), token, List.of(trust.toString())));
+        assertTrue(section.isOk(), () -> "the section is read: " + section.detail());
+
+        List<String> renderings = List.of(String.valueOf(section.value()),
+                new TimestampTransport(url, token, client).toString(), provider(url, token).toString());
+
+        for (String rendering : renderings) {
+            assertAll(rendering.replace(token, "<token>"),
+                    () -> assertTrue(rendering.contains("host=" + url.getHost()), "the host"),
+                    () -> assertFalse(rendering.contains(url.toString()), "the URL"),
+                    () -> assertFalse(rendering.contains(path), "the path"),
+                    () -> assertFalse(rendering.contains(query), "the query"),
+                    () -> assertFalse(rendering.contains(token), "the token"));
+        }
+    }
+
+    /** Posts a request under a value of {@code javax.net.debug}, restoring the property after. */
+    private static StoreResult<byte[]> postWithTlsDebug(TimestampTransport transport, @Nullable String value) {
+        String previous = System.getProperty(TimestampTransport.TLS_DEBUG_PROPERTY);
+        try {
+            if (value == null) {
+                System.clearProperty(TimestampTransport.TLS_DEBUG_PROPERTY);
+            } else {
+                System.setProperty(TimestampTransport.TLS_DEBUG_PROPERTY, value);
+            }
+            return transport.post(TimeStampRequests.request(subject(), new SecureRandom()).encoded());
+        } finally {
+            if (previous == null) {
+                System.clearProperty(TimestampTransport.TLS_DEBUG_PROPERTY);
+            } else {
+                System.setProperty(TimestampTransport.TLS_DEBUG_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: no credentialed request leaves while javax.net.debug could print the record plaintext")
+    void shouldRefuseCredentialedRequestUnderTlsDebug() {
+        String token = secret();
+        String before = System.getProperty(TimestampTransport.TLS_DEBUG_PROPERTY);
+        authority.answer(TestTimestampAuthority.Answer.GRANT);
+        long callsBefore = authority.calls();
+
+        List<StoreResult<byte[]>> refused = new ArrayList<>();
+        for (String value : List.of("", "all", "ALL", "plaintext", "ssl", "ssl:handshake", "sslctx", "keygen",
+                "ssl:record:plaintext")) {
+            refused.add(postWithTlsDebug(transport(token, null), value));
+            assertEquals(before, System.getProperty(TimestampTransport.TLS_DEBUG_PROPERTY),
+                    () -> "the property is restored after " + value);
+        }
+        long afterRefusals = authority.calls();
+        List<StoreResult<byte[]>> sent = new ArrayList<>();
+        for (String value : Arrays.asList("record", "handshake", "packet", null)) {
+            sent.add(postWithTlsDebug(transport(token, null), value));
+        }
+        var uncredentialed = postWithTlsDebug(transport(null, null), "all");
+
+        assertAll(
+                () -> assertTrue(refused.stream().allMatch(result -> result.outcome() == StoreOutcome.REFUSED
+                        && TimestampTransport.TLS_DEBUG.equals(result.detail())), () -> "refused: " + refused.stream()
+                        .map(StoreResult::detail).toList()),
+                () -> assertEquals(callsBefore, afterRefusals, "the authority is not contacted"),
+                () -> assertTrue(sent.stream().allMatch(StoreResult::isOk), () -> "sent: " + sent.stream()
+                        .map(StoreResult::detail).toList()),
+                () -> assertTrue(uncredentialed.isOk(), () -> "sent without a token: " + uncredentialed.detail()),
+                () -> assertEquals(before, System.getProperty(TimestampTransport.TLS_DEBUG_PROPERTY),
+                        "the property is restored"));
+        List<String> texts = new ArrayList<>(logTexts());
+        refused.forEach(result -> texts.add(String.valueOf(result.detail())));
+        assertNoneCarries(texts, List.of(token));
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the javax.net.debug values that print the record plaintext are the refused ones")
+    void shouldClassifyTlsDebugValues() {
+        assertAll(
+                () -> assertFalse(TimestampTransport.tlsDebugEnabled(null), "not set"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled(""), "empty: every checkpoint"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled("all"), "all"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled("Plaintext"), "plaintext, case ignored"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled("ssl"), "ssl"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled("keygen"), "keygen"),
+                () -> assertTrue(TimestampTransport.tlsDebugEnabled("sslctx"), "sslctx contains ssl"),
+                () -> assertFalse(TimestampTransport.tlsDebugEnabled("record"), "record"),
+                () -> assertFalse(TimestampTransport.tlsDebugEnabled("handshake:verbose"), "handshake"),
+                () -> assertFalse(TimestampTransport.tlsDebugEnabled("packet,data,session"), "other options"));
     }
 
     @Test

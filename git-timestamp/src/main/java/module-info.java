@@ -20,9 +20,10 @@
  * The module requires {@code de.cuioss.git.document.store} transitively, because it implements the store's
  * {@code AnchorProvider} and its public API returns the store's {@code StoreResult}; through it the module also reads
  * {@code de.cuioss.java.tools}, whose {@code LogRecord} the public holder {@code GitTimestampLogMessages} exposes. It
- * requires {@code java.net.http} for the transport to the timestamp authority, and {@code org.jspecify} statically for
- * the null-safety annotations. It adds no third-party dependency: the DER/CMS reading and writing of RFC 3161 is its
- * own, on the JDK.
+ * requires {@code java.net.http} for the transport to the timestamp authority, {@code de.cuioss.http} (cui-http 3.2)
+ * for the one shared HTTPS client of that transport, and {@code org.jspecify} statically for the null-safety
+ * annotations. cui-http supplies the transport client only: the request, its bound and its deadline, and the DER/CMS
+ * reading and writing of RFC 3161, are the module's own code on the JDK.
  * <p>
  * It provides the anchor provider {@code rfc3161} ({@code Rfc3161AnchorProvider}) to {@link java.util.ServiceLoader}.
  * The instance {@code ServiceLoader} creates through the public no-argument constructor is unconfigured: it never
@@ -36,6 +37,7 @@ module de.cuioss.git.document.timestamp {
 
     requires transitive de.cuioss.git.document.store;
     requires java.net.http;
+    requires de.cuioss.http;
     requires static org.jspecify;
 
     provides de.cuioss.git.document.store.AnchorProvider with de.cuioss.git.document.timestamp.Rfc3161AnchorProvider;

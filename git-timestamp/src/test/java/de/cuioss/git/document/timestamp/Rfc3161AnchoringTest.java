@@ -55,6 +55,7 @@ import de.cuioss.git.document.store.TechnicalUser;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -108,8 +109,7 @@ class Rfc3161AnchoringTest {
         var tls = TestCertificates.tls(ca);
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, TestCertificates.signer(ca, "test tsa", true)),
                 TestTimestampAuthority::close);
-        var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
-        client = FIXTURES.add(builder.build(), HttpClient::close);
+        client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHttpClient();
         trust = Files.writeString(certificates.resolve("ca.pem"), TestCertificates.pem(ca.certificate()), US_ASCII);
     }
 
