@@ -63,7 +63,7 @@ landing analyses fold into this spec until it is launched.
   `LogRecord` holder per module and a documented log-message catalogue for every INFO/WARN/ERROR identifier (GDR-GEN-4), Javadoc
   on every public type and method, license header via `-Ppre-commit`, tests with JUnit 5 / `cui-test-generator` / EasyMock
   against the `git-testing` fixtures and without network access.
-- Secrets (GDR-NFR-3): no token, password, key material, session id, `sub`, e-mail address or person name in a result detail,
+- Secrets (GDR-NFR-3): no token, password, key material, subject of a person, e-mail address or person name in a result detail,
   exception message, log message or commit metadata.
 - Verify every claim about a JGit API against JGit 7.8.1 source or documentation and name the version (CLAUDE.md).
 - Every behaviour fix is first reproduced by a test that fails at `c22700a` and passes at the plan's head; an item whose premise the re-read at outline
@@ -83,7 +83,7 @@ landing analyses fold into this spec until it is launched.
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`. The
   lane never records a dismissal of its own; a dismissal the run cannot transmit is a blocker. The merge gate reads the
   open-finding count at the head — `0`, or every remaining key operator-selected; an `undecidable` read blocks. The three S4449
-  suppressions in `StoreConfiguration` (289, 309, 344) carry a reason and no `operator-selected` record: put them to the operator.
+  suppressions in `StoreConfiguration` (317, 337, 372 at `1c4d3e7`; they were 289, 309, 344 before PLAN-28) carry a reason and no `operator-selected` record: put them to the operator.
 - Review lessons of PLAN-13 and PLAN-22: a read-modify-write of a reference is a compare-and-swap on the id that was read; a release or tag is pinned to
   the commit that was validated; a bound holds on the write side as well as the read side; list every public entry point and decide its re-entry from a
   callback that holds a lock in one guard seam; a cache key includes every input of the cached result; sync with `origin/main` before every push of a fix round.
@@ -100,13 +100,13 @@ landing analyses fold into this spec until it is launched.
 - OBSERVED: the pinned release does not consult the pin on the tag-only recovery path — read at
   `git-store/src/main/java/de/cuioss/git/document/store/DocumentRelease.java` 281-288 (the `mergedRelease` result goes to `tagAndPush` with
   `movedOn(...)` and no pin comparison) and 307-311 (the pin check, in `checkedAndWritten`, reached only when no merged release was found) at `c22700a`.
-  - verdict: corroborated | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 0187cf3: DocumentRelease.java is unchanged since c22700a (PLAN-14 changed only StoreIndex in git-store main), so the recovery path still reaches tagAndPush without a pin comparison
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: DocumentRelease.attempt 263-297, mergedRelease goes straight to tagAndPush at 282-289 with no pin comparison; the pin is compared only in checkedAndWritten 306-313 (309)
 - OBSERVED: `git-forms` does not read `Release.branchMovedOn` — a grep of `git-forms/src` for the name is empty, and `TransitionSave` 124-136 returns
   `Performed` for any `OK` at `c22700a`.
-  - verdict: contradicted | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: yes | evidence: re-read at 0187cf3: git-forms now reads Release.branchMovedOn, TransitionSave.java 158-160 returns savedNotReleased() (PLAN-14 d7, PR #81); the spec states the old reading as history and keeps the store decision open
+  - verdict: contradicted | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: yes | evidence: re-read at 1c4d3e7: git-forms reads Release.branchMovedOn, TransitionSave 153-163 returns savedNotReleased() for it, AGENTS.md records SAVED_NOT_RELEASED; the old reading was already stale and the spec absorbed it
 - OBSERVED: a stale remote lock is classified as a lost lease and retried without a pause — `JGitRepositoryOperations` 196-212 and 1008-1014 (the message
   `failed to lock`) and `DocumentRelease.attempts` 240-256 (the loop over `attempts` with no pause between the attempts) at `c22700a`.
-  - verdict: corroborated | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 0187cf3: git-core is untouched by PR #81; JGitRepositoryOperations.java 200 still names the remote message failed to lock as the lost-lease classification, DocumentRelease unchanged
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: DocumentRelease.attempts 242-254 loops with no pause, debug record at 249; classification at JGitRepositoryOperations 200 and 1010-1012; ExplicitSave 399-407 retries the same way
 
 ## Expected Surface
 
@@ -119,9 +119,7 @@ landing analyses fold into this spec until it is launched.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-13 (shipped, PR #64, `e38e079`), which added the pinned release, and PLAN-22 (shipped, PR #76, `c22700a`); runs AFTER PLAN-28 (staged 2026-11-27, the next plan to
-  emit), which replaces `IdentityClaims` by `Attestation` in the signatures of `StoreWriter.save` and `release` that this plan's release path calls: re-read the lines cited here at the plan's head.
-- Overlaps with: PLAN-14 deliverable 7 (shipped; `git-forms` reads `branchMovedOn` and resumes a failed release through the pinned release; it relies on the
+- Depends on: PLAN-13 (shipped, PR #64, `e38e079`), which added the pinned release, and PLAN-22 (shipped, PR #76, `c22700a`); runs AFTER PLAN-28 (**shipped 2026-11-30, PR #86 `0681d36`**), which replaced `IdentityClaims` by `Attestation` in the signatures of `StoreWriter.save` (259, 294) and `release` (348, pinned form 374-375) that this plan's release path calls; the lines cited here moved by about one (`DocumentRelease.attempt` 263, merged branch 282-289, pin check 306-313, attempts loop 242-254) and are re-read at the plan's head. PLAN-26 (**shipped, PR #88 `1c4d3e7`**) did the provider's own proof bound (deliverable 2(e) there): that overlap is done.- Overlaps with: PLAN-14 deliverable 7 (shipped; `git-forms` reads `branchMovedOn` and resumes a failed release through the pinned release; it relies on the
   behaviour this plan decides for the recovery path), PLAN-24 deliverable 3 (the classification of a lost lease in `git-core`, which deliverable 2(a)
   complements), and PLAN-26 deliverable 2(e) (the provider's own proof bound). `AGENTS.md`, `git-store.adoc` and `general.adoc` are shared with the
   other staged plans (strictly sequential per document).
