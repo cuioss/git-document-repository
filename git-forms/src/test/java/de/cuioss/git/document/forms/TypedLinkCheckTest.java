@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
@@ -62,8 +63,10 @@ import org.junit.jupiter.api.io.TempDir;
  * The typed links of GDR-FORMS-8 at the requirement level, checked by a save through {@link DocumentTransitions} over a
  * {@code git-testing} local remote: a link to an existing document passes and one to a missing document is refused
  * {@code INVALID} at its field with nothing saved; a fragment is stripped, so a link with one passes when its document
- * exists and is refused when it does not; a retired catalog entry resolves and a missing one is refused; a link field
- * declared under {@code $ref} and under {@code allOf} is checked like a plain one; a catalog resolver that throws, on a
+ * exists and is refused when it does not; a retired catalog entry, which the catalog answers as retired, resolves and a
+ * missing one is refused; a link field declared under {@code $ref} and under {@code allOf}, in a satisfied branch of
+ * {@code anyOf} and {@code oneOf}, in {@code items}, under {@code $dynamicRef} and in a split part is checked like a plain
+ * one, each refused by its own pointer when its target is missing; a catalog resolver that throws, on a
  * changed save as on an unchanged one, ends the transition as the passed-on {@code FAILED} naming the class only; and no
  * link text appears in a detail of a result or in a log record.
  * <p>
@@ -88,12 +91,54 @@ class TypedLinkCheckTest {
              "required": ["title", "owner"]}
             """;
 
+    /**
+     * The schema of the item with a link field at every location the validator reaches only through another keyword: a
+     * branch of {@code anyOf} ({@code choice}) and of {@code oneOf} ({@code single}), the items of an array
+     * ({@code links}), a {@code $dynamicRef} ({@code dynamic}) and the split part {@code details} ({@code source}).
+     */
+    private static final String LOCATIONS_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "$defs": {"link": {"$dynamicAnchor": "link", "type": "string", "format": "gdr-link"}},
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "choice": {"anyOf": [{"type": "integer"}, {"type": "string", "format": "gdr-link"}]},
+                            "single": {"oneOf": [{"type": "integer"}, {"type": "string", "format": "gdr-link"}]},
+                            "links": {"type": "array", "items": {"type": "string", "format": "gdr-link"}},
+                            "dynamic": {"$dynamicRef": "#link"},
+                            "details": {"type": "object", "gdr-split": true,
+                                        "properties": {"source": {"type": "string", "format": "gdr-link"}}}},
+             "required": ["title", "owner"]}
+            """;
+
+    /** The pointers of the link fields of {@link #LOCATIONS_SCHEMA} that a save with a dangling link refuses. */
+    private static final Set<String> LOCATION_POINTERS = Set.of("/choice", "/single", "/links/1", "/dynamic",
+            "/details/source");
+
     /** The catalog of the tests: {@code team} holds {@code payments} and the retired {@code legacy}. */
     private static final Map<String, Boolean> TEAMS = Map.of("payments", false, "legacy", true);
 
     /** Resolves an entry of {@link #TEAMS}, a retired one included, as the contract of the resolver requires. */
     private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok("team".equals(catalog)
             && TEAMS.containsKey(id));
+
+    /**
+     * The catalog provider of the tests over {@link #TEAMS}: it answers from its entries, a retired one resolving as the
+     * contract of {@link CatalogResolver} requires, and records every entry it was asked for, so a test sees that the
+     * save consulted it.
+     */
+    private static final class TeamCatalog implements CatalogResolver {
+
+        private final List<String> asked = new CopyOnWriteArrayList<>();
+
+        @Override
+        public StoreResult<Boolean> resolve(String catalog, String id) {
+            asked.add(catalog + ":" + id);
+            return StoreResult.ok("team".equals(catalog) && TEAMS.containsKey(id));
+        }
+
+        boolean retired(String id) {
+            return TEAMS.getOrDefault(id, false);
+        }
+    }
 
     @TempDir
     Path temp;
@@ -121,6 +166,11 @@ class TypedLinkCheckTest {
                     new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                             new YamlDocumentCodec(schema()).encode(data)),
                     new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+            return submit(key, edits);
+        }
+
+        /** Saves the given edits by {@code submit}. */
+        DocumentTransitions.Result submit(DocumentKey key, List<TreeEdit> edits) {
             return transitions.perform(Author.of("p-author"), ATTESTATION, key, "submit",
                     DocumentTransitions.Change.of(edits, "Submit"));
         }
@@ -132,12 +182,40 @@ class TypedLinkCheckTest {
     }
 
     private Linking open(LocalRemote remote) {
-        var definition = definition();
+        return open(remote, definition(), CATALOGS);
+    }
+
+    private Linking open(LocalRemote remote, DocumentTransitions.Definition definition, CatalogResolver catalogs) {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
-        var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), CATALOGS);
+        var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), catalogs);
         return new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
                 DocumentTransitionsTest.VERIFY_EVERY));
+    }
+
+    private static FormSchema locationsSchema() {
+        return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(LOCATIONS_SCHEMA)).value());
+    }
+
+    /**
+     * The edits of a complete item of {@link #LOCATIONS_SCHEMA} with {@code link} at every link field, the second item
+     * of {@code links} included, {@code present} as its first item, and {@code source} in the split part.
+     */
+    private static List<TreeEdit> atEveryLocation(DocumentKey key, String present, String link) {
+        var codec = new YamlDocumentCodec(locationsSchema());
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "Linking");
+        data.put("owner", "owner");
+        data.put("choice", link);
+        data.put("single", link);
+        data.put("links", List.of(present, link));
+        data.put("dynamic", link);
+        Map<String, @Nullable Object> details = new LinkedHashMap<>();
+        details.put("source", link);
+        return List.of(
+                new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data)),
+                new TreeEdit.Put(directory(key) + "details.yaml", codec.part("details").encode(details)),
+                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -233,13 +311,18 @@ class TypedLinkCheckTest {
         var retired = document();
         var active = document();
         var dangling = document();
-        try (var fixture = open(remote)) {
+        var catalog = new TeamCatalog();
+        try (var fixture = open(remote, definition(), catalog)) {
             var toRetired = fixture.submit(retired, Map.of("related", "team:legacy"));
+            var askedForRetired = List.copyOf(catalog.asked);
             var toActive = fixture.submit(active, Map.of("related", "team:payments"));
             var refusal = refused(fixture.submit(dangling, Map.of("related", "team:unknown")));
 
             assertAll(
-                    () -> assertTrue(TEAMS.get("legacy"), "the entry is retired"),
+                    () -> assertTrue(catalog.retired("legacy"), "the catalog answers that the entry is retired"),
+                    () -> assertTrue(askedForRetired.contains("team:legacy"),
+                            "the save of the retired link asked the catalog"),
+                    () -> assertTrue(catalog.asked.contains("team:unknown"), "the refused link asked the catalog"),
                     () -> performed(toRetired),
                     () -> performed(toActive),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
@@ -270,6 +353,50 @@ class TypedLinkCheckTest {
                     () -> assertTrue(invalid.violations().stream().allMatch(violation -> TransitionStep.NO_SUCH_TARGET
                             .equals(violation.message())), "each a missing target"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(dangling)), "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: links under anyOf, oneOf, items, $dynamicRef and in a split part are refused when missing")
+    void danglingLinksAtEveryLocation(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var dangling = document();
+        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+        try (var fixture = open(remote, definition, CATALOGS)) {
+            var target = existing(fixture);
+
+            var refusal = refused(fixture.submit(dangling, atEveryLocation(dangling,
+                    "register:item/" + target.id(), "register:item/" + Ulid.next())));
+
+            var invalid = assertInstanceOf(ValidationResult.Invalid.class, refusal.findings());
+            assertAll(
+                    () -> assertEquals(FormsOutcome.INVALID, refusal.outcome(), "invalid"),
+                    () -> assertEquals(LOCATION_POINTERS, invalid.violations().stream().map(Violation::pointer)
+                            .collect(Collectors.toSet()), "every location by its pointer, the existing item not"),
+                    () -> assertEquals(LOCATION_POINTERS.size(), invalid.violations().size(), "each field once"),
+                    () -> assertTrue(invalid.violations().stream().allMatch(violation -> TransitionStep.NO_SUCH_TARGET
+                            .equals(violation.message())), "each a missing target"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(dangling)), "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: links under anyOf, oneOf, items, $dynamicRef and in a split part pass when they resolve")
+    void resolvingLinksAtEveryLocation(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var linking = document();
+        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+        try (var fixture = open(remote, definition, CATALOGS)) {
+            var target = existing(fixture);
+            var link = "register:item/" + target.id();
+
+            var passes = fixture.submit(linking, atEveryLocation(linking, "team:legacy", link));
+
+            assertAll(
+                    () -> performed(passes),
+                    () -> assertEquals("review", saved(remote, linking), "the linking document is saved"));
         }
     }
 

@@ -24,6 +24,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocument;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -43,10 +44,12 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -61,9 +64,11 @@ import org.junit.jupiter.api.io.TempDir;
  * a distinct number, the numbers run from {@code R-001} without a gap, the counter file equals the number of entries,
  * and every key {@link RunningNumbers#newKey(Kind)} gives a document is a fresh ULID.
  * <p>
- * A save that loses the race for the collection branch more often than the store retries ends unperformed and nothing
- * is pushed; the thread then performs the same creation again, as an application would. The numbering is a literal,
- * being the contract; the keys are generated ULIDs.
+ * A save that loses its lease on the collection branch more often than the store retries ends unperformed with the
+ * passed-on {@code REJECTED} whose detail names the lease refused on every attempt, and nothing is pushed; the thread
+ * then performs the same creation again, as an application would, and any other result fails the test. A scripted loser, whose first push a rival creation
+ * precedes, shows deterministically that the re-applied attempt reads the counter of the new tip and allocates the next
+ * number. The numbering is a literal, being the contract; the keys are generated ULIDs.
  */
 @DisplayName("Running numbers under concurrent creators (GDR-FORMS-9)")
 class ConcurrentNumberingTest {
@@ -76,6 +81,22 @@ class ConcurrentNumberingTest {
 
     /** The performances of one creation a thread tries before the test fails. */
     private static final int TRIES = 20;
+
+    /** The outcome of a save that lost its lease on every attempt of the store, as the store passes it on. */
+    private static final Object REJECTED = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED));
+
+    /** The detail of that outcome, after the collection branch, for the three attempts of the fixtures. */
+    private static final String LEASE_LOST_ON_EVERY_ATTEMPT = ": lease refused on every attempt (3)";
+
+    /**
+     * Whether a creator performs the creation again: only when the save lost its lease on the collection branch on
+     * every attempt the store makes. Every other result, a {@code REJECTED} with another detail among them, ends the
+     * creation and fails the test, so the loop hides no refusal but the race it expects.
+     */
+    private static boolean lostTheRace(DocumentTransitions.Result result) {
+        return REJECTED.equals(result.outcome())
+                && result.detail().filter(detail -> detail.endsWith(LEASE_LOST_ON_EVERY_ATTEMPT)).isPresent();
+    }
 
     @TempDir
     Path temp;
@@ -98,7 +119,7 @@ class ConcurrentNumberingTest {
             DocumentTransitions.@Nullable Result result = null;
             for (int attempt = 0; attempt < TRIES; attempt++) {
                 result = fixture.perform(author, ATTESTATION, draft, "submit", edits);
-                if (result instanceof DocumentTransitions.Result.Performed) {
+                if (!lostTheRace(result)) {
                     break;
                 }
             }
@@ -163,6 +184,54 @@ class ConcurrentNumberingTest {
         } finally {
             executor.shutdownNow();
             fixtures.forEach(DocumentTransitionsTest.Fixture::close);
+        }
+    }
+
+    /** The edit of the draft of a new entry under its ULID key. */
+    private static List<TreeEdit> newEntry(DocumentKey draft, String title) {
+        return List.of(new TreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null)));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: a creator that loses the collection branch re-reads the counter on its re-applied attempt")
+    void loserReReadsTheCounterOnItsReappliedAttempt(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var branch = StoreReferences.target(new DocumentKey(DocumentTransitionsTest.collection(numbered()), "R-001"));
+        var author = Author.of("p-author");
+        var operations = new ScriptedOperations();
+        try (var rival = DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("rival")), remote,
+                definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+             var loser = DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("loser")), remote,
+                     definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE),
+                     DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            var rivalDraft = RunningNumbers.newKey(numbered());
+            var loserDraft = RunningNumbers.newKey(numbered());
+            List<DocumentTransitions.Result> rivals = new ArrayList<>();
+            // the rival creates its entry between the first attempt of the loser and that attempt's push
+            operations.beforePush(branch, () -> rivals.add(rival.perform(author, ATTESTATION, rivalDraft, "submit",
+                    newEntry(rivalDraft, "Rival"))));
+
+            var result = loser.perform(author, ATTESTATION, loserDraft, "submit", newEntry(loserDraft, "Loser"));
+
+            var performed = assertInstanceOf(DocumentTransitions.Result.Performed.class, result,
+                    () -> "performed in one call: " + result.outcome() + " " + result.detail());
+            assertEquals(1, rivals.size(), "the rival created its entry while the loser pushed");
+            var rivalCreated = assertInstanceOf(DocumentTransitions.Result.Performed.class, rivals.getFirst(),
+                    () -> "the rival performed: " + rivals.getFirst().outcome());
+            var onRemote = files(remote.repository(), branch);
+            assertAll(
+                    () -> assertEquals("R-001", rivalCreated.key().id(), "the rival took the first number"),
+                    () -> assertEquals(2, operations.pushes(branch),
+                            "the loser lost its first push and re-applied its draft once"),
+                    () -> assertEquals("R-002", performed.key().id(),
+                            "the re-applied attempt allocated from the counter it read on the new tip"),
+                    () -> assertEquals("2\n", onRemote.get(COLLECTION + "/" + DocumentLayout.COUNTER_FILE),
+                            "the counter counts both entries"),
+                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001.yaml")).contains("Rival"),
+                            "the entry of the rival stays"),
+                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-002.yaml")).contains("Loser"),
+                            "the entry of the loser is the next number"));
         }
     }
 }

@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,7 +46,10 @@ import org.junit.jupiter.api.Test;
  * validator of {@code dev.harrel:json-schema} once, {@link SchemaValidator#validate(FormSchema, Map)} and
  * {@link SchemaValidator#required(FormSchema, Map)} only read it, also where {@code unevaluatedProperties} holds
  * {@code required}, and the one validator serves several threads with the sequential result. The preparation is
- * observed on the schema instances of the test itself, by identity, so no count is shared with another test.
+ * observed on the schema instances of the test itself, by identity, so no count is shared with another test. A guard
+ * notices a preparation inside {@code validate} or {@code required}: after the parse, the test changes the schema
+ * without {@code required} the validator was prepared from, so every call that evaluates the one preparation keeps its
+ * result, and only a validator prepared again from that schema would return another.
  * <p>
  * The schema is a literal, being the contract; the strings of the data are generated, the length that violates
  * {@code maxLength} follows from the constraint.
@@ -103,6 +107,53 @@ class SchemaValidatorPreparationTest {
                         "ten validate and ten required calls keep the one preparation of the schema"),
                 () -> assertEquals(validator.validate(other, data), validator.validate(schema, data),
                         "and evaluate as a fresh preparation does"));
+    }
+
+    /**
+     * The sub-schema at a path of the schema without {@code required} that the validator was prepared from, as the
+     * mutable map the schema keeps.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, @Nullable Object> preparedFrom(FormSchema schema, Object... path) {
+        Object node = schema.withoutRequired();
+        for (Object step : path) {
+            node = step instanceof Integer index ? ((List<?>) node).get(index) : ((Map<?, ?>) node).get(step);
+        }
+        return (Map<String, @Nullable Object>) node;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: validate evaluates the preparation of the parse, a re-preparation per call is noticed")
+    void validateNeverPreparesAgain() {
+        var schema = SchemaValidatorTest.schema(SCHEMA);
+        var data = data();
+        // the guard: after the one preparation, the schema it was prepared from no longer limits the title; only a
+        // validator prepared again from it would accept the long title
+        preparedFrom(schema, "properties", "title").put("maxLength", Integer.MAX_VALUE);
+
+        for (int call = 0; call < CALLS; call++) {
+            var result = validator.validate(schema, data);
+
+            var invalid = assertInstanceOf(ValidationResult.Invalid.class, result,
+                    () -> "the prepared limit of the title still applies: " + result);
+            assertEquals(List.of("/title"), invalid.violations().stream().map(Violation::pointer).toList(),
+                    "the violation of the prepared maxLength");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required applies the preparation of the parse, a re-preparation per call is noticed")
+    void requiredNeverPreparesAgain() {
+        var schema = SchemaValidatorTest.schema(SCHEMA);
+        var data = data();
+        // the guard: after the one preparation, the branch of allOf it was prepared from no longer accepts the entry,
+        // so only a validator prepared again from it would leave the entry unevaluated and require its name
+        preparedFrom(schema, "allOf", 0, "properties", "entry").put("type", "string");
+
+        for (int call = 0; call < CALLS; call++) {
+            assertEquals(new ValidationResult.MandatoryFieldsMissing(List.of("/other/name")),
+                    validator.required(schema, data), "the entry stays evaluated by the prepared branch of allOf");
+        }
     }
 
     @Test
