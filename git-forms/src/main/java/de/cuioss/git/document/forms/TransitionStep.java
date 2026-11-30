@@ -67,7 +67,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The step records whether the store ran it: a save whose draft changes nothing calls no step, and
  * {@link DocumentTransitions} then applies the same checks through {@link #check(Attempt)} to the saved commit before
- * it releases anything. A step serves one save and is called on the saving thread only.
+ * it releases anything; a resumed release, which saves nothing, applies the release-time checks to its saved tip
+ * through {@link #checkSaved(Attempt)}. A step serves one save and is called on the saving thread only.
  */
 final class TransitionStep implements SaveStep {
 
@@ -163,6 +164,30 @@ final class TransitionStep implements SaveStep {
             return checkedEdits(new Overlay(attempt, documentPath, content), content, unit, documentPath, List.of());
         }
         return allocate(attempt, numbering, content);
+    }
+
+    /**
+     * Applies the release-time checks to the saved state of a commit, for a resumed transition on {@code release}
+     * (GDR-FORMS-5), whose release runs no save and so no step: the file of the document or entry the commit holds is
+     * taken as it is, with no state read and no merge, since it already carries the {@code to} of the transition. Its
+     * data, joined with their parts through the same {@link OutputCheck} data path as an attempt, are validated, their
+     * link fields checked, {@code required} checked as for every transition on {@code release} (GDR-FORMS-2), and the
+     * output regenerated, with the same refusal and findings, captured for {@link #captured()}, as an attempt of a save
+     * of that commit. A missing file refuses as the passed-on {@link StoreOutcome#MALFORMED}. The returned edits are not
+     * written.
+     *
+     * @param attempt the saved commit, its tip and its produced tree both that commit
+     * @return the edits the checks compute, or a refusal whose outcome and findings {@link #captured()} returns
+     */
+    Outcome checkSaved(Attempt attempt) {
+        captured = null;
+        allocated = null;
+        Optional<byte[]> content = attempt.content(documentPath);
+        if (content.isEmpty()) {
+            return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
+        }
+        byte[] saved = content.get();
+        return checkedEdits(new Overlay(attempt, documentPath, saved), saved, unit, documentPath, List.of());
     }
 
     /**

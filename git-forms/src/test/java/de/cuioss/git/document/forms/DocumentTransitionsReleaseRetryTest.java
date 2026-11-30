@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.collection;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
@@ -24,10 +25,12 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocument;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.template;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -81,7 +84,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * resumed, and against the highest release only for a numbered entry, whose byte-identical cycle still reads as
  * released; a state the release transition leads to but that was reached by a save from another state is not resumed;
  * a failed release of a new numbered entry reports the key of its allocated number, under which the retry
- * releases it (GDR-FORMS-9). The refused signing and the pin refusal of a moved branch are in
+ * releases it (GDR-FORMS-9); a resumed release checks the data of its tip as a release does, so a tip whose split part
+ * a save in {@code approved} left without a required field is refused with the findings of a release of such a tip and
+ * nothing written, while a complete tip is released exactly. The refused signing and the pin refusal of a moved branch
+ * are in
  * {@link DocumentTransitionsTest}.
  * <p>
  * The workflow, the states and the outcomes are the contract and kept as literals; ULIDs are generated.
@@ -339,6 +345,119 @@ class DocumentTransitionsReleaseRetryTest {
         }
     }
 
+    /** A workflow with a save of {@code approved} to {@code approved}, which the default workflow does not have. */
+    private static final String SAVE_IN_APPROVED = """
+            states: [draft, review, approved]
+            transitions:
+              - { name: submit,  from: draft,    to: review,   mechanism: save }
+              - { name: approve, from: review,   to: approved, mechanism: release }
+              - { name: amend,   from: approved, to: approved, mechanism: save }
+            """;
+
+    /** The file of the split part {@code details} of a document, relative to its directory. */
+    private static final String DETAILS = "details.yaml";
+
+    /** The schema of the item with the split part {@code details}, whose field {@code risk} is required. */
+    private static final String REQUIRED_IN_PART = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "details": {"type": "object", "gdr-split": true,
+                                        "properties": {"risk": {"type": "string"}, "note": {"type": "string"}},
+                                        "required": ["risk"]}},
+             "required": ["title", "owner"]}
+            """;
+
+    private Fixture openRequiredInPart(LocalRemote remote, ScriptedOperations operations) {
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(REQUIRED_IN_PART))
+                .value());
+        return DocumentTransitionsTest.open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
+                        WorkflowTest.workflow(SAVE_IN_APPROVED), template()), new TestSigning(Integer.MAX_VALUE),
+                DocumentTransitionsTest.VERIFY_EVERY, operations);
+    }
+
+    /** A document in review on the remote, its split part {@code details} holding the content; returns its key. */
+    private static DocumentKey inReviewWithDetails(LocalRemote remote, ObjectId main, String details) {
+        var key = document();
+        commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review"),
+                        directory(key) + DETAILS, bytes(details)), main);
+        return key;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a resumed release of a tip whose split part lost a required field is refused as a "
+            + "release of that tip is, nothing written")
+    void resumedReleaseChecksRequired(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = inReviewWithDetails(remote, main, "risk: high\nnote: first\n");
+        var incomplete = inReviewWithDetails(remote, main, "note: first\n");
+        var target = StoreReferences.target(key);
+        var operations = new ScriptedOperations();
+        try (var fixture = openRequiredInPart(remote, operations)) {
+            value(fixture.writer().fetch());
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var failed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var documentAfterFailure = files(remote.repository(), target).get(directory(key)
+                    + DocumentLayout.DOCUMENT_FILE);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "amend",
+                    List.of(new TreeEdit.Put(directory(key) + DETAILS, bytes("note: second\n")))));
+            var amended = tip(remote.repository(), target);
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var resumed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+
+            var normal = fixture.perform(AUTHOR, ATTESTATION, incomplete, "approve", List.of());
+            var refused = assertInstanceOf(DocumentTransitions.Result.Refused.class, resumed,
+                    () -> "refused: " + resumed.outcome() + " " + resumed.detail());
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
+                            failed.outcome(), "the first release failed after its save"),
+                    () -> assertEquals(documentAfterFailure, files(remote.repository(), target).get(directory(key)
+                            + DocumentLayout.DOCUMENT_FILE), "the save in approved left document.yaml unchanged"),
+                    () -> assertEquals(FormsOutcome.MANDATORY_FIELDS_MISSING, resumed.outcome(),
+                            "the required field of the split part is missing"),
+                    () -> assertEquals(new ValidationResult.MandatoryFieldsMissing(List.of("/details/risk")),
+                            refused.findings(), "the pointer of the missing field"),
+                    () -> assertEquals(normal, resumed, "the outcome and the findings of a release of such a tip"),
+                    () -> assertEquals(amended, tip(remote.repository(), target), "no commit on the branch"),
+                    () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
+                            "nothing released onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a resumed release of a complete tip after a save in approved releases exactly that tip")
+    void resumedReleaseOfCompleteTipReleasesIt(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = inReviewWithDetails(remote, main, "risk: high\nnote: first\n");
+        var target = StoreReferences.target(key);
+        var details = directory(key) + DETAILS;
+        var operations = new ScriptedOperations();
+        try (var fixture = openRequiredInPart(remote, operations)) {
+            value(fixture.writer().fetch());
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "amend",
+                    List.of(new TreeEdit.Put(details, bytes("risk: low\nnote: second\n")))));
+            var amended = tip(remote.repository(), target);
+
+            var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            var releaseCommit = ObjectId.fromString(resumed.commitId());
+            assertAll(
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "released as v1"),
+                    () -> assertEquals(amended, tip(remote.repository(), target), "no second save"),
+                    () -> assertEquals(amended, parents(remote.repository(), releaseCommit).get(1),
+                            "the release commit has the saved tip as its second parent"),
+                    () -> assertEquals("risk: low\nnote: second\n",
+                            files(remote.repository(), StoreReferences.MAIN).get(details),
+                            "main holds the split part of the saved tip"),
+                    () -> assertEquals(releaseCommit, tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                            "the tag v1 points at the release"));
+        }
+    }
+
     /** A workflow of a numbered kind whose first transition is a release. */
     private static final String RELEASE_FIRST = """
             states: [draft, approved]
@@ -356,7 +475,7 @@ class DocumentTransitionsReleaseRetryTest {
         var number = new DocumentKey(collection(numbered()), "R-001");
         var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
 
             var first = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
@@ -388,7 +507,7 @@ class DocumentTransitionsReleaseRetryTest {
         var draft = RunningNumbers.newKey(numbered());
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
             var key = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new TreeEdit.Put(
                     COLLECTION + "/" + draft.id() + ".yaml", data("Data A", "owner", null))))).key();

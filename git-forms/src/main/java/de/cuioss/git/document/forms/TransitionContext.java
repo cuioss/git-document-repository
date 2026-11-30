@@ -197,6 +197,9 @@ final class TransitionContext {
      * <p>
      * The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag of a failed
      * release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that moved since.
+     * This method only locates the tip: its data, which a later save in the {@code to} state may have changed, are
+     * checked as a release checks them, {@code required} included, before the release
+     * ({@link TransitionSave#resumeRelease}).
      *
      * @param key          the document or entry
      * @param documentPath the path of its file

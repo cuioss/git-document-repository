@@ -17,7 +17,6 @@ package de.cuioss.git.document.forms;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
@@ -51,6 +50,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.transport.URIish;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,10 +74,12 @@ import org.jspecify.annotations.Nullable;
  * <li>a second kind with the repository and the collection of an earlier kind, whatever the numbering of either: the
  * two would share the branch namespace of the collection, and the branch of a numbered collection would conflict with
  * the document branches below the same name of a per-document collection; the repository is compared by its physical
- * repository, the remote the registry holds for the alias in a normalised form (scheme and host lower-cased, a default
- * port dropped, a trailing {@code /} and {@code .git} removed, the scp-like {@code host:path} read as
- * {@code ssh://host/path}, the path compared case-insensitively), so two aliases of one remote with one collection are
- * refused as well, however each spells the remote;</li>
+ * repository, the remote the registry holds for the alias, parsed with JGit's {@code URIish} as the registry parses it
+ * and normalised (scheme and host lower-cased, a default port dropped, a trailing {@code /} and {@code .git} removed,
+ * the scp-like {@code host:path} read as {@code ssh://host/path}, a local path and its {@code file} URL one repository,
+ * a plain local path taken literally, so a {@code #} in it is part of the path, the path compared
+ * case-insensitively), so two aliases of one remote with one collection are refused as well, however each spells the
+ * remote;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
@@ -134,11 +136,20 @@ public final class KindConfiguration {
 
     private static final YamlReader YAML = new YamlReader();
 
-    /** The scp-like form of a remote, {@code [user@]host:path}, with a host free of {@code /} and {@code :}. */
-    private static final Pattern SCP_LIKE = Pattern.compile("(?:[^@/]+@)?([^:/]+):(?!//)(.*)");
+    /** The leading {@code <scheme>://} of a remote, in any case. */
+    private static final Pattern SCHEME = Pattern.compile("([A-Za-z][A-Za-z0-9+.-]*)://");
+
+    /** The scheme of a local repository's key, and of a {@code file} URL. */
+    private static final String FILE_SCHEME = "file";
+
+    /** The scheme the scp-like {@code [user@]host:path} is read with. */
+    private static final String SSH_SCHEME = "ssh";
+
+    /** The schemes whose path ends at its first {@code ?} or {@code #}: a query or a fragment of a URL. */
+    private static final Set<String> CUT_SCHEMES = Set.of("http", "https");
 
     /** The default port of each scheme a Git remote uses, dropped from a normalised remote. */
-    private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ssh", 22,
+    private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, SSH_SCHEME, 22,
             "git", 9418);
 
     /** The kinds by id, in configuration order. */
@@ -268,8 +279,10 @@ public final class KindConfiguration {
 
     /**
      * The physical repository of an alias, as the registry exposes it: its remote ({@code StoreRepository.remote()}),
-     * normalised by {@link #normalisedRemote(String)}. Two aliases the registry holds for one remote name one
-     * repository, so they share its branch namespace, also when they spell the remote differently.
+     * normalised by {@link #normalisedRemote(String)}, which parses it with JGit's {@link URIish}, as the registry and
+     * {@code RemotePolicy.permits} do. Two aliases the registry holds for one remote name one repository, so they share
+     * its branch namespace, also when they spell the remote differently, a local path and its {@code file} URL
+     * included.
      */
     private static String physical(RepositoryRegistry repositories, String alias) {
         // kind(...) has refused an unknown alias already
@@ -278,34 +291,89 @@ public final class KindConfiguration {
     }
 
     /**
-     * The form of a remote two spellings of one repository share: the scp-like {@code host:path} read as
-     * {@code ssh://host/path}, the scheme and the host lower-cased, the default port of the scheme dropped, a trailing
-     * {@code /} and {@code .git} removed from the path, and the path lower-cased. The path is compared
-     * case-insensitively on purpose, the safe direction: two remotes a case-sensitive server tells apart are then
-     * refused as one namespace, which costs a configuration a rename, while the opposite error would let two kinds
-     * share the branches of one repository. A remote that is no URI is compared lower-cased as it is.
+     * The form of a remote two spellings of one repository share, derived from JGit's {@link URIish}, the parser the
+     * registry and {@code RemotePolicy.permits} read a remote with, never from {@link java.net.URI}: a remote that
+     * {@code java.net.URI} rejects, such as one with a space in its path, is normalised like any other.
+     * <p>
+     * A local repository, a plain path or a {@code file} URL without a host, has the key {@code file:} and its path, so
+     * {@code /repos/x} and {@code file:///repos/x} are one repository. JGit 7.8.1 takes a plain path literally (its
+     * pattern {@code LOCAL_FILE}, no unescaping), so a {@code #} or {@code ?} in it is part of the path, and
+     * {@code /repos/a#b} and {@code /repos/a} stay two repositories; it unescapes the path of a {@code file} URL
+     * ({@code %20} is a space), as Git does. Any other remote has the key {@code <scheme>://<host>[:<port>]<path>}: the
+     * scheme and the host lower-cased, the default port of the scheme dropped, the user dropped, the scp-like
+     * {@code [user@]host:path}, which {@code URIish} reads with no scheme, read as {@code ssh://host/path}, and for
+     * {@code http} and {@code https} the path cut at its first {@code ?} or {@code #} of the raw path, a query or a
+     * fragment no Git server reads as part of the repository. In every key a trailing {@code /} and {@code .git} are
+     * removed from the path, in any order, and the path is lower-cased. The path is compared case-insensitively on
+     * purpose, the safe direction: two remotes a case-sensitive server tells apart are then refused as one namespace,
+     * which costs a configuration a rename, while the opposite error would let two kinds share the branches of one
+     * repository.
+     * <p>
+     * JGit 7.8.1 recognises a scheme in lower case only ({@code SCHEME_P} {@code [a-z][a-z0-9+-]+}) and would read
+     * {@code HTTPS://host/x} as a relative local path, so the scheme is lower-cased before the remote is parsed. A remote
+     * {@code URIish} does not parse, which the registry never holds, is compared lower-cased as it is.
      *
      * @param remote the remote as registered
      * @return the normalised form, used only for the comparison and never in a detail (GDR-NFR-3)
      */
     static String normalisedRemote(String remote) {
-        String spelled = remote.strip();
-        var scpLike = SCP_LIKE.matcher(spelled);
-        if (!spelled.contains("://") && scpLike.matches()) {
-            spelled = "ssh://" + scpLike.group(1) + "/" + scpLike.group(2);
-        }
-        URI uri;
+        String spelled = withLowerCaseScheme(remote.strip());
+        URIish uri;
         try {
-            uri = new URI(spelled);
-        } catch (URISyntaxException e) {
+            uri = new URIish(spelled);
+        } catch (URISyntaxException | NumberFormatException e) {
+            // JGit 7.8.1 throws NumberFormatException, not URISyntaxException, for a port beyond int
             return trimmedPath(spelled.toLowerCase(Locale.ROOT));
         }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        @Nullable String scheme = uri.getScheme();
+        @Nullable String host = uri.getHost();
+        String path = Objects.requireNonNullElse(uri.getPath(), "");
+        if (host == null || host.isEmpty()) {
+            String local = scheme == null || FILE_SCHEME.equals(scheme) ? FILE_SCHEME + ":" : scheme + "://";
+            return local + trimmedPath(path.toLowerCase(Locale.ROOT));
+        }
+        String effective = scheme == null ? SSH_SCHEME : scheme;
+        if (CUT_SCHEMES.contains(effective)) {
+            try {
+                path = Objects.requireNonNullElse(
+                        uri.setRawPath(withoutQueryAndFragment(Objects.requireNonNullElse(uri.getRawPath(), "")))
+                                .getPath(),
+                        "");
+            } catch (URISyntaxException e) {
+                // the raw path parsed once already; a cut prefix of it unescapes as well
+                return trimmedPath(spelled.toLowerCase(Locale.ROOT));
+            }
+        }
+        if (!path.startsWith("/")) {
+            path = "/" + path;
+        }
         int port = uri.getPort();
-        String authority = port < 0 || port == DEFAULT_PORTS.getOrDefault(scheme, -1) ? host : host + ":" + port;
-        String path = uri.getPath() == null ? "" : uri.getPath();
-        return scheme + "://" + authority + trimmedPath(path.toLowerCase(Locale.ROOT));
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        String authority = port < 0 || port == DEFAULT_PORTS.getOrDefault(effective, -1) ? lowerHost
+                : lowerHost + ":" + port;
+        return effective + "://" + authority + trimmedPath(path.toLowerCase(Locale.ROOT));
+    }
+
+    /** A remote whose leading {@code <scheme>://} is lower-cased, as JGit 7.8.1 {@link URIish} requires. */
+    private static String withLowerCaseScheme(String remote) {
+        var scheme = SCHEME.matcher(remote);
+        if (!scheme.lookingAt()) {
+            return remote;
+        }
+        return scheme.group(1).toLowerCase(Locale.ROOT) + remote.substring(scheme.group(1).length());
+    }
+
+    /** A raw path before its first {@code ?} or {@code #}. */
+    private static String withoutQueryAndFragment(String rawPath) {
+        int end = rawPath.length();
+        for (int i = 0; i < rawPath.length(); i++) {
+            char c = rawPath.charAt(i);
+            if (c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        return rawPath.substring(0, end);
     }
 
     /** A path without its trailing {@code /} and {@code .git}, in any order and repetition. */

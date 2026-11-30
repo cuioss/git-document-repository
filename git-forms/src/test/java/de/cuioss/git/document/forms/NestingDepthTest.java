@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -347,36 +348,55 @@ class NestingDepthTest {
             var overflowing = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1))
                     .value(), "the chain of 127 is accepted");
             AtomicReference<@Nullable Throwable> atTheBound = new AtomicReference<>();
-            List<Integer> longestValid = new ArrayList<>();
+            AtomicReference<Optional<Probe>> longestValid = new AtomicReference<>(Optional.empty());
 
             onDefaultStack(() -> {
                 atTheBound.set(thrownBy(() -> validator.validate(overflowing, data)));
-                longestValid.add(longestChainThatValidates(key, data));
+                longestValid.set(longestChainThatValidates(key, data));
             });
 
+            var probe = longestValid.get().orElseThrow(
+                    () -> new AssertionError("no chain shorter than " + (LIMIT - 1) + " validates on the default stack"));
             System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
-                    + "chain that validates is %d%n", LIMIT, LIMIT - 1, longestValid.getFirst());
+                    + "chain that validates is %d%n", LIMIT, LIMIT - 1, probe.chain());
             assertAll(
                     () -> assertInstanceOf(StackOverflowError.class, atTheBound.get(),
                             "the overflow inside the library, reported with the decision it needs"),
-                    () -> assertTrue(longestValid.getFirst() < LIMIT - 1, "a shorter chain validates"));
+                    () -> assertInstanceOf(ValidationResult.Valid.class, probe.result(),
+                            "the probe of the returned chain validated the data"),
+                    () -> assertTrue(probe.chain() < LIMIT - 1, "a shorter chain validates"));
         }
 
-        /** The longest chain of schemas, of at least 2, that validates the data on the current thread. */
-        private int longestChainThatValidates(String key, Map<String, @Nullable Object> data) {
-            int valid = 1;
+        /**
+         * A probe that validated: the length of the chain of schemas and the result of {@code validate}.
+         *
+         * @param chain  the number of schemas of the chain at each level
+         * @param result the result of the validation of the data under that chain
+         */
+        private record Probe(int chain, ValidationResult result) {
+        }
+
+        /**
+         * The longest chain of schemas, of at least 1, whose validation of the data returns on the current thread, with
+         * its result; empty when no probe returned, so a caller never takes an untested length for a lower bound.
+         */
+        private Optional<Probe> longestChainThatValidates(String key, Map<String, @Nullable Object> data) {
+            @Nullable Probe valid = null;
+            int returned = 0;
             int overflowing = LIMIT - 1;
-            while (overflowing - valid > 1) {
-                int middle = valid + (overflowing - valid) / 2;
+            while (overflowing - returned > 1) {
+                int middle = returned + (overflowing - returned) / 2;
                 var schema = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, middle))
                         .value(), "a chain within the bound is accepted");
-                if (thrownBy(() -> validator.validate(schema, data)) == null) {
-                    valid = middle;
+                AtomicReference<@Nullable ValidationResult> result = new AtomicReference<>();
+                if (thrownBy(() -> result.set(validator.validate(schema, data))) == null) {
+                    returned = middle;
+                    valid = new Probe(middle, Objects.requireNonNull(result.get(), "a returned validation"));
                 } else {
                     overflowing = middle;
                 }
             }
-            return valid;
+            return Optional.ofNullable(valid);
         }
 
         @Test

@@ -42,7 +42,9 @@ import org.jspecify.annotations.Nullable;
  * {@link TransitionContext#unreleasedTip}, and its state was entered from the transition's {@code from},
  * {@link TransitionContext#enteredFrom}), the one call of the {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed release before the
- * fetch and never a second time, and the mechanism through {@link TransitionSave}. Every result is logged as
+ * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
+ * resumed release as a release checks its data, {@code required} included, before it releases it. Every result is
+ * logged as
  * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
  * under the logger of {@link DocumentTransitions}.
  */
@@ -206,7 +208,8 @@ final class TransitionRunner {
 
     /**
      * Runs an allowed transition: the one call of the verifier when the transition requires identity verification,
-     * then the mechanism, or the resumption of the release of the unreleased tip.
+     * then the mechanism, or the resumption of the release of the unreleased tip, whose data are checked as a release
+     * checks them before anything is written ({@link TransitionSave#resumeRelease}).
      *
      * @param author       the author
      * @param attestation  what the caller attests about the author

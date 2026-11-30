@@ -63,12 +63,14 @@ exercised by the tests; javac still compiles and checks `module-info.java`.
 The code of `git-forms` holds no `@SuppressWarnings`, its tests included: `YamlReader.readMapping` returns the root of
 a document whose root must be a mapping typed as the reader builds it, so `FormSchema.parse` and
 `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml` with every key checked
-as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Four
+as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Six
 markers remain, each `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the
 build from narrowing a broad catch:
 
 * on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
   it starts throws, an assertion failure or a `StackOverflowError`, to the test;
+* on the `catch (Throwable thrown)` of `NestingDepthTest.thrownBy`, a test helper that returns what a probe of the
+  validator throws, a `StackOverflowError` included, as the measured outcome;
 * on the `catch (RuntimeException e)` of `SchemaValidator.prepare`: the validator signals a schema it refuses not only
   by its own `JsonSchemaException` types but also by exceptions of the JDK, for example the `IllegalArgumentException`
   the constructor of its `PatternEvaluator` throws for a `pattern` that is not a string and the
@@ -79,6 +81,9 @@ build from narrowing a broad catch:
   step isolation of the store (<<GDR-FORMS-5>>), so a callback of those checks, such as a `CatalogResolver`, that
   throws ends the transition with the passed-on `FAILED` naming the class only, as the store ends a save whose step
   throws;
+* on the `catch (RuntimeException e)` of `TransitionSave.checkResumed`, which runs the release-time checks on the saved
+  tip of a resumed release, likewise outside the step isolation of the store (<<GDR-FORMS-5>>), with the same
+  result for a callback that throws;
 * on the `catch (RuntimeException | Error e)` of `TransitionRunner.verify`, which isolates the `IdentityVerifier` of
   the application (<<GDR-FORMS-7>>): a `VirtualMachineError` is rethrown by a catch before it, and every other failure
   of the verifier ends the transition as a result, never as a throw.
@@ -136,11 +141,21 @@ of kinds with the keys of the example:
   registry of `git-store`.
 * No two kinds may have the same pair of `repository` and `collection`, whatever the numbering of either; the
   repository is compared by its physical repository, the remote the registry holds for the alias
-  (`StoreRepository.remote()`), in a normalised form: the scp-like `host:path` read as `ssh://host/path`, the scheme
-  and the host lower-cased, the default port of the scheme (80, 443, 22, 9418 for `http`, `https`, `ssh`, `git`)
-  dropped, a trailing `/` and `.git` removed from the path, and the path compared case-insensitively. So two aliases of
-  one remote with one collection are refused as well, however each spells the remote, the registry itself accepting
-  two aliases of one remote. The case-insensitive path is the safe direction: two remotes a case-sensitive server tells
+  (`StoreRepository.remote()`), in a normalised form derived from JGit's `URIish`, the parser the registry and
+  `RemotePolicy.permits` read a remote with, never from `java.net.URI`, so a remote `java.net.URI` rejects, such as one
+  with a space in its path, is normalised like any other. A local repository, a plain path or a `file` URL without a
+  host, is one repository with its `file` URL: `/repos/x` and `file:///repos/x` are the same repository. A plain path
+  is taken literally, as Git takes a local path: JGit 7.8.1 matches it with its pattern `LOCAL_FILE` and does not
+  unescape it, so a `#` or a `?` in it is part of the path and `/repos/a#b` and `/repos/a` are two repositories, while
+  the path of a `file` URL is unescaped
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+  7.8.1, `URIish`]). Every other remote is normalised as follows: the scp-like `host:path`, which `URIish` parses with
+  no scheme, read as `ssh://host/path`, the scheme and the host lower-cased (the scheme before parsing, since `URIish`
+  recognises a scheme in lower case only), the user dropped, the default port of the scheme (80, 443, 22, 9418 for
+  `http`, `https`, `ssh`, `git`) dropped, and the path of an `http` or `https` URL cut at its first `?` or `#`. In
+  every form a trailing `/` and `.git` are removed from the path, and the path is compared case-insensitively. So two
+  aliases of one remote with one collection are refused as well, however each spells the remote, the registry itself
+  accepting two aliases of one remote. The case-insensitive path is the safe direction: two remotes a case-sensitive server tells
   apart are refused as one namespace, which costs a configuration a rename, whereas the opposite error would let two
   kinds share the branches of one repository. The refusal names the key path, never the remote
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). The
@@ -755,7 +770,14 @@ is resumed. Otherwise completeness is decided per kind of key:
   commit.
 
 A resumed
-transition, verified once before the fetch as above and never a second time, runs only
+transition, verified once before the fetch as above and never a second time, first applies the release-time checks to
+the data of the tip, which the resumed path saves nothing for and so runs no step for: the file of the document or
+entry on the tip is taken as it is, joined with its parts through the same data path as a step, validated, its link
+fields checked and `required` checked as for every transition on `release` (<<GDR-FORMS-2>>). A save in the `to` state
+after the failed release can have changed the tip without touching `document.yaml`, the file the entering of the state
+is read from: a workflow with a `save` of `approved` to `approved` can remove a required field of a split part. Such a
+tip ends the call with the outcome and the findings a release of that tip through a save returns
+(`MANDATORY_FIELDS_MISSING` for a missing required field), and nothing is written. A tip that passes runs only
 `StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
 so a branch that moved since the clone was read is refused by the pin with nothing written. Each failure of the first
 release (`UNREACHABLE`, a lease lost on every attempt, `REJECTED`, an `INCOMPLETE` tag push, `REFUSED` of the signing

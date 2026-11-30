@@ -25,6 +25,7 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Release;
 import de.cuioss.git.document.store.SaveResult;
+import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -34,8 +35,9 @@ import org.jspecify.annotations.Nullable;
  * The mechanism of a transition of {@link DocumentTransitions} that may run: {@code intermediate-save}
  * writes the caller's edits as a draft; {@code save} and {@code release} write the draft with the state through
  * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
- * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} only releases the
- * saved state of the tip ({@link #resumeRelease}). Every save and release passes the store the attestation of
+ * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} checks the saved
+ * state of the tip as a release does and only releases it ({@link #resumeRelease}). Every save and release passes the
+ * store the attestation of
  * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
  */
 final class TransitionSave {
@@ -132,15 +134,47 @@ final class TransitionSave {
 
     /**
      * The release-only path of a resumed transition on {@code release} (GDR-FORMS-5): the saved state on the tip of
-     * the target branch is released, pinned to that tip, without a second state write and without a save. A branch
-     * that moved since the clone was read is refused by the pin of the store with nothing written.
+     * the target branch is released, pinned to that tip, without a second state write and without a save. Before the
+     * release, the release-time checks of {@link TransitionStep#checkSaved} are applied to the data of the tip, joined
+     * with its parts: a tip that a later save in the {@code to} state changed, such as a save of {@code approved} to
+     * {@code approved} that removed a required field of a split part, is refused with the outcome and the findings a
+     * release of that tip through a save would return, and nothing is written. A branch that moved since the clone was
+     * read is refused by the pin of the store with nothing written.
      *
      * @param call        the resumed transition, which may run
      * @param tipCommitId the full id of the tip of the target branch, which holds the saved state
-     * @return the result of the release, see {@link #release(TransitionCall, DocumentKey, String, DocumentKey)}
+     * @return the refusal of the checks, or the result of the release, see
+     *         {@link #release(TransitionCall, DocumentKey, String, DocumentKey)}
      */
     Result resumeRelease(TransitionCall call, String tipCommitId) {
+        @Nullable Result refused = checkResumed(call, tipCommitId);
+        if (refused != null) {
+            return refused;
+        }
         return release(call, call.key(), tipCommitId, null);
+    }
+
+    /**
+     * Applies the release-time checks to the saved tip of a resumed release, outside the store's step isolation, so a
+     * {@link RuntimeException} of the checks, for example from a {@link CatalogResolver}, ends the transition as the
+     * store ends a save whose step throws.
+     *
+     * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
+     */
+    private @Nullable Result checkResumed(TransitionCall call, String tipCommitId) {
+        TransitionStep check = context.step(call, Map.of());
+        try {
+            if (check.checkSaved(context.reader().savedCommit(tipCommitId)) instanceof SaveStep.Edits) {
+                return null;
+            }
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            return TransitionOutcomes.stepFailed(call.key(), e);
+        }
+        return TransitionOutcomes.fromCapture(check);
     }
 
     /**

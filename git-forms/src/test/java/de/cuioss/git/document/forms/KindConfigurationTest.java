@@ -82,7 +82,9 @@ import org.junit.jupiter.params.provider.MethodSource;
  * size bound and the symbolic link), the passed-on {@link GitOutcome#FAILED} for an I/O failure, and the Git outcome of
  * an unresolvable revision; the pair of repository and collection compares the physical repository, so two aliases of
  * one remote are refused however each spells it (a trailing {@code .git} or {@code /}, the case of the host or the
- * path, the default port, the scp-like form), two different repositories are not. No detail and no log record carries a
+ * path, the default port, the scp-like form, a path {@code java.net.URI} rejects, a local path and its {@code file}
+ * URL), two different repositories are not, a {@code #} in a plain local path included. No detail and no log record
+ * carries a
  * configured value (GDR-NFR-3).
  * <p>
  * The example of the specification is kept as a literal, being the contract, and so are the values each rule is about
@@ -747,13 +749,122 @@ class KindConfigurationTest {
             assertEquals(2, configuration.kinds().size(), "both kinds");
         }
 
-        /** A registry holding two aliases, each with its own spelling of a remote. */
+        /** A registry holding two aliases, each with its own spelling of a remote of the HTTPS origin. */
         private RepositoryRegistry twoAliases(String first, String firstRemote, String second, String secondRemote) {
+            return twoAliases(first, firstRemote, second, secondRemote, RemotePolicy.httpsOrigin(URI.create(ORIGIN)));
+        }
+
+        /** A registry holding two aliases, each with its own spelling of a remote, under a remote policy. */
+        private RepositoryRegistry twoAliases(String first, String firstRemote, String second, String secondRemote,
+                RemotePolicy policy) {
             StoreResult<RepositoryRegistry> result = RepositoryRegistry.of(List.of(
                             new StoreRepository(first, firstRemote, name(), null),
                             new StoreRepository(second, secondRemote, name(), null)),
-                    RemotePolicy.httpsOrigin(URI.create(ORIGIN)));
+                    policy);
             return Objects.requireNonNull(result.value(), () -> "the registry accepts both: " + result.detail());
+        }
+
+        /** Loads two kinds with one collection, the first of an alias of one remote, the second of the other. */
+        private FormsResult<KindConfiguration> oneCollection(Path directory, Values first, Values second, String one,
+                String other, RemotePolicy policy) throws IOException {
+            var keys = with(second.numbered("3"), "collection", first.collection());
+            return KindConfiguration.fromDirectory(write(directory, yaml(first.perDocument(), keys)),
+                    twoAliases(first.alias(), one, second.alias(), other, policy));
+        }
+
+        /** Asserts that two kinds with one collection, of aliases of two spellings of one remote, are refused. */
+        private void assertOneRepository(Path directory, String one, String other, RemotePolicy policy)
+                throws IOException {
+            var first = Values.generate(name());
+            var second = Values.generate(name());
+
+            var result = oneCollection(directory, first, second, one, other, policy);
+
+            var values = new ArrayList<>(first.all());
+            values.addAll(second.all());
+            values.addAll(List.of(one, other));
+            assertAll(
+                    () -> assertEquals(MALFORMED, result.outcome(), "the configuration is refused"),
+                    () -> assertEquals("kinds.yaml: kinds[1].collection: a collection another kind of the same "
+                            + "repository uses", result.detail(), "the key path and the rule"),
+                    () -> assertNoValue(result.detail(), values));
+        }
+
+        /** Asserts that two kinds with one collection, of aliases of two different repositories, both load. */
+        private void assertTwoRepositories(Path directory, String one, String other, RemotePolicy policy)
+                throws IOException {
+            var first = Values.generate(name());
+            var second = Values.generate(name());
+
+            var configuration = loaded(oneCollection(directory, first, second, one, other, policy));
+
+            assertEquals(2, configuration.kinds().size(), "both kinds, one namespace per repository");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: two spellings of a remote java.net.URI rejects, one with the default port, are one "
+                + "repository")
+        void remoteJavaNetUriRejectsIsOneRepository(@TempDir Path directory) throws Exception {
+            assertOneRepository(directory, "https://git.example/team/my repo.git",
+                    "https://git.example:443/team/my repo.git", RemotePolicy.httpsOrigin(URI.create(ORIGIN)));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: a # in a plain local path is part of the path, so /repos/a#b and /repos/a are two "
+                + "repositories")
+        void literalHashInLocalPathKeepsTwoRepositories(@TempDir Path directory) throws Exception {
+            assertTwoRepositories(directory, "/repos/a#b", "/repos/a", RemotePolicy.localOnly());
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: a plain local path and its file URL are one repository")
+        void localPathAndItsFileUrlAreOneRepository(@TempDir Path directory) throws Exception {
+            assertOneRepository(directory, "/repos/x", "file:///repos/x", RemotePolicy.localOnly());
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: two different local paths are two repositories")
+        void twoLocalPathsAreTwoRepositories(@TempDir Path directory) throws Exception {
+            assertTwoRepositories(directory, "/repos/x", "/repos/y", RemotePolicy.localOnly());
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: a plain local path is taken literally and a file URL unescaped, as Git reads them")
+        void localPathLiteralFileUrlUnescaped() {
+            var directory = "/" + name() + "/";
+            var repository = name();
+            var key = KindConfiguration.normalisedRemote(directory + repository + ".git");
+
+            assertAll(
+                    () -> assertEquals(key, KindConfiguration.normalisedRemote("file://" + directory + repository),
+                            "the file URL of the path"),
+                    () -> assertEquals(key, KindConfiguration.normalisedRemote("FILE://" + directory + repository + "/"),
+                            "the file URL with the scheme in upper case and a trailing /"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(directory + repository + "?" + name()),
+                            "a ? in a plain path is part of the path"),
+                    () -> assertEquals(KindConfiguration.normalisedRemote(directory + "my repo"),
+                            KindConfiguration.normalisedRemote("file://" + directory + "my%20repo"),
+                            "the path of a file URL is unescaped, that of a plain path is not"),
+                    () -> assertNotEquals(KindConfiguration.normalisedRemote(directory + "my repo"),
+                            KindConfiguration.normalisedRemote(directory + "my%20repo"),
+                            "a plain path keeps its % escape literally"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote("https://git.example" + directory
+                            + repository), "a network remote of the same path is another repository"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: the query and the fragment of an https remote are not part of the repository")
+        void httpsQueryAndFragmentDropped() {
+            var path = "/" + name() + "/" + name();
+            var key = KindConfiguration.normalisedRemote(ORIGIN + path + ".git");
+
+            assertAll(
+                    () -> assertEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + ".git?" + name()),
+                            "a query"),
+                    () -> assertEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + "#" + name()),
+                            "a fragment"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + "%23" + name()),
+                            "an escaped # is part of the path"));
         }
 
         /** Two spellings of one remote that the registry accepts: description, the one and the other spelling. */
