@@ -232,11 +232,15 @@ the libraries demand it (xref:../specification/git-core.adoc#working-trees[`git-
   (xref:../specification/git-core.adoc#GDR-CORE-15[GDR-CORE-15]).
 * *Guards.* `worktreeAdd` refuses a bare root `PATH_REFUSED`, since its root is the git directory, and guards the
   branch name more strictly than the source: besides the reference names JGit refuses, `HEAD`, `@`, a leading `-`, a
-  component ending `.lock` and a name starting `refs/` end `REFUSED_BY_POLICY`, for an addition as for
-  `releaseBranchReservation`.
+  component ending `.lock` and a name starting `refs/` end `REFUSED_BY_POLICY`, for an addition only.
+  `releaseBranchReservation` refuses only a name for which `refs/heads/<branch>` is no valid reference name by JGit
+  7.8.0 `Repository.isValidRefName`, which refuses `.lock` at the end of the whole name (so on both paths) but not an
+  inner component ending `.lock`; a reservation left for `HEAD`, `@`, a leading `-` or a `refs/` name can be released.
 * *Removal.* `worktreeRemove` ends `WORKTREE_NOT_FOUND`, no longer `IDENTITY_MISMATCH`, for a repository at the root
   that is not the registered working tree, compares the registered paths as real paths and removes a prunable working
-  tree by its administration directory only.
+  tree by its administration directory only. A path segment that cannot be resolved, a directory without access or a
+  symbolic-link loop, is no longer taken as missing: it ends `worktreeRemove` (and the target guard of `worktreeAdd`)
+  `FAILED` with the exception class.
 * *Commit.* `commit` refuses a present `pre-commit`, `commit-msg` or `post-commit` hook before anything is staged, does
   not stage the root of a linked working tree inside the committing one, and writes the `HEAD` reflog entry of a
   commit in a linked working tree to that working tree's own log; a reflog entry that cannot be written keeps the

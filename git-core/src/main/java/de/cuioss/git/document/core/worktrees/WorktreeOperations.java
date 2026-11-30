@@ -99,6 +99,10 @@ public interface WorktreeOperations {
      * The caller guarantees exclusive use of the working tree from the call until it returns: the check that the
      * working tree is clean and its deletion cannot be made one atomic step, so a change written in between is deleted
      * with it.
+     * <p>
+     * A path is resolved segment by segment as a real path, and only a missing segment, or one below a file, is taken
+     * as missing; a segment that cannot be resolved for another reason, a directory without access or a symbolic-link
+     * loop, ends the removal {@link GitOutcome#FAILED} with the exception class, nothing removed.
      *
      * @param root     the main working-tree root
      * @param worktree the root of the linked working tree to remove
@@ -106,8 +110,9 @@ public interface WorktreeOperations {
      *         repository at the registered path, {@link GitOutcome#WORKTREE_DIRTY}, {@link GitOutcome#WORKTREE_LOCKED},
      *         {@link GitOutcome#PATH_REFUSED} for the main working tree, {@link GitOutcome#REFUSED_BY_POLICY},
      *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository without a
-     *         working tree and for an invalid configuration value the status check reads, such as
-     *         {@code core.autocrlf}, with the failure class only
+     *         working tree, for a path segment that cannot be resolved (access denied, symbolic-link loop) and for an
+     *         invalid configuration value the status check reads, such as {@code core.autocrlf}, with the failure
+     *         class only
      */
     GitResult<Path> worktreeRemove(Path root, Path worktree);
 
@@ -155,12 +160,17 @@ public interface WorktreeOperations {
      * addition of the branch proceed. The deletion itself is one atomic {@link java.nio.file.Files#delete} of the
      * reservation file, so of two concurrent releases exactly one reports it. The operation deletes the reservation
      * file and nothing else, and starts no process.
+     * <p>
+     * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 7.8.0
+     * {@code Repository.isValidRefName}), not for the branch-name rules an addition applies on top, so a reservation
+     * left for {@code HEAD}, {@code @}, a name with a leading {@code -} or one starting {@code refs/} can be released.
      *
      * @param root   any working-tree root of the repository
      * @param branch the short branch name, as given to {@link #worktreeAdd(WorktreeAddInput)}
      * @return {@link GitOutcome#OK} with the full branch name ({@code refs/heads/<branch>}) whose reservation was
      *         deleted, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
-     *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch name that is no valid branch name,
+     *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
+     *         reference name,
      *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository without a working
      *         tree
      * @throws NullPointerException if {@code root} or {@code branch} is {@code null}
