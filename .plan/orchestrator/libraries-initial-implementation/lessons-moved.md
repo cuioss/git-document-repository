@@ -230,3 +230,19 @@ Kept in this repository (promoted into the local lessons store on 2026-11-30; no
 | `plan-28-...-011.md` | `2026-11-30-16-013` | `git-store` |
 | `plan-28-...-012.md` | `2026-11-30-16-014` | `git-store` (and `git-forms`) |
 | `plan-28-...-006.md` | discarded onto the open item "empty `skills_by_profile`" (already a Watch; recurrence recorded) | `git-store`, `git-forms`, `git-timestamp` |
+
+## Drain of 2026-11-30 (PLAN-25): 9 candidate lessons
+
+All nine are plan-marshall component lessons; none concerns a module of this repository. Filed as `candidate-lesson` messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (sender `libraries-initial-implementation`, 142 to 150; untracked there).
+
+| Local inbox message (archived) | Component | Inbox message |
+|---|---|---|
+| `plan-25-...-001.md` | `plan-marshall:automatic-review` (leaf wait backgrounded) | `libraries-initial-implementation-142.md` |
+| `plan-25-...-002.md` | `plan-marshall:phase-6-finalize` (commit after the gates) | `libraries-initial-implementation-143.md` |
+| `plan-25-...-003.md` | `plan-marshall:phase-3-outline` (guard on every reader of an input) | `libraries-initial-implementation-144.md` |
+| `plan-25-...-004.md` | `plan-marshall:persona-documenter` (guarantee the code only attempts) | `libraries-initial-implementation-145.md` |
+| `plan-25-...-005.md` | `plan-marshall:phase-2-refine` (retry path of a frozen decision) | `libraries-initial-implementation-146.md` |
+| `plan-25-...-006.md` | `plan-marshall:manage-solution-outline` (`--number`) | `libraries-initial-implementation-147.md` |
+| `plan-25-...-007.md` | `plan-marshall:execution-context` (line-locate without Grep) | `libraries-initial-implementation-148.md` |
+| `plan-25-...-008.md` | `plan-marshall:phase-6-finalize` (re-fire after a loop-back) | `libraries-initial-implementation-149.md` |
+| `plan-25-...-009.md` | `plan-marshall:phase-3-outline` (per-file assessments, deep lane) | `libraries-initial-implementation-150.md` |
