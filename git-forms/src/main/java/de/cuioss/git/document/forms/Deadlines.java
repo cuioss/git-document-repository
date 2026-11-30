@@ -161,7 +161,9 @@ public final class Deadlines {
      * @param at    the instant
      * @return {@link FormsOutcome#OK} with every due deadline, sorted by due instant and then by key; the passed-on
      *         {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git outcome of a history
-     *         that cannot be read passed on; the detail names the key and the problem, never a value
+     *         that cannot be read passed on; the detail names the key and the problem, never a value. The first such
+     *         failure ends the whole listing, by the owner's decision: one unreadable document yields no partial list,
+     *         so a caller never takes an incomplete listing for a complete one
      * @throws NullPointerException if an argument is {@code null}
      */
     public FormsResult<List<Due>> due(StoreIndex<Entry> index, Repository clone, Instant at) {
@@ -295,8 +297,11 @@ public final class Deadlines {
 
     /**
      * The due instant of a rule, or empty when it has none: a missing entering instant for {@code within} and
-     * {@code review-interval}, a {@code field} without a readable date, or an instant beyond the range of
-     * {@link Instant}.
+     * {@code review-interval}, a {@code field} without a readable date, a {@code within} whose due instant lies beyond
+     * the range of {@link Instant}, or a {@code review-interval} whose first occurrence does. For a
+     * {@code review-interval} whose first occurrence exists, an occurrence beyond that range counts as after
+     * {@code at}, so the latest occurrence at or before {@code at} is returned and a due deadline is never dropped,
+     * however close {@code at} lies to the end of that range.
      */
     static Optional<Instant> dueInstant(Deadline.Rule rule, @Nullable Instant entered, Map<String, String> fields,
             Instant at) {
@@ -330,19 +335,33 @@ public final class Deadlines {
         // a Period: the occurrences grow with k, so the latest one at or before the instant is found by bisection
         long low = 1;
         long high = 2;
-        while (!plus(entered, amount, high).isAfter(at)) {
+        while (!occursAfter(entered, amount, high, at)) {
             low = high;
-            high = Math.multiplyExact(high, 2);
+            high = 2 * high;
         }
         while (high - low > 1) {
             long middle = low + (high - low) / 2;
-            if (plus(entered, amount, middle).isAfter(at)) {
+            if (occursAfter(entered, amount, middle, at)) {
                 high = middle;
             } else {
                 low = middle;
             }
         }
         return plus(entered, amount, low);
+    }
+
+    /**
+     * Whether the occurrence {@code entered + times * amount} lies after the instant. An occurrence that leaves the
+     * range of {@link Instant}, or whose multiple leaves the range of {@code int} ({@link Period#multipliedBy}), lies
+     * after every instant of that range, so it counts as after; the bisection therefore ends on the latest occurrence
+     * that exists, never on a failure.
+     */
+    private static boolean occursAfter(Instant entered, TemporalAmount amount, long times, Instant at) {
+        try {
+            return plus(entered, amount, times).isAfter(at);
+        } catch (DateTimeException | ArithmeticException e) {
+            return true;
+        }
     }
 
     /** An instant plus a multiple of an amount: a {@link Period} in UTC, a {@link Duration} on the instant. */

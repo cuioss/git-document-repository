@@ -78,10 +78,13 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * A transition on {@code release} whose save succeeded and whose release did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that name on
- * {@code release} whose {@code to} is the current state, and the clone, fetched first through
- * {@link StoreWriter#fetch()} (a failed fetch passed on), shows the release of the saved state not complete, the
- * identity verification runs unchanged and the tip is released, pinned to it, without a second state write and without
- * the caller's edits. The release is not complete when the tip of the target branch holds the file in that state and,
+ * {@code release} whose {@code to} is the current state, its identity verification runs first, once, before the
+ * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
+ * fetch passed on), shows the release of the saved state not complete and that state entered from the transition's
+ * {@code from} (the newest commit of the target branch that changed the file to another state holds {@code from}; an
+ * absent file counts as the initial state), the tip is released, pinned to it, without a second state write and
+ * without the caller's edits. A state reached by another transition, such as a save that leads to the same state, is
+ * not resumed. The release is not complete when the tip of the target branch holds the file in that state and,
  * for a document, no release tag of the key points at a commit that has the tip in its history, so the release is
  * decided by commit ancestry and a cycle back to data byte-identical to an earlier release is released again; for a
  * numbered entry, whose release commit does not name the saved commit, when the file of the release tag of the highest

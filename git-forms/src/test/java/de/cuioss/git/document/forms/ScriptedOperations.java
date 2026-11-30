@@ -55,6 +55,7 @@ final class ScriptedOperations implements RepositoryOperations {
     private final RepositoryOperations delegate = new JGitRepositoryOperations(RemotePolicy.localOnly());
     private final Map<Call, Deque<GitOutcome>> scripted = new EnumMap<>(Call.class);
     private final Map<Call, Integer> failed = new EnumMap<>(Call.class);
+    private int fetches;
 
     /**
      * Fails the next calls of a kind.
@@ -80,6 +81,15 @@ final class ScriptedOperations implements RepositoryOperations {
      */
     int failed(Call call) {
         return failed.getOrDefault(call, 0);
+    }
+
+    /**
+     * How many fetches the writer asked for, scripted or delegated.
+     *
+     * @return the number of calls of {@link #fetch(FetchInput)}
+     */
+    int fetches() {
+        return fetches;
     }
 
     /** The scripted outcome of the next call of a kind, consumed, or {@code null} to delegate it. */
@@ -114,6 +124,7 @@ final class ScriptedOperations implements RepositoryOperations {
 
     @Override
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
+        fetches++;
         boolean oneTag = input.refSpecs().size() == 1
                 && input.refSpecs().getFirst().startsWith("+" + StoreReferences.TAGS);
         @Nullable GitOutcome outcome = oneTag ? next(Call.FETCH_TAG) : null;

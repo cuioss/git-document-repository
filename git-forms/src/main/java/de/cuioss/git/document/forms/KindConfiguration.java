@@ -17,6 +17,8 @@ package de.cuioss.git.document.forms;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
@@ -27,6 +29,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -71,8 +74,10 @@ import org.jspecify.annotations.Nullable;
  * <li>a second kind with the repository and the collection of an earlier kind, whatever the numbering of either: the
  * two would share the branch namespace of the collection, and the branch of a numbered collection would conflict with
  * the document branches below the same name of a per-document collection; the repository is compared by its physical
- * repository, the remote the registry holds for the alias, so two aliases of one remote with one collection are
- * refused as well;</li>
+ * repository, the remote the registry holds for the alias in a normalised form (scheme and host lower-cased, a default
+ * port dropped, a trailing {@code /} and {@code .git} removed, the scp-like {@code host:path} read as
+ * {@code ssh://host/path}, the path compared case-insensitively), so two aliases of one remote with one collection are
+ * refused as well, however each spells the remote;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
@@ -128,6 +133,13 @@ public final class KindConfiguration {
     private static final Set<String> NUMBERING_KEYS = Set.of(PREFIX, DIGITS);
 
     private static final YamlReader YAML = new YamlReader();
+
+    /** The scp-like form of a remote, {@code [user@]host:path}, with a host free of {@code /} and {@code :}. */
+    private static final Pattern SCP_LIKE = Pattern.compile("(?:[^@/]+@)?([^:/]+):(?!//)(.*)");
+
+    /** The default port of each scheme a Git remote uses, dropped from a normalised remote. */
+    private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ssh", 22,
+            "git", 9418);
 
     /** The kinds by id, in configuration order. */
     private final Map<String, Kind> byId;
@@ -255,13 +267,63 @@ public final class KindConfiguration {
     }
 
     /**
-     * The physical repository of an alias, as the registry exposes it: its remote ({@code StoreRepository.remote()}).
-     * Two aliases the registry holds for one remote name one repository, so they share its branch namespace; the
-     * remote is compared as registered, the registry having checked it as a Git URL without user information.
+     * The physical repository of an alias, as the registry exposes it: its remote ({@code StoreRepository.remote()}),
+     * normalised by {@link #normalisedRemote(String)}. Two aliases the registry holds for one remote name one
+     * repository, so they share its branch namespace, also when they spell the remote differently.
      */
     private static String physical(RepositoryRegistry repositories, String alias) {
         // kind(...) has refused an unknown alias already
-        return repositories.find(alias).orElseThrow(() -> new Malformed(REPOSITORY + ": unknown alias")).remote();
+        return normalisedRemote(repositories.find(alias)
+                .orElseThrow(() -> new Malformed(REPOSITORY + ": unknown alias")).remote());
+    }
+
+    /**
+     * The form of a remote two spellings of one repository share: the scp-like {@code host:path} read as
+     * {@code ssh://host/path}, the scheme and the host lower-cased, the default port of the scheme dropped, a trailing
+     * {@code /} and {@code .git} removed from the path, and the path lower-cased. The path is compared
+     * case-insensitively on purpose, the safe direction: two remotes a case-sensitive server tells apart are then
+     * refused as one namespace, which costs a configuration a rename, while the opposite error would let two kinds
+     * share the branches of one repository. A remote that is no URI is compared lower-cased as it is.
+     *
+     * @param remote the remote as registered
+     * @return the normalised form, used only for the comparison and never in a detail (GDR-NFR-3)
+     */
+    static String normalisedRemote(String remote) {
+        String spelled = remote.strip();
+        var scpLike = SCP_LIKE.matcher(spelled);
+        if (!spelled.contains("://") && scpLike.matches()) {
+            spelled = "ssh://" + scpLike.group(1) + "/" + scpLike.group(2);
+        }
+        URI uri;
+        try {
+            uri = new URI(spelled);
+        } catch (URISyntaxException e) {
+            return trimmedPath(spelled.toLowerCase(Locale.ROOT));
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        int port = uri.getPort();
+        String authority = port < 0 || port == DEFAULT_PORTS.getOrDefault(scheme, -1) ? host : host + ":" + port;
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        return scheme + "://" + authority + trimmedPath(path.toLowerCase(Locale.ROOT));
+    }
+
+    /** A path without its trailing {@code /} and {@code .git}, in any order and repetition. */
+    private static String trimmedPath(String path) {
+        String trimmed = path;
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            if (trimmed.endsWith("/")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 1);
+                changed = true;
+            }
+            if (trimmed.endsWith(".git")) {
+                trimmed = trimmed.substring(0, trimmed.length() - ".git".length());
+                changed = true;
+            }
+        }
+        return trimmed;
     }
 
     /** Checks one kind. */
