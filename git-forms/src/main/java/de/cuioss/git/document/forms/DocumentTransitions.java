@@ -79,10 +79,14 @@ import org.jspecify.annotations.Nullable;
  * A transition on {@code release} whose save succeeded and whose release did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that name on
  * {@code release} whose {@code to} is the current state, and the clone, fetched first through
- * {@link StoreWriter#fetch()} (a failed fetch passed on), shows the release of the saved state not complete (the tip of
- * the target branch holds the file in that state, and no release tag of the key points at a commit whose file of the
- * document or entry equals it), the identity verification runs unchanged and the tip is released, pinned to it,
- * without a second state write and without the caller's edits. A branch that moved since is refused by the pin with nothing written.
+ * {@link StoreWriter#fetch()} (a failed fetch passed on), shows the release of the saved state not complete, the
+ * identity verification runs unchanged and the tip is released, pinned to it, without a second state write and without
+ * the caller's edits. The release is not complete when the tip of the target branch holds the file in that state and,
+ * for a document, no release tag of the key points at a commit that has the tip in its history, so the release is
+ * decided by commit ancestry and a cycle back to data byte-identical to an earlier release is released again; for a
+ * numbered entry, whose release commit does not name the saved commit, when the file of the release tag of the highest
+ * version is not byte for byte the file of the tip (a cycle byte-identical to that version still reads as released).
+ * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a release transition whose release is complete.
  * A save whose draft changes nothing, such as a self-loop from {@code approved} to {@code approved} that writes identical
@@ -96,7 +100,9 @@ import org.jspecify.annotations.Nullable;
  * of the attempt's tip, takes the next number and writes the entry file, the advanced counter and the output under that
  * number in the one save commit, which the compare-and-swap of the store pushes, so two concurrent creators never
  * receive the same number. {@link Result.Performed#key()} then holds the key of the number, the key the caller uses from
- * then on; a release releases the entry under it.
+ * then on; a release releases the entry under it. When that save succeeded and its release failed or released no saved
+ * state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries under it, which
+ * resumes the release and allocates no second number.
  * <p>
  * The current state is read through the bare clone of the writer, which the caller opens on the git directory it
  * passed to {@link StoreWriter#open}; this class only reads it, through the package-private {@link CloneReader}. This
@@ -191,7 +197,9 @@ public final class DocumentTransitions {
      *         {@link GitOutcome#FAILED} when it threw or returned no result, the detail naming the class of the
      *         throwable only, {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
-     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save
+     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a release whose save
+     *         allocated a running number and that failed, or that released no saved state, carries the key of that
+     *         number in {@link Result.NotPerformed#allocatedKey()}, under which the transition is performed again
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
@@ -458,18 +466,25 @@ public final class DocumentTransitions {
         /**
          * Every other transition that was not performed.
          *
-         * @param outcome the outcome, never {@link FormsOutcome#OK}
-         * @param reason  the detail, not blank and free of anything GDR-NFR-3 forbids
+         * @param outcome      the outcome, never {@link FormsOutcome#OK}
+         * @param reason       the detail, not blank and free of anything GDR-NFR-3 forbids
+         * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), when that
+         *                     save succeeded and its release failed or released no saved state
+         *                     ({@link FormsOutcome#SAVED_NOT_RELEASED}): the caller performs the transition again
+         *                     under this key, which resumes the release and allocates no second number; {@code null}
+         *                     for every other result
          * @since 0.1
          */
-        record NotPerformed(FormsResult.Outcome outcome, String reason) implements Result {
+        record NotPerformed(FormsResult.Outcome outcome, String reason, @Nullable DocumentKey allocatedKey)
+                implements Result {
 
             /**
              * Checks the outcome and the reason.
              *
-             * @param outcome the outcome
-             * @param reason  the detail
-             * @throws NullPointerException     if an argument is {@code null}
+             * @param outcome      the outcome
+             * @param reason       the detail
+             * @param allocatedKey the key of the running number the save of this call allocated, or {@code null}
+             * @throws NullPointerException     if {@code outcome} or {@code reason} is {@code null}
              * @throws IllegalArgumentException if {@code outcome} is {@link FormsOutcome#OK} or {@code reason} is blank
              */
             public NotPerformed {
@@ -481,6 +496,18 @@ public final class DocumentTransitions {
                 if (reason.isBlank()) {
                     throw new IllegalArgumentException("a transition that was not performed needs a detail");
                 }
+            }
+
+            /**
+             * Creates a transition that was not performed and allocated no running number.
+             *
+             * @param outcome the outcome
+             * @param reason  the detail
+             * @throws NullPointerException     if an argument is {@code null}
+             * @throws IllegalArgumentException if {@code outcome} is {@link FormsOutcome#OK} or {@code reason} is blank
+             */
+            public NotPerformed(FormsResult.Outcome outcome, String reason) {
+                this(outcome, reason, null);
             }
 
             /**

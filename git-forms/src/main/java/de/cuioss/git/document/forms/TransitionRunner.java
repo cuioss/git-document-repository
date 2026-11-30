@@ -38,7 +38,8 @@ import org.jspecify.annotations.Nullable;
  * The run of one transition of {@link DocumentTransitions}: the collection check of the key, the current state, the
  * lookup of the transition in that state, the resumption of a release transition whose release did not complete (a
  * transition on {@code release} of that name whose {@code to} is the current state, checked after a fetch of the
- * writer, so the clone mirrors the remote's release tags, and only when no release tag holds the saved file), the one
+ * writer, so the clone mirrors the remote's release tags, and only when no release holds the saved tip,
+ * {@link TransitionContext#unreleasedTip}), the one
  * call of the {@link IdentityVerifier} for a transition that requires verification, before anything is written and
  * outside every lock of the store, and the mechanism through {@link TransitionSave}. Every result is logged as
  * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
@@ -133,7 +134,7 @@ final class TransitionRunner {
     /**
      * Looks up the resumption of a release transition whose release did not complete, for a transition not found in the
      * current state: the resumable release transition, then a fetch of the writer, so the clone mirrors the remote's
-     * release tags, then the saved tip no release tag holds.
+     * release tags, then the saved tip no release holds.
      *
      * @param key          the document or entry
      * @param documentPath the path of its document file

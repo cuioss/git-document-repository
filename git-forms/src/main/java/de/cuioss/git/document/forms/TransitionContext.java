@@ -34,7 +34,9 @@ import org.jspecify.annotations.Nullable;
  * layout, the codec and the output check of the kind, the resolution of link targets of the application, and the
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
- * transition, the release transition a retry resumes with the commit it releases, and the step of a save, which gets the layout and the numbering of a numbered kind for a new entry whose
+ * transition, the release transition a retry resumes with the commit it releases, decided by commit ancestry for a
+ * per-document key and against the release of the highest version for a numbered one, and the step of a save, which
+ * gets the layout and the numbering of a numbered kind for a new entry whose
  * key is the ULID of its draft, GDR-FORMS-9).
  */
 final class TransitionContext {
@@ -171,16 +173,27 @@ final class TransitionContext {
     /**
      * The commit a resumed release releases, when the clone shows the release of the saved state not complete: the tip
      * of the local target branch of the key, whose file of the document or entry carries the {@code to} of the
-     * transition as its state, unless a release tag of the key points at a commit whose file is byte for byte the file
-     * of that tip. The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag
-     * of a failed release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that
-     * moved since.
+     * transition as its state, unless a release of the key already holds that tip.
+     * <p>
+     * For a per-document key the release is complete when a release tag of the key points at a commit that has the tip
+     * in its history ({@link CloneReader#contains}): the store writes a release commit with the saved tip as its second
+     * parent, or onto an absent {@code main} as its only parent, so the release of the saved state is decided by commit
+     * ancestry. A cycle that returns to data byte-identical to an earlier release, such as {@code approved} to
+     * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is released again.
+     * <p>
+     * For a numbered key the release commit has only {@code main} as its parent, so it does not name the saved commit;
+     * the release is complete when the file of the release tag of the highest version is byte for byte the file of the
+     * tip, older tags being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version
+     * still reads as released, until the store records the released source commit.
+     * <p>
+     * The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag of a failed
+     * release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that moved since.
      *
      * @param key          the document or entry
      * @param documentPath the path of its file
      * @param release      the transition on {@code release} that is resumed
      * @return the full id of the tip to release, or empty when there is no target branch, its tip holds no file of the
-     *         document or entry or one in another state, or a release tag already holds that file
+     *         document or entry or one in another state, or a release of the key already holds that tip
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a tagged commit the clone does not
      *                                 hold included
      */
@@ -194,13 +207,30 @@ final class TransitionContext {
         if (saved.isEmpty() || !state.isOk() || !release.to().equals(state.value())) {
             return Optional.empty();
         }
+        boolean released = definition.kind().isNumbered()
+                ? latestReleaseHolds(key, documentPath, saved.get())
+                : anyReleaseContains(key, tip.get());
+        return released ? Optional.empty() : tip;
+    }
+
+    /** Whether a release tag of a per-document key points at a commit that has the tip in its history. */
+    private boolean anyReleaseContains(DocumentKey key, String tipCommitId) {
         for (String tagged : clone.releaseTagTargets(key)) {
-            Optional<byte[]> released = clone.readAt(tagged, documentPath);
-            if (released.isPresent() && Arrays.equals(released.get(), saved.get())) {
-                return Optional.empty();
+            if (clone.contains(tagged, tipCommitId)) {
+                return true;
             }
         }
-        return tip;
+        return false;
+    }
+
+    /** Whether the file of the release tag of the highest version of a numbered key is byte for byte the saved file. */
+    private boolean latestReleaseHolds(DocumentKey key, String documentPath, byte[] saved) {
+        Optional<String> latest = clone.latestReleaseTagTarget(key);
+        if (latest.isEmpty()) {
+            return false;
+        }
+        Optional<byte[]> released = clone.readAt(latest.get(), documentPath);
+        return released.isPresent() && Arrays.equals(released.get(), saved);
     }
 
     /**

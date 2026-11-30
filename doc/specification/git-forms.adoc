@@ -721,10 +721,25 @@ longer the current state, so the lookup fails; when the workflow has a transitio
 `release` whose `to` is the current state (`Workflow.transition(name)` finds it by name alone), and the clone shows its
 release not complete, the transition is resumed. To read that, the writer fetches first (`StoreWriter.fetch`, a
 failed fetch passed on), so the clone mirrors the remote's branches and release tags and holds no local tag of a
-failed release attempt the remote never accepted. The release is complete when a release tag of the key points at a
-commit whose file of the document or entry (`document.yaml` or the entry file) is byte for byte the file on the tip of
-the target branch; without a target branch, without that file on its tip, or with a file whose `state` is not the
-`to` of the transition, nothing is resumed. A resumed
+failed release attempt the remote never accepted. Without a target branch, without the file of the document or entry
+(`document.yaml` or the entry file) on its tip, or with a file whose `state` is not the `to` of the transition, nothing
+is resumed. Otherwise completeness is decided per kind of key:
+
+* For a per-document key, by commit ancestry: the release is complete when a release tag of the key points at a commit
+  that has the tip of the working branch in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a
+  release commit with the saved tip as its second parent, or onto an absent `main` as its only parent
+  (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
+  file content is not compared. A cycle back to data byte-identical to an earlier release, such as `revise` and
+  `submit` and an `approve` with unchanged data whose release failed, is therefore a new saved commit and is resumed
+  and released as the next version.
+* For a numbered key, whose release commit has `main` as its only parent and so does not name the saved commit, by
+  the file: the release is complete when the entry file of the release tag of the highest version of the key is byte
+  for byte the entry file on the tip of the collection branch; the older tags are ignored, so data changed back to
+  that of an earlier, lower version is resumed. The remaining limit: a cycle whose entry file is byte-identical to that
+  of the highest version still reads as released and is not resumed, until the store records the released source
+  commit.
+
+A resumed
 transition is verified once more, as every perform of a transition that requires identity verification is
 (<<GDR-FORMS-7>>), and then runs only `StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
 so a branch that moved since the clone was read is refused by the pin with nothing written. Each failure of the first
@@ -762,7 +777,10 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data as `
 `Performed` with the commit the transition wrote (the draft commit, the save commit or the release commit), the key of
 the document or entry after the transition (<<GDR-FORMS-9>>) and the `Release` of a release; `Refused` with the `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations
 or JSON Pointers as data; `Conflicting` with the conflicting paths of the save; and `NotPerformed` with
-`TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on.
+`TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on,
+and with `allocatedKey`, the key of the running number the save of this call allocated when that save succeeded and
+its release failed or released no saved state (<<GDR-FORMS-9>>), `null` for every other result; `NotPerformed` keeps
+its constructor of outcome and detail, which passes `null`.
 A step refusal of the save,
 `REFUSED` without text in `git-store`, is mapped to what the step captured on that attempt, a fresh capture per
 attempt. A detail names a path of the document, a reference or the problem, never a data value, a pseudonym or an
@@ -990,3 +1008,10 @@ tags are `refs/tags/<collection>/<number>/v<n>`, and `DocumentTransitions.Result
 the key of the document or entry after the transition, which after the first save of a new entry is the key of its
 running number, the key the caller uses from then on. A key that already carries a running number, an entry saved
 before, is saved under it and allocates nothing.
+
+When that save succeeded and the release after it failed, or released no saved state (`SAVED_NOT_RELEASED`), the
+number is allocated and committed all the same, so `DocumentTransitions.Result.NotPerformed` carries it in its
+component `allocatedKey`, the key of the running number the save of this call allocated; it is `null` for every other
+result, a failed save included. The caller performs the transition again under that key, not under the ULID of the
+draft: the entry is then in the `to` state of the release transition on the collection branch, so the retry resumes
+the release (<<GDR-FORMS-5>>), releases the entry under its number and allocates no second number.

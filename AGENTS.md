@@ -150,7 +150,11 @@ draft, the running number of a numbered entry allocated from the counter file on
 `DocumentTransitions` (the transition
 operation over `StoreWriter.draft`, `save` with the per-attempt step and `release`, with its sealed `Result`; a transition
 on `release` whose save succeeded but whose release only completed an earlier, incomplete release
-(`Release.branchMovedOn()`) is `SAVED_NOT_RELEASED`, and performing the transition again releases the saved state),
+(`Release.branchMovedOn()`) is `SAVED_NOT_RELEASED`, and performing the transition again releases the saved state;
+whether a resumed release is still owed is decided by commit ancestry for a document (a release tag whose commit has
+the saved tip in its history) and against the entry file of the highest release version for a numbered entry; a
+failed release of a new numbered entry reports the allocated key in `Result.NotPerformed.allocatedKey()`, under which
+the retry resumes the release without a second number),
 over the
 package-private `TransitionStep` (the `SaveStep` that writes the state and regenerates the output on every attempt),
 `StateMerge` (the merge of the document file onto the tip) and `CloneReader` (the read side of the writer's bare

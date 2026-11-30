@@ -17,6 +17,9 @@ package de.cuioss.git.document.forms;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +54,8 @@ import org.junit.jupiter.api.Test;
  * The read side of the bare clone of a writer for the transitions: a saved commit read as an attempt reports the mode
  * of a path as the view of the store does (GDR-STORE-3, the contract of {@code SaveStep.Attempt.mode}), a regular file,
  * an executable file and a symbolic link by their mode and a gitlink or a directory by none; the tip of a reference
- * and the release tags of a key, the reads the resumption of a release needs (GDR-FORMS-5).
+ * and the release tags of a key with the one of its highest version, and whether a commit is in the history of
+ * another, the reads the resumption of a release needs (GDR-FORMS-5).
  * <p>
  * The modes and the reference layout are the contract and kept as literals; paths and contents are generated.
  */
@@ -70,8 +74,9 @@ class CloneReaderTest {
     private record Entry(String path, FileMode mode, ObjectId id) {
     }
 
-    /** Writes a commit of the entries and returns its id, without moving a reference. */
-    private static ObjectId commit(Repository repository, List<Entry> entries) throws IOException {
+    /** Writes a commit of the entries on the parents and returns its id, without moving a reference. */
+    private static ObjectId commit(Repository repository, List<Entry> entries, ObjectId... parents)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
@@ -85,6 +90,7 @@ class CloneReaderTest {
             var commit = new CommitBuilder();
             var ident = new PersonIdent("test", "");
             commit.setTreeId(index.writeTree(inserter));
+            commit.setParentIds(parents);
             commit.setAuthor(ident);
             commit.setCommitter(ident);
             commit.setMessage("test");
@@ -155,5 +161,61 @@ class CloneReaderTest {
                 () -> assertEquals(Optional.empty(), reader.tip(StoreReferences.target(other)), "an absent branch"),
                 () -> assertEquals(List.of(first.name(), second.name()), reader.releaseTagTargets(key),
                         "the release versions of the key only, in the order of their names"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: the release tag of the highest version, by number and not by name")
+    void latestReleaseTag(@InMemory Repository repository) throws Exception {
+        var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.NUMBERED), "R-001");
+        var other = new DocumentKey(key.collection(), "R-002");
+        var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var tenth = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        point(repository, StoreReferences.releaseTag(key, 2), second);
+        point(repository, StoreReferences.releaseTag(key, 10), tenth);
+        point(repository, StoreReferences.releaseTag(other, 11), second);
+
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertEquals(Optional.of(tenth.name()), reader.latestReleaseTagTarget(key),
+                        "v10 is higher than v2, whose name sorts after it"),
+                () -> assertEquals(Optional.empty(),
+                        reader.latestReleaseTagTarget(new DocumentKey(key.collection(), "R-003")),
+                        "a key without a release tag"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a commit is in the history of its descendants and of itself, not of an unrelated one")
+    void containsByAncestry(@InMemory Repository repository) throws Exception {
+        var base = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var saved = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                base);
+        var unrelated = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE,
+                blob(repository, word()))));
+        var release = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                unrelated, saved);
+
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertTrue(reader.contains(release.name(), saved.name()), "the second parent"),
+                () -> assertTrue(reader.contains(release.name(), base.name()), "an ancestor further back"),
+                () -> assertTrue(reader.contains(saved.name(), saved.name()), "the commit itself"),
+                () -> assertFalse(reader.contains(saved.name(), release.name()), "a descendant is no ancestor"),
+                () -> assertFalse(reader.contains(saved.name(), unrelated.name()), "an unrelated commit"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a commit the clone does not hold is a read failure")
+    void containsUnknownCommit(@InMemory Repository repository) throws Exception {
+        var saved = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var unknown = ObjectId.fromString("0123456789abcdef0123456789abcdef01234567").name();
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertThrows(CloneReader.ReadFailure.class, () -> reader.contains(unknown, saved.name()),
+                        "an unknown tip"),
+                () -> assertThrows(CloneReader.ReadFailure.class, () -> reader.contains(saved.name(), unknown),
+                        "an unknown commit"));
     }
 }
