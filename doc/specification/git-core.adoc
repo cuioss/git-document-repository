@@ -364,7 +364,12 @@ its commit to the `TreeOperation` (`null` for a reference that does not exist ye
 reference's commit as the only parent (<<GDR-CORE-4>>) and moves the reference. `compareAndDelete(Repository,
 String refName, String expectedOldId, int attempts)` deletes it. `attempts` is the total number of tries, at least one;
 fewer is an `IllegalArgumentException`. The loops count from zero to below `attempts`, so `Integer.MAX_VALUE` is a
-bound like any other and the counter never overflows. Neither writes a reflog (`RefUpdate.disableRefLog()`).
+bound like any other and the counter never overflows. That fix of the overflow is verified by reading the two loops
+(`for (int attempt = 0; attempt < attempts; attempt++)` in the retry loop of both compare-and-swap variants and in
+`compareAndDelete`), not by a run of `Integer.MAX_VALUE` attempts, which no test can wait for. The documented
+regression guard is `maximalAttempts` of `ReferenceUpdaterTest`: a `compareAndSwap` with `Integer.MAX_VALUE` attempts
+retries every one of five lost races and is ended only by the operation's own exception, so a loop bound that
+overflowed into a negative count, or ended early, would fail it. Neither writes a reflog (`RefUpdate.disableRefLog()`).
 
 Every entry point, `compareAndSwapTree` below included, checks the reference name before it reads anything. A name
 that `Repository.isValidRefName` rejects (a `..` component such as `refs/heads/../../../outside/x`, a name of one
@@ -658,6 +663,8 @@ operation returns the whole blob as one byte array, and the cache holds commits 
 whose content the library does not control, so without a bound one large file of a pinned commit would load into the
 heap of the process in full. The value lies far above the configuration files and documents the cache serves and below
 the JGit default `core.streamFileThreshold` of 50 MiB, above which JGit no longer keeps a blob in one array itself.
+The bound and its value are the owner's decision of 2026-11-30: `READ_FILE_LIMIT_BYTES` stays a public constant of
+16 MiB, compiled in and not configurable per call, and its value is unchanged.
 
 [#GDR-CORE-9]
 == GDR-CORE-9: Reading

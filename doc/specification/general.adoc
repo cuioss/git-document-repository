@@ -112,6 +112,21 @@ optional or not. A new compile dependency of git-core needs the owner's approval
 to consumer-isolation.", naming `org.openjdk.jol:jol-core:jar:0.17 <--- banned via the exclude/include list`
 |===
 
+A negative run is repeated without any other notes by making the edit of its row, running the command of its row,
+and reverting the edit. In the canonical form of the build command (`CLAUDE.md`, _Build Commands_), the run of
+`direct-dependency-isolation` is, after adding `org.openjdk.jol:jol-core` in scope `compile` with
+`<optional>true</optional>` to `git-core/pom.xml`:
+
+[source,bash]
+----
+python3 .plan/execute-script.py plan-marshall:build-maven:maven run --command-args "validate -pl git-core"
+----
+
+It needs no profile, because `git-core/pom.xml` binds `consumer-isolation` and `direct-dependency-isolation` to the
+phase `validate` of the default build, and the module `git-core` only, because both rules are declared in its POM. The run ends with the build
+failure of `enforce (direct-dependency-isolation) on project git-core` quoted in the row, while `consumer-isolation`
+passes; the two other rows are repeated the same way with their own edit and module.
+
 The checks accept three trade-offs:
 
 * Each module has its own `DomainTermAbsenceTest`, and the four domain terms are kept in two ways: the tests of
