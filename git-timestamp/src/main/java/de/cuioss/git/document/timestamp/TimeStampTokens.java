@@ -503,15 +503,12 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException e) {
-            return false;
         }
-        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
-        catch (RuntimeException e) { // cui-rewrite:disable InvalidExceptionUsageRecipe
-            // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
-            // contiguous, for which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot
-            // be parsed" (observed in OpenJDK 25.0.3): no narrower type exists to catch, and no alternative name can
-            // be compared
+        // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not contiguous, for
+        // which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot be parsed" (observed
+        // in OpenJDK 25.0.3): no narrower type exists to catch, and no alternative name can be compared
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (CertificateParsingException | RuntimeException e) {
             return false;
         }
         if (alternatives == null) {
@@ -632,106 +629,107 @@ final class TimeStampTokens {
                 default -> own.equals(other);
             };
         }
-    }
 
-    /**
-     * Compares two {@code rfc822Name}s: the local-part exactly, the host-part after the last {@code @} without regard to
-     * ASCII case (RFC 5280, 7.5); two values without {@code @} exactly.
-     */
-    private static boolean sameMailbox(String first, String second) {
-        int firstAt = first.lastIndexOf('@');
-        int secondAt = second.lastIndexOf('@');
-        if (firstAt < 0 || secondAt < 0) {
-            return first.equals(second);
+        /**
+         * Compares two {@code rfc822Name}s: the local-part exactly, the host-part after the last {@code @} without regard
+         * to ASCII case (RFC 5280, 7.5); two values without {@code @} exactly.
+         */
+        private static boolean sameMailbox(String first, String second) {
+            int firstAt = first.lastIndexOf('@');
+            int secondAt = second.lastIndexOf('@');
+            if (firstAt < 0 || secondAt < 0) {
+                return first.equals(second);
+            }
+            return first.substring(0, firstAt).equals(second.substring(0, secondAt))
+                    && asciiEqualsIgnoreCase(first.substring(firstAt + 1), second.substring(secondAt + 1));
         }
-        return first.substring(0, firstAt).equals(second.substring(0, secondAt))
-                && asciiEqualsIgnoreCase(first.substring(firstAt + 1), second.substring(secondAt + 1));
-    }
 
-    /**
-     * Compares two {@code uniformResourceIdentifier}s: the scheme and the host without regard to ASCII case, the user
-     * information, the port, the path, the query and the fragment exactly, each in its raw, percent-encoded form (RFC
-     * 3986, 6.2.2.1). Two values of which one is no absolute URI with a host are compared exactly.
-     */
-    private static boolean sameUri(String first, String second) {
-        if (first.equals(second)) {
-            return true;
-        }
-        URI one;
-        URI two;
-        try {
-            one = new URI(first);
-            two = new URI(second);
-        } catch (URISyntaxException e) {
-            return false;
-        }
-        if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null || two.getHost() == null) {
-            return false;
-        }
-        return asciiEqualsIgnoreCase(one.getScheme(), two.getScheme())
-                && asciiEqualsIgnoreCase(one.getHost(), two.getHost())
-                && one.getPort() == two.getPort()
-                && Objects.equals(one.getRawUserInfo(), two.getRawUserInfo())
-                && Objects.equals(one.getRawPath(), two.getRawPath())
-                && Objects.equals(one.getRawQuery(), two.getRawQuery())
-                && Objects.equals(one.getRawFragment(), two.getRawFragment());
-    }
-
-    /** Compares two texts, folding only the ASCII letters A to Z onto a to z. */
-    private static boolean asciiEqualsIgnoreCase(String first, String second) {
-        if (first.length() != second.length()) {
-            return false;
-        }
-        for (int index = 0; index < first.length(); index++) {
-            if (asciiLower(first.charAt(index)) != asciiLower(second.charAt(index))) {
+        /**
+         * Compares two {@code uniformResourceIdentifier}s: the scheme and the host without regard to ASCII case, the user
+         * information, the port, the path, the query and the fragment exactly, each in its raw, percent-encoded form (RFC
+         * 3986, 6.2.2.1). Two values of which one is no absolute URI with a host are compared exactly.
+         */
+        private static boolean sameUri(String first, String second) {
+            if (first.equals(second)) {
+                return true;
+            }
+            URI one;
+            URI two;
+            try {
+                one = new URI(first);
+                two = new URI(second);
+            } catch (URISyntaxException e) {
                 return false;
             }
+            if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null
+                    || two.getHost() == null) {
+                return false;
+            }
+            return asciiEqualsIgnoreCase(one.getScheme(), two.getScheme())
+                    && asciiEqualsIgnoreCase(one.getHost(), two.getHost())
+                    && one.getPort() == two.getPort()
+                    && Objects.equals(one.getRawUserInfo(), two.getRawUserInfo())
+                    && Objects.equals(one.getRawPath(), two.getRawPath())
+                    && Objects.equals(one.getRawQuery(), two.getRawQuery())
+                    && Objects.equals(one.getRawFragment(), two.getRawFragment());
         }
-        return true;
-    }
 
-    private static char asciiLower(char character) {
-        return character >= 'A' && character <= 'Z' ? (char) (character + ('a' - 'A')) : character;
-    }
+        /** Compares two texts, folding only the ASCII letters A to Z onto a to z. */
+        private static boolean asciiEqualsIgnoreCase(String first, String second) {
+            if (first.length() != second.length()) {
+                return false;
+            }
+            for (int index = 0; index < first.length(); index++) {
+                if (asciiLower(first.charAt(index)) != asciiLower(second.charAt(index))) {
+                    return false;
+                }
+            }
+            return true;
+        }
 
-    /** Reads an IA5String, ASCII only (X.680, 41); {@code null} for an octet outside it. */
-    private static @Nullable String ascii(byte[] content) {
-        for (byte octet : content) {
-            if ((octet & 0xFF) > 0x7F) {
+        private static char asciiLower(char character) {
+            return character >= 'A' && character <= 'Z' ? (char) (character + ('a' - 'A')) : character;
+        }
+
+        /** Reads an IA5String, ASCII only (X.680, 41); {@code null} for an octet outside it. */
+        private static @Nullable String ascii(byte[] content) {
+            for (byte octet : content) {
+                if ((octet & 0xFF) > 0x7F) {
+                    return null;
+                }
+            }
+            return new String(content, StandardCharsets.US_ASCII);
+        }
+
+        /** Renders the four or sixteen octets of an {@code iPAddress} (RFC 5280, 4.2.1.6); {@code null} otherwise. */
+        private static @Nullable String ipAddress(byte[] content) {
+            if (content.length != 4 && content.length != 16) {
+                return null;
+            }
+            try {
+                // an address of octets is never looked up
+                return InetAddress.getByAddress(content).getHostAddress();
+            } catch (UnknownHostException e) {
                 return null;
             }
         }
-        return new String(content, StandardCharsets.US_ASCII);
-    }
 
-    /** Renders the four or sixteen octets of an {@code iPAddress} (RFC 5280, 4.2.1.6); {@code null} otherwise. */
-    private static @Nullable String ipAddress(byte[] content) {
-        if (content.length != 4 && content.length != 16) {
-            return null;
+        /** Reads the content of a {@code registeredID} as an object identifier; {@code null} if it is none. */
+        private static @Nullable String registeredId(byte[] content) {
+            try {
+                return Der.parse(Der.tlv(Der.TAG_OID, content)).oid();
+            } catch (Der.DerException e) {
+                return null;
+            }
         }
-        try {
-            // an address of octets is never looked up
-            return InetAddress.getByAddress(content).getHostAddress();
-        } catch (UnknownHostException e) {
-            return null;
-        }
-    }
 
-    /** Reads the content of a {@code registeredID} as an object identifier; {@code null} if it is none. */
-    private static @Nullable String registeredId(byte[] content) {
-        try {
-            return Der.parse(Der.tlv(Der.TAG_OID, content)).oid();
-        } catch (Der.DerException e) {
-            return null;
-        }
-    }
-
-    /** Reads the content of a DER encoding; {@code null} if it is none. */
-    private static byte @Nullable [] content(byte[] encoded) {
-        try {
-            return Der.parse(encoded.clone()).content();
-        } catch (Der.DerException e) {
-            return null;
+        /** Reads the content of a DER encoding; {@code null} if it is none. */
+        private static byte @Nullable [] content(byte[] encoded) {
+            try {
+                return Der.parse(encoded.clone()).content();
+            } catch (Der.DerException e) {
+                return null;
+            }
         }
     }
 

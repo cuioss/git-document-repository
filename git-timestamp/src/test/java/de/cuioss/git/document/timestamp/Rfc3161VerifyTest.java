@@ -1229,7 +1229,8 @@ class Rfc3161VerifyTest {
         // own: the certificate factory hands out one instance per encoding.
         var probe = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
                 dnsName);
-        assertThrows(RuntimeException.class, () -> probe.certificate().getSubjectAlternativeNames(),
+        var probeCertificate = probe.certificate();
+        assertThrows(RuntimeException.class, probeCertificate::getSubjectAlternativeNames,
                 "the JDK reports the entry unchecked");
         var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
                 dnsName);
