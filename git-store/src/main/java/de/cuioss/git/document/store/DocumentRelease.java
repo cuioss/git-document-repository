@@ -83,7 +83,8 @@ import org.jspecify.annotations.Nullable;
  * previous release {@code v<n-1>} (with the empty tree for the first release), and a path {@code main} changed since
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of such paths, nothing written.
  * Every changed file keeps its mode, so an executable file or a symbolic link of the source stays one
- * ({@link TreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}) ends the
+ * ({@link TreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}), and
+ * onto an absent {@code main} a gitlink anywhere in the tree of the working branch the release commit keeps, ends the
  * release with {@link StoreOutcome#MALFORMED} and the detail {@value #GITLINK}, before any blob is read:
  * {@link TreeEdit.Mode} carries no gitlink, so {@code git-core} cannot write one. A conflicting merge
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of conflicting paths. The commit is
@@ -451,8 +452,10 @@ final class DocumentRelease {
 
     /**
      * The edits of the release commit: for a per-document collection those from {@code main} to the merge of the
-     * working branch into it (none onto an absent {@code main}), for a numbered collection the entry's paths of the
-     * collection branch onto {@code main}, each first checked against the previous release.
+     * working branch into it (none onto an absent {@code main}, whose release commit keeps the tree of the working
+     * branch, so a gitlink anywhere in that tree ends the release as {@link StoreOutcome#MALFORMED}), for a numbered
+     * collection the entry's paths of the collection branch onto {@code main}, each first checked against the previous
+     * release.
      *
      * @return {@link StoreOutcome#OK} with the edits; {@link StoreOutcome#MALFORMED} with {@value #GITLINK}; or the
      *         passed-on {@link GitOutcome#CONFLICT} of a conflicting merge or of entry paths {@code main} changed since
@@ -465,6 +468,11 @@ final class DocumentRelease {
             return entryEdits(repository, request, state);
         }
         if (main == null) {
+            // the release commit keeps the tree of the working branch, so that whole tree is what is published
+            if (holdsGitlink(repository, commitTree(repository, state.source()))) {
+                LOGGER.debug("A release would write a gitlink, which git-core cannot carry");
+                return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
+            }
             return StoreResult.ok(List.of());
         }
         return switch (merger.merge(repository, main.name(), state.source().name())) {
@@ -567,6 +575,23 @@ final class DocumentRelease {
             }
         }
         return StoreResult.ok(changes);
+    }
+
+    /**
+     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.0
+     * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
+     */
+    private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            walk.setRecursive(true);
+            while (walk.next()) {
+                if (FileMode.GITLINK.equals(walk.getRawMode(0))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Reads the content of every put among the changes, keeping its mode; a delete stays a delete. */

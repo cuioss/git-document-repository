@@ -1149,6 +1149,42 @@ class ReleaseTest {
             }
         }
 
+        /**
+         * The first release of a document while {@code main} is absent keeps the tree of the working branch as it is,
+         * so a gitlink anywhere in that tree, here one nested below a directory, would be published to {@code main}.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a first release onto an absent main whose working branch holds a gitlink is MALFORMED")
+        void gitlinkOntoAbsentMainIsMalformed(@Remote LocalRemote remote) {
+            var key = document();
+            var target = StoreReferences.target(key);
+            var link = key.collection().name() + "/" + key.id() + "/" + word();
+            var working = files(key.collection().name() + "/" + key.id() + ".json", link);
+            var workingTip = commit(remote.repository(), target, working, Map.of(link, FileMode.GITLINK), word());
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var result = fixture.release(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, DocumentRelease.GITLINK), result,
+                                "malformed, a defined outcome"),
+                        () -> assertEquals("entry: a gitlink path cannot be released", result.detail(),
+                                "the specified detail"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main is pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                                "no tag on the remote"),
+                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
+                                StoreReferences.releaseTag(key, 1)), "no local tag"),
+                        () -> assertNull(tip(fixture.writer().storeClone().repository(), StoreReferences.MAIN),
+                                "no local main"),
+                        () -> assertEquals(workingTip, tip(remote.repository(), target),
+                                "the working branch is unchanged"),
+                        () -> assertNothingLeaks(result.detail(), List.of(link, author.pseudonym())));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-6: a fetched blob above 16 MiB ends the release with a defined outcome; nothing pushed")
         void oversizedBlobEndsTheRelease(@Remote LocalRemote remote) {
