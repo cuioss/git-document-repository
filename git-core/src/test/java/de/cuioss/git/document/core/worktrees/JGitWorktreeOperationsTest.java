@@ -61,6 +61,7 @@ import de.cuioss.git.document.core.worktrees.WorktreeOperations.CommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -105,6 +106,7 @@ import org.junit.jupiter.api.io.TempDir;
  * rewritten onto the fixtures. Names, contents and identities are generated; reference prefixes, hook names,
  * configuration keys and the administration layout are git's own vocabulary and kept as literals.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("JGitWorktreeOperations")

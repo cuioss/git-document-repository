@@ -39,6 +39,7 @@ import java.util.zip.DeflaterOutputStream;
 
 
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.TypedGenerator;
@@ -66,6 +67,7 @@ import org.junit.jupiter.api.function.Executable;
  * MergeResult.Conflicting} with exactly the expected paths; no merge writes a commit or moves a reference; an unknown,
  * abbreviated or tag id is not found, and more than one merge base is a conflict without paths.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("InCoreMerger (GDR-CORE-6)")
 class InCoreMergerTest {

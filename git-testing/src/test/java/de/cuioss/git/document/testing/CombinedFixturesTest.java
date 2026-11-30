@@ -36,6 +36,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+@HermeticGitConfiguration
 @DisplayName("Fixtures combined in one test")
 @EnableGeneratorController
 class CombinedFixturesTest {

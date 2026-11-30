@@ -55,6 +55,7 @@ import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+@HermeticGitConfiguration
 @DisplayName("In-memory repository fixture")
 @EnableGeneratorController
 class InMemoryRepositoryExtensionTest {

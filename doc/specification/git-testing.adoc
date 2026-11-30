@@ -106,6 +106,41 @@ JVM; a concurrent test would read the empty configuration as well, and the reade
 isolation of another. The reactor configures no concurrent run: neither a `junit.jupiter.execution.parallel` setting
 nor a Surefire `parallel` or `forkCount` setting is declared in this repository.
 
+=== Tests that Carry the Hermetic Configuration
+
+A test reads the configuration of the host when it opens a repository on disk: JGit's `FileRepository` takes the user
+configuration from `SystemReader.getInstance().getUserConfig()` as the base of the repository configuration, in its
+constructor and again in `getConfig()`, and the user configuration itself has the system configuration as its base
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
+7.8.0, `FileRepository`]). The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a
+`FileRepositoryBuilder` and the operations of `git-core` that open a repository on disk all construct one. An in-memory
+repository does not: JGit's `DfsRepository` holds a `DfsConfig` without a base configuration, and no `SystemReader`
+call
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
+7.8.0, `DfsRepository`]), so a test on `@InMemory` alone reads nothing of the host.
+
+Every test class of `git-core` and `git-testing` that opens a repository on disk carries `@HermeticGitConfiguration`,
+so that a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedirects` of the machine that runs
+the build cannot change what it observes:
+
+* `git-core`, package `de.cuioss.git.document.core`: `AbsenceContractsTest`, `GitNotesTest`, `InCoreMergerTest`,
+  `InCoreWriterTest`, `JGitCacheRepositoryTest`, `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`,
+  `ReferenceUpdaterTest` and `RefusingFSTest`.
+* `git-core`, package `de.cuioss.git.document.core.worktrees`: `AbsenceContractsTest`,
+  `GitWorktreeListCompatibilityTest`, `JGitWorktreeOperationsTest`, `LinkedWorktreesTest` and `WorktreeStatusTest`.
+* `git-testing`: `CombinedFixturesTest`, `InMemoryRepositoryExtensionTest` (its comparison with a bare local
+  repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest` and `PerClassLifecycleTest`.
+
+`HermeticGitConfigurationTest`, the test of the extension itself, carries no class annotation: it drives the extension
+directly around a reader standing in for the host, and only its nested class `Annotated` carries the annotation, to
+show what a test under it observes. The other test classes of both modules open no repository on disk and carry none.
+A test that replaces the `SystemReader` itself (`JGitRepositoryOperationsTest`, `LocalRepositoryExtensionTest`)
+wraps the reader installed when it runs, the isolating one, and restores it afterwards. The isolation covers test
+methods and their `@BeforeEach` and `@AfterEach` methods only: the constructor fixtures of `PerClassLifecycleTest`,
+which runs with `Lifecycle.PER_CLASS`, are created in the context of the test class, before the first test method, and
+so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
+`GitWorktreeListCompatibilityTest` starts reads the configuration of the host itself.
+
 == Module Descriptor and Module Path
 
 The module descriptor `git-testing/src/main/java/module-info.java` requires the third-party modules transitively, so

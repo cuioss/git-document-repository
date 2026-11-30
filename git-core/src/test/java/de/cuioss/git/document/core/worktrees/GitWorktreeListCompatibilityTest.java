@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.Constants;
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
  * library. The porcelain keys ({@code worktree}, {@code HEAD}, {@code branch}, {@code detached}, {@code locked},
  * {@code prunable}) are git's own vocabulary.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("git worktree list compatibility")
 class GitWorktreeListCompatibilityTest {

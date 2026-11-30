@@ -71,6 +71,7 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
 
+@HermeticGitConfiguration
 @DisplayName("Local repository fixture")
 class LocalRepositoryExtensionTest {
 

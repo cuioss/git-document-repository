@@ -47,6 +47,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
@@ -87,6 +88,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * verified through {@link TestSigner}, an invalid parent or path is not found and writes nothing, a detail never
  * carries the caller's values, and a write into a bare repository on disk changes nothing outside {@code objects/}.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("InCoreWriter (GDR-CORE-4)")
 class InCoreWriterTest {

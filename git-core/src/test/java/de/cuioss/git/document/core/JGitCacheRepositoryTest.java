@@ -38,6 +38,7 @@ import java.util.zip.DeflaterOutputStream;
 import de.cuioss.git.document.core.RepositoryOperations.FetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -69,6 +70,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * commit is fetched by id, and its files are read raw, an LFS pointer as the pointer; an unserved commit, a missing
  * path and a remote outside the policy end in their outcomes.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("JGitRepositoryOperations cache repository (GDR-CORE-8)")
 class JGitCacheRepositoryTest {

@@ -52,6 +52,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -116,6 +117,7 @@ import org.junit.jupiter.api.Test;
  * while {@code DfsRefUpdate} compares it with no id at all, so on the in-memory fixture the updater's guarded batch
  * decides, and a wrong expected id or a target moved in between must still be a lost race there.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("ReferenceUpdater (GDR-CORE-5)")
 class ReferenceUpdaterTest {

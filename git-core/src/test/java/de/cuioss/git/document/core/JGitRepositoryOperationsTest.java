@@ -56,6 +56,7 @@ import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.core.RepositoryOperations.RefUpdate;
 import de.cuioss.git.document.testing.GitCredential;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
@@ -113,6 +114,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@code git-testing} fixtures, without network access. Names, contents and credentials are generated; reference
  * prefixes, hook names and URL schemes are git's own vocabulary and kept as literals.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("JGitRepositoryOperations")

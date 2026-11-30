@@ -24,6 +24,7 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.Remote;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
  * detached head no branch, a push that creates the remote reference no old id, a failed operation no value, and a
  * local-only policy no origin.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("Absence contracts of the repository results")
 class AbsenceContractsTest {
