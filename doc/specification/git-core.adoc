@@ -916,8 +916,9 @@ the start point classified and the target claimed.
   checked in the sources of JDK 25.0.3), so the decision reads the file system, following symbolic links, and never the
   reason text. A segment that cannot be resolved for another reason, a directory without access
   (`AccessDeniedException`) or a symbolic-link loop, ends `worktreeRemove`, the target guard of `worktreeAdd` and the
-  `commit` that unstages linked roots (<<GDR-CORE-13>>) `FAILED` with the exception class, and nothing is changed;
-  owner decision of 2026-11-30: such a path is a failure the caller must see, not a path refused by the guard
+  `commit` that unstages linked roots (<<GDR-CORE-13>>) `FAILED` with the exception class. `worktreeRemove` and the
+  target guard of `worktreeAdd` change nothing. `commit` has already staged the index when the unstaging of the linked
+  roots resolves a path, so a `commit` that fails this way leaves the index staged and creates no commit; owner decision of 2026-11-30: such a path is a failure the caller must see, not a path refused by the guard
   (`PATH_REFUSED`), and not a missing path to resolve past.
 
 Concurrent additions on one repository do not interfere:
