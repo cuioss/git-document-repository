@@ -283,6 +283,56 @@ class ExplicitSaveTest {
     }
 
     /**
+     * Writes a gitlink a foreign tool wrote into a draft: the draft tree is rewritten with {@link TreeFormatter} to hold
+     * every entry of the draft commit and a gitlink ({@link FileMode#GITLINK}, mode {@code 160000}) whose id names a
+     * commit the clone does not hold, as a child of the draft commit, and the draft reference is moved to it. The
+     * entries are appended in name order, which for flat names is the order
+     * {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk} yields a gitlink
+     * as an entry, not as a subtree: checked against the JGit 7.8.0 sources, {@code TreeWalk.next} descends into an
+     * entry only when its mode is {@code FileMode.TREE}, so the save sees the gitlink among the added paths.
+     *
+     * @return the draft commit holding the gitlink
+     */
+    private static ObjectId addGitlink(Fixture fixture, String draftRef, ObjectId drafted, String gitlink)
+            throws IOException {
+        try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
+            var draftCommit = parse(clone, drafted);
+            Map<String, FileMode> modes = new TreeMap<>();
+            Map<String, ObjectId> ids = new TreeMap<>();
+            try (TreeWalk walk = new TreeWalk(clone)) {
+                walk.addTree(draftCommit.getTree());
+                while (walk.next()) {
+                    modes.put(walk.getPathString(), walk.getFileMode(0));
+                    ids.put(walk.getPathString(), walk.getObjectId(0));
+                }
+            }
+            modes.put(gitlink, FileMode.GITLINK);
+            // a gitlink names a commit of another repository, which the clone does not hold
+            ids.put(gitlink, new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT,
+                    text().getBytes(StandardCharsets.UTF_8)));
+            var tree = new TreeFormatter();
+            modes.forEach((name, mode) -> tree.append(name, mode, ids.get(name)));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(pseudonym(), "");
+            commit.setTreeId(inserter.insert(tree));
+            commit.setParentId(drafted);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var withGitlink = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = clone.updateRef(draftRef);
+            update.setNewObjectId(withGitlink);
+            update.setForceUpdate(true);
+            update.disableRefLog();
+            var written = update.update();
+            assertTrue(written == RefUpdate.Result.FAST_FORWARD || written == RefUpdate.Result.FORCED,
+                    () -> "the draft holding the gitlink is written: " + written);
+            return withGitlink;
+        }
+    }
+
+    /**
      * The writer under test with its clone, its technical user, its clock, its transport double and its pause between
      * lost leases, which never sleeps.
      */
@@ -481,15 +531,7 @@ class ExplicitSaveTest {
             }
         }
 
-        /**
-         * A gitlink a foreign tool wrote into a draft: the draft tree is rewritten with {@link TreeFormatter} to hold
-         * every entry of the draft and a gitlink ({@link FileMode#GITLINK}, mode {@code 160000}) whose id names a
-         * commit the clone does not hold. The entries are appended in name order, which for these flat names is the
-         * order {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk}
-         * yields a gitlink as an entry, not as a subtree: checked against the JGit 7.8.0 sources,
-         * {@code TreeWalk.next} descends into an entry only when its mode is {@code FileMode.TREE}, so the save sees
-         * the gitlink among the added paths.
-         */
+        /** A gitlink a foreign tool wrote into a draft that shares a merge base with the target ({@code addGitlink}). */
         @Test
         @DisplayName("GDR-STORE-3: a draft holding a gitlink saves as MALFORMED, naming no path; nothing is pushed")
         void gitlinkInDraftIsMalformed(@Remote LocalRemote remote) throws Exception {
@@ -502,41 +544,7 @@ class ExplicitSaveTest {
 
             try (var fixture = open(remote)) {
                 var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
-                ObjectId withGitlink;
-                try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
-                    var draftCommit = parse(clone, drafted);
-                    Map<String, FileMode> modes = new TreeMap<>();
-                    Map<String, ObjectId> ids = new TreeMap<>();
-                    try (TreeWalk walk = new TreeWalk(clone)) {
-                        walk.addTree(draftCommit.getTree());
-                        while (walk.next()) {
-                            modes.put(walk.getPathString(), walk.getFileMode(0));
-                            ids.put(walk.getPathString(), walk.getObjectId(0));
-                        }
-                    }
-                    modes.put(gitlink, FileMode.GITLINK);
-                    // a gitlink names a commit of another repository, which the clone does not hold
-                    ids.put(gitlink, new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT,
-                            text().getBytes(StandardCharsets.UTF_8)));
-                    var tree = new TreeFormatter();
-                    modes.forEach((name, mode) -> tree.append(name, mode, ids.get(name)));
-                    var commit = new CommitBuilder();
-                    var ident = new PersonIdent(pseudonym(), "");
-                    commit.setTreeId(inserter.insert(tree));
-                    commit.setParentId(drafted);
-                    commit.setAuthor(ident);
-                    commit.setCommitter(ident);
-                    commit.setMessage(word());
-                    withGitlink = inserter.insert(commit);
-                    inserter.flush();
-                    RefUpdate update = clone.updateRef(draftRef);
-                    update.setNewObjectId(withGitlink);
-                    update.setForceUpdate(true);
-                    update.disableRefLog();
-                    var written = update.update();
-                    assertTrue(written == RefUpdate.Result.FAST_FORWARD || written == RefUpdate.Result.FORCED,
-                            () -> "the draft holding the gitlink is written: " + written);
-                }
+                var withGitlink = addGitlink(fixture, draftRef, drafted, gitlink);
 
                 var result = fixture.save(author, key, Map.of());
 
@@ -548,6 +556,73 @@ class ExplicitSaveTest {
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
                         () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
                         () -> assertEquals(draftTip, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        /**
+         * A gitlink in a draft without a merge base: neither the target branch nor {@code main} exists, so every entry
+         * of the draft tree is a change, and the gitlink is among them.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft without merge base holding a gitlink saves as MALFORMED; nothing is pushed")
+        void gitlinkInDraftWithoutMergeBaseIsMalformed(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var gitlink = word() + "g";
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+            try (var fixture = open(remote)) {
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                var withGitlink = addGitlink(fixture, draftRef, drafted, gitlink);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                        () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertNull(tip(remote.repository(), target), "no target branch is created"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main is created"),
+                        () -> assertEquals(withGitlink, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a draft without merge base saves a symbolic link as a symbolic link")
+        void symbolicLinkInDraftWithoutMergeBaseIsSaved(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var regular = word() + "r";
+            var content = text() + "-r";
+            var link = word() + "l";
+            var linkTarget = word() + "-t";
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, List.of(
+                        new TreeEdit.Put(regular, content.getBytes(StandardCharsets.UTF_8)),
+                        new TreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8), TreeEdit.Mode.SYMLINK)));
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
+
+                var commit = ObjectId.fromString(saved.commitId());
+                Map<String, FileMode> modes = new TreeMap<>();
+                try (TreeWalk walk = new TreeWalk(remote.repository())) {
+                    walk.addTree(parse(remote.repository(), commit).getTree());
+                    walk.setRecursive(true);
+                    while (walk.next()) {
+                        modes.put(walk.getPathString(), walk.getFileMode(0));
+                    }
+                }
+                assertAll(
+                        () -> assertEquals(commit, tip(remote.repository(), target), "the target is created"),
+                        () -> assertEquals(0, parse(remote.repository(), commit).getParentCount(), "a root commit"),
+                        () -> assertEquals(Map.of(regular, FileMode.REGULAR_FILE, link, FileMode.SYMLINK), modes,
+                                "the regular file and the symbolic link, each with its mode"),
+                        () -> assertEquals(Map.of(regular, content, link, linkTarget),
+                                tree(remote.repository(), commit), "the content and the target of the link"));
             }
         }
 

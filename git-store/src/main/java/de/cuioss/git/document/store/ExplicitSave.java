@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * be absent. The changes of the draft are the paths changed since the draft commit a former save applied
  * ({@link StoreReferences#APPLIED}), when the draft descends from it; otherwise between the merge base of draft tip
  * and base ({@code RevFilter.MERGE_BASE}) and the draft tip ({@link RepositoryReader#changes}); without a merge base
- * every file of the draft is a change. Every changed path with an expected blob id is checked against the base, the
+ * every entry of the draft tree but a directory is a change, a symbolic link and a gitlink included. Every changed path with an expected blob id is checked against the base, the
  * zero id expecting the path to be absent there, and every written path that would turn a file of the base into a
  * directory, or replace a directory of the base holding a file the draft did not change, is checked for that overlap;
  * every differing or overlapping path is a conflict: nothing is pushed, draft and target branch stay as they are.
@@ -639,8 +639,8 @@ final class ExplicitSave {
 
     /**
      * The paths the draft changed: since the draft commit a former save applied, when the draft descends from it;
-     * otherwise between the merge base of draft tip and base and the draft tip, or every file of the draft when there
-     * is no merge base.
+     * otherwise between the merge base of draft tip and base and the draft tip, or every entry of the draft tree when
+     * there is no merge base ({@link #entries}).
      */
     private GitResult<List<PathChange>> changes(Repository repository, RevCommit draft, @Nullable RevCommit base,
             @Nullable ObjectId applied) throws IOException {
@@ -651,12 +651,25 @@ final class ExplicitSave {
         if (mergeBase != null) {
             return reader.changes(repository, mergeBase.name(), draft.name());
         }
-        var snapshot = reader.snapshot(repository, draft.name());
-        if (!snapshot.isOk()) {
-            return GitResult.of(snapshot.outcome(), Objects.requireNonNull(snapshot.detail()));
+        return GitResult.ok(entries(repository, draft.getTree()));
+    }
+
+    /**
+     * Every entry of a tree but a directory, each as an added path: a regular or executable file, a symbolic link and
+     * a gitlink alike, so {@link #edits} sees a gitlink and keeps the mode of a symbolic link. A recursive
+     * {@link TreeWalk} of JGit 7.8.0 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
+     * returned as an entry and never entered. No blob is read.
+     */
+    private static List<PathChange> entries(Repository repository, RevTree tree) throws IOException {
+        List<PathChange> entries = new ArrayList<>();
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            walk.setRecursive(true);
+            while (walk.next()) {
+                entries.add(new PathChange(walk.getPathString(), ChangeType.ADDED));
+            }
         }
-        return GitResult.ok(Objects.requireNonNull(snapshot.value()).files().stream()
-                .map(file -> new PathChange(file.path(), ChangeType.ADDED)).toList());
+        return entries;
     }
 
     private static @Nullable ObjectId mergeBase(Repository repository, RevCommit draft, RevCommit base)
