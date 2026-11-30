@@ -147,7 +147,8 @@ class DeadlineBoundariesTest {
         }
     }
 
-    private static ObjectId commitAt(Repository repository, String ref, Map<String, byte[]> files, Instant at,
+    /** Writes a commit holding exactly the files onto a reference, forcing it, authored and committed at the instant. */
+    static ObjectId commitAt(Repository repository, String ref, Map<String, byte[]> files, Instant at,
             ObjectId parent) {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();

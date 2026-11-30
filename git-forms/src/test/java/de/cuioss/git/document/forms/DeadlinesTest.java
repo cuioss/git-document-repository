@@ -37,6 +37,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +46,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -57,6 +61,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -72,7 +77,8 @@ import org.junit.jupiter.api.io.TempDir;
  * named fields, and {@link Deadlines#due} over a real index of a local remote, which lists a document in
  * {@code review} with {@code within: P14D} entered at T for T plus 14 days and not one millisecond before, and whose
  * whole listing ends as the passed-on {@code MALFORMED} naming the key, never a value, when one document cannot be
- * decoded.
+ * decoded; under clock skew between writers the entering instant is the commit time of the commit that entered the
+ * state, read in the order of the history, and the walk reads about twice the run of the state per due document.
  * <p>
  * The instants, rules and workflows are literals, being the contract; the keys are generated ULIDs.
  */
@@ -452,6 +458,131 @@ class DeadlinesTest {
                             () -> assertNull(result.value(), "no deadline computed from the newer commits"),
                             () -> assertNotNull(result.detail(), "the non-success carries a detail"));
                 }
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("history under clock skew")
+    class ClockSkew {
+
+        /** One version of the file of a document: its state, a title that makes each version differ, its instant. */
+        private record Version(String state, String title, Instant at) {
+        }
+
+        /** Writes the versions onto the working branch of a document on the remote, on top of {@code main}. */
+        private void history(LocalRemote remote, ObjectId main, DocumentKey key, List<Version> versions) {
+            ObjectId parent = main;
+            for (Version version : versions) {
+                parent = DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key),
+                        Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                                DocumentTransitionsTest.data(version.title(), "owner", version.state())),
+                        version.at(), parent);
+            }
+        }
+
+        /** The due deadlines of the remote's documents at each instant, read over a fresh writer and its index. */
+        private List<FormsResult<List<Deadlines.Due>>> dueAt(LocalRemote remote, Instant... instants) {
+            var definition = definition();
+            var deadlines = new Deadlines(definition);
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                value(fixture.writer().fetch());
+                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+                    return Stream.of(instants).map(at -> deadlines.due(index, fixture.bareClone(), at)).toList();
+                }
+            }
+        }
+
+        private static Deadlines.Due review(DocumentKey key, Instant due) {
+            return new Deadlines.Due(key, "review", workflow().deadlines("review").getFirst(), due);
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: under clock skew the state is entered at the commit that entered it, not the oldest time")
+        void enteringInstantUnderSkew(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var enteredEarlierThanItsParent = document();
+            var savedEarlierThanItsEntry = document();
+            // a writer whose clock runs 3 days behind enters review below a draft committed at T
+            history(remote, main, enteredEarlierThanItsParent, List.of(new Version("draft", "a", T),
+                    new Version("review", "b", T.minus(Duration.ofDays(3))),
+                    new Version("review", "c", T.plus(Duration.ofDays(1)))));
+            // a writer whose clock runs 2 days behind keeps review after it was entered at T
+            history(remote, main, savedEarlierThanItsEntry, List.of(
+                    new Version("draft", "a", T.minus(Duration.ofDays(1))), new Version("review", "b", T),
+                    new Version("review", "c", T.minus(Duration.ofDays(2)))));
+            var firstDue = T.plus(Duration.ofDays(11));
+            var secondDue = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, firstDue.minusMillis(1), firstDue, secondDue.minusMillis(1), secondDue);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(List.of()), results.getFirst(),
+                            "nothing due before 14 days after the skewed entering commit"),
+                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
+                            results.get(1), "entered at the commit time of the entering commit, before its parent"),
+                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
+                            results.get(2), "a later save with an earlier time moves nothing"),
+                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue),
+                                    review(savedEarlierThanItsEntry, secondDue))), results.get(3),
+                            "entered at the entering commit, not at the earliest commit time of the run"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: the history walk reads about twice the run of the state per due document")
+        void historyWalkCost(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            List<Integer> runs = List.of(1, Deadlines.FIRST_PAGE, 100);
+            List<DocumentKey> keys = new ArrayList<>();
+            for (int run : runs) {
+                var key = document();
+                List<Version> versions = new ArrayList<>(List.of(new Version("draft", "a", T.minus(Duration.ofDays(1)))));
+                for (int save = 0; save < run; save++) {
+                    versions.add(new Version("review", "r" + save, T.plus(Duration.ofMinutes(save))));
+                }
+                history(remote, main, key, versions);
+                keys.add(key);
+            }
+            var due = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, due);
+            List<Integer> reads = new ArrayList<>();
+            for (int index = 0; index < runs.size(); index++) {
+                reads.add(pagedReads(remote.repository(), keys.get(index), runs.get(index)));
+            }
+
+            System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
+                    runs, reads);
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(keys.stream().map(key -> review(key, due))
+                                    .sorted(Comparator.comparing(found -> found.key().id())).toList()), results.getFirst(),
+                            "every document entered review at its first review commit"),
+                    () -> assertEquals(List.of(2, 16 + 17, 16 + 32 + 64 + 101), reads,
+                            "pages of 16 that double, each read from the start, until one holds the draft before the run"));
+        }
+
+        /**
+         * The commits the walk of {@link Deadlines} reads for a document whose file holds {@code review} in its last
+         * {@code run} commits after one {@code draft} commit: pages of {@link RepositoryReader#history} from the tip,
+         * {@value Deadlines#FIRST_PAGE} commits that double, each read from the start, until a page holds the draft
+         * commit or the history ends.
+         */
+        private int pagedReads(Repository repository, DocumentKey key, int run) {
+            var reader = new RepositoryReader();
+            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+            int limit = Deadlines.FIRST_PAGE;
+            int reads = 0;
+            while (true) {
+                var page = reader.history(repository, StoreReferences.target(key), path, limit);
+                assertTrue(page.isOk(), () -> "the history is read: " + page.detail());
+                int size = Objects.requireNonNull(page.value()).size();
+                reads += size;
+                if (size > run || size < limit) {
+                    return reads;
+                }
+                limit *= 2;
             }
         }
     }
