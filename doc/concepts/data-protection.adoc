@@ -43,7 +43,8 @@ a name (see <<_erasing_a_person>>), and responsibilities that run through roles 
 
 == The Person Directory
 
-The person directory holds the mapping of an identity-provider login to a pseudonym, and the person's name and
+The person directory holds the mapping of a login, keyed by an authority and a subject the application names, to a
+pseudonym, and the person's name and
 memberships (pairs of team and role). `git-store` defines it as the service interface `PersonDirectory`; exactly one
 provider is active, chosen by configuration, like the providers of the anchor (see
 xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
@@ -54,13 +55,12 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 
 |`git` (`git-directory`), the default
 |One plain YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default the directory's.
-The entry carries no issuer and no `sub`, only the SHA-256 hash of both, through which the login finds it. The user
+The entry carries no authority and no subject, only the SHA-256 hash of both, through which the login finds it. The user
 enters name and memberships (pairs of team and role) at the first login, or binds an entry an administrator prefilled,
 and keeps them current
 |A commit deletes the entry and records pseudonym and date; the repository's history keeps the earlier versions
 
-|A provider for the operator's own source (an extension point, for example LDAP, SCIM or the identity provider's user
-directory)
+|A provider for the operator's own source (an extension point, for example LDAP, SCIM or another directory service)
 |In that source; the application reads names and memberships and keeps them in memory only. The provider keeps its own
 mapping of login to pseudonym; no name enters Git
 |In that source, by the operator; the provider reports that erasure is managed there
@@ -100,11 +100,18 @@ An operator who needs erasure without history plugs in a provider for a source t
 
 === What Has to Be Done Right
 
-* *Hash, not `sub`.* The entry stores the SHA-256 over issuer and `sub`. A random `sub` cannot be recovered from it; a
-  `sub` an attacker can guess, such as an email address, can be found by hashing candidates. Where the identity
-  provider uses such a `sub`, the persons' repository deserves a small circle of readers.
-* *Data minimisation.* Name and memberships only; the email address comes from the token when needed and is not
-  stored.
+* *Hash, not the subject.* The entry stores the SHA-256 over authority and subject. A random subject cannot be
+  recovered from it; a subject an attacker can guess, such as an email address, can be found by hashing candidates.
+  Where the application keys persons by such a subject, the persons' repository deserves a small circle of readers.
+* *The attestation is the application's duty.* The store writes every trailer of the attestation an application passes
+  into the history for good and checks its syntax only
+  (xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot tell an identifier of a person or a
+  session from any other value. Which values an attestation carries, and that it carries no identifier the application
+  does not deliberately mean to keep, is therefore decided and answered for by the application
+  (xref:../specification/general.adoc#GDR-NFR-3[GDR-NFR-3]); the libraries keep every attested value out of their
+  details, exceptions and logs.
+* *Data minimisation.* Name and memberships only; the email address comes from the application's login when needed
+  and is not stored.
 * *A membership can still identify.* A role in a team that only one person held points to that person, with the
   erasure date and the history even more so; under the GDPR a person who can be identified indirectly is identifiable
   (Art. 4(1)), and data that can be attributed to a person with additional information remain personal data
@@ -146,7 +153,7 @@ into separate repositories; the concrete cut is the decision of the application.
 
 == Open Questions
 
-. Which provider for an operator's own source ships first (the identity provider's user directory, SCIM, LDAP), and
+. Which provider for an operator's own source ships first (a directory service, SCIM, LDAP), and
   how it maps the source's groups onto teams and roles.
 . Whether the erasure should, unlike GDR-DIR-6 today, record no memberships for a person who held a role in a team
   alone, so that the pseudonym resolves to "former member".

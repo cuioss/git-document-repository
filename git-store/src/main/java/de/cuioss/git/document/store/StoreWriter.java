@@ -49,12 +49,18 @@ import de.cuioss.git.document.core.TreeEdit;
  * of the configuration and the technical user.
  * <p>
  * Every save commit and every release commit is signed in the SSH signature format through the active
- * {@link SigningKeySource} under the key reference {@code signing.key} (GDR-STORE-12), and carries the identity
- * trailers {@code Actor}, {@code Actor-Issuer}, {@code Auth-Time} and {@code Auth-Context} built from the author's
- * pseudonym and the {@link IdentityClaims} of the call (GDR-STORE-13). The public key is fetched at most once per save
- * or release, by the first attempt that writes a commit. A source that refuses or cannot be reached ends the save or release with
- * {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, nothing pushed. Draft commits stay unsigned and
- * carry no trailers.
+ * {@link SigningKeySource} under the key reference {@code signing.key} (GDR-STORE-12), and carries the trailer
+ * {@code Actor} with the author's pseudonym followed by the trailers of the {@link Attestation} of the call, verbatim
+ * and in their order, and, for an attestation marked by {@link Attestation#verified(Attestation)}, the trailer
+ * {@code Identity-Verification: performed} (GDR-STORE-13). The store reads the trailers of the attestation once per
+ * save or release, before anything is read from or written to the clone, and never interprets them: a malformed
+ * attestation, or one that lacks a key {@code commit.required-trailers} names, ends the call with
+ * {@link StoreOutcome#MALFORMED} and a detail naming the position and the rule, never a key or a value, and an
+ * attestation whose {@link Attestation#trailers()} throws ends it with {@link StoreOutcome#REFUSED} and the detail
+ * {@code attestation: <class name>}, nothing written in either case. The public key is fetched at most once per save
+ * or release, by the first attempt that writes a commit. A source that refuses or cannot be reached ends the save or
+ * release with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, nothing pushed. Draft commits stay
+ * unsigned and carry no trailers.
  * <p>
  * Every expected non-success is a {@link StoreResult} or a {@link SaveResult}; a Git outcome is passed on. Draft writes,
  * saves and releases take the shared side of the clone's maintenance lock, every save the lock of its draft, so the
@@ -217,8 +223,8 @@ public final class StoreWriter implements AutoCloseable {
      * GDR-STORE-5); a changed path without one overwrites a concurrent change.
      * <p>
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
-     * message followed by the identity trailers of the author's pseudonym and the claims (GDR-STORE-13); a blank
-     * message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
+     * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
+     * (GDR-STORE-13); a blank message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
      * subject of a release of the document ({@code Release <collection>/<id> v<n>}) is
      * {@link StoreOutcome#MALFORMED}. The public key is fetched once, by the first attempt that writes a commit, so a
      * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
@@ -228,17 +234,19 @@ public final class StoreWriter implements AutoCloseable {
      *
      * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
-     * @param claims          the claims of the author's authentication, written as identity trailers
+     * @param attestation     what the application attests about the author, written after {@code Actor}
      * @param key             the document or entry
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
      *                        path to be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @return {@link SaveResult.Saved} with the commit the target branch points at, {@link SaveResult.Conflicting}
      *         with every conflicting path, or {@link SaveResult.NotSaved} with the outcome that prevented the save, for
-     *         example {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full
-     *         object id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release subject
-     *         as the message,
-     *         {@link StoreOutcome#REFUSED} for a
+     *         example {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
+     *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
+     *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
+     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release
+     *         subject as the message, {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
+     *         (detail {@code attestation: <class name of the throwable>}), for a
      *         signing key source that refuses or a key of another type than Ed25519,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
@@ -248,14 +256,14 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}
      */
-    public SaveResult save(Author author, IdentityClaims claims, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message) {
-        return clone.writes().save(author, claims, key, expectedBlobIds, message, null);
+    public SaveResult save(Author author, Attestation attestation, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message) {
+        return clone.writes().save(author, attestation, key, expectedBlobIds, message, null);
     }
 
     /**
      * Saves the draft of the author for the document onto its target branch like
-     * {@link #save(Author, IdentityClaims, DocumentKey, Map, String)}, with a per-attempt step (GDR-STORE-3); the
+     * {@link #save(Author, Attestation, DocumentKey, Map, String)}, with a per-attempt step (GDR-STORE-3); the
      * commit that carries the step's edits is signed and carries the identity trailers. The step runs on every
      * attempt, the first and each re-application onto a new tip, after the conflict check; it sees the tip and the tree
      * the draft's changes produce on it through a read-only {@link SaveStep.Attempt}. Its {@link SaveStep.Edits} are
@@ -266,13 +274,13 @@ public final class StoreWriter implements AutoCloseable {
      *
      * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
-     * @param claims          the claims of the author's authentication, written as identity trailers
+     * @param attestation     what the application attests about the author, written after {@code Actor}
      * @param key             the document or entry
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
      *                        path to be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @param step            the per-attempt step
-     * @return the results of {@link #save(Author, IdentityClaims, DocumentKey, Map, String)}, and
+     * @return the results of {@link #save(Author, Attestation, DocumentKey, Map, String)}, and
      *         {@link SaveResult.NotSaved} with
      *         {@link StoreOutcome#REFUSED} and the detail {@code <target>: step: refused} for a {@link SaveStep.Refusal},
      *         or with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} and the detail
@@ -283,9 +291,9 @@ public final class StoreWriter implements AutoCloseable {
      *         target in the clone, emitted to the index and the listeners as after any fetch
      * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}
      */
-    public SaveResult save(Author author, IdentityClaims claims, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message, SaveStep step) {
-        return clone.writes().save(author, claims, key, expectedBlobIds, message,
+    public SaveResult save(Author author, Attestation attestation, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message, SaveStep step) {
+        return clone.writes().save(author, attestation, key, expectedBlobIds, message,
                 Objects.requireNonNull(step, "step"));
     }
 
@@ -295,8 +303,8 @@ public final class StoreWriter implements AutoCloseable {
      * document from 1, and pushes {@code main} with lease and then the tag. For a per-document collection the release
      * commit merges the working branch into {@code main}, with both tips as its parents; for a numbered collection it
      * takes only the entry's paths from the collection branch onto {@code main}, its only parent. Its message is
-     * {@code Release <collection>/<id> v<n>}, composed by the store, followed by the identity trailers of the user who
-     * releases (GDR-STORE-13); its author is that user, and it is signed through the active signing key source
+     * {@code Release <collection>/<id> v<n>}, composed by the store, followed by the trailer {@code Actor} of the user
+     * who releases and the trailers of the attestation (GDR-STORE-13); its author is that user, and it is signed through the active signing key source
      * (GDR-STORE-12), whose public key is fetched once, by the first attempt that writes a release commit; a release
      * that only pushes the missing tag of a merged release never asks the source.
      * <p>
@@ -311,17 +319,21 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * This form releases the tip of the working or collection branch as each attempt finds it after its fetch, so a
      * save that moves the branch between a caller's save and this release is released with it. A caller that releases
-     * what it saved uses {@link #release(Author, IdentityClaims, DocumentKey, String)}, pinned to the commit of that
+     * what it saved uses {@link #release(Author, Attestation, DocumentKey, String)}, pinned to the commit of that
      * save.
      *
-     * @param author the user who releases, author of the release commit and its trailer {@code Actor}
-     * @param claims the claims of that user's authentication, written as identity trailers
-     * @param key    the document or numbered entry
+     * @param author      the user who releases, author of the release commit and its trailer {@code Actor}
+     * @param attestation what the application attests about that user, written after {@code Actor}
+     * @param key         the document or numbered entry
      * @return {@link StoreOutcome#OK} with the {@link Release}; {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code <tag>: not pushed (<outcome>)} when {@code main} moved and the tag push failed or the remote holds
-     *         the tag at another commit; {@link StoreOutcome#MALFORMED} for content without release, a pseudonym
-     *         outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the release would write (detail
-     *         {@code entry: a gitlink path cannot be released}); {@link StoreOutcome#REFUSED} or
+     *         the tag at another commit; {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
+     *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
+     *         {@code attestation: required trailer <n>: missing}), content without release, a pseudonym outside
+     *         {@code [A-Za-z0-9-]+} or a gitlink among the paths the release would write (detail
+     *         {@code entry: a gitlink path cannot be released}); {@link StoreOutcome#REFUSED} with the detail
+     *         {@code attestation: <class name of the throwable>} for an attestation whose trailers could not be read,
+     *         nothing written; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -333,35 +345,35 @@ public final class StoreWriter implements AutoCloseable {
      *         a pseudonym
      * @throws NullPointerException if an argument is {@code null}
      */
-    public StoreResult<Release> release(Author author, IdentityClaims claims, DocumentKey key) {
-        return clone.writes().release(author, claims, key, null);
+    public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key) {
+        return clone.writes().release(author, attestation, key, null);
     }
 
     /**
      * Releases a document or numbered entry pinned to the commit a save wrote (GDR-STORE-6), as
-     * {@link #release(Author, IdentityClaims, DocumentKey)} does, with one difference: every attempt, after its fetch
+     * {@link #release(Author, Attestation, DocumentKey)} does, with one difference: every attempt, after its fetch
      * and before it writes anything, compares the tip of the working or collection branch with
      * {@code expectedCommitId} and refuses the release when they differ, and the merge input is that commit itself, so
      * the release publishes exactly the saved commit. A save of the same document by another writer or clone after the
-     * caller's save therefore refuses the release instead of being released under the caller's claims; the check is a
-     * comparison of the fetched tip, not a lease on the branch. A merged release whose tag is missing is completed by its
+     * caller's save therefore refuses the release instead of being released under the caller's attestation; the check
+     * is a comparison of the fetched tip, not a lease on the branch. A merged release whose tag is missing is completed by its
      * tag as before, also when the branch moved on since, since that publishes nothing new. This is the form for a caller
      * that saves and then releases what it saved.
      *
      * @param author           the user who releases, author of the release commit and its trailer {@code Actor}
-     * @param claims           the claims of that user's authentication, written as identity trailers
+     * @param attestation      what the application attests about that user, written after {@code Actor}
      * @param key              the document or numbered entry
      * @param expectedCommitId the full id of the commit to release, 40 lower-case hexadecimal digits, as
      *                         {@link SaveResult.Saved} returns it
-     * @return the results of {@link #release(Author, IdentityClaims, DocumentKey)}, and
+     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, and
      *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
      *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed
      * @throws NullPointerException if an argument is {@code null}
      */
-    public StoreResult<Release> release(Author author, IdentityClaims claims, DocumentKey key,
+    public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return clone.writes().release(author, claims, key,
+        return clone.writes().release(author, attestation, key,
                 Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
     }
 

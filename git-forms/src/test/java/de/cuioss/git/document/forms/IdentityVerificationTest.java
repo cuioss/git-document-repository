@@ -1,0 +1,450 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The identity verification of a transition (GDR-FORMS-7, ADR-0009) against a {@code git-testing} local remote: the
+ * application's {@link IdentityVerifier} is called exactly once per perform of a transition that requires it, a
+ * resumed release included, before anything is written, and never for one that does not; only
+ * {@link VerificationResult#VERIFIED} lets the transition run, {@link VerificationResult#NOT_VERIFIED} is
+ * {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, {@link VerificationResult#UNAVAILABLE} the passed-on
+ * {@link StoreOutcome#UNAVAILABLE}, and a verifier that throws or returns {@code null} the passed-on
+ * {@link GitOutcome#FAILED} naming the class only; a {@link VirtualMachineError} propagates; a workflow that requires
+ * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
+ * four-eyes rule; and the save and release commits of a verified transition carry the trailer
+ * {@code Identity-Verification: performed}, those of an unverified one do not.
+ * <p>
+ * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
+ */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("DocumentTransitions, the identity verification (GDR-FORMS-7)")
+class IdentityVerificationTest {
+
+    /** The trailer of a verified save or release commit (GDR-STORE-13). */
+    private static final String EVIDENCE = "Identity-Verification: performed";
+
+    private static final Author AUTHOR = Author.of("p-author");
+
+    @TempDir
+    Path temp;
+
+    /** A verifier that records every request, what was written when it was called, and returns a fixed decision. */
+    private static final class Recording implements IdentityVerifier {
+
+        private final VerificationResult decision;
+        private final List<VerificationRequest> requests = new ArrayList<>();
+        private final List<Optional<ObjectId>> draftsAtCall = new ArrayList<>();
+        private final List<Optional<ObjectId>> targetsAtCall = new ArrayList<>();
+        private @Nullable Fixture fixture;
+        private @Nullable LocalRemote remote;
+
+        Recording(VerificationResult decision) {
+            this.decision = decision;
+        }
+
+        /** Lets the verifier look at the clone and the remote when it is called. */
+        void observe(Fixture observed, LocalRemote observedRemote) {
+            this.fixture = observed;
+            this.remote = observedRemote;
+        }
+
+        @Override
+        public VerificationResult verifyIdentity(VerificationRequest request) {
+            requests.add(request);
+            if (fixture != null && remote != null) {
+                draftsAtCall.add(Optional.ofNullable(tip(fixture.bareClone(),
+                        value(StoreReferences.draft(request.pseudonym(), request.key())))));
+                targetsAtCall.add(Optional.ofNullable(tip(remote.repository(), StoreReferences.target(request.key()))));
+            }
+            return decision;
+        }
+    }
+
+    private Fixture open(LocalRemote remote, @Nullable IdentityVerifier verifier) {
+        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                new TestSigning(Integer.MAX_VALUE), verifier);
+    }
+
+    /** A document in review on the remote, with {@code main} seeded; returns the commit of the working branch. */
+    private static ObjectId inReview(LocalRemote remote, DocumentKey key) {
+        var main = seedMain(remote);
+        return commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+    }
+
+    private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
+        return assertInstanceOf(DocumentTransitions.Result.Performed.class, result,
+                () -> "performed: " + result.outcome() + " " + result.detail());
+    }
+
+    /** Returns {@code null} where the signature forbids it, as a verifier that returns no result does. */
+    private static <T> @Nullable T nullValue() {
+        return null;
+    }
+
+    /** The full message of a commit. */
+    private static String message(Repository repository, @Nullable ObjectId commit) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            return walk.parseCommit(Objects.requireNonNull(commit, "a commit")).getFullMessage();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the verifier is called once, before any write, and its refusal writes nothing")
+    void calledOnceBeforeAnyWrite(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        try (var fixture = open(remote, verifier)) {
+            verifier.observe(fixture, remote);
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.IDENTITY_NOT_VERIFIED,
+                            "identity: not verified"), result, "the outcome and a detail without a value"),
+                    () -> assertEquals(1, verifier.requests.size(), "called exactly once"),
+                    () -> assertEquals(List.of(Optional.empty()), verifier.draftsAtCall, "no draft at the call"),
+                    () -> assertEquals(List.of(Optional.of(working)), verifier.targetsAtCall,
+                            "the working branch untouched at the call"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a verified release is called once, before any write, and performed")
+    void verifiedReleaseIsPerformed(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        try (var fixture = open(remote, verifier)) {
+            verifier.observe(fixture, remote);
+            value(fixture.writer().fetch());
+
+            var released = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals(1, verifier.requests.size(), "called exactly once"),
+                    () -> assertEquals(List.of(Optional.empty()), verifier.draftsAtCall, "no draft at the call"),
+                    () -> assertEquals(List.of(Optional.of(working)), verifier.targetsAtCall,
+                            "the working branch untouched at the call"),
+                    () -> assertEquals(1, Objects.requireNonNull(released.release()).version(), "released as v1"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a resumed release calls the verifier again, once, and is refused by a refusal")
+    void resumedReleaseIsVerified(@Remote LocalRemote remote) {
+        var key = document();
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        inReview(remote, key);
+        var signing = new TestSigning(1);
+        List<VerificationRequest> requests = new ArrayList<>();
+        List<VerificationResult> decisions = new ArrayList<>(List.of(VerificationResult.VERIFIED,
+                VerificationResult.NOT_VERIFIED, VerificationResult.VERIFIED));
+        IdentityVerifier verifier = request -> {
+            requests.add(request);
+            return decisions.removeFirst();
+        };
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                     signing, verifier)) {
+            value(fixture.writer().fetch());
+            var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var saved = tip(remote.repository(), StoreReferences.target(key));
+            signing.allowEvery();
+
+            var refused = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), first.outcome(),
+                            "the first release refused by the signing key source after its save"),
+                    () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, refused.outcome(),
+                            "the resumed release is verified as well"),
+                    () -> assertEquals(3, requests.size(), "once per perform"),
+                    () -> assertTrue(requests.stream().allMatch(request -> "approve".equals(request.transition()
+                            .name())), "the resumed transition"),
+                    () -> assertEquals(saved, tip(remote.repository(), StoreReferences.target(key)),
+                            "no second state write"),
+                    () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
+                            "the saved state released by the verified resumption"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "v1"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the verifier is never called for a transition that does not require verification")
+    void notCalledWithoutRequirement(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        try (var fixture = open(remote, verifier)) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
+                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "rework", List.of()));
+
+            assertEquals(List.of(), verifier.requests, "edit, submit and rework require no verification");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: UNAVAILABLE is the passed-on UNAVAILABLE, never IDENTITY_NOT_VERIFIED, nothing written")
+    void unavailableIsNotNotVerified(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        try (var fixture = open(remote, new Recording(VerificationResult.UNAVAILABLE))) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
+                            new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE),
+                            "identity: the verifier could not decide"), result, "passed on"),
+                    () -> assertNotEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, result.outcome(), "not a refusal"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a verifier that throws ends FAILED naming the class, on a changed and an unchanged save")
+    void throwingVerifierIsFailed(@Remote LocalRemote remote) throws Exception {
+        var key = document();
+        var selfLoop = document();
+        var working = inReview(remote, key);
+        commit(remote.repository(), StoreReferences.target(selfLoop),
+                Map.of(directory(selfLoop) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")),
+                Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)));
+        var secret = "verifier-message-" + key.id();
+        IdentityVerifier runtime = request -> {
+            throw new IllegalStateException(secret);
+        };
+        IdentityVerifier error = request -> {
+            throw new AssertionError(secret);
+        };
+        var failed = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED));
+        DocumentTransitions.Result changed;
+        DocumentTransitions.Result unchanged;
+        try (var fixture = DocumentTransitionsTest.open(temp, remote,
+                     perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
+                     runtime)) {
+            value(fixture.writer().fetch());
+            changed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+        }
+        Path second = Files.createDirectories(temp.resolve("second"));
+        try (var fixture = DocumentTransitionsTest.open(second, remote,
+                     perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
+                     error)) {
+            value(fixture.writer().fetch());
+            unchanged = fixture.perform(AUTHOR, ATTESTATION, selfLoop, "republish", List.of());
+        }
+
+        assertAll(
+                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
+                                "identity: verifier: " + IllegalStateException.class.getName()), changed,
+                        "a RuntimeException on the changed save"),
+                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
+                                "identity: verifier: " + AssertionError.class.getName()), unchanged,
+                        "an Error on the unchanged save"),
+                () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(selfLoop, 1)),
+                        "nothing released"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a verifier that returns no result ends FAILED; a VirtualMachineError propagates")
+    void noResultAndVirtualMachineError(@Remote LocalRemote remote) throws Exception {
+        var key = document();
+        var working = inReview(remote, key);
+        IdentityVerifier nothing = request -> nullValue();
+        IdentityVerifier exhausted = request -> {
+            throw new OutOfMemoryError("verifier");
+        };
+        DocumentTransitions.Result noResult;
+        try (var fixture = open(remote, nothing)) {
+            value(fixture.writer().fetch());
+            noResult = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+        }
+        Path second = Files.createDirectories(temp.resolve("second"));
+        try (var fixture = DocumentTransitionsTest.open(second, remote,
+                     perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE), exhausted)) {
+            value(fixture.writer().fetch());
+
+            assertThrows(OutOfMemoryError.class,
+                    () -> fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()), "propagated");
+        }
+
+        assertAll(
+                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
+                        new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                        "identity: verifier: no result"), noResult, "no result"),
+                () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a workflow that requires verification is refused without a verifier, one without is not")
+    void missingVerifierRefusedAtConstruction(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var withoutVerification = Objects.requireNonNull(Workflow.parse("workflows/plain.yaml", bytes("""
+                states: [draft, review]
+                transitions:
+                  - { name: submit, from: draft, to: review, mechanism: save }
+                  - { name: close,  from: review, to: review, mechanism: release, verify-identity: false }
+                """)).value());
+
+        try (var fixture = open(remote, DocumentTransitionsTest.VERIFY_EVERY)) {
+            var defaultDefinition = perDocumentDefinition(Workflow.defaultWorkflow());
+            var plainDefinition = perDocumentDefinition(withoutVerification);
+            var links = DocumentTransitionsTest.links(temp, remote, defaultDefinition.kind(), fixture.index());
+
+            var writer = fixture.writer();
+            var bareClone = fixture.bareClone();
+            var refused = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(
+                    writer, bareClone, defaultDefinition, links, null));
+            var plain = new DocumentTransitions(writer, bareClone, plainDefinition, links, null);
+            var submitted = plain.perform(AUTHOR, ATTESTATION, document(), "submit", DocumentTransitions.Change.of(
+                    List.of(), "Submit"));
+
+            assertAll(
+                    () -> assertEquals("verifier: the transition approve requires identity verification and no "
+                            + "verifier was passed", refused.getMessage(), "the transition is named"),
+                    () -> assertNotEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, submitted.outcome(),
+                            "a workflow without verification runs without a verifier"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the verifier sees the transition and the key, so it decides a four-eyes rule")
+    void fourEyes(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var reviewer = Author.of("p-reviewer");
+        List<VerificationRequest> requests = new ArrayList<>();
+        IdentityVerifier approverIsNotAuthor = request -> {
+            requests.add(request);
+            return AUTHOR.pseudonym().equals(request.pseudonym()) ? VerificationResult.NOT_VERIFIED
+                    : VerificationResult.VERIFIED;
+        };
+        try (var fixture = open(remote, approverIsNotAuthor)) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
+                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
+
+            var byAuthor = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var byReviewer = fixture.perform(reviewer, ATTESTATION, key, "approve", List.of());
+
+            var expected = new Transition("approve", "review", "approved", Mechanism.RELEASE, true);
+            assertAll(
+                    () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, byAuthor.outcome(), "the author refused"),
+                    () -> performed(byReviewer),
+                    () -> assertEquals(List.of(new VerificationRequest(ATTESTATION, "p-author", key, expected),
+                                    new VerificationRequest(ATTESTATION, "p-reviewer", key, expected)), requests,
+                            "the attestation, the pseudonym, the key and the transition"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the save and release commits of a verified transition carry the evidence trailer")
+    void evidenceTrailer(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        try (var fixture = open(remote, new Recording(VerificationResult.VERIFIED))) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
+                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
+            var submitted = message(remote.repository(), tip(remote.repository(), target));
+
+            var released = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var approvedSave = message(remote.repository(), tip(remote.repository(), target));
+            var release = message(remote.repository(), ObjectId.fromString(released.commitId()));
+
+            assertAll(
+                    () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the attestation of the save"),
+                    () -> assertFalse(submitted.contains(EVIDENCE), "an unverified save carries no evidence"),
+                    () -> assertTrue(approvedSave.contains("Auth-Method: mfa\n" + EVIDENCE),
+                            "the evidence after the attestation of the verified save"),
+                    () -> assertTrue(release.contains("Auth-Method: mfa\n" + EVIDENCE),
+                            "the evidence after the attestation of the verified release"));
+        }
+    }
+}

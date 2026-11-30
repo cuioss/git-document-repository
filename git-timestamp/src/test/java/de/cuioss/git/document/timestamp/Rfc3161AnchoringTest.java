@@ -31,7 +31,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,10 +41,10 @@ import java.util.TreeMap;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AnchorVerification;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.IdentityClaims;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreProviders;
 import de.cuioss.git.document.store.StoreReferences;
@@ -88,8 +87,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("GDR-TSA-1, GDR-TSA-2, GDR-STORE-15: anchoring with rfc3161 end to end")
 class Rfc3161AnchoringTest {
 
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     private static final ClosingFixtures FIXTURES = new ClosingFixtures();
 
@@ -223,7 +221,7 @@ class Rfc3161AnchoringTest {
         var key = document(remote.repository());
 
         try (var opened = open(remote, authority.url())) {
-            var release = value(opened.writer().release(author(), CLAIMS, key));
+            var release = value(opened.writer().release(author(), ATTESTATION, key));
             var anchoring = value(opened.writer().anchor());
 
             var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
@@ -249,7 +247,7 @@ class Rfc3161AnchoringTest {
         }
 
         try (var opened = open(remote, URI.create("https://127.0.0.1:" + port + "/tsa"))) {
-            var release = value(opened.writer().release(author(), CLAIMS, key));
+            var release = value(opened.writer().release(author(), ATTESTATION, key));
             var anchoring = value(opened.writer().anchor());
 
             var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));

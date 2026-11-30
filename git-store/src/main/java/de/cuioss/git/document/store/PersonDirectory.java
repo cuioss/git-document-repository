@@ -23,19 +23,18 @@ import java.util.Set;
  * erasure.
  * <p>
  * Exactly one provider is active, named by {@code directory.persons.provider} (default {@code git}); the author
- * pseudonym of every save comes from it. The key of a person is the issuer of the identity provider together with
- * {@code sub}, because a {@code sub} is unique only within its issuer.
+ * pseudonym of every save comes from it. The key of a person is the pair of an authority and a subject, because a
+ * subject is unique only within its authority. What an authority and a subject are is the application's choice.
  * <p>
- * A pseudonym is stable for the same issuer and {@code sub} as long as its entry exists. After an erasure the provider
- * no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a later login
- * with the same issuer and {@code sub} is a first login and receives a new pseudonym, not linked to the erased one.
- * Outside the provider's own entries, the store writes no data it obtains from the provider into a repository except
- * pseudonyms.
+ * A pseudonym is stable for the same authority and subject as long as its entry exists. After an erasure the provider
+ * no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a later
+ * request with the same authority and subject receives a new pseudonym, not linked to the erased one. Outside the
+ * provider's own entries, the store writes no data it obtains from the provider into a repository except pseudonyms.
  * <p>
- * Every operation returns a {@link StoreResult}. A provider over the operator's own source (LDAP, SCIM, the identity
- * provider's user directory) returns {@link StoreOutcome#NOT_SUPPORTED} for saving an entry, for unbound entries and
- * for binding, and {@link StoreOutcome#MANAGED_BY_SOURCE} for an erasure, because the operator erases there. A detail
- * never carries a name, a {@code sub} or an e-mail address (GDR-NFR-3).
+ * Every operation returns a {@link StoreResult}. A provider over the operator's own source of persons returns
+ * {@link StoreOutcome#NOT_SUPPORTED} for saving an entry, for unbound entries and for binding, and
+ * {@link StoreOutcome#MANAGED_BY_SOURCE} for an erasure, because the operator erases there. A detail never carries a
+ * name, a subject or an e-mail address (GDR-NFR-3).
  *
  * @since 0.1
  */
@@ -49,13 +48,13 @@ public interface PersonDirectory {
     String id();
 
     /**
-     * Returns the pseudonym of an identity-provider issuer and {@code sub}, assigning a new one at a first login.
+     * Returns the pseudonym of an authority and a subject, assigning a new one when the pair has none yet.
      *
-     * @param issuer  the issuer URL of the identity provider (token claim {@code iss})
-     * @param subject the {@code sub} within that issuer
+     * @param authority the authority the subject belongs to
+     * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym, or a non-success
      */
-    StoreResult<String> pseudonym(String issuer, String subject);
+    StoreResult<String> pseudonym(String authority, String subject);
 
     /**
      * Returns the entry of a pseudonym: a member with name and memberships, or a former-member marker with the
@@ -85,7 +84,7 @@ public interface PersonDirectory {
     StoreResult<PersonEntry.Member> save(PersonEntry.Member entry);
 
     /**
-     * Saves an entry not yet bound to an issuer and {@code sub}.
+     * Saves an entry not yet bound to an authority and a subject.
      *
      * @param name        the name of the person
      * @param memberships the memberships, possibly empty
@@ -104,15 +103,15 @@ public interface PersonDirectory {
     StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships);
 
     /**
-     * Binds an unbound entry to an issuer and {@code sub}.
+     * Binds an unbound entry to an authority and a subject.
      *
      * @param pseudonym the pseudonym of the unbound entry
-     * @param issuer    the issuer URL of the identity provider
-     * @param subject   the {@code sub} within that issuer
+     * @param authority the authority the subject belongs to
+     * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym, {@link StoreOutcome#NOT_SUPPORTED} for a provider over the
      * operator's own source, or another non-success
      */
-    StoreResult<String> bind(String pseudonym, String issuer, String subject);
+    StoreResult<String> bind(String pseudonym, String authority, String subject);
 
     /**
      * Erases the person of a pseudonym; afterwards the pseudonym resolves as a former member.

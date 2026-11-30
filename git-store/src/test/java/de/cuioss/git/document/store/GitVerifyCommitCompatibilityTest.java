@@ -150,9 +150,11 @@ class GitVerifyCommitCompatibilityTest {
         return keygen.get();
     }
 
-    /** Saves one signed commit onto {@code main} of the remote at {@link #COMMIT_TIME}. */
+    /** The signed commit, saved onto {@code main} of the remote at {@link #COMMIT_TIME}, and its signing key. */
     private record Signed(String commitId, TestKeys.Ed25519 key) {
     }
+
+    /** Saves one signed commit with the trailer {@code Actor} and attestation trailers onto {@code main}. */
 
     private Signed saveSigned(LocalRemote remote) {
         var source = TestKeys.ed25519().source();
@@ -164,7 +166,8 @@ class GitVerifyCommitCompatibilityTest {
         var configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
         var author = Author.of("p-" + word());
-        var claims = new IdentityClaims("https://issuer.example/realms/test", COMMIT_TIME, "1", List.of("pwd"));
+        var attestation = value(Attestation.of(new Trailer("Example-Key", word()),
+                new Trailer("Example-Level", "1")));
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"),
                      new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
@@ -172,7 +175,7 @@ class GitVerifyCommitCompatibilityTest {
                      Clock.fixed(COMMIT_TIME, ZoneOffset.UTC)))) {
             value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
                     word()));
-            var saved = assertInstanceOf(SaveResult.Saved.class, writer.save(author, claims, key, Map.of(), word()));
+            var saved = assertInstanceOf(SaveResult.Saved.class, writer.save(author, attestation, key, Map.of(), word()));
             return new Signed(saved.commitId(), source.key());
         }
     }

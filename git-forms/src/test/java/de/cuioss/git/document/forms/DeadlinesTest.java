@@ -15,9 +15,9 @@
  */
 package de.cuioss.git.document.forms;
 
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.NOW;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.PASSWORD;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
@@ -329,7 +329,7 @@ class DeadlinesTest {
                                 DocumentTransitionsTest.data("First", "owner", null)),
                         new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
                 assertInstanceOf(DocumentTransitions.Result.Performed.class,
-                        fixture.perform(author, PASSWORD, key, "submit", edits), "submitted into review");
+                        fixture.perform(author, ATTESTATION, key, "submit", edits), "submitted into review");
                 var dueAt = NOW.plus(Duration.ofDays(14));
                 var before = refs(fixture.bareClone());
 

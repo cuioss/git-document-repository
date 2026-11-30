@@ -24,9 +24,12 @@ import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.RemotePolicy;
@@ -58,6 +61,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
     private static final String REPOSITORIES_KEY = "repositories";
     private static final String SAVE_MAX_ATTEMPTS = "save.max-attempts";
     private static final String COMMIT_EMAIL = "commit.email";
+    private static final String COMMIT_REQUIRED_TRAILERS = "commit.required-trailers";
     private static final String DRAFTS_EXPIRY = "drafts.expiry";
     /**
      * The longest duration the configuration accepts for {@code fetch.interval}, {@code anchor.checkpoint-interval},
@@ -112,7 +116,12 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * duration, {@code fetch.interval}, {@code anchor.checkpoint-interval}, {@code anchor.retry-interval} and
      * {@code anchor.signed.max-clock-skew}, is at most 100 years (36 525 days); every other key has the
      * default its section documents, among them {@code commit.email} (a boolean, default
-     * {@value Commit#DEFAULT_EMAIL}); only an omitted key takes its default, a key supplied with a {@code null} value
+     * {@value Commit#DEFAULT_EMAIL}) and {@code commit.required-trailers} (a list of trailer keys, default none; an
+     * entry outside the form of a trailer key, longer than 64 characters or reserved, {@code Actor} or
+     * {@code Identity-Verification} without regard to case, is malformed with the detail
+     * {@code commit.required-trailers[<index>] is malformed}; more than 32 distinct keys, compared without regard to
+     * case, are malformed with the detail {@code commit.required-trailers has more than 32 distinct keys}, because no
+     * attestation carries more than 32 trailers); only an omitted key takes its default, a key supplied with a {@code null} value
      * is malformed. A
      * missing required key, a malformed value (among them an {@code anchor.provider} outside {@code [a-z0-9-]+}, the
      * alphabet of a repository alias), a refused repository of the registry and an anchor key
@@ -220,7 +229,26 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
         if (!email.isOk()) {
             return retype(email);
         }
-        return StoreResult.ok(new Commit(orDefault(email.value(), Commit.DEFAULT_EMAIL)));
+        var required = tree.strings(COMMIT_REQUIRED_TRAILERS);
+        if (!required.isOk()) {
+            return retype(required);
+        }
+        List<String> keys = orDefault(required.value(), List.of());
+        Set<String> distinct = new HashSet<>();
+        for (int index = 0; index < keys.size(); index++) {
+            String key = keys.get(index);
+            if (!IdentityTrailers.isKey(key) || key.length() > IdentityTrailers.MAX_KEY_LENGTH
+                    || IdentityTrailers.isReserved(key)) {
+                return tree.malformed(COMMIT_REQUIRED_TRAILERS + "[" + index + "]");
+            }
+            distinct.add(key.toLowerCase(Locale.ROOT));
+        }
+        // no attestation carries more than MAX_TRAILERS trailers, so more required keys would refuse every save
+        if (distinct.size() > IdentityTrailers.MAX_TRAILERS) {
+            return StoreResult.of(StoreOutcome.MALFORMED, COMMIT_REQUIRED_TRAILERS + " has more than "
+                    + IdentityTrailers.MAX_TRAILERS + " distinct keys");
+        }
+        return StoreResult.ok(new Commit(orDefault(email.value(), Commit.DEFAULT_EMAIL), keys));
     }
 
     private static StoreResult<Drafts> readDrafts(ConfigurationTree tree) {
@@ -644,14 +672,30 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
     /**
      * The section {@code commit}: the identity fields of the commits {@code git-store} writes.
      *
-     * @param email whether author and committer of every commit {@code git-store} writes carry an e-mail address
-     *              ({@code commit.email}), default {@value #DEFAULT_EMAIL}; {@code false} keeps both e-mail fields
-     *              empty, so that no address reaches the history (GDR-NFR-3)
+     * @param email            whether author and committer of every commit {@code git-store} writes carry an e-mail
+     *                         address ({@code commit.email}), default {@value #DEFAULT_EMAIL}; {@code false} keeps both
+     *                         e-mail fields empty, so that no address reaches the history (GDR-NFR-3)
+     * @param requiredTrailers the keys of the trailers every save and release commit must carry
+     *                         ({@code commit.required-trailers}), in configuration order, default none; the
+     *                         {@link Attestation} of a save or release that lacks one ends it as
+     *                         {@link StoreOutcome#MALFORMED} before anything is written. Only the presence of a key is
+     *                         checked; what its value means is the application's convention
      * @since 0.1
      */
-    public record Commit(boolean email) {
+    public record Commit(boolean email, List<String> requiredTrailers) {
 
         /** The default of {@code commit.email}: no e-mail address in a commit. */
         public static final boolean DEFAULT_EMAIL = false;
+
+        /**
+         * Copies the required keys immutably.
+         *
+         * @param email            whether commits carry an e-mail address
+         * @param requiredTrailers the required trailer keys
+         * @throws NullPointerException if {@code requiredTrailers} or one of its keys is {@code null}
+         */
+        public Commit {
+            requiredTrailers = List.copyOf(Objects.requireNonNull(requiredTrailers, "requiredTrailers"));
+        }
     }
 }

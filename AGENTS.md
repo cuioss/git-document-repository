@@ -14,8 +14,8 @@ together with their design.
 Read the concepts before changing the architecture. Every statement about an external product, standard or law cites
 the source it was checked against; do not add unverified statements.
 
-The application built on these libraries, TrailHand, lives in its own repository,
-[`cuioss/TrailHand`](https://github.com/cuioss/TrailHand), together with its documentation (it was `doc/app/` here until
+The application built on these libraries, Audit-Notary, lives in its own repository,
+[`cuioss/Audit-Notary`](https://github.com/cuioss/Audit-Notary), together with its documentation (it was `doc/app/` here until
 2026-11-20). Do not document the application here: this repository's documentation names it only in the index
 [`doc/README.adoc`](doc/README.adoc), and the application's documentation links into this one only to concepts and
 specifications, so keep their addresses stable.
@@ -28,7 +28,7 @@ released together and consumed separately.
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, release with tag, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, deadlines per state, step-up per transition, typed links, running numbers | `git-store` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 
 Planned but not yet created: `git-directory` (see
@@ -59,15 +59,17 @@ closed outcome list `StoreOutcome` and the result `StoreResult` (whose outcome i
 Git outcome passed on as `StoreResult.PassedOn`), the codec interface `Codec`, the repository registry
 `RepositoryRegistry` with `StoreRepository`, the typed configuration `StoreConfiguration` (built by
 `StoreConfiguration.from` from an already-parsed nested map, over the package-private reader `ConfigurationTree`; its
-sections include `commit`, the record `Commit` with `commit.email`), the
-service interfaces `SigningKeySource`, `AnchorProvider` and `PersonDirectory` with `PersonEntry` and `Membership`, the
+sections include `commit`, the record `Commit` with `commit.email` and `commit.required-trailers`, the trailer keys
+every save and release commit must carry), the
+service interfaces `SigningKeySource`, `AnchorProvider` and `PersonDirectory` (a person keyed by `authority` and
+`subject`) with `PersonEntry` and `Membership`, the
 provider selection `StoreProviders` through `ServiceLoader`, the signing key source `FileSigningKeySource` (id `file`,
 an unencrypted OpenSSH Ed25519 key), and the `LogRecord` holder `GitStoreLogMessages`; and the
 write path: `StoreWriter` (`open` with the declared collections, a name declared twice refused as `MALFORMED`, and the
 active `SigningKeySource`; drafts, listing, explicit save with lease, retried only on a lost lease, and the
-optional per-attempt `SaveStep` taking the `IdentityClaims` of the user, whose `SaveStep.Attempt` view reports the
+optional per-attempt `SaveStep`, every save taking the `Attestation` of the application, whose `SaveStep.Attempt` view reports the
 `mode` of a path, a save keeping the file mode of every draft put,
-`release` of a document with its tag taking the `IdentityClaims` and returning `Release`, optionally pinned to the commit
+`release` of a document with its tag taking the `Attestation` and returning `Release`, optionally pinned to the commit
 id a save returned (with `branchMovedOn` for a
 repair of an incomplete release; a tag the remote already holds at the release commit completes it, a gitlink path is
 `MALFORMED`, a numbered entry `main` changed since the previous release is `CONFLICT`, a failed push of `main` leaves no
@@ -92,8 +94,11 @@ the one lock of the writer's indexes),
 `ListenerDispatch`, `CommitIdentities` and `RepositoryGuard`. Every save and release
 commit is signed in the SSH signature format (GDR-STORE-12) through the package-private `SshSignatures` (an own
 SSHSIG encoder, no dependency), `SourceSigner` and `CommitSignatures`, and carries the identity trailers of
-`IdentityTrailers` (GDR-STORE-13), built from `IdentityClaims` (`IdentityClaims.of` returns a token value that does not
-fit a trailer line as `MALFORMED`); draft commits are neither. A `RuntimeException` of a third-party signing key source
+`IdentityTrailers` (GDR-STORE-13): `Actor` with the pseudonym, then the `Attestation` of the application, an ordered
+list of `Trailer` pairs written verbatim after a syntax check only (`Attestation.of` returns a violation as
+`MALFORMED`, naming the position and the rule, never a value; `Actor` and `Identity-Verification` are reserved), and,
+for an attestation marked by `Attestation.verified`, the evidence trailer `Identity-Verification: performed`, which
+records that the caller of the store states a verification ran; draft commits are neither. A `RuntimeException` of a third-party signing key source
 is isolated as `REFUSED`. Every blob read of the store is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). The signature
 verification (GDR-STORE-14) is `AllowedSigners` (Git's `allowed_signers` format, read bounded: a regular file of at
 most 64 KiB and 1024 lines in UTF-8, a malformed file or path a result), `SignatureVerification` (a second `gpgsig`
@@ -125,14 +130,18 @@ and `CounterCodec`, over the package-private `DataNode` (the validator's `JsonNo
 `SchemaResources` (the schema resources of a file and the resolution of references), `SchemaChecks` (the refusals of
 a schema at parse time) with `InPlaceCycles` (a reference cycle that returns to the same value), `MandatoryFields` and
 `EvaluatedLocations` (the check of `required`) and
-`YamlWriter` (the canonical emitter); and with the generated output, the workflow and step-up:
+`YamlWriter` (the canonical emitter); and with the generated output, the workflow and identity verification:
 `DocumentTemplate` (the own minimal template language, a strict subset of Mustache, decided by the owner on
 2026-11-23, so no template engine is a dependency), `OutputCheck` and the CI main class `VerifyOutput` (GDR-FORMS-4),
 `Workflow` with `Transition`, `Mechanism` and `Deadline` (GDR-FORMS-5), `Deadlines` (GDR-FORMS-6: the documents of a
 kind with a deadline due at or before an instant, computed from the `StoreIndex` through its `IndexContributor` and the
 history of the state, never stored),
-`StepUpPolicy` (the step-up setting the application passes in, GDR-FORMS-7, with the switch `step-up.enabled` and a
-single-factor `amr` value accepted as well as `mfa`), the typed links of GDR-FORMS-8: `TypedLink` (a document link
+`IdentityVerifier` (the application's verification of the user, GDR-FORMS-7, called once per perform of a transition
+whose workflow key `verify-identity` is set, by default every `release`, with a `VerificationRequest` before anything
+is written; its `VerificationResult` `VERIFIED` runs the transition, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`,
+`UNAVAILABLE` passes the store's unavailable outcome on; `DocumentTransitions` refuses to be built without a verifier
+for a workflow that requires one, and every save and release commit of a verified transition carries the evidence
+trailer `Identity-Verification: performed`), the typed links of GDR-FORMS-8: `TypedLink` (a document link
 `<alias>:<kind>/<id>[#<fragment>]` or a catalog link `<catalog>:<id>`), `LinkTargets` (the resolution of the targets
 over the indexes per alias and a `CatalogResolver`), `CatalogResolver` (the catalog provider's check of an entry, a
 retired one included) and the package-private `LinkFields` (the fields marked `"format": "gdr-link"`, from the
@@ -146,8 +155,8 @@ over the
 package-private `TransitionStep` (the `SaveStep` that writes the state and regenerates the output on every attempt),
 `StateMerge` (the merge of the document file onto the tip) and `CloneReader` (the read side of the writer's bare
 clone: references, files, the file a draft started from, a saved commit read as an attempt), and behind the facade
-`DocumentTransitions` the package-private `TransitionRunner` (the run of one transition: state, lookup, step-up,
-logging), `TransitionContext` (the clone reader, layout, codec and output check of a kind, and the lookups per key),
+`DocumentTransitions` the package-private `TransitionRunner` (the run of one transition: state, lookup, identity
+verification, logging), `TransitionContext` (the clone reader, layout, codec and output check of a kind, and the lookups per key),
 `TransitionSave` (the mechanisms `intermediate-save`, `save` and `release`), `DraftStaging` (the base of the merge and
 the draft with the state), `UnchangedSave` (the verification of a save that ran no step and the rewrite of a stale
 output), `TransitionCall` (the input of one transition) and `TransitionOutcomes` (the results that end a transition

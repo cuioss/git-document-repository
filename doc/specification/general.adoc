@@ -305,7 +305,8 @@ authority by an error response; the subject stays pending; a signing key source 
 per-attempt step refused, nothing being pushed (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry called
 from a thread that holds the shared side of the clone's maintenance lock, such as a save step re-entering the writer,
 instead of a deadlock (detail `maintenance: re-entered from a callback that holds the shared lock`,
-xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7])
+xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation throws when its trailers are read
+(detail `attestation: <class name>`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 |`NO_PROOF` |no proof |anchor verification: a subject that should be anchored has no proof
 |`IMPRINT_MISMATCH` |imprint mismatch |anchor verification: the proof is about another object id
 |`SIGNATURE_INVALID` |signature invalid |anchor and commit-signature verification: the signature does not verify
@@ -321,7 +322,9 @@ duplicate alias, a remote with user information or an anchor key equal to the co
 that is missing or not unique or whose id cannot be read; a content a codec cannot decode; a save whose expected blob
 id is no full object id (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), the detail naming the argument
 `expectedBlobIds`; a release that would write a gitlink (detail `entry: a gitlink path cannot be released`,
-xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); the detail names the key, alias, path, argument, class of path or
+xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save or release whose attestation is malformed or lacks a trailer
+`commit.required-trailers` names (detail `attestation: trailer <n>: <rule>` or
+`attestation: required trailer <n>: missing`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the detail names the key, alias, path, argument, class of path or
 provider interface, never the value
 |===
 
@@ -340,7 +343,8 @@ the constant, and the table lists exactly the constants of `FormsOutcome`:
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
 |`MISMATCH` |mismatch |check of the generated output
 |`TRANSITION_REFUSED` |transition refused |workflow
-|`STEP_UP_REQUIRED` |step-up required |workflow
+|`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the verifier
+of the application returns that the identity is not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
 |`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
 |===
 
@@ -404,12 +408,19 @@ The test is to run the writers as threads against a local remote of `git-testing
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets
 
-* No token, password, private or secret key material, session id, `sub`, e-mail address or person name may appear in
-  a result detail, an exception message, a log message or the metadata of a commit (author, committer, message,
-  trailers); the person entry of the `git` directory is the one file that holds a name. The one exception: the e-mail
-  fields of author and committer may carry an address only when the operator sets `commit.email` to `true`
-  (xref:git-store.adoc#store-configuration[`git-store`, Configuration]); by default they stay empty, and an address
-  never appears in a result detail, an exception message, a log message, a commit message or a trailer.
+* No token, password, private or secret key material, subject of a person, e-mail address or person name may appear
+  in a result detail, an exception message, a log message or the metadata of a commit that the libraries compose
+  (author, committer, message); the person entry of the `git` directory is the one file that holds a name. The one
+  exception: the e-mail fields of author and committer may carry an address only when the operator sets
+  `commit.email` to `true` (xref:git-store.adoc#store-configuration[`git-store`, Configuration]); by default they stay
+  empty, and an address never appears in a result detail, an exception message, a log message or a commit message.
+* What goes into an attestation is the application's duty: the store writes every trailer of an attestation verbatim
+  into the history of the repository for good (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]), so an application
+  records no secret and no personal data beyond what it deliberately records, a session id or the subject of its
+  authority among them.
+* No result detail, exception message or log message names a value of an attestation or a message of the
+  application's verifier (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); a detail names a position, a key of the
+  configuration or a rule, and a failure of the verifier its class only.
 * Public keys (commit-signing and anchor keys) are no secrets and may be stored.
 
 [cols="1,2"]
@@ -419,10 +430,13 @@ The test is to run the writers as threads against a local remote of `git-testing
 |access tokens, passwords, the technical user's credential, `timestamp.credentials` |accepted as call parameters or
 read from the application's configuration for the call; never stored, logged, committed or put into a detail
 |signing and anchor keys |held by the key source or in memory; never written in clear text
-|`sub`, e-mail address, person name |`sub` only as the subject hash of the person entry; the name only in the person
-entry; never in the metadata of a commit (author, committer, message, trailers), a document or a log, except an
-address in the e-mail fields of author and committer when the operator sets `commit.email` to `true`
-(xref:git-store.adoc#store-configuration[`git-store`, Configuration]); by default those fields stay empty
+|subject of a person, e-mail address, person name |the subject only as the subject hash of the person entry; the name
+only in the person entry; never in the metadata of a commit the libraries compose (author, committer, message), a
+document or a log, except an address in the e-mail fields of author and committer when the operator sets
+`commit.email` to `true` (xref:git-store.adoc#store-configuration[`git-store`, Configuration]); by default those
+fields stay empty
+|the trailers of an attestation |written verbatim into the save and release commits; what they hold is the
+application's duty; never in a detail, an exception message or a log
 |===
 
 Tests are to assert the rules with a JUL log capture (`cui-test-juli-logger`, declared in the test scope of `git-core`,

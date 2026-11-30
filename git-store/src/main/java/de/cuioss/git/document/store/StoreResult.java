@@ -29,8 +29,8 @@ import org.jspecify.annotations.Nullable;
  * The outcome is either one of the closed list {@link StoreOutcome} or a non-success Git outcome the operation passes
  * on ({@link PassedOn}); only {@link StoreOutcome#OK} is a success.
  * <p>
- * A detail never carries anything GDR-NFR-3 forbids: no token, password, key material, session id, {@code sub},
- * e-mail address or person name, no configured value and no URL with user information. The result cannot check this:
+ * A detail never carries anything GDR-NFR-3 forbids: no token, password, key material, subject of a person, e-mail
+ * address, person name or attested value, no configured value and no URL with user information. The result cannot check this:
  * whoever calls the canonical constructor or {@link #of(StoreOutcome, String)} must pass a detail that is already
  * safe, and {@link #passOn(GitResult)} keeps the detail of the Git result it passes on.
  *

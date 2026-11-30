@@ -98,8 +98,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("SignatureVerification (GDR-STORE-14)")
 class SignatureVerificationTest {
 
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("uuuuMMddHHmmss'Z'")
             .withZone(ZoneOffset.UTC);
@@ -135,7 +134,7 @@ class SignatureVerificationTest {
             value(writer.draft(author, key, List.of(new TreeEdit.Put(word(),
                     word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,
-                    writer.save(author, CLAIMS, key, Map.of(), word()));
+                    writer.save(author, ATTESTATION, key, Map.of(), word()));
             return ObjectId.fromString(saved.commitId());
         }
 
@@ -331,7 +330,7 @@ class SignatureVerificationTest {
             var author = Author.of("p-" + word());
             value(store.writer().draft(author, store.key(), List.of(new TreeEdit.Put(
                     ".allowed_signers", (trusted + "\n").getBytes(StandardCharsets.UTF_8))), word()));
-            var saved = assertInstanceOf(SaveResult.Saved.class, store.writer().save(author, CLAIMS, store.key(),
+            var saved = assertInstanceOf(SaveResult.Saved.class, store.writer().save(author, ATTESTATION, store.key(),
                     Map.of(), word()));
             StoredConfig config = remote.repository().getConfig();
             config.setString("gpg", "ssh", "allowedSignersFile", ".allowed_signers");

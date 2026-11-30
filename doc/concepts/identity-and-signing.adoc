@@ -8,17 +8,19 @@
 Who wrote a change, and how strongly can that be shown? The obvious answer -- every user pushes in their own name --
 fails on the users themselves: every user needs an account and rights on the Git server, and many users of a
 compliance application have none. This concept describes the one way the libraries take instead: one technical user
-talks to Git, and a key of the application signs every commit together with the claims of the logged-in user.
+talks to Git, and a key of the application signs every commit together with what the application attests about the
+user who acted.
 
 == One Technical User
 
 The application reaches every Git server as one technical user, with a credential per repository. A commit carries
 `author = p-01J8Z3K4M5N6P7Q8R9S0T1V2W3` (the pseudonym of the user) and `committer = docs-bot` (the technical user).
-The Git server does not check the author; the application decides who may read and write a repository, from the
-groups of the identity provider. In the first iteration no right is derived from the roles of the directory (see
+The Git server does not check the author; the application decides who may read and write a repository, from its own
+login and the groups it knows. In the first iteration no right is derived from the roles of the directory (see
 xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-* *No user needs a Git account.* The users of a compliance application log in at the identity provider only.
+* *No user needs a Git account.* The users of a compliance application log in at the application only; how the
+  application authenticates them is its own decision.
 * *The application merges releases itself.* `main` is protected so that only the technical user may push to it and
   nobody may force-push; the release commit is therefore created, and signed, by the application.
 * *Rights are the application's.* The Git server enforces only the technical user's access; the evidence of who did
@@ -41,20 +43,28 @@ The application signs every commit with its own key, in Git's SSH signature form
 link:https://git-scm.com/docs/git-config[git-config(1)]). The signature covers the commit object without the `gpgsig`
 header that carries the signature itself: the tree (and with it all content), the parents, author, committer and the
 commit message with its trailers (link:https://git-scm.com/docs/gitformat-signature[gitformat-signature(5)], commit
-signatures). The application writes
-the identity of the logged-in user as *trailers* into the message, so that statement is signed with it:
+signatures). The store writes the pseudonym of the user and what the application attests about that user as
+*trailers* into the message, so that statement is signed with it:
 
 ----
 Update data/section-a.yaml
 
 Actor: p-01J8Z3K4M5N6P7Q8R9S0T1V2W3 <1>
-Actor-Issuer: https://idp.example <2>
-Auth-Time: 2026-11-12T14:03:11Z
-Auth-Context: acr=urn:example:mfa; amr=pwd,otp <3>
+Login-Source: https://login.example <2>
+Login-Time: 2026-11-12T14:03:11Z
+Identity-Verification: performed <3>
 ----
-<1> The pseudonym from the person directory.
-<2> Who authenticated the user.
-<3> `acr` and `amr` of the token.
+<1> The pseudonym from the person directory, written by the store.
+<2> The attestation of the application, here two keys an application might choose, written verbatim and in their
+    order; the libraries check their syntax only and never interpret them
+    (xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+<3> Present only after the application's verifier confirmed the identity of the user for this transition (see
+    <<_identity_verification>>).
+
+The trailer schema is the application's convention: which keys it writes, and what an auditor reads from them, is
+documented by the application, not by these libraries. A repository can require keys by configuration
+(`commit.required-trailers`); the store then refuses a save or release whose attestation lacks one, without reading
+its value.
 
 A release commit carries the trailers of the user who approves it. Because the application merges the release
 itself, the approval is part of the signed release commit, and the repository itself is the evidence.
@@ -64,51 +74,51 @@ What the signature shows:
 * *Integrity and origin.* The commit came through the application and has not been changed since. Whoever has Git
   access only (an administrator, a direct push) cannot forge such a commit; a commit without a valid signature shows
   at once in a check.
-* *Binding to an authenticated identity.* The author field can be set freely; the signed trailer says "the
-  application confirms: this change came from a user whom identity provider X authenticated at T with MFA".
+* *Binding to what the application attests.* The author field can be set freely; the signed trailers say "the
+  application confirms: this change came from the user with this pseudonym, and this is what it attests about them".
 
 What it does not show:
 
 * *That the user acted in person*, in the sense of a signature of their own. The application can sign for every user;
   whoever compromises the server can produce commits in the name of any user.
-* The trust lies in the application, the protection of its key and the quality of the authentication.
+* The trust lies in the application, the protection of its key and the quality of its authentication.
 
 === Which Identifier Goes into the Trailer
 
-In OpenID Connect `sub` is the identifier of the user, "locally unique and never reassigned" within the issuer
-(link:https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0, section 2]), and `sid`
-the identifier of a session
-(link:https://openid.net/specs/openid-connect-backchannel-1_0.html[OpenID Connect Back-Channel Logout 1.0,
-section 2.1]). Neither names the person, but each relates to exactly one: under the GDPR a person who can be
-identified by reference to an online identifier is identifiable (Art. 4(1)), and data that can be attributed to a
-person with additional information remain personal data (Recital 26). In the history they would stay for good. The
-trailer therefore carries the own pseudonym from the
-person directory instead of `sub`, and no `sid` at all. The person entry links the
-pseudonym to the login only through a hash of issuer and `sub`, and is erased by a commit (see
-xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
+The identifier a login gives a user, and the identifier of a session, do not name the person, but each relates to
+exactly one: under the GDPR a person who can be identified by reference to an online identifier is identifiable
+(Art. 4(1)), and data that can be attributed to a person with additional information remain personal data
+(Recital 26). In the history they would stay for good. The store therefore writes the own pseudonym from the person
+directory into `Actor`, and the person entry links the pseudonym to the login only through a hash of authority and
+subject, erased by a commit (see xref:data-protection.adoc#_the_person_directory[Data Protection, The Person
+Directory]). What the attestation carries besides is the application's duty: the store writes it for good, so the
+application records no identifier of a person or a session it does not deliberately mean to keep
+(xref:../specification/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
-== Step-Up for Approvals
+== Identity Verification
 
-Every commit is signed the same way. What differs between a save and an approval is the authentication behind it: a
-transition can require *step-up*, a renewed authentication shortly before, with methods the deployment chooses: MFA by
-default, or a single method such as a renewed password check (`pwd`). Which transitions require it is declared by the
-workflow, per transition (see xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). By default every
-release, and so every approval, requires step-up and no other transition does. A workflow can deviate in both
-directions: it can exempt a release, for a kind of document whose approval needs no renewed authentication, or require
-step-up for a save, for example the submission into review. An intermediate save never requires it: it is written
-automatically while the user edits, and a draft is never pushed. A deployment can also switch step-up off altogether
-(`step-up.enabled: false`); then no transition requires it, whatever the workflow declares.
+Every commit is signed the same way. What differs between a save and an approval is the confidence in the identity
+behind it: a transition can require *identity verification*, a decision of the application that the user acting now
+is who the attestation says, for example after a renewed sign-in. Which transitions require it is declared by the
+workflow, per transition (`verify-identity`, see xref:schema-driven-documents.adoc#_workflow[Schema-Driven
+Documents]). By default every release, and so every approval, requires it and no other transition does. A workflow
+can deviate in both directions: it can exempt a release, for a kind of document whose approval needs no verification,
+or require it for a save, for example the submission into review. An intermediate save never requires it: it is
+written automatically while the user edits, and a draft is never pushed.
 
-Which authentication counts as step-up and how old it may be is one setting for every transition that requires
-step-up (`step-up.enabled`, `step-up.acr`, `step-up.amr`, `step-up.max-age`); the workflow only decides where it
-applies. The application writes the `acr` / `amr` and the time of the authentication into the signed trailers of every
-commit. After a transition with step-up the statement becomes "… and the user had authenticated with one of the
-configured methods no longer than `step-up.max-age` before this transition"; after one without, the trailers record
-the authentication the session had, which may or may not have been recent; the transition neither required nor
-guarantees a recent one. Several transitions within that period can rest on the same authentication; the trailers do
-not bind the renewed authentication to one transition. The effort for the user is at most one renewed authentication
-per transition that requires it; under the default, saves need none. Who may approve is a matter of access, like every other right (see
-<<_one_technical_user>>).
+How the identity is verified is the application's decision alone. `git-forms` calls the application's verifier once
+per transition that requires it, before anything is written, and the verifier answers verified, not verified, or that
+it could not decide. Only a verified transition runs; one that could not be decided is never read as not verified.
+The libraries hold no rule of their own on which proof of identity is enough, no method, no level and no age: they
+enforce _that_ a verification ran, never _what_ was verified
+(xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
+A workflow that requires verification cannot be performed without a verifier, so "no verification" is only ever a
+verifier the application wrote.
+
+Every save and release commit of a verified transition carries `Identity-Verification: performed` after the
+attestation. The trailer records that the caller of the store states a verification ran; the store cannot check it,
+because the application holds the signing key and can sign any commit. Through `git-forms` that statement follows a
+verified result. Who may approve is a matter of access, like every other right (see <<_one_technical_user>>).
 
 == What Has to Be Done Right
 
@@ -152,30 +162,32 @@ per transition that requires it; under the default, saves need none. Who may app
 
 [CAUTION]
 ====
-The signature and the step-up rest entirely on the application: whoever controls the running application and its
-signing key can sign in anyone's name. An anchor does not expose such a forgery; it only keeps the commits anchored
-before a compromise credible. The signature of the application is no electronic signature of the user, and no
-qualified one with the legal effect of a handwritten signature (eIDAS, Art. 25(2)); a document that needs such a
-signature is signed outside the application.
+The signature and the identity verification rest entirely on the application: whoever controls the running
+application and its signing key can sign in anyone's name. An anchor does not expose such a forgery; it only keeps the
+commits anchored before a compromise credible. The signature of the application is no electronic signature of the
+user, and no qualified one with the legal effect of a handwritten signature (eIDAS, Art. 25(2)); a document that needs
+such a signature is signed outside the application.
 ====
 
 == Open Questions
 
-. Sign through a KMS: the signer through `SigningKeySource`, the trailer schema and the verification against
-  configured keys with validity periods are implemented
+. Sign through a KMS: the signer through `SigningKeySource`, the trailers and the verification against configured
+  keys with validity periods are implemented
   (xref:../specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
   xref:../specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), with the source `file`; a source over a KMS or HSM
   is still to be built and tried.
-. Which claims (`sub`, `acr`, `amr`, `auth_time`) and groups the identity provider delivers decides which trailers can
-  be filled; the consuming application clarifies this with Token Sheriff.
-. Deferred: a `Session` trailer (an HMAC of the session id) to correlate a commit with the login logs of the identity
-  provider.
-. Deferred: an `Actor-Client` trailer naming a delegated client (an AI agent) that saved on the user's behalf.
+. Which trailers a commit can carry no longer depends on what a login delivers to the libraries: the application
+  attests what it chooses and verifies as it chooses
+  (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
+  A trailer correlating a commit with the login logs, or naming a delegated client that saved on the user's behalf,
+  is therefore a key of the application's attestation, not a feature of the libraries.
 
 == Related
 
 * xref:../adr/0005-A_technical_user_writes_and_the_application_signs_every_commit_with_the_user_claims_as_signed_trailers.adoc[ADR-0005]
   -- the technical user and the signature.
+* xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
+  -- the attestation and the verifier.
 * xref:../specification/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14] and
   xref:../specification/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the specifications.
 
@@ -183,7 +195,5 @@ signature is signed outside the application.
 
 * eIDAS: https://eur-lex.europa.eu/eli/reg/2014/910/oj[Regulation (EU) No 910/2014], Art. 25(2)
 * GDPR: https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679], Art. 4(1), Recital 26
-* OpenID Connect: https://openid.net/specs/openid-connect-core-1_0.html[OpenID Connect Core 1.0],
-  https://openid.net/specs/openid-connect-backchannel-1_0.html[OpenID Connect Back-Channel Logout 1.0]
 * Git signatures: https://git-scm.com/docs/gitformat-signature[gitformat-signature(5)],
   https://git-scm.com/docs/git-config[git-config(1)]

@@ -101,9 +101,8 @@ class AnchorInterleavingTest {
     /** The deadline of a wait for a thread of a race scenario. */
     private static final long TIMEOUT_SECONDS = 60;
 
-    /** The fixed claims of every save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -310,7 +309,7 @@ class AnchorInterleavingTest {
         SaveThread(StoreWriter writer, Author author, DocumentKey key) {
             thread = new Thread(() -> {
                 try {
-                    result.set(writer.save(author, CLAIMS, key, Map.of(), word()));
+                    result.set(writer.save(author, ATTESTATION, key, Map.of(), word()));
                 }
                 // the failure of the save is kept for the test to assert, whatever its type
                 // cui-rewrite:disable InvalidExceptionUsageRecipe
@@ -371,7 +370,7 @@ class AnchorInterleavingTest {
         try {
             var writer = fixture.writer();
             var author = draft(writer, key);
-            var save = new Thread(() -> saved.set(writer.save(author, CLAIMS, key, Map.of(), word(), attempt -> {
+            var save = new Thread(() -> saved.set(writer.save(author, ATTESTATION, key, Map.of(), word(), attempt -> {
                 // the step holds the shared side and the transport lock of its save
                 stepEntered.countDown();
                 try {
@@ -438,7 +437,7 @@ class AnchorInterleavingTest {
         try {
             var writer = fixture.writer();
             var author = draft(writer, key);
-            var save = new Thread(() -> saved.set(writer.save(author, CLAIMS, key, Map.of(), word(), attempt -> {
+            var save = new Thread(() -> saved.set(writer.save(author, ATTESTATION, key, Map.of(), word(), attempt -> {
                 // the step holds the shared side and the transport lock of its save
                 stepEntered.countDown();
                 try {
@@ -572,7 +571,7 @@ class AnchorInterleavingTest {
                             for (int i = 0; i < savesPerWriter; i++) {
                                 var author = draft(fixture.writer(), key);
                                 assertInstanceOf(SaveResult.Saved.class,
-                                        fixture.writer().save(author, CLAIMS, key, Map.of(), word()), "saved");
+                                        fixture.writer().save(author, ATTESTATION, key, Map.of(), word()), "saved");
                             }
                         }
                         // the failure of a writer is kept for the test to assert, whatever its type

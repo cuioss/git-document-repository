@@ -15,8 +15,6 @@
  */
 package de.cuioss.git.document.forms;
 
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.ISSUER;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.NOW;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
@@ -26,15 +24,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.logging.LogRecord;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.IdentityClaims;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
@@ -50,12 +53,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * No secret reaches a log record or a detail of a transition (GDR-NFR-3): with every log record captured down to
- * trace, a transition performed, refused for missing fields, refused as invalid and refused for step-up names no
- * pseudonym, no {@code amr} or {@code acr} value, no value of the data and no JSON Pointer; the findings travel as data
- * of the result only.
+ * trace, a transition performed, refused for missing fields, refused as invalid, refused by the verifier and ended by a
+ * verifier that throws names no pseudonym, no attested value, no message of the verifier's exception, no value of the
+ * data and no JSON Pointer; the findings travel as data of the result only.
  * <p>
- * The pseudonym, the claim values and the data values are generated, long enough to appear nowhere by chance; the
- * outcomes are the specified vocabulary.
+ * The pseudonym, the attested values, the message of the exception and the data values are generated, long enough to
+ * appear nowhere by chance; the outcomes are the specified vocabulary.
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
@@ -87,7 +90,7 @@ class TransitionSecretsTest {
     }
 
     @Test
-    @DisplayName("GDR-NFR-3: no transition outcome or log line carries a pseudonym, a claim, a data value or a pointer")
+    @DisplayName("GDR-NFR-3: no outcome or log line carries a pseudonym, an attested value, a data value or a pointer")
     void nothingLeaks(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var key = DocumentTransitionsTest.document();
@@ -98,25 +101,36 @@ class TransitionSecretsTest {
         var owner = WORDS.next();
         var tooLong = WORDS.next() + "x".repeat(40);
         var method = WORDS.next();
-        var acr = "urn:" + WORDS.next();
-        var weak = new IdentityClaims(ISSUER, NOW.minusSeconds(60), null, List.of(method));
-        var strong = new IdentityClaims(ISSUER, NOW.minusSeconds(60), acr, List.of(method, "mfa"));
+        var subject = WORDS.next();
+        var attestation = DocumentTransitionsTest.value(Attestation.of(new Trailer("Auth-Method", method),
+                new Trailer("Subject", subject)));
+        var failure = "verifier-" + WORDS.next();
+        Deque<VerificationResult> decisions = new ArrayDeque<>(List.of(VerificationResult.NOT_VERIFIED));
+        IdentityVerifier verifier = request -> {
+            if (decisions.isEmpty()) {
+                decisions.add(VerificationResult.VERIFIED);
+                throw new IllegalStateException(failure + " " + method);
+            }
+            return decisions.removeFirst();
+        };
         List<String> details = new ArrayList<>();
 
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
-                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
-            var missing = fixture.perform(author, weak, key, "submit",
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), verifier)) {
+            var missing = fixture.perform(author, attestation, key, "submit",
                     List.of(new TreeEdit.Put(document, data(title, null, null))));
-            var invalid = fixture.perform(author, weak, key, "submit",
+            var invalid = fixture.perform(author, attestation, key, "submit",
                     List.of(new TreeEdit.Put(document, data(tooLong, owner, null))));
-            var edited = fixture.perform(author, weak, key, "edit", List.of(new TreeEdit.Put(document,
+            var edited = fixture.perform(author, attestation, key, "edit", List.of(new TreeEdit.Put(document,
                     data(title, owner, null)), new TreeEdit.Put(directory(key) + "narrative/summary.adoc",
                     bytes(WORDS.next() + "\n"))));
-            var submitted = fixture.perform(author, weak, key, "submit", List.of());
-            var stepUp = fixture.perform(author, weak, key, "approve", List.of());
-            var approved = fixture.perform(author, strong, key, "approve", List.of());
-            for (DocumentTransitions.Result result : List.of(missing, invalid, edited, submitted, stepUp, approved)) {
+            var submitted = fixture.perform(author, attestation, key, "submit", List.of());
+            var notVerified = fixture.perform(author, attestation, key, "approve", List.of());
+            var thrown = fixture.perform(author, attestation, key, "approve", List.of());
+            var approved = fixture.perform(author, attestation, key, "approve", List.of());
+            for (DocumentTransitions.Result result : List.of(missing, invalid, edited, submitted, notVerified, thrown,
+                    approved)) {
                 result.detail().ifPresent(details::add);
             }
 
@@ -127,16 +141,20 @@ class TransitionSecretsTest {
                     () -> assertEquals(FormsOutcome.INVALID, invalid.outcome(), "invalid"),
                     () -> assertEquals(FormsOutcome.OK, edited.outcome(), "edited"),
                     () -> assertEquals(FormsOutcome.OK, submitted.outcome(), "submitted"),
-                    () -> assertEquals(FormsOutcome.STEP_UP_REQUIRED, stepUp.outcome(), "step-up"),
+                    () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, notVerified.outcome(), "not verified"),
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            thrown.outcome(), "the verifier threw"),
                     () -> assertEquals(FormsOutcome.OK, approved.outcome(), "approved"),
                     () -> assertFalse(details.isEmpty(), "the refusals carry details"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_NOT_PERFORMED.resolveIdentifierString()),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_PERFORMED.resolveIdentifierString()));
-            for (String secret : List.of(pseudonym, title, owner, tooLong, method, acr, "/owner", "/title")) {
+            for (String secret : List.of(pseudonym, title, owner, tooLong, method, subject, failure, "/owner",
+                    "/title")) {
                 assertTrue(texts.stream().noneMatch(text -> text.contains(secret)),
-                        () -> "a log record or a detail carries a pseudonym, a claim, a data value or a pointer");
+                        () -> "a log record or a detail carries a pseudonym, an attested value, a message of the "
+                                + "verifier, a data value or a pointer");
             }
         }
     }
@@ -150,7 +168,7 @@ class TransitionSecretsTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
-            fixture.perform(author, DocumentTransitionsTest.PASSWORD, key, "approve", List.of());
+            fixture.perform(author, DocumentTransitionsTest.ATTESTATION, key, "approve", List.of());
 
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
                     "Did not perform a transition on the mechanism none: TRANSITION_REFUSED");

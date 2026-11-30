@@ -202,6 +202,33 @@ final class ConfigurationTree {
     }
 
     /**
+     * Reads a list of strings that are not blank.
+     *
+     * @param key the dotted key
+     * @return the strings in list order, a success without value when absent, or {@link StoreOutcome#MALFORMED} naming
+     *         the key when the value is no list, or naming {@code key[index]} when an element is no string or blank
+     */
+    StoreResult<List<String>> strings(String key) {
+        var raw = find(key);
+        if (!raw.isOk() || raw.value() == null) {
+            return retype(raw);
+        }
+        if (!(raw.value() instanceof List<?> list)) {
+            return malformed(key);
+        }
+        List<String> strings = new ArrayList<>(list.size());
+        int index = 0;
+        for (Object element : list) {
+            if (!(element instanceof String value) || value.isBlank()) {
+                return malformed(key + "[" + index + "]");
+            }
+            strings.add(value);
+            index++;
+        }
+        return StoreResult.ok(List.copyOf(strings));
+    }
+
+    /**
      * Reads a list of sections, each a map, as trees whose keys are named {@code key[index].}.
      *
      * @param key the dotted key

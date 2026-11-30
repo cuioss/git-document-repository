@@ -15,11 +15,13 @@
  */
 package de.cuioss.git.document.store;
 
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 
 import org.jspecify.annotations.Nullable;
@@ -30,30 +32,239 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>
  * Actor: &lt;pseudonym&gt;
- * Actor-Issuer: &lt;iss&gt;
- * Auth-Time: &lt;auth_time, ISO 8601 in UTC, whole seconds&gt;
- * Auth-Context: acr=&lt;acr&gt;; amr=&lt;amr&gt;,&lt;amr&gt;
+ * &lt;the trailers of the attestation, verbatim and in their order&gt;
+ * Identity-Verification: performed     (only for an attestation marked as verified)
  * </pre>
  *
- * in the trailer form of {@code git interpret-trailers} ({@code <token>: <value>}, one per line, after a blank line).
- * A part of {@code Auth-Context} is left out when its claim is absent, and the trailer is left out when both are. The
- * trailers carry no {@code sub}, no {@code sid} and no address (GDR-NFR-3).
+ * in the trailer form of {@code git interpret-trailers} ({@code <key>: <value>}, one per line, after a blank line).
+ * <p>
+ * It also holds the syntax check of an {@link Attestation}, shared by {@link Attestation#of(Trailer...)} and by every
+ * save and release ({@link #read}): a key consists of ASCII letters, digits and {@code -}, the form of a trailer key
+ * that the manual of {@code git interpret-trailers} of Git 2.56.1 states ("The key consists of ASCII alphanumeric
+ * characters and hyphens"), of at most {@value #MAX_KEY_LENGTH} characters; a value is on one line, without a control
+ * character, of at most {@value #MAX_VALUE_LENGTH} characters; there are at most {@value #MAX_TRAILERS} trailers; no
+ * key occurs twice and none is reserved ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION}), each compared without
+ * regard to case. Every detail names the position and the rule, never a key or a value (GDR-NFR-3).
  */
 final class IdentityTrailers {
 
-    /** The token of the pseudonym trailer. */
+    /** The key of the pseudonym trailer. */
     static final String ACTOR = "Actor";
 
-    /** The token of the issuer trailer. */
-    static final String ACTOR_ISSUER = "Actor-Issuer";
+    /** The key of the trailer that records that the caller of the store states a verification ran. */
+    static final String IDENTITY_VERIFICATION = "Identity-Verification";
 
-    /** The token of the authentication-time trailer. */
-    static final String AUTH_TIME = "Auth-Time";
+    /** The value of the trailer {@value #IDENTITY_VERIFICATION}. */
+    static final String PERFORMED = "performed";
 
-    /** The token of the authentication-context trailer. */
-    static final String AUTH_CONTEXT = "Auth-Context";
+    /** The largest number of trailers of an attestation. */
+    static final int MAX_TRAILERS = 32;
+
+    /** The longest key of a trailer of an attestation. */
+    static final int MAX_KEY_LENGTH = 64;
+
+    /** The longest value of a trailer of an attestation. */
+    static final int MAX_VALUE_LENGTH = 1024;
+
+    /** The prefix of every detail about an attestation. */
+    static final String DETAIL = "attestation: ";
+
+    /** The form of a trailer key: ASCII letters, digits and {@code -}. */
+    private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]+");
+
+    /** The reserved keys, lower case. */
+    private static final Set<String> RESERVED = Set.of(lowerCase(ACTOR), lowerCase(IDENTITY_VERIFICATION));
 
     private IdentityTrailers() {
+    }
+
+    /**
+     * An attestation whose trailers were checked when it was built, by {@link Attestation#of(Trailer...)}.
+     *
+     * @param trailers the trailers, immutable
+     */
+    record Fixed(List<Trailer> trailers) implements Attestation {
+
+        /** The attestation without trailers. */
+        static final Fixed EMPTY = new Fixed(List.of());
+
+        /**
+         * Copies the trailers immutably.
+         *
+         * @param trailers the trailers
+         * @throws NullPointerException if {@code trailers} or one of them is {@code null}
+         */
+        Fixed {
+            trailers = List.copyOf(trailers);
+        }
+    }
+
+    /**
+     * An attestation marked as verified by {@link Attestation#verified(Attestation)}; the store writes the trailer
+     * {@value #IDENTITY_VERIFICATION} after its trailers.
+     *
+     * @param attestation the marked attestation
+     */
+    record Verified(Attestation attestation) implements Attestation {
+
+        @Override
+        public List<Trailer> trailers() {
+            return attestation.trailers();
+        }
+    }
+
+    /**
+     * The trailers of an attestation as one save or release read and checked them: what every attempt writes.
+     *
+     * @param trailers the checked trailers, immutable
+     * @param verified whether the attestation was marked as verified
+     */
+    record Checked(List<Trailer> trailers, boolean verified) {
+
+        /**
+         * Copies the trailers immutably.
+         *
+         * @param trailers the trailers
+         * @param verified whether the attestation was marked
+         * @throws NullPointerException if {@code trailers} or one of them is {@code null}
+         */
+        Checked {
+            trailers = List.copyOf(trailers);
+        }
+    }
+
+    /**
+     * Reads the trailers of an attestation once and checks them: their syntax and the presence of every required key.
+     * A {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} that {@link
+     * Attestation#trailers()} throws is isolated by the rule of {@link StoreEvents}.
+     *
+     * @param attestation the attestation of the call
+     * @param required    the keys every save and release commit must carry ({@code commit.required-trailers})
+     * @return {@link StoreOutcome#OK} with the checked trailers; {@link StoreOutcome#REFUSED} with the detail
+     *         {@code attestation: <class name of the throwable>} when {@code trailers()} threw;
+     *         {@link StoreOutcome#MALFORMED} with the detail of {@link #check}, {@code attestation: no trailers} when
+     *         {@code trailers()} returned {@code null}, or {@code attestation: required trailer <n>: missing} naming
+     *         the position in {@code commit.required-trailers} of a key the attestation lacks; never a key or a value
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    static StoreResult<Checked> read(Attestation attestation, List<String> required) {
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(required, "required");
+        boolean verified = attestation instanceof Verified;
+        Attestation source = attestation instanceof Verified(Attestation marked) ? marked : attestation;
+        @Nullable List<Trailer> trailers;
+        try {
+            trailers = source.trailers();
+        }
+        // an attestation of the application that throws ends the save or release as a result, never as an exception;
+        // the observer rule of StoreEvents isolates every Error but a VirtualMachineError
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
+            StoreEvents.rethrowIfFatal(e);
+            return StoreResult.of(StoreOutcome.REFUSED, DETAIL + e.getClass().getName());
+        }
+        if (trailers == null) { // NOSONAR java:S2583 - an application attestation may return null against its contract
+            return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "no trailers");
+        }
+        var checked = check(trailers);
+        if (!checked.isOk()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, Objects.requireNonNull(checked.detail()));
+        }
+        List<Trailer> snapshot = Objects.requireNonNull(checked.value());
+        Set<String> present = new HashSet<>();
+        snapshot.forEach(trailer -> present.add(lowerCase(trailer.key())));
+        for (int index = 0; index < required.size(); index++) {
+            if (!present.contains(lowerCase(required.get(index)))) {
+                return StoreResult.of(StoreOutcome.MALFORMED,
+                        DETAIL + "required trailer " + (index + 1) + ": missing");
+            }
+        }
+        return StoreResult.ok(new Checked(snapshot, verified));
+    }
+
+    /**
+     * Checks the syntax of the trailers of an attestation. The list is copied once before the check, and the result
+     * holds exactly the entries of that copy, so a list the caller changes afterwards cannot put an unchecked entry
+     * into a commit.
+     *
+     * @param trailers the trailers, as the attestation returned them; a {@code null} element is reported as
+     *                 {@code missing}
+     * @return {@link StoreOutcome#OK} with an immutable copy of the checked entries; {@link StoreOutcome#MALFORMED}
+     *         with the detail {@code attestation: more than 32 trailers} or {@code attestation: trailer <n>: <rule>},
+     *         the rule one of
+     *         {@code missing}, {@code key invalid}, {@code key too long}, {@code key reserved}, {@code key repeated},
+     *         {@code value not on one line}, {@code value control character} and {@code value too long}; never a key
+     *         or a value
+     * @throws NullPointerException if {@code trailers} is {@code null}
+     */
+    static StoreResult<List<Trailer>> check(List<Trailer> trailers) {
+        Objects.requireNonNull(trailers, "trailers");
+        // the caller's list may change after it was read: validate a private copy and return that same copy, so no
+        // entry that was not checked reaches the commit; ArrayList keeps a null entry for the rule "missing"
+        List<@Nullable Trailer> copy = new ArrayList<>(trailers);
+        if (copy.size() > MAX_TRAILERS) {
+            return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "more than " + MAX_TRAILERS + " trailers");
+        }
+        Set<String> seen = new HashSet<>();
+        List<Trailer> validated = new ArrayList<>(copy.size());
+        for (int index = 0; index < copy.size(); index++) {
+            @Nullable Trailer trailer = copy.get(index);
+            @Nullable String rule = trailer == null ? "missing" : violated(trailer, seen);
+            if (rule != null) {
+                return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "trailer " + (index + 1) + ": " + rule);
+            }
+            validated.add(trailer);
+        }
+        return StoreResult.ok(List.copyOf(validated));
+    }
+
+    /** The first rule the trailer violates, or {@code null}; records its key among the seen ones. */
+    private static @Nullable String violated(Trailer trailer, Set<String> seen) {
+        String key = trailer.key();
+        if (!isKey(key)) {
+            return "key invalid";
+        }
+        if (key.length() > MAX_KEY_LENGTH) {
+            return "key too long";
+        }
+        if (isReserved(key)) {
+            return "key reserved";
+        }
+        if (!seen.add(lowerCase(key))) {
+            return "key repeated";
+        }
+        String value = trailer.value();
+        if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            return "value not on one line";
+        }
+        if (value.chars().anyMatch(Character::isISOControl)) {
+            return "value control character";
+        }
+        if (value.length() > MAX_VALUE_LENGTH) {
+            return "value too long";
+        }
+        return null;
+    }
+
+    /**
+     * Whether a text has the form of a trailer key: ASCII letters, digits and {@code -}, not empty.
+     *
+     * @param key the text
+     * @return whether it is a key
+     */
+    static boolean isKey(String key) {
+        return KEY.matcher(key).matches();
+    }
+
+    /**
+     * Whether a key is reserved for the store ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION}), without regard to
+     * case.
+     *
+     * @param key the key
+     * @return whether it is reserved
+     */
+    static boolean isReserved(String key) {
+        return RESERVED.contains(lowerCase(key));
     }
 
     /**
@@ -61,26 +272,24 @@ final class IdentityTrailers {
      *
      * @param message   the message of the commit
      * @param pseudonym the pseudonym of the author, of the form {@code [A-Za-z0-9-]+}
-     * @param claims    the claims of the authentication
+     * @param trailers  the checked trailers of the attestation ({@link #read})
+     * @param verified  whether the trailer {@value #IDENTITY_VERIFICATION} follows them
      * @return {@link StoreOutcome#OK} with the message and its trailers, or {@link StoreOutcome#MALFORMED} with the
      *         detail {@code pseudonym: invalid} for a pseudonym of another form; the detail never carries it
      * @throws NullPointerException if an argument is {@code null}
      */
-    static StoreResult<String> append(String message, String pseudonym, IdentityClaims claims) {
+    static StoreResult<String> append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(pseudonym, "pseudonym");
-        Objects.requireNonNull(claims, "claims");
+        Objects.requireNonNull(trailers, "trailers");
         if (!StoreReferences.isPseudonym(pseudonym)) {
             return StoreResult.of(StoreOutcome.MALFORMED, StoreReferences.INVALID_PSEUDONYM);
         }
         var composed = new StringBuilder(withoutTrailingLineBreaks(message)).append("\n\n");
         trailer(composed, ACTOR, pseudonym);
-        trailer(composed, ACTOR_ISSUER, claims.issuer());
-        trailer(composed, AUTH_TIME,
-                DateTimeFormatter.ISO_INSTANT.format(claims.authTime().truncatedTo(ChronoUnit.SECONDS)));
-        @Nullable String context = context(claims);
-        if (context != null) {
-            trailer(composed, AUTH_CONTEXT, context);
+        trailers.forEach(trailer -> trailer(composed, trailer.key(), trailer.value()));
+        if (verified) {
+            trailer(composed, IDENTITY_VERIFICATION, PERFORMED);
         }
         return StoreResult.ok(composed.toString());
     }
@@ -94,19 +303,11 @@ final class IdentityTrailers {
         return message.substring(0, end);
     }
 
-    /** The value of {@code Auth-Context}; {@code null} when neither {@code acr} nor {@code amr} is present. */
-    private static @Nullable String context(IdentityClaims claims) {
-        List<String> parts = new ArrayList<>(2);
-        if (claims.acr() != null) {
-            parts.add("acr=" + claims.acr());
-        }
-        if (!claims.amr().isEmpty()) {
-            parts.add("amr=" + String.join(",", claims.amr()));
-        }
-        return parts.isEmpty() ? null : String.join("; ", parts);
+    private static void trailer(StringBuilder composed, String key, String value) {
+        composed.append(key).append(": ").append(value).append('\n');
     }
 
-    private static void trailer(StringBuilder composed, String token, String value) {
-        composed.append(token).append(": ").append(value).append('\n');
+    private static String lowerCase(String key) {
+        return key.toLowerCase(Locale.ROOT);
     }
 }

@@ -104,7 +104,7 @@ class StoreProvidersTest {
                 new Fetch(Duration.ofMinutes(1)), new Signing(signing, null, null),
                 new Anchor(anchor, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL, Anchor.DEFAULT_RETRY_INTERVAL,
                         new Anchor.Signed(null, null, null, Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                new Directory(persons), new Commit(Commit.DEFAULT_EMAIL));
+                new Directory(persons), new Commit(Commit.DEFAULT_EMAIL, List.of()));
     }
 
     private static StoreProviders providers(StoreResult<StoreProviders> result) {
@@ -366,7 +366,7 @@ class StoreProvidersTest {
                     new Anchor(SignedAnchorProvider.PROVIDER_ID, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL,
                             Anchor.DEFAULT_RETRY_INTERVAL, new Anchor.Signed(anchorKeySource, anchorKey,
                                     allowedSigners, Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL));
+                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()));
         }
 
         private StoreResult<StoreProviders> select(StoreConfiguration configuration, SigningKeySource... sources) {
@@ -443,7 +443,7 @@ class StoreProvidersTest {
                     new Anchor(SignedAnchorProvider.PROVIDER_ID, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL,
                             Anchor.DEFAULT_RETRY_INTERVAL, new Anchor.Signed(COMMIT_SOURCE, dotted, null,
                                     Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL));
+                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()));
 
             var result = StoreProviders.select(configuration,
                     List.of(new SpelledSource(COMMIT_SOURCE, TestKeys.ed25519(), Set.of(plain, dotted))), List.of(),

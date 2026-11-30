@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 
 
 import de.cuioss.git.document.store.StoreConfiguration.Commit;
@@ -79,7 +80,7 @@ class CommitIdentitiesTest {
             var author = new Author(word(), address());
             var user = user(address());
             var when = time();
-            var identities = new CommitIdentities(new Commit(false), user);
+            var identities = new CommitIdentities(new Commit(false, List.of()), user);
 
             var authorIdent = identities.author(author, when);
             var committerIdent = identities.committer(when);
@@ -98,7 +99,7 @@ class CommitIdentitiesTest {
         @Test
         @DisplayName("GDR-STORE-2: with commit.email false and no addresses both e-mail fields are empty")
         void falseWithoutAddresses() {
-            var identities = new CommitIdentities(new Commit(false), user(null));
+            var identities = new CommitIdentities(new Commit(false, List.of()), user(null));
             var when = time();
 
             assertAll(
@@ -112,7 +113,7 @@ class CommitIdentitiesTest {
             var author = new Author(word(), address());
             var user = user(address());
             var when = time();
-            var identities = new CommitIdentities(new Commit(true), user);
+            var identities = new CommitIdentities(new Commit(true, List.of()), user);
 
             assertAll(
                     () -> assertEquals(author.email(), identities.author(author, when).getEmailAddress(), "author"),
@@ -122,7 +123,7 @@ class CommitIdentitiesTest {
         @Test
         @DisplayName("GDR-STORE-2: with commit.email true an absent address stays empty")
         void trueWithoutAddresses() {
-            var identities = new CommitIdentities(new Commit(true), user(null));
+            var identities = new CommitIdentities(new Commit(true, List.of()), user(null));
             var when = time();
 
             assertAll(

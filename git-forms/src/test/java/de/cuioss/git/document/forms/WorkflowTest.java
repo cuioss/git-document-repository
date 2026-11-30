@@ -103,7 +103,7 @@ class WorkflowTest {
                                     new Transition("rework", "review", "draft", Mechanism.SAVE, false),
                                     new Transition("revise", "approved", "draft", Mechanism.SAVE, false),
                                     new Transition("supersede", "approved", "superseded", Mechanism.RELEASE, true)),
-                            workflow.transitions(), "the transitions with their mechanisms and step-up"));
+                            workflow.transitions(), "the transitions with their mechanisms and identity verification"));
         }
 
         @Test
@@ -216,7 +216,10 @@ class WorkflowTest {
                     Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
                             + ", mechanism: " + name() + " }]", "transitions[0].mechanism: unknown mechanism"),
                     Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
-                            + ", mechanism: save, step-up: \"true\" }]", "transitions[0].step-up: not a boolean"),
+                            + ", mechanism: save, verify-identity: \"true\" }]",
+                            "transitions[0].verify-identity: not a boolean"),
+                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
+                            + ", mechanism: save, step-up: true }]", "transitions[0]: unknown key"),
                     Arguments.of(states + "transitions: [" + transition + ", " + transition + "]",
                             "transitions[1].name: duplicate transition name"),
                     Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b

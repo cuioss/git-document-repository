@@ -98,9 +98,10 @@ class CommitSignatureTest {
     /** The attempts of every test: enough for two lost leases. */
     private static final int ATTEMPTS = 3;
 
-    /** The fixed claims of every save and release. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save and release. */
+    private static final Attestation ATTESTATION = Objects.requireNonNull(Attestation.of(
+                    new Trailer("Example-Key", "example value"), new Trailer("Example-Level", "2")).value(),
+            "a well-formed attestation");
 
     @TempDir
     Path temp;
@@ -341,7 +342,7 @@ class CommitSignatureTest {
         }
 
         SaveResult save(Author author, DocumentKey key) {
-            return writer.save(author, CLAIMS, key, Map.of(), word());
+            return writer.save(author, ATTESTATION, key, Map.of(), word());
         }
 
         @Override
@@ -396,6 +397,39 @@ class CommitSignatureTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-12, GDR-STORE-13: the attestation trailers are signed; altering one breaks the signature")
+        void attestationTrailersAreSigned(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var source = TestKeys.ed25519().source();
+            var attested = word();
+            var attestation = value(Attestation.of(new Trailer("Example-Key", attested)));
+
+            try (var fixture = open(remote, source)) {
+                fixture.draft(author, key);
+
+                var saved = assertInstanceOf(SaveResult.Saved.class,
+                        fixture.writer().save(author, attestation, key, Map.of(), word()));
+
+                var id = ObjectId.fromString(saved.commitId());
+                assertSignedBy(remote.repository(), id, source.key());
+                RevCommit commit = parse(remote.repository(), id);
+                var decoded = assertInstanceOf(SshSignatures.DecodedSignature.class, SshSignatures.decode(
+                        new String(Objects.requireNonNull(commit.getRawGpgSignature()), StandardCharsets.US_ASCII)));
+                String payload = new String(unsigned(commit.getRawBuffer()), StandardCharsets.ISO_8859_1);
+                String trailer = "\nExample-Key: " + attested + "\n";
+                byte[] altered = payload.replace(trailer, "\nExample-Key: " + attested + "x\n")
+                        .getBytes(StandardCharsets.ISO_8859_1);
+                assertAll(
+                        () -> assertTrue(payload.contains("\nActor: " + author.pseudonym() + trailer),
+                                "Actor and the attestation trailer are in the signed payload"),
+                        () -> assertFalse(SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, altered),
+                                "an altered trailer breaks the signature"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-12: the save commit carrying the edits of a step is signed")
         void stepSaveCommitIsSigned(@Remote LocalRemote remote) throws Exception {
             var key = document();
@@ -407,7 +441,7 @@ class CommitSignatureTest {
             try (var fixture = open(remote, source)) {
                 fixture.draft(author, key);
 
-                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.writer().save(author, CLAIMS, key,
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.writer().save(author, ATTESTATION, key,
                         Map.of(), word(), attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(stepped,
                                 content().getBytes(StandardCharsets.UTF_8))))));
 
@@ -428,7 +462,7 @@ class CommitSignatureTest {
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, key));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
 
                 assertSignedBy(remote.repository(), ObjectId.fromString(release.commitId()), source.key());
             }
@@ -446,7 +480,7 @@ class CommitSignatureTest {
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, key));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
 
                 assertSignedBy(remote.repository(), ObjectId.fromString(release.commitId()), source.key());
             }
@@ -512,7 +546,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, CLAIMS, key);
+                var released = fixture.writer().release(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, detail), saved, "the save"),
@@ -535,7 +569,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, CLAIMS, key);
+                var released = fixture.writer().release(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
@@ -561,7 +595,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, CLAIMS, key);
+                var released = fixture.writer().release(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, target + ": signing: not signed"), saved,
@@ -589,7 +623,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, CLAIMS, key);
+                var released = fixture.writer().release(author, ATTESTATION, key);
 
                 var logged = SourceSignerTest.logged();
                 var signing = logged.lines()
@@ -622,7 +656,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, CLAIMS, key);
+                var released = fixture.writer().release(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,

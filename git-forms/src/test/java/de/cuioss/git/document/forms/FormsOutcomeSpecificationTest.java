@@ -68,7 +68,7 @@ class FormsOutcomeSpecificationTest {
      * {@code SAVED_NOT_RELEASED} of the release of GDR-FORMS-5.
      */
     private static final List<String> RAISED_BY_THE_NEW_REQUIREMENTS =
-            List.of("MISMATCH", "TRANSITION_REFUSED", "STEP_UP_REQUIRED", "SAVED_NOT_RELEASED");
+            List.of("MISMATCH", "TRANSITION_REFUSED", "IDENTITY_NOT_VERIFIED", "SAVED_NOT_RELEASED");
 
     /** The sentence of the introduction that calls every requirement of {@code git-forms} implemented. */
     private static final String EVERY_REQUIREMENT_IMPLEMENTED =
@@ -208,14 +208,14 @@ class FormsOutcomeSpecificationTest {
     @DisplayName("the introduction ends at the first requirement anchor, so a planned outcome in it is seen")
     void introductionExtraction() {
         var lines = List.of("= title", "", "`MISMATCH` belongs to the planned requirements.", "[#GDR-FORMS-1]",
-                "`STEP_UP_REQUIRED` after the anchor");
+                "`IDENTITY_NOT_VERIFIED` after the anchor");
 
         var introduction = introduction(lines);
 
         assertAll(
                 () -> assertEquals("= title `MISMATCH` belongs to the planned requirements.", introduction,
                         "the text before the anchor"),
-                () -> assertFalse(introduction.contains("STEP_UP_REQUIRED"), "nothing after the anchor"));
+                () -> assertFalse(introduction.contains("IDENTITY_NOT_VERIFIED"), "nothing after the anchor"));
     }
 
     /**
@@ -290,8 +290,8 @@ class FormsOutcomeSpecificationTest {
     void omittedOutcomeDetected() {
         var introduction = "The code returns `OK` and `INVALID`; `MISMATCH` alone is not quoted: MISMATCH.";
 
-        assertEquals(List.of("STEP_UP_REQUIRED"), outcomesNotNamed(introduction, List.of("OK", "INVALID",
-                "STEP_UP_REQUIRED")), "the omitted outcome is named");
+        assertEquals(List.of("IDENTITY_NOT_VERIFIED"), outcomesNotNamed(introduction, List.of("OK", "INVALID",
+                "IDENTITY_NOT_VERIFIED")), "the omitted outcome is named");
     }
 
     @Test

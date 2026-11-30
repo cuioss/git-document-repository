@@ -104,13 +104,13 @@ class ReleaseTest {
     /** The deadline of a wait for a thread to park on a lock. */
     private static final long PARK_SECONDS = 10;
 
-    private static final String ISSUER = "https://issuer.example/realms/test";
-    private static final String AUTH_TIME = "2026-03-01T08:15:30Z";
-    private static final String ACR = "urn:example:acr:mfa";
-    private static final List<String> AMR = List.of("pwd", "otp");
+    /** The neutral trailers of the attestation of every release and save. */
+    private static final List<Trailer> TRAILERS = List.of(new Trailer("Example-Key", "example value"),
+            new Trailer("Example-Level", "2"));
 
-    /** The fixed claims of every release and save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims(ISSUER, Instant.parse(AUTH_TIME), ACR, AMR);
+    /** The fixed attestation of every release and save. */
+    private static final Attestation ATTESTATION = Objects.requireNonNull(
+            Attestation.of(TRAILERS.toArray(Trailer[]::new)).value(), "a well-formed attestation");
 
     @TempDir
     Path temp;
@@ -147,18 +147,26 @@ class ReleaseTest {
     }
 
     private static StoreConfiguration configuration() {
+        return configuration(List.of());
+    }
+
+    private static StoreConfiguration configuration(List<String> requiredTrailers) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", ATTEMPTS));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
         tree.put("signing", Map.of("key", word()));
+        if (!requiredTrailers.isEmpty()) {
+            tree.put("commit", Map.of("required-trailers", requiredTrailers));
+        }
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
     }
 
-    /** The trailer block {@link #CLAIMS} and the pseudonym produce, after the blank line. */
+    /** The trailer block {@link #ATTESTATION} and the pseudonym produce, after the blank line. */
     private static String trailers(String pseudonym) {
-        return "Actor: " + pseudonym + "\nActor-Issuer: " + ISSUER + "\nAuth-Time: " + AUTH_TIME
-                + "\nAuth-Context: acr=" + ACR + "; amr=" + String.join(",", AMR) + "\n";
+        var block = new StringBuilder("Actor: ").append(pseudonym).append('\n');
+        TRAILERS.forEach(trailer -> block.append(trailer.key()).append(": ").append(trailer.value()).append('\n'));
+        return block.toString();
     }
 
     private static Map<String, String> files(String... names) {
@@ -305,11 +313,11 @@ class ReleaseTest {
     private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations) implements AutoCloseable {
 
         StoreResult<Release> release(Author author, DocumentKey key) {
-            return writer.release(author, CLAIMS, key);
+            return writer.release(author, ATTESTATION, key);
         }
 
         StoreResult<Release> release(Author author, DocumentKey key, ObjectId pinned) {
-            return writer.release(author, CLAIMS, key, pinned.name());
+            return writer.release(author, ATTESTATION, key, pinned.name());
         }
 
         @Override
@@ -323,12 +331,16 @@ class ReleaseTest {
     }
 
     private Fixture open(LocalRemote remote, SigningKeySource source) {
+        return open(remote, source, configuration());
+    }
+
+    private Fixture open(LocalRemote remote, SigningKeySource source, StoreConfiguration configuration) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(), source,
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), source,
                 operations, Clock.fixed(now, ZoneOffset.UTC)));
         return new Fixture(writer, operations);
     }
@@ -381,6 +393,102 @@ class ReleaseTest {
 
     private static String message(DocumentKey key, int version) {
         return "Release " + key.collection().name() + "/" + key.id() + " v" + version;
+    }
+
+    @Nested
+    @DisplayName("The attestation of a release (GDR-STORE-13)")
+    class AttestationOfARelease {
+
+        /** Asserts that the release wrote nothing: no further fetch, no push, main unchanged and no tag. */
+        private static void assertNothingWritten(Fixture fixture, int fetchesBefore, LocalRemote remote,
+                DocumentKey key, Forked forked) {
+            assertAll(
+                    () -> assertEquals(fetchesBefore, fixture.operations().fetches().size(), "nothing was fetched"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                    () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                            "main is unchanged"),
+                    () -> assertEquals(forked.working(), tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch is unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() throwing on release is REFUSED naming only the class, nothing written")
+        void throwingTrailersOnRelease(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var secret = word();
+            Attestation throwing = () -> {
+                throw new IllegalStateException(secret);
+            };
+
+            try (var fixture = open(remote)) {
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.writer().release(Author.of(pseudonym()), throwing, key);
+
+                assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                        "attestation: " + IllegalStateException.class.getName()), result, "the class only");
+                assertNothingWritten(fixture, fetches, remote, key, forked);
+                assertNothingLeaks(result.detail(), List.of(secret));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() throwing on a pinned release is REFUSED, nothing written")
+        void throwingTrailersOnPinnedRelease(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var secret = word();
+            Attestation throwing = () -> {
+                throw new UnsupportedOperationException(secret);
+            };
+
+            try (var fixture = open(remote)) {
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.writer().release(Author.of(pseudonym()), throwing, key, forked.working().name());
+
+                assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                        "attestation: " + UnsupportedOperationException.class.getName()), result, "the class only");
+                assertNothingWritten(fixture, fetches, remote, key, forked);
+                assertNothingLeaks(result.detail(), List.of(secret));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a missing required trailer on release is MALFORMED, nothing written")
+        void requiredTrailerMissingOnRelease(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(List.of("Missing-Key")))) {
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.release(Author.of(pseudonym()), key);
+
+                assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: required trailer 1: missing"),
+                        result, "the position, never the key");
+                assertNothingWritten(fixture, fetches, remote, key, forked);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: the release commit carries Actor and the attestation when every required key is present")
+        void releaseCarriesActorAndAttestation(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(),
+                         configuration(List.of("Example-Key", "Example-Level")))) {
+                var release = value(fixture.release(author, key));
+
+                assertEquals(message(key, 1) + "\n\n" + trailers(author.pseudonym()),
+                        parse(remote.repository(), ObjectId.fromString(release.commitId())).getFullMessage(),
+                        "the subject, Actor and the attestation verbatim and in order");
+            }
+        }
     }
 
     @Nested
@@ -608,7 +716,7 @@ class ReleaseTest {
                 value(fixture.writer().draft(forger, key, List.of(new TreeEdit.Put(
                         key.collection().name() + "/" + key.id() + ".json",
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(forger, CLAIMS, key, Map.of(), crafted);
+                var refused = fixture.writer().save(forger, ATTESTATION, key, Map.of(), crafted);
 
                 var release = value(fixture.release(author, key));
 
@@ -638,7 +746,7 @@ class ReleaseTest {
             try (var fixture = open(remote)) {
                 value(fixture.writer().draft(author, key, List.of(new TreeEdit.Put(path,
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, CLAIMS, key, Map.of(),
+                var refused = fixture.writer().save(author, ATTESTATION, key, Map.of(),
                         message(key, 1) + "\n\n" + word());
 
                 var release = value(fixture.release(author, key));
@@ -672,7 +780,7 @@ class ReleaseTest {
             try (var fixture = open(remote)) {
                 value(fixture.writer().draft(author, mainKey, List.of(new TreeEdit.Put(entryPath,
                         forged.getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, CLAIMS, mainKey, Map.of(), message(key, 1));
+                var refused = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), message(key, 1));
                 var mainAfterRefusal = tip(remote.repository(), StoreReferences.MAIN);
 
                 var release = value(fixture.release(author, key));
@@ -705,7 +813,7 @@ class ReleaseTest {
                 for (String subject : subjects) {
                     value(fixture.writer().draft(author, mainKey, List.of(new TreeEdit.Put(word(),
                             content().getBytes(StandardCharsets.UTF_8))), word()));
-                    var saved = fixture.writer().save(author, CLAIMS, mainKey, Map.of(), subject);
+                    var saved = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), subject);
 
                     assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved);
                 }
@@ -878,7 +986,7 @@ class ReleaseTest {
                 value(fixture.writer().draft(saver, saveKey, List.of(new TreeEdit.Put(word(),
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 fixture.operations().beforeNextPush(() -> {
-                    save[0] = new Thread(() -> saved.set(fixture.writer().save(saver, CLAIMS, saveKey, Map.of(),
+                    save[0] = new Thread(() -> saved.set(fixture.writer().save(saver, ATTESTATION, saveKey, Map.of(),
                             word())));
                     save[0].start();
                     try {
@@ -1290,9 +1398,9 @@ class ReleaseTest {
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
                 assertAll(
-                        () -> assertEquals(expected, writer.release(author, CLAIMS, key, abbreviated), "abbreviated"),
-                        () -> assertEquals(expected, writer.release(author, CLAIMS, key, upperCase), "upper case"),
-                        () -> assertEquals(expected, writer.release(author, CLAIMS, key, word()), "no hex"),
+                        () -> assertEquals(expected, writer.release(author, ATTESTATION, key, abbreviated), "abbreviated"),
+                        () -> assertEquals(expected, writer.release(author, ATTESTATION, key, upperCase), "upper case"),
+                        () -> assertEquals(expected, writer.release(author, ATTESTATION, key, word()), "no hex"),
                         () -> assertEquals(List.of(), fixture.operations().fetches(), "nothing fetched"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing pushed"));
             }

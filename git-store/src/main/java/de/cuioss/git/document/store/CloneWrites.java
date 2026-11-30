@@ -36,6 +36,7 @@ final class CloneWrites {
     private final ExplicitSave.Clone clone;
     private final Parts parts;
     private final Runnable dueCheck;
+    private final List<String> requiredTrailers;
 
     /**
      * The parts that write to the clone.
@@ -69,13 +70,16 @@ final class CloneWrites {
      *
      * @param clone    the opened bare clone with its maintenance and transport locks
      * @param parts    the parts that write to the clone
-     * @param dueCheck hands one due check of the anchoring to the registered schedule, after the locks were released
-     * @throws NullPointerException if an argument is {@code null}
+     * @param dueCheck         hands one due check of the anchoring to the registered schedule, after the locks were
+     *                         released
+     * @param requiredTrailers the keys every save and release commit must carry ({@code commit.required-trailers})
+     * @throws NullPointerException if an argument or a required key is {@code null}
      */
-    CloneWrites(ExplicitSave.Clone clone, Parts parts, Runnable dueCheck) {
+    CloneWrites(ExplicitSave.Clone clone, Parts parts, Runnable dueCheck, List<String> requiredTrailers) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.parts = Objects.requireNonNull(parts, "parts");
         this.dueCheck = Objects.requireNonNull(dueCheck, "dueCheck");
+        this.requiredTrailers = List.copyOf(Objects.requireNonNull(requiredTrailers, "requiredTrailers"));
     }
 
     /** Writes a draft under the shared side of the maintenance lock; see {@link StoreWriter#draft}. */
@@ -88,10 +92,23 @@ final class CloneWrites {
         return clone.guard().shared(() -> parts.drafts().list(pseudonym));
     }
 
-    /** Saves a draft; see {@link StoreWriter#save(Author, IdentityClaims, DocumentKey, Map, String, SaveStep)}. */
-    SaveResult save(Author author, IdentityClaims claims, DocumentKey key, Map<String, String> expectedBlobIds,
+    /**
+     * Saves a draft; see {@link StoreWriter#save(Author, Attestation, DocumentKey, Map, String, SaveStep)}. The
+     * trailers of the attestation are read once and checked ({@link IdentityTrailers#read}) before anything is read
+     * from or written to the clone; every attempt of the save writes that checked snapshot.
+     */
+    SaveResult save(Author author, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
             String message, @Nullable SaveStep step) {
-        SaveResult result = parts.saves().save(author, claims, key, expectedBlobIds, message, step);
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
+        Objects.requireNonNull(message, "message");
+        var checked = IdentityTrailers.read(attestation, requiredTrailers);
+        if (!checked.isOk()) {
+            return SaveResult.NotSaved.of(checked);
+        }
+        SaveResult result = parts.saves().save(author, Objects.requireNonNull(checked.value()), key, expectedBlobIds,
+                message, step);
         if (result instanceof SaveResult.Saved) {
             dueCheck.run();
         }
@@ -100,12 +117,20 @@ final class CloneWrites {
 
     /**
      * Releases a document or entry, pinned to a commit or not; see
-     * {@link StoreWriter#release(Author, IdentityClaims, DocumentKey, String)} and
-     * {@link StoreWriter#release(Author, IdentityClaims, DocumentKey)}.
+     * {@link StoreWriter#release(Author, Attestation, DocumentKey, String)} and
+     * {@link StoreWriter#release(Author, Attestation, DocumentKey)}. The trailers of the attestation are read once and
+     * checked before anything is read from or written to the clone; every attempt writes that checked snapshot.
      */
-    StoreResult<Release> release(Author author, IdentityClaims claims, DocumentKey key,
+    StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId) {
-        var result = parts.releases().release(author, claims, key, expectedCommitId);
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(key, "key");
+        var checked = IdentityTrailers.read(attestation, requiredTrailers);
+        if (!checked.isOk()) {
+            return new StoreResult<>(checked.outcome(), null, checked.detail());
+        }
+        var result = parts.releases().release(author, Objects.requireNonNull(checked.value()), key,
+                expectedCommitId);
         if (result.isOk() || result.outcome() == StoreOutcome.INCOMPLETE) {
             dueCheck.run();
         }

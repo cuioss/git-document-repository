@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * The result of an operation (GDR-GEN-3): its outcome, the value of a success that yields one, and a detail for every
  * non-success (the failing step, the refused remote or capability, the rejected reference).
  * <p>
- * A detail never carries anything GDR-NFR-3 forbids: no token, password, key material, session id, {@code sub},
- * e-mail address or person name, and no URL with user information. The result cannot check this: whoever calls the
+ * A detail never carries anything GDR-NFR-3 forbids: no token, password, key material, subject of a person, e-mail
+ * address or person name, and no URL with user information. The result cannot check this: whoever calls the
  * canonical constructor or {@link #of(GitOutcome, String)} must pass a detail that is already safe.
  *
  * @param outcome the outcome

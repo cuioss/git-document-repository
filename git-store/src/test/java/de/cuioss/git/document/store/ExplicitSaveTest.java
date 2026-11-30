@@ -88,8 +88,11 @@ import org.junit.jupiter.params.provider.EnumSource;
  * (GDR-STORE-5), and author, committer and credentials (GDR-STORE-8). {@link ScriptedRepositoryOperations} records the
  * transport inputs, scripts unreachable remotes, invalid credentials and refused leases, and moves the remote between
  * fetch and push as a concurrent writer would. Every save is signed with a {@link TestKeys} key and carries the
- * identity trailers of fixed {@link IdentityClaims}; the signature itself is checked by {@link CommitSignatureTest}. The pruning fetch of a save keeps the drafts of a clone whose stored
- * fetch refspec reaches beyond the mirrored namespaces.
+ * trailer {@code Actor} and the trailers of a fixed {@link Attestation}; the signature itself is checked by
+ * {@link CommitSignatureTest}. The attestation of a save is read once, before anything is read or written: a malformed
+ * one, one without a key of {@code commit.required-trailers} and one whose {@code trailers()} throws end the save with
+ * nothing written (GDR-STORE-13). The pruning fetch of a save keeps the drafts of a clone whose stored fetch refspec
+ * reaches beyond the mirrored namespaces.
  * <p>
  * Names, ids, pseudonyms, paths, contents, addresses and times are generated; the reference prefixes, the outcomes and
  * the details are the specified vocabulary and kept as literals.
@@ -102,13 +105,13 @@ class ExplicitSaveTest {
     /** The attempts of most tests: enough for one lost lease. */
     private static final int ATTEMPTS = 3;
 
-    private static final String ISSUER = "https://issuer.example/realms/test";
-    private static final String AUTH_TIME = "2026-03-01T08:15:30Z";
-    private static final String ACR = "urn:example:acr:mfa";
-    private static final List<String> AMR = List.of("pwd", "otp");
+    /** The neutral trailers of the attestation of every save. */
+    private static final List<Trailer> TRAILERS = List.of(new Trailer("Example-Key", "example value"),
+            new Trailer("Example-Level", "2"));
 
-    /** The fixed claims of every save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims(ISSUER, Instant.parse(AUTH_TIME), ACR, AMR);
+    /** The fixed attestation of every save. */
+    private static final Attestation ATTESTATION = Objects.requireNonNull(
+            Attestation.of(TRAILERS.toArray(Trailer[]::new)).value(), "a well-formed attestation");
 
     @TempDir
     Path temp;
@@ -155,10 +158,21 @@ class ExplicitSaveTest {
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
     }
 
-    /** The trailer block {@link #CLAIMS} and the pseudonym produce, after the blank line. */
+    private static StoreConfiguration configuration(List<String> requiredTrailers) {
+        Map<String, Object> tree = new LinkedHashMap<>();
+        tree.put("save", Map.of("max-attempts", ATTEMPTS));
+        tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
+        tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
+        tree.put("signing", Map.of("key", word()));
+        tree.put("commit", Map.of("required-trailers", requiredTrailers));
+        return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+    }
+
+    /** The trailer block {@link #ATTESTATION} and the pseudonym produce, after the blank line. */
     private static String trailers(String pseudonym) {
-        return "Actor: " + pseudonym + "\nActor-Issuer: " + ISSUER + "\nAuth-Time: " + AUTH_TIME
-                + "\nAuth-Context: acr=" + ACR + "; amr=" + String.join(",", AMR) + "\n";
+        var block = new StringBuilder("Actor: ").append(pseudonym).append('\n');
+        TRAILERS.forEach(trailer -> block.append(trailer.key()).append(": ").append(trailer.value()).append('\n'));
+        return block.toString();
     }
 
     private static TechnicalUser user(@Nullable String email) {
@@ -289,7 +303,7 @@ class ExplicitSaveTest {
         }
 
         SaveResult save(Author author, DocumentKey key, Map<String, String> expected, String message) {
-            return writer.save(author, CLAIMS, key, expected, message);
+            return writer.save(author, ATTESTATION, key, expected, message);
         }
 
         @Override
@@ -392,7 +406,7 @@ class ExplicitSaveTest {
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, puts(files(word() + "d")));
 
-                var result = fixture.writer().save(author, CLAIMS, key, Map.of(), word(),
+                var result = fixture.writer().save(author, ATTESTATION, key, Map.of(), word(),
                         attempt -> new SaveStep.Edits(attempt.tipContent(large).map(content -> List.<TreeEdit>of())
                                 .orElse(List.of())));
 
@@ -1034,6 +1048,175 @@ class ExplicitSaveTest {
                                     "the detail never names the value");
                         },
                         () -> assertEquals(List.of(), fixture.operations().fetches(), "nothing was fetched"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("The attestation of a save (GDR-STORE-13)")
+    class AttestationOfASave {
+
+        /** An application's attestation whose trailers() throws the given throwable. */
+        private static Attestation throwing(RuntimeException exception) {
+            return () -> {
+                throw exception;
+            };
+        }
+
+        /**
+         * Asserts that the save wrote nothing: no further fetch, no push, the remote and the local target and the draft
+         * unchanged.
+         */
+        private static void assertNothingWritten(Fixture fixture, int fetchesBefore, LocalRemote remote, String target,
+                ObjectId tipId, Author author, DocumentKey key, String draft) {
+            assertAll(
+                    () -> assertEquals(fetchesBefore, fixture.operations().fetches().size(), "nothing was fetched"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote branch is unchanged"),
+                    () -> assertEquals(tipId, fixture.localTip(target), "the local branch is unchanged"),
+                    () -> assertEquals(ObjectId.fromString(draft),
+                            fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                            "the draft is unchanged"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a missing required trailer is MALFORMED, draft and branch unchanged")
+        void requiredTrailerMissing(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, configuration(List.of("Example-Key", "Missing-Key")), user(null))) {
+                var draft = fixture.draft(author, key, puts(files(word() + "x")));
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                        "attestation: required trailer 2: missing"), result, "the position, never the key");
+                assertNothingWritten(fixture, fetches, remote, target, tipId, author, key, draft);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an attestation carrying every required trailer is saved")
+        void requiredTrailersPresent(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            commit(remote.repository(), StoreReferences.target(key), files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, configuration(List.of("example-level", "Example-Key")), user(null))) {
+                fixture.draft(author, key, puts(files(word() + "x")));
+                var message = word();
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of(), message));
+
+                assertEquals(message + "\n\n" + trailers(author.pseudonym()),
+                        parse(remote.repository(), ObjectId.fromString(saved.commitId())).getFullMessage(),
+                        "Actor and the attestation");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a malformed attestation of the application is MALFORMED, nothing written")
+        void malformedAttestation(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+            var value = word();
+            Attestation reserved = () -> List.of(new Trailer("Example-Key", word()), new Trailer("Actor", value));
+
+            try (var fixture = open(remote)) {
+                var draft = fixture.draft(author, key, puts(files(word() + "x")));
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.writer().save(author, reserved, key, Map.of(), word());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "attestation: trailer 2: key reserved"), result, "the position and the rule"),
+                        () -> assertFalse(Objects.requireNonNull(result.toResult().detail()).contains(value),
+                                "never the value"));
+                assertNothingWritten(fixture, fetches, remote, target, tipId, author, key, draft);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() throwing on save is REFUSED naming only the class, nothing written")
+        void throwingTrailersOnSave(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+            var secret = word() + "-secret";
+
+            try (var fixture = open(remote)) {
+                var draft = fixture.draft(author, key, puts(files(word() + "x")));
+                int fetches = fixture.operations().fetches().size();
+
+                var result = fixture.writer().save(author, throwing(new IllegalStateException(secret)), key,
+                        Map.of(), word());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
+                                        "attestation: " + IllegalStateException.class.getName()), result,
+                                "the class of the throwable"),
+                        () -> assertFalse(Objects.requireNonNull(result.toResult().detail()).contains(secret),
+                                "never the message"));
+                assertNothingWritten(fixture, fetches, remote, target, tipId, author, key, draft);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an Error of trailers() other than a VirtualMachineError is isolated as REFUSED")
+        void errorOfTrailersOnSave(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            commit(remote.repository(), StoreReferences.target(key), files(word()));
+            var author = Author.of(pseudonym());
+            Attestation failing = () -> {
+                throw new LinkageError(word());
+            };
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(word() + "x")));
+
+                var result = fixture.writer().save(author, failing, key, Map.of(), word());
+
+                assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
+                        "attestation: " + LinkageError.class.getName()), result, "isolated");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() is read once per save, also when a lost lease re-applies the save")
+        void readOncePerSave(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+            int[] reads = {0};
+            Attestation counting = () -> {
+                reads[0]++;
+                return TRAILERS;
+            };
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(word() + "x")));
+                fixture.operations().beforeNextPush(() -> commit(remote.repository(), target, files(word() + "y"),
+                        start));
+                var message = word();
+
+                var saved = assertInstanceOf(SaveResult.Saved.class,
+                        fixture.writer().save(author, counting, key, Map.of(), message));
+
+                assertAll(
+                        () -> assertEquals(2, fixture.operations().pushes().size(), "a second attempt"),
+                        () -> assertEquals(1, reads[0], "trailers() read once"),
+                        () -> assertEquals(message + "\n\n" + trailers(author.pseudonym()),
+                                parse(remote.repository(), ObjectId.fromString(saved.commitId())).getFullMessage(),
+                                "the snapshot written by the last attempt"));
             }
         }
     }

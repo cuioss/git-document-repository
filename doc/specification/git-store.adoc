@@ -76,10 +76,10 @@ Each interface has `String id()`, the value the configuration names the provider
   writer and the verifier use that same name. An `AnchorProvider` whose own `id()` lies outside the alphabet can never
   be selected: no configured id can match it, so the start stops with the refusal `AnchorProvider: no provider with
   the id of anchor.provider`.
-* `PersonDirectory`: `pseudonym(issuer, subject)`; `entry(pseudonym)`, a `PersonEntry` that is either a `Member`
+* `PersonDirectory`: `pseudonym(authority, subject)`; `entry(pseudonym)`, a `PersonEntry` that is either a `Member`
   (pseudonym, name, memberships) or a `FormerMember` (pseudonym, the memberships still known, possibly none);
   `holders(team, role)`; `save(member)`; `saveUnbound(name, memberships)`, the pseudonym of the new entry;
-  `unbound(memberships)`; `bind(pseudonym, issuer, subject)`; `erase(pseudonym)`. A `Membership` is a pair of team and
+  `unbound(memberships)`; `bind(pseudonym, authority, subject)`; `erase(pseudonym)`. A `Membership` is a pair of team and
   role, neither blank; the memberships of an entry are copied immutably, and `Member.toString()` renders no name
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -303,13 +303,14 @@ then expects the branch to be absent on the remote. Content that has no release 
 (xref:git-directory.adoc#GDR-DIR-3[GDR-DIR-3], xref:git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
 xref:git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).
 
-`StoreWriter.save(author, claims, key, expectedBlobIds, message)` returns a `SaveResult`, a sealed type of three variants a
+`StoreWriter.save(author, attestation, key, expectedBlobIds, message)` returns a `SaveResult`, a sealed type of three variants a
 caller branches on with a pattern-matching `switch`: `Saved` with the commit the target branch points at,
 `Conflicting` with the conflicting paths (<<GDR-STORE-4>>), and `NotSaved` with any other outcome and its detail;
 `toResult()` gives the plain `StoreResult` shape. The save reads the draft tip once, and every attempt re-applies that
 draft commit, so a draft written during the save is kept for the next save and not published with the expected blob
 ids and the message of this one. The save commit is signed (<<GDR-STORE-12>>) and its message is the caller's message
-followed by the identity trailers of the author's pseudonym and the `IdentityClaims` `claims` (<<GDR-STORE-13>>). An attempt fetches with the mirror reference specifications of `git-core`
+followed by the trailer `Actor` with the author's pseudonym and the trailers of the `Attestation` `attestation`
+(<<GDR-STORE-13>>). An attempt fetches with the mirror reference specifications of `git-core`
 (`JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`, xref:git-core.adoc#GDR-CORE-3[GDR-CORE-3]), passed explicitly,
 and the credentials of the technical user, so it fetches and prunes `refs/heads/`, `refs/tags/` and `refs/notes/`
 only: it prunes every reference there the remote no longer has (xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]). JGit
@@ -351,8 +352,9 @@ changed.
 
 |the remote accepted the push |`Saved` |one
 |a changed path conflicts (<<GDR-STORE-4>>) |`Conflicting`, passed-on `CONFLICT` |one
-|an invalid pseudonym, an expected blob id that is no full object id, a release subject as the message |`MALFORMED`
-|none
+|a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), an invalid pseudonym, an
+expected blob id that is no full object id, a release subject as the message |`MALFORMED` |none
+|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED` |none
 |the step or the signing key source refuses |`REFUSED` |one
 |the signing key source cannot be reached |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
@@ -372,7 +374,7 @@ the applied draft commit. Every Git outcome is passed on as
 `StoreResult.PassedOn`. A save is logged as `GIT_STORE-2`, a save that ended without a commit for another reason than
 a conflict as `GIT_STORE-101`, naming the outcome, never a credential (`git-store/doc/LogMessages.adoc`).
 
-`StoreWriter.save(author, claims, key, expectedBlobIds, message, step)` saves the same way with a `SaveStep`, a
+`StoreWriter.save(author, attestation, key, expectedBlobIds, message, step)` saves the same way with a `SaveStep`, a
 functional interface of the caller; the five-argument `save` is that save without a step. The step's edits are written
 into the one signed, trailer-carrying save commit. The attempt loop of `ExplicitSave`
 calls the step on every attempt, the first and each re-application onto a new tip, after the conflict check and
@@ -490,7 +492,8 @@ The store merges every release itself. `main` is protected on the Git server so 
 push to it and nobody may force-push; a refused push of `main` returns rejected. The release commit carries the
 identity trailers of the user who releases (<<GDR-STORE-13>>), so it names the approver.
 
-`StoreWriter.release(author, claims, key)` and its pinned form `release(author, claims, key, expectedCommitId)` (see
+`StoreWriter.release(author, attestation, key)` and its pinned form
+`release(author, attestation, key, expectedCommitId)` (see
 _Pinned release_ below) return a `StoreResult<Release>`; a `Release` carries the full name of the tag, the
 full id of the release commit, the version `n` and `branchMovedOn`, whether the working or collection branch moved on
 since the released commit, which only a repair of an incomplete release can report (see below). Content without release (a key of a `MAIN` collection) is
@@ -565,11 +568,11 @@ release tags of the document once. A missing working or collection branch is the
   after the last the release is the passed-on `REJECTED` with the detail
   `refs/heads/main: lease refused on every attempt (<n>)`. A rejection of `main` by the remote, such as a protected
   branch, is the passed-on `REJECTED` at once. Every other Git outcome, for example `UNREACHABLE`, is passed on.
-* *Pinned release.* `StoreWriter.release(author, claims, key, expectedCommitId)` is the release pinned to a commit,
+* *Pinned release.* `StoreWriter.release(author, attestation, key, expectedCommitId)` is the release pinned to a commit,
   the full id a `SaveResult.Saved` returns; the three-argument `release` releases the tip of the branch as each attempt
   finds it and stays for a caller that releases what is on the branch now. Each lock covers one attempt of one process
   only, so a save of the same document by another writer or clone between a caller's save and its release would
-  otherwise be released under the caller's claims, for example a revision back to an earlier state completing after an
+  otherwise be released under the caller's attestation, for example a revision back to an earlier state completing after an
   approval save. An `expectedCommitId` that is not 40 lower-case hexadecimal digits is `MALFORMED` with the detail
   `expectedCommitId: not a full commit id`, before any fetch. Every attempt of a pinned release, after its fetch and
   before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
@@ -597,7 +600,9 @@ detail names a reference or a field, never a path, a content or a pseudonym, and
 
 |`main` and the tag accepted, or the tag refused and held by the remote at the release commit |`OK`
 |`main` accepted, the tag not pushed or held by the remote at another commit |`INCOMPLETE`
-|content without release, an invalid pseudonym, a gitlink among the paths |`MALFORMED`
+|a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), content without release, an
+invalid pseudonym, a gitlink among the paths |`MALFORMED`
+|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED`
 |the signing key source refuses or cannot be reached |`REFUSED`, `UNAVAILABLE`
 |a missing working or collection branch |passed-on `NOT_FOUND`
 |a conflicting merge, or entry paths `main` changed since the previous release |passed-on `CONFLICT`
@@ -916,49 +921,75 @@ note as `REFUSED` with `signing: key source refused`, logged by its class name o
 [#GDR-STORE-13]
 == GDR-STORE-13: Identity Trailers
 
-* Every commit of a save or release must carry the trailers below, filled from the user who acted. Commits the store
-  writes without a user's action (checkpoints) and notes carry none.
-
-xref:general.adoc#GDR-NFR-3[GDR-NFR-3] keeps the OIDC `sub` and the session id `sid` out of every trailer.
+* Every commit of a save or release must carry the trailer `Actor` with the pseudonym of the user who acted, followed
+  by the trailers of the attestation the application passes in, verbatim and in their order. Commits the store writes
+  without a user's action (checkpoints) and notes carry none.
+* The store must check the syntax of an attestation only and never interpret it; a malformed attestation must end the
+  save or release before anything is written.
+* Every save and release commit must carry the trailer keys `commit.required-trailers` names.
+* A commit of an attestation marked as verified must carry the trailer `Identity-Verification: performed` after the
+  attestation.
 
 [cols="1,2,2"]
 |===
 |Trailer |Value |Source
 
 |`Actor` |pseudonym (`p-…`) |the active `PersonDirectory`
-|`Actor-Issuer` |issuer URL of the identity provider |token claim `iss`
-|`Auth-Time` |ISO 8601 UTC, seconds precision |token claim `auth_time`
-|`Auth-Context` |`acr=<acr>; amr=<amr>,<amr>…`; a part is left out when its claim is absent |token claims `acr`, `amr`
+|the trailers of the attestation |what the application attests, verbatim |the `Attestation` of the call
+|`Identity-Verification` |`performed` |an attestation marked by `Attestation.verified`
 |===
 
-The claims `iss`, `auth_time`, `acr` and `amr` are those of the ID Token
-(link:https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0, 2 ID Token]); `sid` is
-the session id of
-link:https://openid.net/specs/openid-connect-backchannel-1_0.html[OpenID Connect Back-Channel Logout 1.0] (2.1). The
-caller supplies the claims; the store never receives the access token.
+* *Attestation.* The caller passes an `Attestation` to the two `save` and the two `release` methods of `StoreWriter`:
+  an ordered list of `Trailer` records, each a key and a value. `Attestation.of(trailers…)` builds one and checks it as
+  below, returning a violation as `MALFORMED` instead of throwing; `Attestation.empty()` is the attestation without
+  trailers, whose commit carries `Actor` only. An application may implement `Attestation` with a type of its own, for
+  example to read typed values back in its verifier (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); the store sees only
+  `trailers()`. What the trailers mean is the application's convention: the store writes them and never reads them
+  back. `Trailer.toString()` names the key only, never the value.
+* *Read once.* The store reads `trailers()` exactly once per save or release, before anything is read from or written
+  to the clone, and every attempt writes that snapshot. An implementation whose `trailers()` throws a
+  `RuntimeException` or an `Error` other than a `VirtualMachineError` (the isolation rule of <<GDR-STORE-10>>) ends the
+  call with `REFUSED` and the detail `attestation: <class name of the throwable>`, nothing written; one that returns
+  `null` is `MALFORMED` with `attestation: no trailers`.
+* *Syntax.* A key consists of ASCII letters, digits and `-`, the form of a trailer key of `git interpret-trailers`
+  ("The key consists of ASCII alphanumeric characters and hyphens",
+  link:https://git-scm.com/docs/git-interpret-trailers[git-interpret-trailers(1)], checked against its manual of Git
+  2.56.1), of at most 64 characters. A value is on one line, without a line feed, a carriage return or another control
+  character, of at most 1024 characters. An attestation has at most 32 trailers, no key twice, and neither of the
+  reserved keys `Actor` and `Identity-Verification`; keys are compared without regard to case, as Git compares trailer
+  keys. A violation is `MALFORMED` with the detail `attestation: more than 32 trailers` or
+  `attestation: trailer <n>: <rule>`, the rule one of `missing`, `key invalid`, `key too long`, `key reserved`,
+  `key repeated`, `value not on one line`, `value control character` and `value too long`: the detail names the
+  position and the rule, never a key or a value (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). The store checks every
+  attestation on every call, so one of the application's own type cannot bypass the check `Attestation.of` makes.
+* *Required trailers.* `commit.required-trailers` (<<store-configuration>>) lists the keys every save and release
+  commit of the repository must carry; an attestation that lacks one is `MALFORMED` with the detail
+  `attestation: required trailer <n>: missing`, `<n>` the position in the list, before anything is written. The list
+  names keys only; what their values mean stays the application's convention.
+* *Evidence of a verification.* `Attestation.verified(attestation)` marks an attestation; the store writes its
+  trailers and after them `Identity-Verification: performed`. Marking a marked attestation again returns it. The
+  trust boundary of that trailer is the caller of the store: the factory is public, so any caller of `StoreWriter`
+  can mark an attestation, and the store checks no verification and cannot check one, since the application holds
+  the signing key. The trailer therefore records that the caller of the store states a verification ran.
+  `git-forms` marks an attestation only after the verifier of the application returned `VERIFIED`
+  (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
+* *Personal data.* The store writes every value into the history of the repository for good, so what goes into an
+  attestation is the application's duty (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]); the store keeps every value out of
+  its result details, exceptions and logs.
 
-The caller passes the claims as the public record `IdentityClaims(issuer, authTime, acr, amr)` to `save` and
-`release`; it has no component for `sub` or `sid`. Each component is checked so that it fits on one trailer line: the
-issuer not blank and without whitespace or control characters, `acr` and each `amr` not blank and without whitespace,
-control characters, `,` and `;`. The claims come from a token, so the caller builds them with the public factory
-`IdentityClaims.of(issuer, authTime, acr, amr)`, which returns a violation as `MALFORMED` with the detail
-`issuer: invalid`, `acr: invalid` or `amr: invalid`, never the value, instead of throwing; the canonical constructor,
-for values the caller already checked, throws an `IllegalArgumentException` with the same message. The package-private
-`IdentityTrailers` appends the
-block to the message, its trailing line breaks stripped, after one blank line, in the trailer form of
-`git interpret-trailers`:
+The package-private `IdentityTrailers` appends the block to the message, its trailing line breaks stripped, after one
+blank line, in the trailer form of `git interpret-trailers` (`<key>: <value>`, one per line):
 
 [source]
 ----
 <message>
 
 Actor: <pseudonym>
-Actor-Issuer: <iss>
-Auth-Time: <auth_time, ISO 8601 in UTC, whole seconds, for example 2026-03-01T08:15:30Z>
-Auth-Context: acr=<acr>; amr=<amr>,<amr>
+<the trailers of the attestation, verbatim and in their order>
+Identity-Verification: performed     (only for an attestation marked as verified)
 ----
 
-A part of `Auth-Context` is left out when its claim is absent, and the trailer when both are. A save with a blank
+A save with a blank
 message gets the subject `Save <collection>/<id>`, so the trailer block is never the first paragraph, which Git would
 read as the subject and not as trailers. The release recovery of
 <<GDR-STORE-6>> compares only the first paragraph of a commit message and never reads a trailer.
@@ -1316,22 +1347,25 @@ file of more than 16 MiB can be written to a draft, but not saved, released or i
 [#GDR-STORE-19]
 == GDR-STORE-19: Person Directory Interface
 
-* The store must define the service interface `PersonDirectory`: the pseudonym of an identity-provider issuer and
-  `sub`; the entry of a pseudonym (name and memberships, pairs of team and role) or a former-member marker with the
-  memberships the provider still knows, possibly none; the pseudonyms holding a role in a team; saving an entry;
-  saving an unbound entry, the unbound entries holding one of given memberships, and binding one to an issuer and
-  `sub`; and the erasure of a pseudonym.
+* The store must define the service interface `PersonDirectory`: the pseudonym of an authority and a subject; the
+  entry of a pseudonym (name and memberships, pairs of team and role) or a former-member marker with the memberships
+  the provider still knows, possibly none; the pseudonyms holding a role in a team; saving an entry; saving an unbound
+  entry, the unbound entries holding one of given memberships, and binding one to an authority and a subject; and the
+  erasure of a pseudonym.
 * Exactly one provider must be active, named by `directory.persons.provider` (default `git`). The author pseudonym of
   every save must come from it.
-* A pseudonym must be stable for the same issuer and `sub` as long as its entry exists. After an erasure the provider
-  must no longer return the person for that pseudonym and must resolve it as a former member; a later login with the
-  same issuer and `sub` is a first login and receives a new pseudonym, which is not linked to the erased one.
+* A pseudonym must be stable for the same authority and subject as long as its entry exists. After an erasure the
+  provider must no longer return the person for that pseudonym and must resolve it as a former member; a later request
+  with the same authority and subject receives a new pseudonym, which is not linked to the erased one.
 * Outside the provider's own entries, the store must write no data it obtains from the provider into a repository
   except pseudonyms.
 
-The issuer and `sub` together are the key, because a `sub` is unique only within its issuer. A provider for the
-operator's own source (LDAP, SCIM, the identity provider's user directory) reads names and memberships from that
-source and keeps its own mapping to pseudonyms; it returns not supported for saving an entry, an unbound entry or a
+The authority and the subject together are the key, because a subject is unique only within its authority. What an
+authority and a subject are, an issuer of tokens or any other source of identities, is the application's choice
+(xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]);
+the store never interprets either. A detail never carries a name, a subject or an e-mail address
+(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). A provider for the operator's own source of persons (a directory service,
+for example) reads names and memberships from that source and keeps its own mapping to pseudonyms; it returns not supported for saving an entry, an unbound entry or a
 binding, and managed by source for
 an erasure, because the operator erases there. Rationale:
 xref:../concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
@@ -1349,6 +1383,8 @@ xref:../concepts/data-protection.adoc#_the_person_directory[Data Protection, The
 range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at configuration time
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
+|`commit.required-trailers` |list of trailer keys, default none: the keys every save and release commit must carry,
+at most 32 distinct ones (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods
@@ -1378,7 +1414,13 @@ it, keys nested by dot segment (`anchor.signed.key` is the key `key` of the map 
   duration and period must be positive, and a text whose value overflows on parsing, such as the period `P306783379W`
   whose weeks exceed `int` as days, is malformed. `save.max-attempts` must lie between 1 and 100. `commit.email` must
   be a boolean; any other value is refused as `MALFORMED` with the detail `commit.email is malformed`, which names the
-  key, never the value.
+  key, never the value. `commit.required-trailers` must be a list of strings, each of the form of a trailer key of
+  <<GDR-STORE-13>> (ASCII letters, digits and `-`, at most 64 characters) and neither `Actor` nor
+  `Identity-Verification`, without regard to case; an entry outside that form is `MALFORMED` with the detail
+  `commit.required-trailers[<index>] is malformed`, by zero-based position. The list may hold at most 32 distinct
+  keys, compared without regard to case, because no attestation carries more than 32 trailers (<<GDR-STORE-13>>);
+  more are `MALFORMED` with the detail `commit.required-trailers has more than 32 distinct keys`, which names the
+  rule, never a key.
 * `anchor.provider`, when present, must match `[a-z0-9-]+`, because the id names the notes reference
   `refs/notes/anchors/<id>` (<<GDR-STORE-15>>); `signing.key-source` and `directory.persons.provider` only have to be
   non-blank.
@@ -1402,6 +1444,6 @@ it, keys nested by dot segment (`anchor.signed.key` is the key `key` of the map 
 
 The first refusal is returned and logged once as `GIT_STORE-100`. Its outcome is `MALFORMED`, or the passed-on
 `REFUSED_BY_POLICY` of the registry; its detail names the dotted key or the alias, never the value:
-`<key> is missing`, `<key> is malformed` (a key of a repository as `repositories[<n>].<key>`), or
-`anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only whether
+`<key> is missing`, `<key> is malformed` (a key of a repository as `repositories[<n>].<key>`),
+`commit.required-trailers has more than 32 distinct keys`, or `anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only whether
 a key reference is set (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).

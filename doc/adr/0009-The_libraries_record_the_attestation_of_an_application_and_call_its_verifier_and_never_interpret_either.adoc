@@ -1,0 +1,137 @@
+= ADR-0009: The libraries record the attestation of an application and call its verifier, and never interpret either
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: The libraries record the attestation an application passes in as ordered, syntax-checked trailers after Actor and call the application's IdentityVerifier for a transition that requires it, so they enforce that a verification ran but never interpret what was verified, and a person is keyed by authority and subject.
+// tags: identity, trailers, verification
+// affects: git-store, git-forms, git-directory
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+The libraries record who made a change and whether a transition may be performed. Until now they did so in the terms
+of one protocol:
+xref:0005-A_technical_user_writes_and_the_application_signs_every_commit_with_the_user_claims_as_signed_trailers.adoc[ADR-0005]
+writes the claims of the logged-in user as the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and requires
+step-up with MFA for every release by default, and
+xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
+keys a person by the issuer and `sub` of the identity provider. The concept of the libraries, however, puts the login
+out of their scope: the application authenticates the user against its identity provider and runs every flow itself
+(xref:../concepts/git-as-document-persistence.adoc#_assumptions[Git as the Persistence of Versioned Documents,
+Assumptions]). A library that reads `amr`, `acr` and `auth_time` decides a question it does not own: which proof of
+identity is enough. Every application that authenticates differently, or that needs a rule the library did not
+foresee, has to bend its claims into the library's shape. The question is where identity is interpreted.
+
+*The decision:* in the application only. The libraries record what the application states and call what the
+application decides; they enforce _that_ a verification ran, never _what_ was verified.
+
+* *`git-store` records an attestation.* The four save and release methods of `StoreWriter` take an `Attestation`, an
+  ordered list of `Trailer` pairs of key and value. An application may implement `Attestation` with a type of its own,
+  so that its verifier can read typed values back. The store reads `trailers()` once per call, before anything is read
+  from or written to the clone, checks their syntax only (the key form of a Git trailer, a value on one line without
+  control characters, bounded count and sizes, no duplicate key, no reserved key) and writes them verbatim and in
+  their order after `Actor: <pseudonym>` into the signed commit. A malformed attestation is `MALFORMED` before anything
+  is written, with a detail that names the position and the rule and never a value.
+* *A configuration list states what must be present.* `commit.required-trailers` names the trailer keys every save
+  and release commit of a repository must carry; a missing key is `MALFORMED` before anything is written. It names
+  keys only; what their values mean stays the application's convention.
+* *`git-forms` calls a verifier.* A transition that declares `verify-identity` calls the application's
+  `IdentityVerifier` exactly once per `perform`, with a `VerificationRequest` of the attestation, the author's
+  pseudonym, the key of the document and the transition, before anything is written and outside every lock of the
+  store. Its `VerificationResult` decides: `VERIFIED` performs the transition, `NOT_VERIFIED` ends it as
+  `IDENTITY_NOT_VERIFIED`, `UNAVAILABLE` passes the store's unavailable outcome on, and a verifier that throws ends it
+  as failed, naming only the class. A verifier that could not decide is never read as not verified. `DocumentTransitions`
+  refuses to be constructed without a verifier when its workflow declares a transition that requires one, so "no
+  verification" is only ever a verifier the application wrote. By default only a `release` requires it.
+* *The evidence of a verification is a trailer.* Every save and release commit of a verified transition carries
+  `Identity-Verification: performed` after the attestation. The store writes it for an attestation wrapped by the
+  factory `Attestation.verified`; `git-forms` wraps the attestation only after its verifier returned `VERIFIED`.
+  `Actor` and `Identity-Verification` are reserved keys an attestation cannot carry.
+* *A person is keyed by `authority` and `subject`.* `PersonDirectory.pseudonym` and `bind` take the pair, because a
+  subject is unique only within its authority. What an authority is, an issuer of tokens or any other source of
+  identities, is the application's choice.
+
+The trust boundary of the evidence trailer is the caller of the store. `Attestation.verified` is public, so any caller
+of `StoreWriter` can mark an attestation, and the store cannot check that a verification ran: the application holds
+the signing key and can sign any commit. `Identity-Verification: performed` therefore records that the caller of the
+store states a verification ran. Through `git-forms` that statement follows a `VERIFIED` result; an application that
+calls `StoreWriter` directly is trusted for it as it is for its attestation.
+
+The names are fixed: `Attestation`, `Trailer`, `authority`, `subject`, `IdentityVerifier`, `verifyIdentity`,
+`IDENTITY_NOT_VERIFIED`, the workflow key `verify-identity`, the configuration list `commit.required-trailers`, the
+evidence trailer `Identity-Verification: performed` and its factory `Attestation.verified`.
+
+This decision amends the identity part of ADR-0005 (the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and
+the step-up default) and the person key of ADR-0006 (issuer and `sub`, now `authority` and `subject`). Everything else
+in both stays: the technical user, the signature of every commit by the application, the pseudonym in `Actor`, the
+person directory and its erasure. This ADR is the one document of the libraries that names the protocol terms it
+amends; every other document describes the two seams in neutral terms.
+
+See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
+
+== Alternatives rejected
+
+=== Neutral names with a declarative policy
+
+The libraries keep a policy of their own over neutral fields of the attestation, `authority`, `authenticatedAt`,
+`assuranceLevel` and `methods`, configured per transition with a maximum age and the accepted levels and methods, in
+place of the protocol names.
+
+*Rejected because* renaming the fields does not move the decision. The library still defines which properties of an
+authentication exist and how they combine, so every application maps its own notion of a proof onto four fields the
+library chose, and every rule beyond age, level and method (an approver who is not the author, a second person, a
+device bound to the user) needs a new field and a new kind of policy in the library. A callback answers every such
+rule with the application's own code.
+
+=== Typed generics through `StoreWriter`
+
+`StoreWriter` and `DocumentTransitions` are generic in the type of the application's identity, `StoreWriter<I>`, and
+take a codec that turns `I` into trailers, so the verifier receives the application's type without a cast.
+
+*Rejected because* the type parameter would run through every public type of the write path and every consumer
+signature, for a value the store only writes and never reads. An application that wants its typed values back
+implements `Attestation` with its own type and reads them in its verifier; the store sees only `trailers()`.
+
+== Consequences
+
+=== Properties of the design
+
+* The libraries name no identity protocol. An application on any login, or on none, records what it needs and decides
+  every transition with its own rule.
+* Every commit still names its author by pseudonym in `Actor`, inside the signature, and every save and release
+  commit carries the attestation the application chose, checkable with a stock Git installation as before.
+* Whether a verification ran is visible in every save and release commit of a verified transition, and a transition
+  that requires a verification cannot be performed by a `DocumentTransitions` built without a verifier.
+
+=== Accepted costs
+
+* The trailer schema is the application's convention. What the trailers mean, and which keys an auditor reads, is
+  documented by the application, Audit-Notary, not by these libraries; `commit.required-trailers` checks their
+  presence only.
+* Keeping personal data out of the attestation (GDR-NFR-3) is the application's duty. The library no longer enforces
+  it by the shape of a type; it only keeps every attestation value out of its result details, exceptions and logs.
+* `Identity-Verification: performed` is a statement of the caller, not a proof the store checked.
+
+=== When this is revisited
+
+When an auditor must be able to check a verification from the commit alone, without trusting the application, or
+when a second application needs a shared trailer schema that the libraries should document.
+
+== Links
+
+* xref:../concepts/identity-and-signing.adoc[Identity and Signing]
+* xref:0005-A_technical_user_writes_and_the_application_signs_every_commit_with_the_user_claims_as_signed_trailers.adoc[ADR-0005]
+  -- the technical user and the signature, whose identity part this ADR amends
+* xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
+  -- the pseudonyms and the person directory, whose person key this ADR amends
+* xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13] -- the trailers
+* xref:../specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- the verification per transition

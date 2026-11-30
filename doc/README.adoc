@@ -14,9 +14,9 @@ law has to cite the source it was checked against; a statement without one is a 
 
 [NOTE]
 ====
-https://github.com/cuioss/TrailHand[TrailHand], the application built on these libraries, is documented in its own
-repository (https://github.com/cuioss/TrailHand/blob/main/doc/README.adoc[`doc/` of `cuioss/TrailHand`]). It is not part
-of the library documentation. Until 2026-11-20 that documentation was `doc/app/` of this repository.
+https://github.com/cuioss/Audit-Notary[Audit-Notary], the application built on these libraries, is documented in its
+own repository, https://github.com/cuioss/Audit-Notary[`cuioss/Audit-Notary`]. It is not part of the library
+documentation. Until 2026-11-20 that documentation was `doc/app/` of this repository.
 ====
 
 [[_concepts]]
@@ -36,7 +36,8 @@ the <<_architecture_decisions,decision records>>.
 |One remote per repository, no working trees, compare-and-swap, drafts and saving, the in-memory index
 
 |xref:concepts/identity-and-signing.adoc[Identity and Signing]
-|The technical user, the application signature on every commit, trailers, step-up for approvals
+|The technical user, the application signature on every commit, the attestation as trailers, identity verification
+for approvals
 
 |xref:concepts/data-protection.adoc[Data Protection: Pseudonyms, the Person Directory and Repository Cut]
 |Pseudonymous history, the pluggable person directory, erasure, repositories per class
@@ -103,6 +104,9 @@ application, in its repository, follow the same structure.
 
 |xref:adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[0008]
 |Documents are schema-driven YAML data with AsciiDoc fragments and generated output
+
+|xref:adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[0009]
+|The libraries record the attestation of an application and call its verifier, and never interpret either
 |===
 
 [[_specification]]
@@ -141,7 +145,7 @@ xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the si
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
 holds the kinds of documents as configuration, schema validation, the data layout with its codecs, the generated
 output with its check, the workflow with its transitions over the mechanisms of the store, the deadlines per state
-computed from the index, the step-up per transition, the typed links checked on save and the running numbers
+computed from the index, the identity verification per transition, the typed links checked on save and the running numbers
 allocated on the first save, with its outcome list and its result
 (xref:specification/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
 xref:specification/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
@@ -183,8 +187,8 @@ codecs, signature, verification, anchoring, own timestamp, person
 directory interface, configuration
 
 |xref:specification/git-forms.adoc[git-forms]
-|Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, step-up, links, running
-numbers
+|Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
+links, running numbers
 
 |xref:specification/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
