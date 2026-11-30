@@ -959,7 +959,7 @@ class ReleaseTest {
 
         @Test
         @DisplayName("GDR-STORE-6: a lease of main lost on every attempt leaves no local tag; its snapshot finds nothing")
-        void lostLeaseOnEveryAttemptLeavesNoLocalTag(@Remote LocalRemote remote) throws Exception {
+        void lostLeaseOnEveryAttemptLeavesNoLocalTag(@Remote LocalRemote remote) {
             var key = document();
             var forked = fork(remote.repository(), key);
             var tag = StoreReferences.releaseTag(key, 1);
@@ -1309,7 +1309,7 @@ class ReleaseTest {
 
         @Test
         @DisplayName("GDR-STORE-6: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
-        void pausesBetweenLostAttempts(@Remote LocalRemote remote) throws Exception {
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) {
             var attempts = Generators.integers(2, 6).next();
             var key = document();
             var forked = fork(remote.repository(), key);
@@ -1337,7 +1337,7 @@ class ReleaseTest {
 
         @Test
         @DisplayName("GDR-STORE-6: an interrupted pause ends the release as REJECTED, the interrupt flag set again")
-        void interruptedPauseEndsTheRelease(@Remote LocalRemote remote) throws Exception {
+        void interruptedPauseEndsTheRelease(@Remote LocalRemote remote) {
             var key = document();
             var forked = fork(remote.repository(), key);
             var author = Author.of(pseudonym());

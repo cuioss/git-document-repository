@@ -77,7 +77,7 @@ as `MALFORMED`,
 id a save returned (with `branchMovedOn` for a
 repair of an incomplete release; a tag the remote already holds at the release commit completes it, a gitlink path is
 `MALFORMED`, a numbered entry `main` changed since the previous release is `CONFLICT`, a failed push of `main`, a lost
-lease included, leaves no local tag), draft expiry with garbage collection (`REFUSED` when re-entered from a callback
+lease included, deletes the attempt's local tag, best effort: a failed delete leaves it to the next pruning fetch), draft expiry with garbage collection (`REFUSED` when re-entered from a callback
 holding the shared lock, `MALFORMED` for a `now` whose cutoff lies outside the computable range), `fetch` and
 `fetchPeriodically` on the caller's executor returning a `FetchSchedule`, and `subscribe` of a per-branch `CommitListener`
 registered before its start is read) with

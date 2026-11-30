@@ -551,10 +551,12 @@ release tags of the document once. A missing working or collection branch is the
   pushes one reference per call, so the two pushes are not atomic; the transport lock keeps every other fetch of the
   process out of the gap, so no pruning fetch deletes the local tag before its push. When the push of `main` failed,
   a lost lease included, the release deletes the local tag of that attempt at once, by a reference update that expects
-  the release commit and writes no reflog, so no local tag, that of the last attempt included, points at a commit the
-  remote never accepted, and `StoreIndex.snapshot` of the tag finds nothing (<<GDR-STORE-9>>). The local `main` is not
-  moved, and the release commit no reference holds is left to the garbage collection (<<GDR-STORE-7>>). No tag on the
-  remote is ever moved or deleted.
+  the release commit and writes no reflog, so that no local tag, that of the last attempt included, is meant to point
+  at a commit the remote never accepted. The delete is best effort: one that fails (an I/O error, or a tag that no
+  longer points at the release commit) is logged at debug level only and does not change the outcome of the release.
+  The tag then remains in the clone, and `StoreIndex.snapshot` of it can resolve until the next fetch, whose pruning
+  removes a tag the remote lacks (<<GDR-STORE-9>>). The local `main` is not moved, and the release commit no reference
+  holds is left to the garbage collection (<<GDR-STORE-7>>). No tag on the remote is ever moved or deleted.
 * *Refused tag.* When the remote refuses the push of the tag (`LEASE_REFUSED` or `REJECTED`), the attempt fetches that
   one tag (`+<tag>:<tag>`, without pruning) still under the transport lock and reads the remote tag from the result of
   that fetch, never from a separate read: a tag the remote holds at the released commit, for example one an earlier

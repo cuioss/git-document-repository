@@ -375,7 +375,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-3: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
-        void pausesBetweenLostAttempts(@Remote LocalRemote remote) throws Exception {
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) {
             var attempts = Generators.integers(2, 6).next();
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
@@ -402,7 +402,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-3: an interrupted pause ends the save as REJECTED, the interrupt flag set again")
-        void interruptedPauseEndsTheSave(@Remote LocalRemote remote) throws Exception {
+        void interruptedPauseEndsTheSave(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(word() + "b"));
