@@ -829,6 +829,50 @@ class KindConfigurationTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-1: a local path and the same path with a trailing space are two repositories")
+        void localPathWithTrailingSpaceIsAnotherRepository(@TempDir Path directory) throws Exception {
+            var path = "/" + name() + "/" + name();
+            assertTwoRepositories(directory, path, path + " ", RemotePolicy.localOnly());
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: a local path and the same path with a trailing space load with two collections")
+        void localPathWithTrailingSpaceTwoCollectionsLoad(@TempDir Path directory) throws Exception {
+            var path = "/" + name() + "/" + name();
+            var first = Values.generate(name());
+            var second = Values.generate(name());
+
+            var configuration = loaded(KindConfiguration.fromDirectory(
+                    write(directory, yaml(first.perDocument(), second.numbered("3"))),
+                    twoAliases(first.alias(), path, second.alias(), path + " ", RemotePolicy.localOnly())));
+
+            assertEquals(2, configuration.kinds().size(), "both kinds");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 7.8.1 URIish keep it")
+        void whitespaceIsPartOfTheRemote() {
+            var path = "/" + name() + "/" + name();
+            var key = KindConfiguration.normalisedRemote(path);
+            var https = KindConfiguration.normalisedRemote(ORIGIN + path);
+            var scpRemote = "git.example:" + name();
+            var scp = KindConfiguration.normalisedRemote(scpRemote);
+
+            assertAll(
+                    () -> assertEquals(key, KindConfiguration.normalisedRemote("file://" + path),
+                            "a local path and its file URL stay one repository"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(path + " "), "a trailing space"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(" " + path), "a leading space"),
+                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(path + "\t"), "a trailing tab"),
+                    () -> assertNotEquals(https, KindConfiguration.normalisedRemote(ORIGIN + path + " "),
+                            "a trailing space in the path of an https remote"),
+                    () -> assertNotEquals(https, KindConfiguration.normalisedRemote(" " + ORIGIN + path),
+                            "a leading space before an https remote, read as a local path"),
+                    () -> assertNotEquals(scp, KindConfiguration.normalisedRemote(" " + scpRemote),
+                            "a leading space in the host of the scp-like form"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-1: a plain local path is taken literally and a file URL unescaped, as Git reads them")
         void localPathLiteralFileUrlUnescaped() {
             var directory = "/" + name() + "/";

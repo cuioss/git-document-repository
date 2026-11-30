@@ -147,7 +147,8 @@ of kinds with the keys of the example:
   host, is one repository with its `file` URL: `/repos/x` and `file:///repos/x` are the same repository. A plain path
   is taken literally, as Git takes a local path: JGit 7.8.1 matches it with its pattern `LOCAL_FILE` and does not
   unescape it, so a `#` or a `?` in it is part of the path and `/repos/a#b` and `/repos/a` are two repositories, while
-  the path of a `file` URL is unescaped
+  the path of a `file` URL is unescaped. No whitespace is stripped from a remote, as the registry holds it verbatim and
+  `URIish` trims nothing: `/repos/x` and `/repos/x ` (a trailing space) are two repositories
   (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
   7.8.1, `URIish`]). Every other remote is normalised as follows: the scp-like `host:path`, which `URIish` parses with
   no scheme, read as `ssh://host/path`, the scheme and the host lower-cased (the scheme before parsing, since `URIish`
@@ -750,10 +751,10 @@ the newest commit that changed the file to another state holds `from`, read with
 `git-core` from the tip as <<GDR-FORMS-6>> reads the entering of a state, and an absent file, before the commit that
 created it or after one that deleted it, counts as the initial state. A state reached by another transition, for
 example a `save` from another state to the `to` of the release, is therefore not resumed and stays
-`TRANSITION_REFUSED`; a version of the file whose state cannot be read, or a history that cannot be read, ends the call
-with that outcome passed on. Without a target branch, without the file of the document or entry
-(`document.yaml` or the entry file) on its tip, or with a file whose `state` is not the `to` of the transition, nothing
-is resumed. Otherwise completeness is decided per kind of key:
+`TRANSITION_REFUSED`; a version of the file whose state cannot be read, the file on the tip of the target branch
+included, or a history that cannot be read, ends the call with that outcome passed on. Without a target branch,
+without the file of the document or entry (`document.yaml` or the entry file) on its tip, or with a readable file whose
+`state` is not the `to` of the transition, nothing is resumed. Otherwise completeness is decided per kind of key:
 
 * For a per-document key, by commit ancestry: the release is complete when a release tag of the key points at a commit
   that has the tip of the working branch in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a

@@ -77,7 +77,7 @@ import org.jspecify.annotations.Nullable;
  * repository, the remote the registry holds for the alias, parsed with JGit's {@code URIish} as the registry parses it
  * and normalised (scheme and host lower-cased, a default port dropped, a trailing {@code /} and {@code .git} removed,
  * the scp-like {@code host:path} read as {@code ssh://host/path}, a local path and its {@code file} URL one repository,
- * a plain local path taken literally, so a {@code #} in it is part of the path, the path compared
+ * a plain local path taken literally, so a {@code #} in it is part of the path, no whitespace stripped, the path compared
  * case-insensitively), so two aliases of one remote with one collection are refused as well, however each spells the
  * remote;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
@@ -312,12 +312,21 @@ public final class KindConfiguration {
      * JGit 7.8.1 recognises a scheme in lower case only ({@code SCHEME_P} {@code [a-z][a-z0-9+-]+}) and would read
      * {@code HTTPS://host/x} as a relative local path, so the scheme is lower-cased before the remote is parsed. A remote
      * {@code URIish} does not parse, which the registry never holds, is compared lower-cased as it is.
+     * <p>
+     * The remote is not stripped: the registry holds it verbatim and parses it with {@code new URIish(remote)}, and the
+     * key follows what the registry holds. JGit 7.8.1 {@code URIish(String)} trims nothing either, so whitespace stays
+     * part of the remote: {@code /repos/x} and {@code "/repos/x "} are two local paths (its pattern {@code LOCAL_FILE}
+     * keeps the trailing space in the path) and two repositories; {@code "https://host/x "} keeps the space in its path
+     * (pattern {@code FULL_URI}); a remote with leading whitespace never matches {@code FULL_URI}, whose scheme starts at
+     * the first character, so {@code " https://host/x"} is read as a relative local path, as the registry reads it, and
+     * is not one repository with {@code https://host/x}; and the scp-like {@code " host:x"} keeps the space in its host
+     * (pattern {@code RELATIVE_SCP_URI}), so it is not one repository with {@code host:x}.
      *
      * @param remote the remote as registered
      * @return the normalised form, used only for the comparison and never in a detail (GDR-NFR-3)
      */
     static String normalisedRemote(String remote) {
-        String spelled = withLowerCaseScheme(remote.strip());
+        String spelled = withLowerCaseScheme(remote);
         URIish uri;
         try {
             uri = new URIish(spelled);

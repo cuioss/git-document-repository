@@ -167,7 +167,9 @@ final class TransitionRunner {
      * @return {@link Allowed} with the release transition, the unreleased tip and whether it was verified; otherwise
      *         {@link Ended} with the lookup failure when no release transition of that name leads to the state, no
      *         unreleased tip exists or its state was not entered from {@code from}, the refusal of the verification,
-     *         the passed-on failure of the fetch or of the history, or the read failure of the tip
+     *         the passed-on failure of the fetch or of the history, the failed state read of the file of the tip or of
+     *         an older version of it ({@link TransitionStep#readState}), checked before the entering of the state, or
+     *         the read failure of the clone
      */
     private Resolution resume(Caller caller, String documentPath, String transition, String state,
             FormsResult<Transition> found) {
@@ -191,7 +193,11 @@ final class TransitionRunner {
         }
         DocumentKey key = caller.key();
         try {
-            Optional<String> tip = context.unreleasedTip(key, documentPath, release);
+            FormsResult<Optional<String>> located = context.unreleasedTip(key, documentPath, release);
+            if (!located.isOk()) {
+                return new Ended(TransitionOutcomes.notPerformed(located));
+            }
+            Optional<String> tip = Objects.requireNonNull(located.value());
             if (tip.isEmpty()) {
                 return new Ended(TransitionOutcomes.notPerformed(found));
             }

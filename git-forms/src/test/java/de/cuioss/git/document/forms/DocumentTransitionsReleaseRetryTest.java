@@ -83,6 +83,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose release of v2 failed is
  * resumed, and against the highest release only for a numbered entry, whose byte-identical cycle still reads as
  * released; a state the release transition leads to but that was reached by a save from another state is not resumed;
+ * a fetched tip whose file holds a state that cannot be read ends the retry with that failure passed on, while a
+ * readable tip in another state is refused as before, nothing written either way;
  * a failed release of a new numbered entry reports the key of its allocated number, under which the retry
  * releases it (GDR-FORMS-9); a resumed release checks the data of its tip as a release does, so a tip whose split part
  * a save in {@code approved} left without a required field is refused with the findings of a release of such a tip and
@@ -270,6 +272,49 @@ class DocumentTransitionsReleaseRetryTest {
                             DocumentTransitions.NOT_IN_CURRENT_STATE), again, "the release is complete"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no v2"));
+        }
+    }
+
+    static Stream<Arguments> fetchedTips() {
+        var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
+        return Stream.of(
+                Arguments.of("malformed YAML", "title: [unclosed\nstate: approved\n", malformed),
+                Arguments.of("a state that is not a string", "title: First\nowner: owner\nstate: [approved]\n",
+                        malformed),
+                Arguments.of("a readable state other than approved",
+                        "title: First\nowner: owner\nstate: draft\n", FormsOutcome.TRANSITION_REFUSED));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("fetchedTips")
+    @DisplayName("GDR-FORMS-5: a resumed release whose fetched tip file cannot be read ends with that failure, a "
+            + "readable tip in another state stays TRANSITION_REFUSED, nothing written")
+    void fetchedTipStateDecidesTheResume(String name, String fetchedTip, FormsResult.Outcome expected,
+            @Remote LocalRemote remote) {
+        var key = inReview(remote);
+        var target = StoreReferences.target(key);
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var operations = new ScriptedOperations();
+        try (var fixture = open(remote, operations)) {
+            value(fixture.writer().fetch());
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var failed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var saved = Objects.requireNonNull(tip(remote.repository(), target));
+            var fetched = commit(remote.repository(), target, Map.of(document, bytes(fetchedTip)), saved);
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var resumed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
+                            failed.outcome(), "the first release failed after its save"),
+                    () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, resumed,
+                            "the transition is not performed"),
+                    () -> assertEquals(expected, resumed.outcome(), "the outcome decided by the fetched tip"),
+                    () -> assertEquals(fetched, tip(remote.repository(), target), "no commit on the branch"),
+                    () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
+                            "nothing released onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
         }
     }
 

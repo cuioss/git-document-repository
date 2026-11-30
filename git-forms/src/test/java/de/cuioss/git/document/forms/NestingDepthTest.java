@@ -378,7 +378,8 @@ class NestingDepthTest {
 
         /**
          * The longest chain of schemas, of at least 1, whose validation of the data returns on the current thread, with
-         * its result; empty when no probe returned, so a caller never takes an untested length for a lower bound.
+         * its result; empty when no probe returned, so a caller never takes an untested length for a lower bound. Only
+         * a {@link StackOverflowError} lowers the probe: any other throwable of a probe fails the test.
          */
         private Optional<Probe> longestChainThatValidates(String key, Map<String, @Nullable Object> data) {
             @Nullable Probe valid = null;
@@ -389,10 +390,15 @@ class NestingDepthTest {
                 var schema = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, middle))
                         .value(), "a chain within the bound is accepted");
                 AtomicReference<@Nullable ValidationResult> result = new AtomicReference<>();
-                if (thrownBy(() -> result.set(validator.validate(schema, data))) == null) {
+                @Nullable Throwable thrown = thrownBy(() -> result.set(validator.validate(schema, data)));
+                if (thrown == null) {
                     returned = middle;
                     valid = new Probe(middle, Objects.requireNonNull(result.get(), "a returned validation"));
                 } else {
+                    int chain = middle;
+                    assertInstanceOf(StackOverflowError.class, thrown,
+                            () -> "only a stack overflow lowers the probe, the chain of " + chain + " schemas threw "
+                                    + thrown);
                     overflowing = middle;
                 }
             }

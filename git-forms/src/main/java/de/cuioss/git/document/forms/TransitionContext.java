@@ -204,25 +204,33 @@ final class TransitionContext {
      * @param key          the document or entry
      * @param documentPath the path of its file
      * @param release      the transition on {@code release} that is resumed
-     * @return the full id of the tip to release, or empty when there is no target branch, its tip holds no file of the
-     *         document or entry or one in another state, or a release of the key already holds that tip
+     * @return {@link FormsOutcome#OK} with the full id of the tip to release, or with empty when there is no target
+     *         branch, its tip holds no file of the document or entry or one in another state, or a release of the key
+     *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
+     *         state that cannot be read, which ends the resumed release with that outcome passed on (GDR-FORMS-5)
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a tagged commit the clone does not
      *                                 hold included
      */
-    Optional<String> unreleasedTip(DocumentKey key, String documentPath, Transition release) {
+    FormsResult<Optional<String>> unreleasedTip(DocumentKey key, String documentPath, Transition release) {
         Optional<String> tip = clone.tip(StoreReferences.target(key));
         if (tip.isEmpty()) {
-            return Optional.empty();
+            return FormsResult.ok(Optional.empty());
         }
         Optional<byte[]> saved = clone.readAt(tip.get(), documentPath);
+        if (saved.isEmpty()) {
+            return FormsResult.ok(Optional.empty());
+        }
         FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, initialState());
-        if (saved.isEmpty() || !state.isOk() || !release.to().equals(state.value())) {
-            return Optional.empty();
+        if (!state.isOk()) {
+            return new FormsResult<>(state.outcome(), null, state.detail());
+        }
+        if (!release.to().equals(state.value())) {
+            return FormsResult.ok(Optional.empty());
         }
         boolean released = definition.kind().isNumbered()
                 ? latestReleaseHolds(key, documentPath, saved.get())
                 : anyReleaseContains(key, tip.get());
-        return released ? Optional.empty() : tip;
+        return FormsResult.ok(released ? Optional.empty() : tip);
     }
 
     /**
