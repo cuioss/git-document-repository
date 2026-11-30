@@ -84,7 +84,9 @@ import org.junit.jupiter.api.io.TempDir;
  * carries a throwable (GDR-STORE-12). Over the anchoring, with an unavailable, a throwing and then an answering
  * provider, a failed note push and a failed fetch, no log record or result of a due check carries a credential, an
  * address, a person name, the key path or key bytes, a document id or a reference that carries one, or the detail of
- * the provider, and none carries a throwable (GDR-STORE-15 to GDR-STORE-17).
+ * the provider, and none carries a throwable (GDR-STORE-15 to GDR-STORE-17). No result detail, rendering or log record
+ * names a value of an {@link Attestation}, of a malformed one, or the message of a {@code trailers()} that throws
+ * (GDR-STORE-13).
  * <p>
  * Credentials, addresses, the person name, pseudonyms, paths and contents are generated; the configuration keys are the
  * specified vocabulary and kept as literals.
@@ -205,10 +207,9 @@ class WritePathSecretsTest {
         return "/" + secret() + "/" + secret() + "/id_ed25519";
     }
 
-    /** The claims of a save; the issuer carries no secret, the claims carry no {@code sub}, {@code sid} or address. */
-    private static IdentityClaims claims() {
-        return new IdentityClaims("https://issuer.example/realms/" + word(), Instant.parse("2026-03-01T08:15:30Z"),
-                "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The attestation of a save: neutral keys and generated values that carry no secret of the run. */
+    private static Attestation attestation() {
+        return value(Attestation.of(new Trailer("Example-Key", word()), new Trailer("Example-Level", word())));
     }
 
     /**
@@ -279,7 +280,7 @@ class WritePathSecretsTest {
         Map<ObjectId, String> authorNames = new LinkedHashMap<>();
         List<ObjectId> written = new ArrayList<>();
 
-        var claims = claims();
+        var attestation = attestation();
 
         try (var writer = value(StoreWriter.open(storeRepository, gitDir, user,
                      configuration(email, secrets.keyReference()), List.of(), signing,
@@ -290,7 +291,7 @@ class WritePathSecretsTest {
             authorAddresses.put(written.getLast(), secrets.authorAddress());
             authorNames.put(written.getLast(), author.pseudonym());
             rendered.add(writer.drafts(author.pseudonym()));
-            var saved = writer.save(author, claims, key, Map.of(path, blob(loaded)), word());
+            var saved = writer.save(author, attestation, key, Map.of(path, blob(loaded)), word());
             rendered.add(saved);
             written.add(ObjectId.fromString(assertInstanceOf(SaveResult.Saved.class, saved).commitId()));
             authorAddresses.put(written.getLast(), secrets.authorAddress());
@@ -301,19 +302,20 @@ class WritePathSecretsTest {
             written.add(ObjectId.fromString(value(otherDraft)));
             authorAddresses.put(written.getLast(), secrets.otherAddress());
             authorNames.put(written.getLast(), other.pseudonym());
-            var conflict = writer.save(other, claims, key, Map.of(path, blob(loaded)), word());
+            var conflict = writer.save(other, attestation, key, Map.of(path, blob(loaded)), word());
             rendered.add(assertInstanceOf(SaveResult.Conflicting.class, conflict));
             rendered.add(conflict.toResult());
 
-            var missing = writer.save(new Author(pseudonym(), address()), claims, key, Map.of(), word());
+            var missing = writer.save(new Author(pseudonym(), address()), attestation, key, Map.of(), word());
             assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), missing.outcome(), "a missing draft");
             rendered.add(missing);
             var malformed = writer.draft(new Author(word() + "/" + word(), secrets.authorAddress()), key,
                     put(path, secrets.personName()), word());
             assertEquals(StoreOutcome.MALFORMED, malformed.outcome(), "an invalid pseudonym");
             rendered.add(malformed);
-            rendered.add(writer.save(new Author(word() + "/" + word(), secrets.authorAddress()), claims, key,
+            rendered.add(writer.save(new Author(word() + "/" + word(), secrets.authorAddress()), attestation, key,
                     Map.of(), word()));
+            rendered.add(attestation);
 
             List<RevCommit> commits = new ArrayList<>();
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
@@ -489,8 +491,8 @@ class WritePathSecretsTest {
                          Clock.fixed(now, ZoneOffset.UTC)))) {
                 var author = new Author(pseudonym(), authorAddress);
                 value(writer.draft(author, key, put(word() + "x", word()), word()));
-                var saved = writer.save(author, claims(), key, Map.of(), word());
-                var released = writer.release(author, claims(), key);
+                var saved = writer.save(author, attestation(), key, Map.of(), word());
+                var released = writer.release(author, attestation(), key);
                 assertAll(
                         () -> assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is not saved"),
                         () -> assertTrue(saved.outcome() == StoreOutcome.REFUSED
@@ -528,6 +530,78 @@ class WritePathSecretsTest {
                 () -> assertEquals(tipBefore, Objects.requireNonNull(remote.repository().exactRef(target))
                         .getObjectId(), "nothing was pushed"),
                 () -> assertNull(remote.repository().exactRef(StoreReferences.MAIN), "no release on main"));
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: no detail, rendering or log record names an attestation value or a message of trailers()")
+    void attestationValuesStayOut(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        commit(remote.repository(), StoreReferences.target(key), word(), word());
+        var attested = secret();
+        var reservedValue = secret();
+        var controlValue = secret();
+        var thrownMessage = secret();
+        List<String> secrets = List.of(attested, reservedValue, controlValue, thrownMessage);
+        var attestation = value(Attestation.of(new Trailer("Example-Key", attested)));
+        Attestation reserved = () -> List.of(new Trailer("Identity-Verification", reservedValue));
+        Attestation controlled = () -> List.of(new Trailer("Example-Key", controlValue + "\u0007"));
+        Attestation throwing = () -> {
+            throw new IllegalStateException(thrownMessage);
+        };
+        var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+        var author = Author.of(pseudonym());
+        var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+        int firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
+        List<Object> rendered = new ArrayList<>(List.of(attestation, Attestation.verified(attestation)));
+        List<SaveResult> refusedSaves = new ArrayList<>();
+        List<StoreResult<Release>> refusedReleases = new ArrayList<>();
+
+        try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
+                     temp.resolve(word() + ".git"), user, configuration(null, keyPath()), List.of(),
+                     TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                     Clock.fixed(now, ZoneOffset.UTC)))) {
+            value(writer.draft(author, key, put(word() + "x", word()), word()));
+            for (Attestation refused : List.of(reserved, controlled, throwing)) {
+                refusedSaves.add(writer.save(author, refused, key, Map.of(), word()));
+                refusedReleases.add(writer.release(author, refused, key));
+            }
+            rendered.add(assertInstanceOf(SaveResult.Saved.class,
+                    writer.save(author, attestation, key, Map.of(), word()), "the attested save"));
+            rendered.add(value(writer.release(author, attestation, key)));
+        }
+        rendered.addAll(refusedSaves);
+        rendered.addAll(refusedReleases);
+
+        List<String> texts = new ArrayList<>();
+        for (Object object : rendered) {
+            texts.add(String.valueOf(object));
+        }
+        refusedSaves.forEach(result -> result.detail().ifPresent(texts::add));
+        refusedReleases.forEach(result -> texts.add(String.valueOf(result.detail())));
+        for (LogRecord logRecord : recordsFrom(firstRecord)) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            Object[] parameters = logRecord.getParameters();
+            if (parameters != null) {
+                for (Object parameter : parameters) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+            for (Throwable thrown = logRecord.getThrown(); thrown != null; thrown = thrown.getCause()) {
+                texts.add(String.valueOf(thrown));
+            }
+        }
+        assertAll(
+                () -> assertTrue(refusedSaves.stream().allMatch(SaveResult.NotSaved.class::isInstance),
+                        "no refused attestation is saved"),
+                () -> assertTrue(refusedReleases.stream().noneMatch(StoreResult::isOk),
+                        "no refused attestation is released"),
+                () -> {
+                    for (String secret : secrets) {
+                        for (String text : texts) {
+                            assertFalse(text.contains(secret), () -> "a rendered text carries a value: " + text);
+                        }
+                    }
+                });
     }
 
     /**
@@ -619,8 +693,8 @@ class WritePathSecretsTest {
                      Clock.fixed(now, ZoneOffset.UTC)))) {
             var author = new Author(pseudonym(), authorAddress);
             value(writer.draft(author, key, put(path + "x", personName + " " + word()), word()));
-            assertInstanceOf(SaveResult.Saved.class, writer.save(author, claims(), key, Map.of(), word()), "saved");
-            releaseTag = value(writer.release(author, claims(), key)).tag();
+            assertInstanceOf(SaveResult.Saved.class, writer.save(author, attestation(), key, Map.of(), word()), "saved");
+            releaseTag = value(writer.release(author, attestation(), key)).tag();
             firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
 
             results.add(writer.anchor());

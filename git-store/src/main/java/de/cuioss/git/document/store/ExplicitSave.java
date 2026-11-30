@@ -89,7 +89,8 @@ import org.jspecify.annotations.Nullable;
  * every differing or overlapping path is a conflict: nothing is pushed, draft and target branch stay as they are.
  * Otherwise one commit with the base as its only parent and the changes as its edits is written through
  * {@link InCoreWriter}, with the author and committer of {@link CommitIdentities}, the caller's message followed by the
- * {@link IdentityTrailers} of the author's pseudonym and the {@link IdentityClaims} (GDR-STORE-13), and signed through
+ * {@link IdentityTrailers} of the author's pseudonym and the checked trailers of the caller's {@link Attestation}
+ * (GDR-STORE-13), and signed through
  * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a release of the document
@@ -317,7 +318,8 @@ final class ExplicitSave {
      * Saves the draft of the author for the document onto its target branch.
      *
      * @param author          the author, whose pseudonym names the draft reference
-     * @param claims          the claims of the author's authentication, written as identity trailers
+     * @param identity        the checked trailers of the caller's attestation, written after {@code Actor}, and
+     *                        whether it was marked as verified
      * @param key             the document or entry
      * @param expectedBlobIds the blob id the caller loaded per path; the zero id expects the path to be absent
      * @param message         the commit message, before the trailers; a blank one is replaced by
@@ -336,10 +338,10 @@ final class ExplicitSave {
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
      */
-    SaveResult save(Author author, IdentityClaims claims, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message, @Nullable SaveStep step) {
+    SaveResult save(Author author, IdentityTrailers.Checked identity, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step) {
         Objects.requireNonNull(author, "author");
-        Objects.requireNonNull(claims, "claims");
+        Objects.requireNonNull(identity, "identity");
         Objects.requireNonNull(key, "key");
         Map<String, String> expectations = Map.copyOf(Objects.requireNonNull(expectedBlobIds, "expectedBlobIds"));
         Objects.requireNonNull(message, "message");
@@ -359,7 +361,7 @@ final class ExplicitSave {
         if (isReservedSubject(target, key, subject)) {
             return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, RELEASE_SUBJECT));
         }
-        var composed = IdentityTrailers.append(subject, author.pseudonym(), claims);
+        var composed = IdentityTrailers.append(subject, author.pseudonym(), identity.trailers(), identity.verified());
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }

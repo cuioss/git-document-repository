@@ -74,8 +74,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("VerifySignatures (GDR-STORE-14)")
 class VerifySignaturesTest {
 
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), null, List.of());
+    /** The attestation of every save. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -122,7 +122,7 @@ class VerifySignaturesTest {
                      Clock.fixed(Instant.ofEpochSecond(1_800_000_000L), ZoneOffset.UTC)))) {
             value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
                     word()));
-            assertInstanceOf(SaveResult.Saved.class, writer.save(author, CLAIMS, key, Map.of(), word()));
+            assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()));
         }
         return source.key();
     }

@@ -85,9 +85,8 @@ class IndexInCallbackTest {
     /** The deadline of a test that runs several threads. */
     private static final long TIMEOUT_SECONDS = 60;
 
-    /** The fixed claims of every save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     /** The refusal of a snapshot or an opening inside a callback that holds a lock of the clone. */
     private static final StoreResult<?> REFUSED = StoreResult.of(StoreOutcome.REFUSED, StoreIndex.IN_CALLBACK);
@@ -232,7 +231,7 @@ class IndexInCallbackTest {
             var author = draft(writer, layout);
             AtomicReference<@Nullable StoreResult<StoreIndex.Snapshot<String>>> nested = new AtomicReference<>();
 
-            var saved = writer.save(author, CLAIMS, layout.key(), Map.of(), word(), attempt -> {
+            var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
                 nested.set(index.snapshot(layout.start().name()));
                 return new SaveStep.Edits(List.of());
             });
@@ -258,7 +257,7 @@ class IndexInCallbackTest {
             var author = draft(writer, layout);
             AtomicReference<@Nullable StoreResult<StoreIndex<String>>> nested = new AtomicReference<>();
 
-            var saved = writer.save(author, CLAIMS, layout.key(), Map.of(), word(), attempt -> {
+            var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
                 nested.set(StoreIndex.open(writer, contributors(layout, refusedContributor)));
                 return new SaveStep.Edits(List.of());
             });
@@ -307,7 +306,7 @@ class IndexInCallbackTest {
                 var author = draft(writer, layout);
                 armed.set(true);
 
-                var saved = writer.save(author, CLAIMS, layout.key(), Map.of(), word());
+                var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word());
                 var outsideSnapshot = index.snapshot(layout.start().name());
                 var outsideOpen = keep(opened, StoreIndex.open(writer, contributors(layout, new Counter())));
 
@@ -364,7 +363,7 @@ class IndexInCallbackTest {
             var b = value(StoreIndex.open(writer, contributors(layout, new Counter())));
             var author = draft(writer, layout);
             var snapshotting = new Thread(() -> snapshotA.set(a.snapshot(layout.start().name())), "snapshot-a");
-            var saving = new Thread(() -> saved.set(writer.save(author, CLAIMS, layout.key(), Map.of(), word(),
+            var saving = new Thread(() -> saved.set(writer.save(author, ATTESTATION, layout.key(), Map.of(), word(),
                     attempt -> {
                         // the step holds the shared side and the transport lock of its save
                         stepInside.countDown();

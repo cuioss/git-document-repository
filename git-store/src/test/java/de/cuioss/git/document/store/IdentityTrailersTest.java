@@ -19,21 +19,16 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,18 +60,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The identity trailers of GDR-STORE-13: the exact trailer block {@link IdentityTrailers} appends for full claims and
- * for absent {@code acr}, absent {@code amr} and both absent, {@code Auth-Time} in UTC with whole seconds, the checks
- * {@link IdentityClaims} applies per component without naming the refused value, and, against a {@code git-testing}
- * local remote, the trailers on save and release commits only, never on a draft commit, with no {@code sub}, no
- * {@code sid} and no address in a trailer or a commit header.
+ * The identity trailers of GDR-STORE-13: the exact trailer block {@link IdentityTrailers} appends, {@code Actor}
+ * followed by the trailers of the {@link Attestation} verbatim and in their order and, for a marked attestation only,
+ * {@code Identity-Verification: performed} after them; the reading of an attestation once per call with its required
+ * keys; and, against a {@code git-testing} local remote, the trailers on save and release commits only, never on a
+ * draft commit, with no address in a trailer or a commit header.
  * <p>
- * Pseudonyms, messages, issuers and times are generated; the trailer tokens, the trailer layout and the details are the
- * specified vocabulary and kept as literals.
+ * Pseudonyms, messages and values are generated; the trailer keys of the store, the layout and the details are the
+ * specified vocabulary and kept as literals, and the attestation keys are neutral examples.
  */
 @EnableGeneratorController
 @DisplayName("Identity trailers (GDR-STORE-13)")
@@ -93,11 +86,6 @@ class IdentityTrailersTest {
         return Generators.strings("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", 8, 24).next();
     }
 
-    private static String issuer() {
-        return "https://" + word() + ".example/realms/" + word();
-    }
-
-    /** A time in whole seconds. */
     private static Instant time() {
         return Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
     }
@@ -107,8 +95,19 @@ class IdentityTrailersTest {
         return Objects.requireNonNull(result.value(), "a success carries its value");
     }
 
-    private static String append(String message, String pseudonym, IdentityClaims claims) {
-        return value(IdentityTrailers.append(message, pseudonym, claims));
+    private static List<Trailer> trailers() {
+        return List.of(new Trailer("Example-Key", word()), new Trailer("Another-Key", word() + " " + word()),
+                new Trailer("Third-Key", word()));
+    }
+
+    private static String append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
+        return value(IdentityTrailers.append(message, pseudonym, trailers, verified));
+    }
+
+    private static String block(List<Trailer> trailers) {
+        var lines = new StringBuilder();
+        trailers.forEach(trailer -> lines.append(trailer.key()).append(": ").append(trailer.value()).append('\n'));
+        return lines.toString();
     }
 
     @Nested
@@ -116,72 +115,44 @@ class IdentityTrailersTest {
     class Block {
 
         @Test
-        @DisplayName("GDR-STORE-13: full claims give the four trailers after a blank line")
-        void fullClaims() {
+        @DisplayName("GDR-STORE-13: Actor, then the attestation verbatim and in its order, after a blank line")
+        void actorThenAttestation() {
             var message = word() + " " + word();
             var pseudonym = pseudonym();
-            var issuer = issuer();
-            var claims = new IdentityClaims(issuer, Instant.parse("2026-02-03T04:05:06Z"), "urn:example:acr:mfa",
-                    List.of("pwd", "otp", "hwk"));
+            var trailers = trailers();
 
-            assertEquals(message + "\n\n"
-                    + "Actor: " + pseudonym + "\n"
-                    + "Actor-Issuer: " + issuer + "\n"
-                    + "Auth-Time: 2026-02-03T04:05:06Z\n"
-                    + "Auth-Context: acr=urn:example:acr:mfa; amr=pwd,otp,hwk\n",
-                    append(message, pseudonym, claims), "the exact trailer block");
+            assertEquals(message + "\n\nActor: " + pseudonym + "\n" + block(trailers),
+                    append(message, pseudonym, trailers, false), "the exact trailer block");
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: an absent acr leaves out its part of Auth-Context")
-        void absentAcr() {
+        @DisplayName("GDR-STORE-13: an empty attestation gives the trailer Actor only")
+        void emptyAttestation() {
             var message = word();
             var pseudonym = pseudonym();
-            var issuer = issuer();
-            var claims = new IdentityClaims(issuer, Instant.parse("2026-02-03T04:05:06Z"), null, List.of("pwd"));
 
-            assertEquals(message + "\n\nActor: " + pseudonym + "\nActor-Issuer: " + issuer
-                    + "\nAuth-Time: 2026-02-03T04:05:06Z\nAuth-Context: amr=pwd\n",
-                    append(message, pseudonym, claims), "only amr");
+            assertEquals(message + "\n\nActor: " + pseudonym + "\n", append(message, pseudonym, List.of(), false),
+                    "Actor only");
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: an absent amr leaves out its part of Auth-Context")
-        void absentAmr() {
+        @DisplayName("GDR-STORE-13: a marked attestation gives Identity-Verification: performed after its trailers")
+        void verifiedAfterAttestation() {
             var message = word();
             var pseudonym = pseudonym();
-            var issuer = issuer();
-            var claims = new IdentityClaims(issuer, Instant.parse("2026-02-03T04:05:06Z"), "1", List.of());
+            var trailers = trailers();
 
-            assertEquals(message + "\n\nActor: " + pseudonym + "\nActor-Issuer: " + issuer
-                    + "\nAuth-Time: 2026-02-03T04:05:06Z\nAuth-Context: acr=1\n",
-                    append(message, pseudonym, claims), "only acr");
+            assertEquals(message + "\n\nActor: " + pseudonym + "\n" + block(trailers)
+                    + "Identity-Verification: performed\n", append(message, pseudonym, trailers, true),
+                    "the evidence trailer last");
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: without acr and amr there is no Auth-Context trailer")
-        void absentAcrAndAmr() {
-            var message = word();
-            var pseudonym = pseudonym();
-            var issuer = issuer();
-            var claims = new IdentityClaims(issuer, Instant.parse("2026-02-03T04:05:06Z"), null, List.of());
+        @DisplayName("GDR-STORE-13: without the mark there is no Identity-Verification trailer")
+        void noEvidenceWithoutMark() {
+            var composed = append(word(), pseudonym(), trailers(), false);
 
-            assertEquals(message + "\n\nActor: " + pseudonym + "\nActor-Issuer: " + issuer
-                    + "\nAuth-Time: 2026-02-03T04:05:06Z\n", append(message, pseudonym, claims), "three trailers");
-        }
-
-        @Test
-        @DisplayName("GDR-STORE-13: Auth-Time is written in UTC with whole seconds")
-        void authTimeInUtcWithSeconds() {
-            var seconds = time();
-            var withFraction = seconds.plusNanos(Generators.integers(1, 999_999_999).next());
-            var offset = ZoneOffset.ofHours(Generators.integers(-12, 14).next());
-            var claims = new IdentityClaims(issuer(),
-                    OffsetDateTime.ofInstant(withFraction, offset).toInstant(), null, List.of());
-
-            var trailers = append(word(), pseudonym(), claims);
-
-            assertTrue(trailers.contains("\nAuth-Time: " + seconds + "\n"), () -> "UTC, whole seconds: " + trailers);
+            assertFalse(composed.contains("Identity-Verification"), () -> "no evidence trailer: " + composed);
         }
 
         @Test
@@ -190,8 +161,7 @@ class IdentityTrailersTest {
             var message = word() + "\n\n" + word();
             var pseudonym = pseudonym();
 
-            var composed = append(message + "\r\n\n\n", pseudonym, new IdentityClaims(issuer(), time(), null,
-                    List.of()));
+            var composed = append(message + "\r\n\n\n", pseudonym, List.of(), false);
 
             assertTrue(composed.startsWith(message + "\n\nActor: " + pseudonym + "\n"),
                     () -> "one blank line before the trailers: " + composed);
@@ -202,106 +172,90 @@ class IdentityTrailersTest {
         void invalidPseudonym() {
             var pseudonym = word() + "\n" + word();
 
-            var result = IdentityTrailers.append(word(), pseudonym, new IdentityClaims(issuer(), time(), null,
-                    List.of()));
+            var result = IdentityTrailers.append(word(), pseudonym, trailers(), false);
 
             assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"), result, "malformed");
         }
     }
 
     @Nested
-    @DisplayName("Claims")
-    class Claims {
+    @DisplayName("Reading an attestation")
+    class Reading {
 
-        @ParameterizedTest(name = "issuer with {0}")
-        @ValueSource(strings = {"line\nbreak", "carriage\rreturn", "tab\tchar", "space char", "nul\u0000char", " "})
-        @DisplayName("GDR-STORE-13: an issuer with whitespace or a control character, or blank, is refused")
-        void refusesIssuer(String issuer) {
-            var authTime = time();
-            List<String> amr = List.of();
-            var thrown = assertThrows(IllegalArgumentException.class,
-                    () -> new IdentityClaims(issuer, authTime, null, amr));
+        @Test
+        @DisplayName("GDR-STORE-13: the trailers are read once and kept as the snapshot every attempt writes")
+        void readsOnce() {
+            var trailers = trailers();
+            int[] calls = {0};
+            Attestation attestation = () -> {
+                calls[0]++;
+                return trailers;
+            };
 
-            assertEquals("issuer: invalid", thrown.getMessage(), "names the component only");
-        }
+            var checked = value(IdentityTrailers.read(attestation, List.of()));
 
-        @ParameterizedTest(name = "acr with {0}")
-        @ValueSource(strings = {"line\nbreak", "carriage\rreturn", "nul\u0000char", "semi;colon", " "})
-        @DisplayName("GDR-STORE-13: an acr with a control character or the separator ;, or blank, is refused")
-        void refusesAcr(String acr) {
-            var issuer = issuer();
-            var authTime = time();
-            List<String> amr = List.of();
-            var thrown = assertThrows(IllegalArgumentException.class,
-                    () -> new IdentityClaims(issuer, authTime, acr, amr));
-
-            assertEquals("acr: invalid", thrown.getMessage(), "names the component only");
-        }
-
-        @ParameterizedTest(name = "amr with {0}")
-        @ValueSource(strings = {"line\nbreak", "tab\tchar", "space char", "com,ma", "semi;colon", "nul\u0000char",
-                ""})
-        @DisplayName("GDR-STORE-13: an amr with whitespace, a control character or a separator, or blank, is refused")
-        void refusesAmr(String method) {
-            var issuer = issuer();
-            var authTime = time();
-            List<String> amr = List.of("pwd", method);
-            var thrown = assertThrows(IllegalArgumentException.class,
-                    () -> new IdentityClaims(issuer, authTime, null, amr));
-
-            assertEquals("amr: invalid", thrown.getMessage(), "names the component only");
-        }
-
-        @ParameterizedTest(name = "of: {0}")
-        @ValueSource(strings = {
-                "issuer| |acr|pwd", "issuer|a\tb|acr|pwd", "issuer|a\nb|acr|pwd",
-                "acr|ISSUER|semi;colon|pwd", "acr|ISSUER|com,ma|pwd", "acr|ISSUER|white space|pwd",
-                "acr|ISSUER|nul\u0000char|pwd", "acr|ISSUER| |pwd",
-                "amr|ISSUER|acr|semi;colon", "amr|ISSUER|acr|com,ma", "amr|ISSUER|acr|white space",
-                "amr|ISSUER|acr|esc\u001Bape", "amr|ISSUER|acr| "})
-        @DisplayName("GDR-STORE-13: of returns a token-derived value that fits no trailer line as MALFORMED")
-        void ofReturnsMalformed(String scenario) {
-            var parts = scenario.split("\\|", -1);
-            var issuer = "ISSUER".equals(parts[1]) ? issuer() : parts[1];
-
-            var result = IdentityClaims.of(issuer, time(), parts[2], List.of("otp", parts[3]));
-
-            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, parts[0] + ": invalid"), result,
-                    "malformed, naming the component and never the value");
+            assertAll(
+                    () -> assertEquals(1, calls[0], "trailers() read once"),
+                    () -> assertEquals(trailers, checked.trailers(), "the snapshot"),
+                    () -> assertFalse(checked.verified(), "not marked"));
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: of returns well-formed claims as OK, equal to the checked constructor")
-        void ofReturnsClaims() {
-            var issuer = issuer();
-            var authTime = time();
-            List<String> amr = new ArrayList<>(List.of("pwd", "otp"));
+        @DisplayName("GDR-STORE-13: a marked attestation is read through its mark")
+        void readsMarked() {
+            var trailers = trailers();
+            Attestation attestation = () -> trailers;
 
-            var result = IdentityClaims.of(issuer, authTime, "urn:example:acr:mfa", amr);
-            amr.add("hwk");
+            var checked = value(IdentityTrailers.read(Attestation.verified(attestation), List.of()));
 
             assertAll(
-                    () -> assertEquals(StoreResult.ok(new IdentityClaims(issuer, authTime, "urn:example:acr:mfa",
-                            List.of("pwd", "otp"))), result, "the claims"),
-                    () -> assertEquals(StoreResult.ok(new IdentityClaims(issuer, authTime, null, List.of())),
-                            IdentityClaims.of(issuer, authTime, null, List.of()), "absent acr and amr"));
+                    () -> assertEquals(trailers, checked.trailers(), "the trailers of the marked attestation"),
+                    () -> assertTrue(checked.verified(), "marked"));
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: the claims carry no sub, no sid and no address; amr is copied")
-        void noSubjectSessionOrAddress() {
-            List<String> amr = new ArrayList<>(List.of("pwd"));
-            var claims = new IdentityClaims(issuer(), time(), null, amr);
-            amr.add("otp");
-            List<String> copied = claims.amr();
+        @DisplayName("GDR-STORE-13: a required key present in another case is accepted")
+        void requiredKeyCaseInsensitive() {
+            var trailers = trailers();
 
-            assertAll(
-                    () -> assertEquals(List.of("issuer", "authTime", "acr", "amr"),
-                            Arrays.stream(IdentityClaims.class.getRecordComponents()).map(RecordComponent::getName)
-                                    .toList(), "the components are the trailer claims only"),
-                    () -> assertEquals(List.of("pwd"), claims.amr(), "a copy of amr"),
-                    () -> assertThrows(UnsupportedOperationException.class, () -> copied.add("otp"),
-                            "an immutable amr"));
+            var checked = IdentityTrailers.read(() -> trailers, List.of("example-key", "THIRD-KEY"));
+
+            assertTrue(checked.isOk(), () -> "accepted: " + checked.detail());
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a missing required key is MALFORMED naming its position in the list")
+        void requiredKeyMissing() {
+            var trailers = trailers();
+
+            var result = IdentityTrailers.read(() -> trailers, List.of("Example-Key", "Missing-Key"));
+
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: required trailer 2: missing"), result,
+                    "the position, never the key");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() returning null is MALFORMED")
+        void nullTrailers() {
+            Attestation attestation = () -> null;
+
+            var result = IdentityTrailers.read(attestation, List.of());
+
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: no trailers"), result, "malformed");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: trailers() throwing is REFUSED naming the class of the throwable only")
+        void throwingTrailers() {
+            var secret = word();
+            Attestation attestation = () -> {
+                throw new IllegalStateException(secret);
+            };
+
+            var result = IdentityTrailers.read(attestation, List.of());
+
+            assertEquals(StoreResult.of(StoreOutcome.REFUSED, "attestation: java.lang.IllegalStateException"), result,
+                    "the class, never the message");
         }
     }
 
@@ -354,8 +308,8 @@ class IdentityTrailersTest {
                     Ulid.next()));
             commit(remote.repository(), StoreReferences.target(key), word());
             var author = new Author(pseudonym(), word() + "@" + word() + ".example");
-            var issuer = issuer();
-            var claims = new IdentityClaims(issuer, time(), "urn:example:acr:mfa", List.of("pwd"));
+            var trailers = trailers();
+            var attestation = value(Attestation.of(trailers.toArray(Trailer[]::new)));
             var draftMessage = word();
             var saveMessage = word();
             var gitDir = temp.resolve(word() + ".git");
@@ -369,23 +323,21 @@ class IdentityTrailersTest {
                 var draftId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word() + "x",
                         word().getBytes(StandardCharsets.UTF_8))), draftMessage));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
-                        writer.save(author, claims, key, Map.of(), saveMessage));
-                var release = value(writer.release(author, claims, key));
+                        writer.save(author, attestation, key, Map.of(), saveMessage));
+                var release = value(writer.release(author, attestation, key));
 
                 try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
                              .build()) {
                     var draft = parse(clone, draftId);
                     var save = parse(remote.repository(), saved.commitId());
                     var released = parse(remote.repository(), release.commitId());
-                    var expected = append(saveMessage, author.pseudonym(), claims);
                     assertAll(
                             () -> assertEquals(draftMessage, draft.getFullMessage(), "a draft carries no trailer"),
-                            () -> assertEquals(expected, save.getFullMessage(), "the save carries the trailers"),
+                            () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, false),
+                                    save.getFullMessage(), "the save carries Actor and the attestation"),
                             () -> assertEquals(append("Release " + key.collection().name() + "/" + key.id() + " v1",
-                                    author.pseudonym(), claims), released.getFullMessage(),
-                                    "the release carries the trailers"),
-                            () -> assertTrue(save.getFullMessage().contains("\nActor-Issuer: " + issuer + "\n"),
-                                    "the issuer"),
+                                    author.pseudonym(), trailers, false), released.getFullMessage(),
+                                    "the release carries Actor and the attestation"),
                             () -> {
                                 for (RevCommit commit : List.of(draft, save, released)) {
                                     String raw = new String(commit.getRawBuffer(), StandardCharsets.UTF_8);
@@ -396,6 +348,40 @@ class IdentityTrailersTest {
                                 }
                             });
                 }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a marked attestation puts Identity-Verification: performed on save and release")
+        void evidenceOnSaveAndRelease(@Remote LocalRemote remote) throws Exception {
+            var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                    Ulid.next()));
+            commit(remote.repository(), StoreReferences.target(key), word());
+            var author = new Author(pseudonym(), null);
+            var trailers = trailers();
+            var attestation = Attestation.verified(value(Attestation.of(trailers.toArray(Trailer[]::new))));
+            var saveMessage = word();
+            var gitDir = temp.resolve(word() + ".git");
+            var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+
+            try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
+                         TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                         Clock.fixed(time(), ZoneOffset.UTC)))) {
+                value(writer.draft(author, key, List.of(new TreeEdit.Put(word() + "x",
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var saved = assertInstanceOf(SaveResult.Saved.class,
+                        writer.save(author, attestation, key, Map.of(), saveMessage));
+                var release = value(writer.release(author, attestation, key));
+
+                var save = parse(remote.repository(), saved.commitId());
+                var released = parse(remote.repository(), release.commitId());
+                assertAll(
+                        () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, true),
+                                save.getFullMessage(), "the evidence trailer after the attestation of the save"),
+                        () -> assertEquals(append("Release " + key.collection().name() + "/" + key.id() + " v1",
+                                author.pseudonym(), trailers, true), released.getFullMessage(),
+                                "the evidence trailer after the attestation of the release"));
             }
         }
     }

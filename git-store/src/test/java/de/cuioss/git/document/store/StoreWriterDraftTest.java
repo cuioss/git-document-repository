@@ -105,9 +105,8 @@ class StoreWriterDraftTest {
     /** The time a race scenario may take before it counts as hanging. */
     private static final long TIMEOUT_SECONDS = 60;
 
-    /** The fixed claims of the saves. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of the saves. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -709,7 +708,7 @@ class StoreWriterDraftTest {
                     }
                 });
 
-                var result = saving.save(author, CLAIMS, key, Map.of(), word());
+                var result = saving.save(author, ATTESTATION, key, Map.of(), word());
 
                 var run = Objects.requireNonNull(expiryRun.get(), "the expiry ran during the save");
                 run.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));

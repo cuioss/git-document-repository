@@ -98,9 +98,8 @@ class SaveStepTest {
     /** The attempts of every test: enough for one lost lease. */
     private static final int ATTEMPTS = 3;
 
-    /** The fixed claims of every save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -263,7 +262,7 @@ class SaveStepTest {
         }
 
         SaveResult save(Author author, DocumentKey key, SaveStep step) {
-            return writer.save(author, CLAIMS, key, Map.of(), word(), step);
+            return writer.save(author, ATTESTATION, key, Map.of(), word(), step);
         }
 
         @Override

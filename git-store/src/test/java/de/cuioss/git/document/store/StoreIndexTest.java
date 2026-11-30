@@ -102,9 +102,8 @@ class StoreIndexTest {
     /** The attempts of every save and release. */
     private static final int ATTEMPTS = 3;
 
-    /** The fixed claims of every save and release. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save and release. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -508,7 +507,7 @@ class StoreIndexTest {
     private static String save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
         value(writer.draft(author, key, List.of(new TreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
                 word()));
-        var saved = writer.save(author, CLAIMS, key, Map.of(), word());
+        var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
         return assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved).commitId();
     }
 
@@ -594,7 +593,7 @@ class StoreIndexTest {
             var layout = layout(remote.repository());
 
             try (var fixture = open(remote, layout)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, layout.working()));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, layout.working()));
 
                 assertAll(
                         () -> assertEquals(Optional.of(release.commitId()),
@@ -757,9 +756,9 @@ class StoreIndexTest {
             var later = content();
 
             try (var fixture = open(remote, layout)) {
-                var first = value(fixture.writer().release(author, CLAIMS, layout.working()));
+                var first = value(fixture.writer().release(author, ATTESTATION, layout.working()));
                 save(fixture.writer(), author, layout.working(), path(layout.working(), ".json"), later);
-                var second = value(fixture.writer().release(author, CLAIMS, layout.working()));
+                var second = value(fixture.writer().release(author, ATTESTATION, layout.working()));
                 var sourcesBefore = fixture.index().sources();
                 var firstValue = entry(filesOf(layout.working(), layout.workingTree()));
                 var shortTag = first.tag().substring(StoreReferences.TAGS.length());

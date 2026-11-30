@@ -60,8 +60,8 @@ import org.jspecify.annotations.Nullable;
  * remote deleted, and reads {@code main}, the working or collection branch and the release tags of the document once.
  * The version {@code n} is one more than the highest {@code v<k>} below the document's tag prefix
  * ({@link StoreReferences#releaseTags}); the message of the release commit is always {@code Release <collection>/<id>
- * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the releasing user's pseudonym and
- * {@link IdentityClaims} (GDR-STORE-13).
+ * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the releasing user's pseudonym and the
+ * checked trailers of the caller's {@link Attestation} (GDR-STORE-13).
  * <p>
  * A commit on the first-parent chain of {@code main}, after the commit of {@code v<n-1>}, whose first paragraph (the
  * text before the first blank line) is that store-composed subject and that has the shape of a release of the document
@@ -194,7 +194,8 @@ final class DocumentRelease {
      * Releases a document or numbered entry.
      *
      * @param author           the author of the release commit, the user who releases
-     * @param claims           the claims of that user's authentication, written as identity trailers
+     * @param identity         the checked trailers of the caller's attestation, written after {@code Actor}, and
+     *                         whether it was marked as verified
      * @param key              the document or entry
      * @param expectedCommitId the full commit id the working or collection branch must point to on every attempt that
      *                         writes a release commit, which is then the merge input; {@code null} to release the tip
@@ -209,12 +210,12 @@ final class DocumentRelease {
      *         commit, or a numbered entry whose paths {@code main} changed since the previous release,
      *         {@link GitOutcome#REJECTED} for a rejected push of {@code main} or after every attempt lost its lease, or
      *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}
-     * @throws NullPointerException if {@code author}, {@code claims} or {@code key} is {@code null}
+     * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
-    StoreResult<Release> release(Author author, IdentityClaims claims, DocumentKey key,
+    StoreResult<Release> release(Author author, IdentityTrailers.Checked identity, DocumentKey key,
             @Nullable String expectedCommitId) {
         Objects.requireNonNull(author, "author");
-        Objects.requireNonNull(claims, "claims");
+        Objects.requireNonNull(identity, "identity");
         Objects.requireNonNull(key, "key");
         String source = StoreReferences.target(key);
         if (key.collection().kind() == DocumentCollection.Kind.MAIN) {
@@ -227,7 +228,7 @@ final class DocumentRelease {
             return report(source, StoreResult.of(StoreOutcome.MALFORMED, "expectedCommitId: not a full commit id"));
         }
         @Nullable ObjectId pinned = expectedCommitId == null ? null : ObjectId.fromString(expectedCommitId);
-        var request = new Request(author, claims, key, source, pinned, new ArrayList<>());
+        var request = new Request(author, identity, key, source, pinned, new ArrayList<>());
         RepositoryGuard guard = clone.guard();
         StoreResult<Release> result = report(source, guard.shared(() -> attempts(request)));
         events.emit(request.updates());
@@ -335,7 +336,7 @@ final class DocumentRelease {
             return Optional.of(new StoreResult<>(edits.outcome(), null, edits.detail()));
         }
         GitResult<String> written = writer.write(repository, parents(request.key(), state),
-                metadata(request.author(), request.claims(), state.message(), signing),
+                metadata(request.author(), request.identity(), state.message(), signing),
                 Objects.requireNonNull(edits.value()));
         if (!written.isOk()) {
             Optional<StoreResult<Release>> unsigned = committing.signatures().outcomeOf(written, signing,
@@ -457,12 +458,12 @@ final class DocumentRelease {
      * The metadata of a release commit, built in this one place: author and committer of {@link CommitIdentities},
      * the store-composed subject followed by the identity trailers, and the signing prepared for the release.
      */
-    private CommitMetadata metadata(Author author, IdentityClaims claims, String subject,
+    private CommitMetadata metadata(Author author, IdentityTrailers.Checked identity, String subject,
             CommitSignatures.Prepared signing) {
         var now = committing.clock().instant();
         CommitIdentities identities = committing.identities();
-        String message = Objects.requireNonNull(IdentityTrailers.append(subject, author.pseudonym(), claims).value(),
-                "the pseudonym was checked before the attempts");
+        String message = Objects.requireNonNull(IdentityTrailers.append(subject, author.pseudonym(),
+                identity.trailers(), identity.verified()).value(), "the pseudonym was checked before the attempts");
         return new CommitMetadata(identities.author(author, now), identities.committer(now), message,
                 signing.signing());
     }
@@ -848,16 +849,16 @@ final class DocumentRelease {
     /**
      * The input of a release.
      *
-     * @param author  the author of the release commit
-     * @param claims  the claims of the author's authentication, written as identity trailers
-     * @param key     the document or entry
-     * @param source  the working or collection branch
-     * @param pinned  the commit the branch must point to on every attempt that writes a release commit, the merge
-     *                input of the release; {@code null} for a release of the tip as each attempt finds it
-     * @param updates the references the release moved, in the clone by its fetches and on the remote by its pushes,
-     *                collected on the releasing thread and emitted after the locks were released
+     * @param author   the author of the release commit
+     * @param identity the checked trailers of the caller's attestation and whether it was marked as verified
+     * @param key      the document or entry
+     * @param source   the working or collection branch
+     * @param pinned   the commit the branch must point to on every attempt that writes a release commit, the merge
+     *                 input of the release; {@code null} for a release of the tip as each attempt finds it
+     * @param updates  the references the release moved, in the clone by its fetches and on the remote by its pushes,
+     *                 collected on the releasing thread and emitted after the locks were released
      */
-    private record Request(Author author, IdentityClaims claims, DocumentKey key, String source,
+    private record Request(Author author, IdentityTrailers.Checked identity, DocumentKey key, String source,
     @Nullable ObjectId pinned, List<StoreEvents.Update> updates) {
     }
 

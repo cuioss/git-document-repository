@@ -113,9 +113,8 @@ class AnchorEngineTest {
     /** The deadline of a wait for a due check handed to an executor. */
     private static final Duration WAIT = Duration.ofSeconds(30);
 
-    /** The fixed claims of every save and release. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of every save and release. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -259,7 +258,7 @@ class AnchorEngineTest {
         var author = Author.of(pseudonym());
         value(writer.draft(author, key,
                 List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
-        return assertInstanceOf(SaveResult.Saved.class, writer.save(author, CLAIMS, key, Map.of(), word()),
+        return assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()),
                 "the save is saved");
     }
 
@@ -436,7 +435,7 @@ class AnchorEngineTest {
             var key = forked(remote.repository());
 
             try (var fixture = open(remote)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, key));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
                 var releaseCommit = ObjectId.fromString(release.commitId());
 
                 var anchoring = fixture.anchor();
@@ -463,7 +462,7 @@ class AnchorEngineTest {
             var provider = new ScriptedAnchorProvider("a" + word());
 
             try (var fixture = open(remote, provider, false, NO_RETRY)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, key));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
 
                 var anchoring = fixture.anchor();
 
@@ -600,7 +599,7 @@ class AnchorEngineTest {
                 var schedule = fixture.writer().anchorPeriodically(executor);
 
                 var saved = save(fixture.writer(), key);
-                var released = fixture.writer().release(Author.of(pseudonym()), CLAIMS, key);
+                var released = fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "a due check ran after the operations");
                 // no handed-over due check may run once the provider recovers: only the due checks below count
@@ -745,7 +744,7 @@ class AnchorEngineTest {
 
                 var saved = save(fixture.writer(), key);
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "the due check after the save asks the provider");
-                var released = fixture.writer().release(Author.of(pseudonym()), CLAIMS, key);
+                var released = fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 var savedAgain = save(fixture.writer(), key);
                 var notesWhileBlocked = remote.repository()
@@ -1010,7 +1009,7 @@ class AnchorEngineTest {
                 value(writer.draft(author, key,
                         List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
 
-                var saved = writer.save(author, CLAIMS, key, Map.of(), word(), attempt -> {
+                var saved = writer.save(author, ATTESTATION, key, Map.of(), word(), attempt -> {
                     inStep.set(true);
                     try {
                         nested.set(writer.anchor());
@@ -1137,7 +1136,7 @@ class AnchorEngineTest {
                 fixture.anchor();
                 var two = checkpoint(remote.repository(), 2);
 
-                var release = value(fixture.writer().release(Author.of(pseudonym()), CLAIMS, key));
+                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
                 assertTrue(provider.awaitCalls(3, WAIT), "a due check after the release");
                 var last = fixture.anchor();
                 schedule.cancel();

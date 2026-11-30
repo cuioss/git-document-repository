@@ -179,7 +179,7 @@ final class CloneOpening {
                         new DocumentRelease(bareClone, operations, user, committing, attempts, events),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
-                schedules::triggerDueCheck);
+                schedules::triggerDueCheck, configuration.commit().requiredTrailers());
         return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules, closed));
     }
 

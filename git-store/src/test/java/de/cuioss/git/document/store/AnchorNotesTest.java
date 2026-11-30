@@ -93,9 +93,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("Anchor proofs as notes (GDR-STORE-17)")
 class AnchorNotesTest {
 
-    /** The fixed claims of a save. */
-    private static final IdentityClaims CLAIMS = new IdentityClaims("https://issuer.example/realms/test",
-            Instant.parse("2026-03-01T08:15:30Z"), "urn:example:acr:mfa", List.of("pwd", "otp"));
+    /** The fixed attestation of a save. */
+    private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
     Path temp;
@@ -394,7 +393,7 @@ class AnchorNotesTest {
             value(fixture.writer().draft(author, key,
                     List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,
-                    fixture.writer().save(author, CLAIMS, key, Map.of(), word()), "the save is saved");
+                    fixture.writer().save(author, ATTESTATION, key, Map.of(), word()), "the save is saved");
 
             var anchoring = fixture.anchor();
 

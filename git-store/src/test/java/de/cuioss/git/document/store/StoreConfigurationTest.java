@@ -64,7 +64,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * The typed configuration of the store (Configuration of {@code git-store}): a full tree, a minimal tree with every
  * documented default, every missing required key, every malformed typed key, unknown keys, the refusal of an anchor
- * key equal to the commit-signing key (GDR-STORE-18), and GDR-NFR-3: no refused value appears in a result detail or a
+ * key equal to the commit-signing key (GDR-STORE-18), the list {@code commit.required-trailers} with its malformed and
+ * reserved entries (GDR-STORE-13), and GDR-NFR-3: no refused value appears in a result detail or a
  * log record, and every refusal is logged once as {@code GIT_STORE-100}.
  * <p>
  * Values are generated; the configuration keys, the ISO 8601 texts of the documented defaults and the HTTPS origin
@@ -247,8 +248,9 @@ class StoreConfigurationTest {
             put(tree, "anchor.signed.max-clock-skew", signed.maxClockSkew().toString());
             var directory = new Directory(word());
             put(tree, "directory.persons.provider", directory.personsProvider());
-            var commit = new Commit(true);
+            var commit = new Commit(true, List.of("Example-Key", "Example-Level"));
             put(tree, "commit.email", commit.email());
+            put(tree, "commit.required-trailers", commit.requiredTrailers());
 
             var configuration = configuration(StoreConfiguration.from(tree, HTTPS));
 
@@ -285,7 +287,9 @@ class StoreConfigurationTest {
                             configuration.anchor().signed(), "anchor.signed: no key, max-clock-skew PT5M"),
                     () -> assertEquals(new Directory("git"), configuration.directory(),
                             "directory.persons.provider: git"),
-                    () -> assertFalse(configuration.commit().email(), "commit.email: false"));
+                    () -> assertFalse(configuration.commit().email(), "commit.email: false"),
+                    () -> assertEquals(List.of(), configuration.commit().requiredTrailers(),
+                            "commit.required-trailers: none"));
         }
 
         @Test
@@ -360,8 +364,44 @@ class StoreConfigurationTest {
             var tree = minimal();
             put(tree, "commit.email", email);
 
-            assertEquals(new Commit(email), configuration(StoreConfiguration.from(tree, HTTPS)).commit(),
+            assertEquals(new Commit(email, List.of()), configuration(StoreConfiguration.from(tree, HTTPS)).commit(),
                     "the boolean is read");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: commit.required-trailers is read as a list of keys in its order")
+        void requiredTrailersInOrder() {
+            var tree = minimal();
+            List<String> keys = List.of("Zeta-Key", "Alpha-Key", "example-level", "K9", "k".repeat(64));
+            put(tree, "commit.required-trailers", keys);
+
+            assertEquals(keys, configuration(StoreConfiguration.from(tree, HTTPS)).commit().requiredTrailers(),
+                    "the keys in configuration order");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an empty commit.required-trailers requires no trailer")
+        void requiredTrailersEmpty() {
+            var tree = minimal();
+            put(tree, "commit.required-trailers", List.of());
+
+            assertEquals(List.of(), configuration(StoreConfiguration.from(tree, HTTPS)).commit().requiredTrailers(),
+                    "no key");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: the required keys of the record are an immutable copy")
+        void requiredTrailersCopied() {
+            List<String> keys = new ArrayList<>(List.of("Example-Key"));
+
+            var commit = new Commit(false, keys);
+            keys.add("Other-Key");
+
+            assertAll(
+                    () -> assertEquals(List.of("Example-Key"), commit.requiredTrailers(), "a copy"),
+                    () -> assertThrows(UnsupportedOperationException.class,
+                            () -> commit.requiredTrailers().add("Other-Key"), "immutable"),
+                    () -> assertThrows(NullPointerException.class, () -> new Commit(false, null), "no null list"));
         }
 
         @Test
@@ -505,6 +545,22 @@ class StoreConfigurationTest {
                 Arguments.of("commit.email", "true", "commit.email"),
                 Arguments.of("commit.email", 1, "commit.email"),
                 Arguments.of("commit", "email", "commit.email"),
+                Arguments.of("commit.required-trailers", "Example-Key", "commit.required-trailers"),
+                Arguments.of("commit.required-trailers", List.of("Example-Key", "in valid"),
+                        "commit.required-trailers[1]"),
+                Arguments.of("commit.required-trailers", List.of("under_score"), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("co:lon"), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("k".repeat(65)), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("Actor"), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("Example-Key", "actor"),
+                        "commit.required-trailers[1]"),
+                Arguments.of("commit.required-trailers", List.of("Identity-Verification"),
+                        "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("Example-Key", "IDENTITY-VERIFICATION"),
+                        "commit.required-trailers[1]"),
+                Arguments.of("commit.required-trailers", List.of(7), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of(" "), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of(""), "commit.required-trailers[0]"),
                 Arguments.of("repositories", "register", "repositories"),
                 Arguments.of("repositories", List.of("register"), "repositories[0]"));
     }

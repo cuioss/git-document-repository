@@ -53,7 +53,7 @@ public class TestPersonDirectory implements PersonDirectory {
     }
 
     @Override
-    public StoreResult<String> pseudonym(String issuer, String subject) {
+    public StoreResult<String> pseudonym(String authority, String subject) {
         return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
     }
 
@@ -83,7 +83,7 @@ public class TestPersonDirectory implements PersonDirectory {
     }
 
     @Override
-    public StoreResult<String> bind(String pseudonym, String issuer, String subject) {
+    public StoreResult<String> bind(String pseudonym, String authority, String subject) {
         return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
     }
 
