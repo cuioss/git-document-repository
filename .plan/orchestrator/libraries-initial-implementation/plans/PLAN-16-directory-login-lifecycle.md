@@ -29,7 +29,7 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
    - Persona: implementer
 3. Confirmation and erasure (GDR-DIR-5/6): `directory.confirmation-interval` listing and confirming; erasure commit
    with the erasure item (`pseudonym`, `date`, `memberships`), administrator's trailers, former-member resolution
-   afterwards, a later login of the same issuer + `sub` getting a new unlinked pseudonym.
+   afterwards, a later login of the same `authority` + `subject` getting a new unlinked pseudonym.
    - Skills: pm-dev-java:java-core
    - Persona: implementer
 4. Tests: concurrent first logins of one identity, concurrent binds of one entry, interrupted first login leaving
@@ -46,7 +46,7 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
   `LogRecord` holder per module and a documented log-message catalogue for every INFO/WARN/ERROR identifier
   (GDR-GEN-4), Javadoc on every public type and method, license header via `-Ppre-commit`, tests with JUnit 5 /
   `cui-test-generator` / EasyMock against the `git-testing` fixtures and without network access.
-- Secrets (GDR-NFR-3): no token, password, key material, session id, `sub`, e-mail address or person name in a result
+- Secrets (GDR-NFR-3): no token, password, key material, subject of a person, e-mail address or person name in a result
   detail, exception message, log message or commit metadata; tests assert it with a JUL log capture
   (`cui-test-juli-logger`) and with checks of result details.
 - Verify every claim about a JGit API against JGit 7.8.0 source or documentation and name the version (CLAUDE.md).
@@ -80,10 +80,11 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
 
 - OBSERVED: the first-login atomicity rule ("every attempt of the save, the re-applications of GDR-STORE-3 included,
   must check against the tip") is specified in `doc/specification/git-directory.adoc` § GDR-DIR-3.
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: git-directory.adoc 74-79 states that every attempt of the save, re-applications of GDR-STORE-3 included, checks against the tip; the push with lease makes the check atomic
 - HYPOTHESIS: `git-store`'s save lets the caller run a check against the tip on every re-application attempt —
   confirm/refute at the save implementation PLAN-08 lands in `git-store/` (its save operation / edit callback type)
   (verify-at-outline); refuted → report the gap via the inbox rather than editing `git-store`.
-  - verdict: contradicted | checked_at: c1e02fced1353da9ad953ab7a32c1a7eb44f1f39 | by: libraries-initial-implementation/analyze | rescoped: no | evidence: re-read at c1e02fc: StoreWriter.save (StoreWriter.java 229) offers no per-attempt check against the tip; GDR-DIR-3 (git-directory.adoc 71-76) requires one on every attempt including re-applications; git-store.adoc GDR-STORE-3 names no hook: a store gap to stage, not to absorb in git-directory
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 1c4d3e7: StoreWriter.save(Author, Attestation, DocumentKey, Map, String, SaveStep) at StoreWriter.java 294-295 and SaveStep.Attempt with tip() (SaveStep 78) and tipContent(path) (87) give a per-attempt check against the tip; the earlier contradicted verdict is stale
 
 ## Expected Surface
 
@@ -96,12 +97,14 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-28 (staged 2026-11-27, the next plan to emit: the person key and the login lifecycle become `authority` and `subject` and application callbacks, no token, `iss`, `sub` or `sid`; re-scope this spec's
-  vocabulary when PLAN-28 ships), PLAN-15, and through PLAN-14 and PLAN-13 on PLAN-09 deliverable 5 (the per-attempt save step: the hypothesis
-  of the Claim Labels was contradicted at `c1e02fc` — PLAN-08's `StoreWriter.save` has no such step — and the gap was folded
-  into PLAN-09 on 2026-11-21). The check against the tip of GDR-DIR-3 is that step.
+- Depends on: PLAN-28 (**shipped 2026-11-30, PR #86 `0681d36`**: the person key and the login lifecycle are `authority` and `subject` and application callbacks, no token, `iss`, `sub` or `sid`; this spec's
+  vocabulary was re-scoped by the `cleanup` of 2026-11-30), PLAN-15, and through PLAN-14 and PLAN-13 on PLAN-09 deliverable 5 (the per-attempt save step: the hypothesis
+  of the Claim Labels was contradicted at `c1e02fc` — PLAN-08's `StoreWriter.save` had no such step — and the gap was folded
+  into PLAN-09 on 2026-11-21; **it holds at `1c4d3e7`**: `StoreWriter.save(Author, Attestation, DocumentKey, Map, String, SaveStep)` at `StoreWriter.java` 294-295 and `SaveStep.Attempt.tip()` and
+  `tipContent(path)` at `SaveStep.java` 78 and 87). The check against the tip of GDR-DIR-3 is that step. The lifecycle signatures are already declared by `PersonDirectory` (`bind(pseudonym, authority, subject)`,
+  `saveUnbound`, `unbound(Set<Membership>)`, `erase`: `PersonDirectory.java` 87-123).
 - Overlaps with: PLAN-15 — strictly sequential.
-- Adjacent to: application-side token handling — the caller supplies claims; the module never sees a token.
+- Adjacent to: application-side authentication — the application supplies the `Attestation` (ordered `Trailer` pairs) and, where it requires one, an `IdentityVerifier`; the module never sees a token.
 
 ## Hand-Off Command
 

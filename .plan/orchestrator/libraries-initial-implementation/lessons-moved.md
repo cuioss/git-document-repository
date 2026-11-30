@@ -188,3 +188,45 @@ Kept in this repository (promoted into the local lessons store on 2026-11-27; no
 | `plan-14-forms-deadlines-links-numbers-010.md` | `2026-11-27-22-006` | `git-forms` (and `git-store`) |
 | `plan-14-forms-deadlines-links-numbers-011.md` | `2026-11-27-22-007` | `git-forms` |
 | `plan-14-forms-deadlines-links-numbers-004.md`, `-005.md` | discarded onto the open item "empty `skills_by_profile`" | `git-forms` |
+
+## Drain of 2026-11-30 (PLAN-26 and PLAN-28): 34 candidate lessons
+
+Filed as `candidate-lesson` messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (sender `libraries-initial-implementation`, 14 messages, 128 to 141;
+the target epic was `orchestrating` when written). Where two plans reported the same lesson one message carries both sources.
+
+| Local inbox message(s) (archived) | Component | Inbox message |
+|---|---|---|
+| `plan-26-...-001.md`, `plan-28-...-001.md` | `plan-marshall:build-maven` (executor drift) | `libraries-initial-implementation-128.md` |
+| `plan-26-...-002.md` | `plan-marshall:manage-architecture` | `libraries-initial-implementation-129.md` |
+| `plan-26-...-003.md`, `plan-28-...-002.md` | `plan-marshall:manage-findings` | `libraries-initial-implementation-130.md` |
+| `plan-26-...-004.md`, `plan-28-...-003.md` | `plan-marshall:manage-solution-outline` | `libraries-initial-implementation-131.md` |
+| `plan-26-...-005.md`, `plan-28-...-016.md` | `plan-marshall:build-maven` (whole-tree timeout) | `libraries-initial-implementation-132.md` |
+| `plan-26-...-014.md` | `plan-marshall:workflow-integration-sonar` | `libraries-initial-implementation-133.md` |
+| `plan-26-...-015.md`, `plan-28-...-017.md` | `plan-marshall:phase-6-finalize` (dispatch boundaries) | `libraries-initial-implementation-134.md` |
+| `plan-28-...-005.md` | `plan-marshall:phase-3-outline` | `libraries-initial-implementation-135.md` |
+| `plan-28-...-008.md` | `plan-marshall:workflow-integration-sonar` | `libraries-initial-implementation-136.md` |
+| `plan-28-...-013.md` | `plan-marshall:phase-6-finalize` (ci classification) | `libraries-initial-implementation-137.md` |
+| `plan-28-...-014.md` | `plan-marshall:phase-6-finalize` (simplify revert) | `libraries-initial-implementation-138.md` |
+| `plan-28-...-015.md` | `plan-marshall:plan-orchestrator` (read-only module versus sweep) | `libraries-initial-implementation-139.md` |
+| `plan-28-...-018.md` | `plan-marshall:build-maven` / `manage-change-ledger` | `libraries-initial-implementation-140.md` |
+| `plan-28-...-019.md` | `plan-marshall:manage-change-ledger` | `libraries-initial-implementation-141.md` |
+
+Kept in this repository (promoted into the local lessons store on 2026-11-30; not moved):
+
+| Local inbox message (archived) | Local lesson | Component |
+|---|---|---|
+| `plan-26-...-006.md` | `2026-11-30-16-001` | `git-timestamp` |
+| `plan-26-...-007.md` | `2026-11-30-16-002` | `git-timestamp` |
+| `plan-26-...-008.md` | `2026-11-30-16-003` | `git-timestamp` |
+| `plan-26-...-009.md` | `2026-11-30-16-004` | `git-timestamp` (the cui-rewrite marker placement is a rule of this repository's code) |
+| `plan-26-...-010.md` | `2026-11-30-16-005` | `git-timestamp` |
+| `plan-26-...-011.md` | `2026-11-30-16-006` | `git-timestamp` |
+| `plan-26-...-012.md` | `2026-11-30-16-007` | `git-timestamp` |
+| `plan-26-...-013.md` | `2026-11-30-16-008` | `git-timestamp` |
+| `plan-28-...-004.md` | `2026-11-30-16-009` | `git-store` (and `git-forms`) |
+| `plan-28-...-007.md` | `2026-11-30-16-010` | `git-forms` |
+| `plan-28-...-009.md` | `2026-11-30-16-011` | `git-store` (and `git-directory` specification) |
+| `plan-28-...-010.md` | `2026-11-30-16-012` | `git-store` |
+| `plan-28-...-011.md` | `2026-11-30-16-013` | `git-store` |
+| `plan-28-...-012.md` | `2026-11-30-16-014` | `git-store` (and `git-forms`) |
+| `plan-28-...-006.md` | discarded onto the open item "empty `skills_by_profile`" (already a Watch; recurrence recorded) | `git-store`, `git-forms`, `git-timestamp` |

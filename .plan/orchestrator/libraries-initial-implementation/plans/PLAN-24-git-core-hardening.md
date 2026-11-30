@@ -93,7 +93,7 @@ ten deliverables), because no staged plan edits `git-core` or `git-testing`. Lat
   `LogRecord` holder per module and a documented log-message catalogue for every INFO/WARN/ERROR identifier (GDR-GEN-4), Javadoc
   on every public type and method, license header via `-Ppre-commit`, tests with JUnit 5 / `cui-test-generator` / EasyMock
   against the `git-testing` fixtures and without network access.
-- Secrets (GDR-NFR-3): no token, password, key material, session id, `sub`, e-mail address or person name in a result detail,
+- Secrets (GDR-NFR-3): no token, password, key material, subject of a person, e-mail address or person name in a result detail,
   exception message, log message, stored configuration or commit metadata.
 - Verify every claim about a JGit API against JGit 7.8.0 source or documentation and name the version (CLAUDE.md).
 - Every behaviour fix is first reproduced by a test that fails at `f7eda4e` and passes at the plan's head; an item whose premise
@@ -138,21 +138,21 @@ ten deliverables), because no staged plan edits `git-core` or `git-testing`. Lat
 
 - OBSERVED: `InCoreWriter.checkPaths` runs the strict `ObjectChecker` over every edit including a `TreeEdit.Delete` — read at
   `git-core/src/main/java/de/cuioss/git/document/core/InCoreWriter.java` 245-255 at `f7eda4e`.
-  - verdict: corroborated | checked_at: f7eda4e460d6c086238900309baa3513ea80b084 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read by the orchestrator at f7eda4e: InCoreWriter.checkPaths 245-255 builds one ObjectChecker with setSafeForWindows and setSafeForMacOS and calls checkPath(edit.path()) for every element of edits, Delete included
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: InCoreWriter.checkPaths 245-257 builds one ObjectChecker (setSafeForWindows, setSafeForMacOS at 246) and runs checkPath on every edit, Delete included (250); unchanged since f7eda4e
 - OBSERVED: `JGitWorktreeOperations.canonical` catches `FileSystemException` and moves to the parent for every subtype — read at
   `git-core/src/main/java/de/cuioss/git/document/core/worktrees/JGitWorktreeOperations.java` 1012-1020 at `f7eda4e`.
-  - verdict: corroborated | checked_at: f7eda4e460d6c086238900309baa3513ea80b084 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read by the orchestrator at f7eda4e: JGitWorktreeOperations.canonical 1012-1020 catches FileSystemException and moves to the parent
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: JGitWorktreeOperations.canonical 1012-1025 catches FileSystemException and moves to the parent (1018-1023), Javadoc 1008-1010 states the rule
 - OBSERVED: `JGitRepositoryOperations.storedOrigin` returns empty for an unparsed authority (`//host/path`) and
   `JGitWorktreeOperations.isBranchName` refuses a `refs/` prefix and `@` — read at `JGitRepositoryOperations.java` 373 and
   `JGitWorktreeOperations.java` 610-616 at `f7eda4e`.
-  - verdict: corroborated | checked_at: f7eda4e460d6c086238900309baa3513ea80b084 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read by the orchestrator at f7eda4e: JGitRepositoryOperations.storedOrigin 373 returns Optional.empty for isUnparsedAuthority; JGitWorktreeOperations.isBranchName 610-616 refuses HEAD, @, a leading dash and any refs/ prefix
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: JGitRepositoryOperations.storedOrigin now 389-392 returns empty for isUnparsedAuthority (1271); JGitWorktreeOperations.isBranchName 610-614 refuses HEAD, @, a leading dash and refs/
 - OBSERVED: no test passes `HEAD` to `ReferenceUpdater` (`grep HEAD` over `ReferenceUpdaterTest` at `f7eda4e` is empty) and
   `AGENTS.md` does not name `READ_FILE_LIMIT_BYTES` (`grep -c` is 0; the constant is at `JGitRepositoryOperations.java` 212).
-  - verdict: corroborated | checked_at: f7eda4e460d6c086238900309baa3513ea80b084 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read by the orchestrator at f7eda4e: grep HEAD over ReferenceUpdaterTest is empty; grep -c READ_FILE_LIMIT_BYTES AGENTS.md is 0 and the constant is at JGitRepositoryOperations.java 212
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: no test passes HEAD to ReferenceUpdater; AGENTS.md does not name READ_FILE_LIMIT_BYTES, now JGitRepositoryOperations 228 (was 212), named only in git-core.adoc 624
 
 - OBSERVED: a lost lease is told from other failures by the exact remote text `failed to lock` or `incorrect old value provided` and every other wording
   is a permanent `REJECTED` — read at `git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java` 196-212 and 1008-1014 at `c22700a`.
-  - verdict: corroborated | checked_at: c22700ad81fd222b00887fc39cd98428b0392a40 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read by the orchestrator at c22700a: JGitRepositoryOperations 196-212 declares REMOTE_LOCK_FAILURE failed to lock and REMOTE_STALE_OLD_VALUE incorrect old value provided; 1008-1014 maps REJECTED_OTHER_REASON to LEASE_REFUSED only when expectedRemoteHead is set and lostRace(message) holds, else REJECTED
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: REMOTE_LOCK_FAILURE at 200 and REMOTE_STALE_OLD_VALUE at 210; lostRace 960-961 compares both whole; 1010-1012 maps REJECTED_OTHER_REASON to LEASE_REFUSED only with a lease and lostRace, else REJECTED
 
 ## Expected Surface
 

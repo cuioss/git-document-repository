@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-28",
+  "slug": "identity-seams",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-28-identity-seams",
+  "pr": "86",
+  "landing": "landings/PLAN-28.md",
+  "seq": 28
+}

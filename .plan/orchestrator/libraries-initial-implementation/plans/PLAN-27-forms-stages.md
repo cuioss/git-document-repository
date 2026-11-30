@@ -33,11 +33,11 @@ operator at the outline: it changes GDR-FORMS-2 and GDR-FORMS-5 and the concept.
    - Persona: implementer
 3. Stages in the workflow (GDR-FORMS-5): `stages` in `workflow.yaml`, validated when the workflow is loaded (the part is a top-level schema
    property of `"type": "object"` with `"gdr-split": true`, no part belongs to two stages, `after` names known stages, no cycles, `when` parses,
-   `narrative` names known fragments, `complete.step-up` defaults to `false`); the stage status derived from the data and available in the index
+   `narrative` names known fragments, `complete.verify-identity` defaults to `false`, the key `step-up` having become `verify-identity` with PLAN-28: `Transition.verifyIdentity`, `Workflow.java` 77, 211-219); the stage status derived from the data and available in the index
    (`not-applicable`, `open`, `completed` where `completed` is stored in the part as `completion: {at, by}` with `by` a pseudonym).
    - Skills: pm-dev-java:java-core
    - Persona: implementer
-4. The operations `complete` and `reopen`, each with the mechanism `save` and optional step-up (GDR-FORMS-7): completion is refused while a
+4. The operations `complete` and `reopen`, each with the mechanism `save` and optional identity verification (GDR-FORMS-7, the application's `IdentityVerifier`, outcome `IDENTITY_NOT_VERIFIED`): completion is refused while a
    predecessor stage is open (a predecessor that does not apply counts as done), and while a mandatory field of the stage's part is missing (the JSON Pointers start with the
    part); a completed part is read-only until reopened; reopening removes `completion` in a save; editing is never gated.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security
@@ -57,7 +57,7 @@ operator at the outline: it changes GDR-FORMS-2 and GDR-FORMS-5 and the concept.
   `@Nullable` where needed, results instead of exceptions for expected outcomes (GDR-GEN-3), `CuiLogger` with a `LogRecord` holder per module and a
   documented log-message catalogue for every INFO/WARN/ERROR identifier (GDR-GEN-4), Javadoc on every public type and method, license header via
   `-Ppre-commit`, tests with JUnit 5 / `cui-test-generator` / EasyMock against the `git-testing` fixtures and without network access.
-- Secrets (GDR-NFR-3): no token, password, key material, session id, `sub`, e-mail address or person name in a result detail, exception message,
+- Secrets (GDR-NFR-3): no token, password, key material, subject of a person, e-mail address or person name in a result detail, exception message,
   log message or commit metadata (the `by` of a completion is a pseudonym, never a name).
 - Verify every claim about a JGit API against JGit 7.8.1 source or documentation and name the version (CLAUDE.md).
 - A change of a documented behaviour (GDR-FORMS-2 and -5) and a new outcome are put to the owner through the question tool BEFORE the code.
@@ -89,13 +89,13 @@ operator at the outline: it changes GDR-FORMS-2 and GDR-FORMS-5 and the concept.
 - OBSERVED: GDR-FORMS-2 checks `required` on the whole document at the transition out of the first state and at every release, and the workflow
   has no declaration for stages — read at `doc/specification/git-forms.adoc` 175-181 (the whole-document check) and the grep of `stage` over
   `git-forms.adoc` and `schema-driven-documents.adoc`, which finds no such concept, at `3e3cfc4`.
-  - verdict: corroborated | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 0187cf3: git-forms.adoc 184 states a transition leaving the first state and every release must also check required; a grep of stage over git-forms.adoc and schema-driven-documents.adoc finds only the unrelated word at 724 (file the draft stages)
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: git-forms.adoc 193-195 (GDR-FORMS-2) says a transition leaving the first state and every release must also check required on the whole document; no stage concept in git-forms.adoc or the concept
 - OBSERVED: `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` and `contains` stays refused — read at `doc/specification/git-forms.adoc` 391
   at `3e3cfc4`.
-  - verdict: corroborated | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 0187cf3: git-forms.adoc 411 still says required under oneOf, anyOf, not, if, then, else and contains stays refused
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: git-forms.adoc 420 still says required under oneOf, anyOf, not, if, then, else and contains stays refused by FormSchema.parse
 - HYPOTHESIS: the consumer's description of its own side (its concept `staged-documents.adoc`, its open question 1 naming the library as the home,
   the decision of its owner) is the consumer's own and was not read here; confirm at the outline with the operator.
-  - verdict: unverifiable | checked_at: 0187cf3df10512aa71b2a19ea950c11654588303 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: unchanged: the consumer's concept staged-documents.adoc and its owner decision live in cuioss/Audit-Notary and were not read
+  - verdict: unverifiable | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: unchanged: the consumer concept staged-documents.adoc and its owner decision live in cuioss/Audit-Notary and are outside this repository
 
 ## Expected Surface
 
@@ -109,10 +109,9 @@ operator at the outline: it changes GDR-FORMS-2 and GDR-FORMS-5 and the concept.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-29 (staged 2026-11-28, held back: the two majors, the minors and the test gaps of PLAN-14's landing, in the resume and allocation code these stages build on; runs before this plan), PLAN-28 (staged 2026-11-27, the next plan to emit: the step-up of this spec becomes identity verification, the workflow key `step-up` becomes `verify-identity`, the
-  outcome `STEP_UP_REQUIRED` becomes `IDENTITY_NOT_VERIFIED`; this spec's "optional step-up" and `complete.step-up` are re-worded to it when PLAN-28 ships), PLAN-13 (shipped, PR #64, `e38e079`: the workflow, the transitions and the step-up) and PLAN-14 (deadlines, GDR-FORMS-6: the condition
-  language of deliverable 2 extends its rules, and PLAN-14 deliverables 6 and 7 edit the same `StepUpPolicy`, `TransitionSave` and
-  `git-forms.adoc` passages).
+- Depends on: PLAN-29 (staged 2026-11-28, held back: the two majors, the minors and the test gaps of PLAN-14's landing, in the resume and allocation code these stages build on; runs before this plan), PLAN-28 (**shipped 2026-11-30, PR #86 `0681d36`**: the step-up of this spec is identity verification, the workflow key `step-up` is `verify-identity`, the
+  outcome `STEP_UP_REQUIRED` is `IDENTITY_NOT_VERIFIED`, `StepUpPolicy` is gone and `Transition` is `Transition(name, from, to, mechanism, verifyIdentity)` with the default `true` for `release` only; this spec's wording was re-scoped by the `cleanup` of 2026-11-30), PLAN-13 (shipped, PR #64, `e38e079`: the workflow, the transitions and the identity verification) and PLAN-14 (shipped, PR #81: deadlines, GDR-FORMS-6: the condition
+  language of deliverable 2 extends its rules; the `git-forms.adoc` passages moved: GDR-FORMS-2 first-state and release check at 193-195, the `required` refusal at 420).
 - Overlaps with: PLAN-14 on `git-forms/`, `git-forms.adoc` and `schema-driven-documents.adoc` (strictly sequential, PLAN-14 first) and PLAN-15 and
   PLAN-16 only on `AGENTS.md` and `module-structure.adoc`.
 - Adjacent to: the consumer repository `cuioss/Audit-Notary` (the requester); the release of the stages is its prerequisite for conditional mandatory

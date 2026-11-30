@@ -29,13 +29,18 @@ application-declared catalogs, retired never deleted (GDR-DIR-1), the default pe
    - Skills: pm-dev-java:java-core
    - Persona: implementer
 3. Person directory `git` (GDR-DIR-2): entries in `directory.persons.repository`, bound-entry fields, subject hash =
-   SHA-256(issuer LF sub) lowercase hex, no issuer or `sub` stored, pseudonym `p-` + 26 Crockford base32 chars over
-   128 bits of `SecureRandom`; entries read into memory at start and after fetches that move `main`, indexed by
-   subject hash and pseudonym.
+   SHA-256(authority LF subject) lowercase hex (the application chooses both values; the module refuses an authority
+   that contains a line feed, so the first line feed always separates them: `git-directory.adoc` 43-51), no authority
+   or subject stored, pseudonym `p-` + 26 Crockford base32 chars over 128 bits of `SecureRandom`; entries read into
+   memory at start and after fetches that move `main`, indexed by subject hash and pseudonym. The seam to implement is
+   the already declared `PersonDirectory` of `git-store` (`pseudonym(authority, subject)`, `entry`, `holders`, `save`,
+   `saveUnbound`, `unbound`, `bind`, `erase`: `PersonDirectory.java` 51-123); `StoreConfiguration.Directory` holds only
+   `directory.persons.provider` today, so `directory.persons.repository` and `directory.confirmation-interval` are read
+   by this module from the shared configuration map (an outline decision).
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security
    - Persona: implementer
 4. Resolution (GDR-DIR-4) and tests: catalog references incl. retired, role-in-team → pseudonyms, pseudonym → entry or
-   former-member marker; tests asserting no `sub` or name leaks outside the entry (GDR-NFR-3).
+   former-member marker; tests asserting no subject or name leaks outside the entry (GDR-NFR-3).
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
 
@@ -47,7 +52,7 @@ application-declared catalogs, retired never deleted (GDR-DIR-1), the default pe
   `LogRecord` holder per module and a documented log-message catalogue for every INFO/WARN/ERROR identifier
   (GDR-GEN-4), Javadoc on every public type and method, license header via `-Ppre-commit`, tests with JUnit 5 /
   `cui-test-generator` / EasyMock against the `git-testing` fixtures and without network access.
-- Secrets (GDR-NFR-3): no token, password, key material, session id, `sub`, e-mail address or person name in a result
+- Secrets (GDR-NFR-3): no token, password, key material, subject of a person, e-mail address or person name in a result
   detail, exception message, log message or commit metadata; tests assert it with a JUL log capture
   (`cui-test-juli-logger`) and with checks of result details.
 - Verify every claim about a JGit API against JGit 7.8.0 source or documentation and name the version (CLAUDE.md).
@@ -84,10 +89,11 @@ application-declared catalogs, retired never deleted (GDR-DIR-1), the default pe
 - OBSERVED: the subject-hash and pseudonym formats are specified in `doc/specification/git-directory.adoc` §
   GDR-DIR-2; the branch of a catalog change is an open question of `doc/concepts/directory-and-catalogs.adoc` § Open
   Questions.
+  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: git-directory.adoc 43-51 holds the subject hash (SHA-256 of authority LF subject) and the p- plus 26 Crockford chars over 128 bits; the catalog-branch open question is directory-and-catalogs.adoc 168-171
 - HYPOTHESIS: the Crockford base32 encoder written for ULIDs in PLAN-08 can be reused for pseudonyms without a
   `git-directory` → `git-store` internal-package dependency — confirm/refute at the encoder type PLAN-08 lands in
   `git-store/` and its `module-info.java` exports (verify-at-outline).
-  - verdict: contradicted | checked_at: c1e02fced1353da9ad953ab7a32c1a7eb44f1f39 | by: libraries-initial-implementation/analyze | rescoped: no | evidence: re-read at c1e02fc: the Crockford encoder of Ulid.java is private static (132 encode, 47 ALPHABET) and the module exports only de.cuioss.git.document.store with public Ulid.next() and isValid(); no public base32 encoder exists, so a pseudonym (p- plus 26 characters, git-directory.adoc 47) cannot be built from git-store without a new public type or a second encoder in git-directory
+  - verdict: contradicted | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: yes | evidence: re-read at 1c4d3e7: Ulid.java 132 encode and 47 ALPHABET are private static, the module exports only de.cuioss.git.document.store (module-info 52); the spec absorbed it in Dependencies and Sequencing (the plan carries its own encoder, a public encoder is a store gap reported through the inbox)
 
 ## Expected Surface
 
@@ -102,9 +108,10 @@ application-declared catalogs, retired never deleted (GDR-DIR-1), the default pe
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-28 (staged 2026-11-27, the next plan to emit: `PersonDirectory.pseudonym(issuer, subject)` becomes `pseudonym(authority, subject)`, the subject hash is over `authority`, a line feed and `subject`;
-  re-scope this spec's vocabulary when PLAN-28 ships), PLAN-14 (link / catalog-resolution interface, all of git-forms), PLAN-07 (`PersonDirectory`).
-- The Crockford encoder is not reusable from `git-store` (the hypothesis of the Claim Labels was contradicted at `c1e02fc`):
+- Depends on: PLAN-28 (**shipped 2026-11-30, PR #86 `0681d36`**: `PersonDirectory.pseudonym(authority, subject)`, the subject hash over `authority`, a line feed and `subject`; this spec's vocabulary was re-scoped
+  by the `cleanup` of 2026-11-30), PLAN-14 (shipped: the catalog-resolution interface is `CatalogResolver.resolve(catalog, id)` returning `StoreResult<Boolean>` in `git-forms`, `CatalogResolver.java` 39-50), PLAN-07 (`PersonDirectory`).
+- The Crockford encoder is not reusable from `git-store` (the hypothesis of the Claim Labels stays contradicted, re-read at `1c4d3e7`: `Ulid.java` 132 `encode` and 47 `ALPHABET` are private and `module-info.java` 52 exports only
+  `de.cuioss.git.document.store`):
   PLAN-08's `Ulid` keeps `encode` private and exports only `Ulid.next()` and `Ulid.isValid(...)`. `git-store` is consumed,
   not changed, so this plan carries its own small encoder in `git-directory` for the `p-` pseudonym (checked against the
   format of GDR-DIR-2 by a test); a public encoder in `git-store` is a store gap reported through the inbox, not absorbed.

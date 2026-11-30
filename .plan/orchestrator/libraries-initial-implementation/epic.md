@@ -162,15 +162,18 @@ Out of scope: `doc/app/` (CISOs-Friend), which gets its own orchestrator epic, a
   last two commits (its quota ran out; operator's choice "Merge without it"). Its analysis found no blocker and no major code defect, one major
   test gap (the core verification rules have no test that can fail) and six minor defects; routing is in Decisions.
 - PLAN-26 — `git-timestamp` container plan (staged 2026-11-25 under the routing rule, WS-05): the test gaps, the code defects and the TLS trust
-  statement of PLAN-17's analysis, three deliverables. **Held back from `next` until the operator releases it**; later `git-timestamp`
-  leftovers fold into it until it is launched.
+  statement of PLAN-17's analysis, three deliverables. **SHIPPED 2026-11-30 (PR #88, `1c4d3e7`, `landings/PLAN-26.md`)**: four deliverables reported (the fourth is the shared `cui-http` 3.2
+  client, by the owner's decision of 2026-11-30), 27 files, no `git-store` file touched; layer 3 found no blocker and no major, two minors (L3-1 `from` can throw, L3-2 a JDK-pinned test); the row is
+  archived with its spec.
 - PLAN-27 — `git-forms` stages within a document (staged 2026-11-25 on the operator's answer, WS-03), from the Audit Notary request
   `audit-notary-002`: five deliverables (the decision, the condition language, stages in the workflow, `complete` and `reopen`, the gate).
   **Held back from `next` until the operator releases it**; strictly sequential after PLAN-14 on `git-forms/`. At its outline the owner decides
   whether the library takes the full concept or the minimal excluded-parts alternative.
 - PLAN-28 — identity seams (staged 2026-11-27 on the operator's word "stage and land", WS-02): an opaque `Attestation` recorded as signed trailers in `git-store`, the
   `IdentityVerifier` / `verifyIdentity` callback and the removal of `StepUpPolicy` in `git-forms`, the person key `authority` and `subject`, a new ADR amending ADR-0005 and ADR-0006,
-  the documents, and the rename of `TrailHand` to `Audit-Notary`; four deliverables, below six. **The next plan to emit, NOT before the restart of 2026-11-27** (the operator).
+  the documents, and the rename of `TrailHand` to `Audit-Notary`; four deliverables, below six. **SHIPPED 2026-11-30 (PR #86, `0681d36`, `landings/PLAN-28.md`)**: 83 files; layer 3 found no blocker and no major, six
+minors (L3-1 a pre-marked attestation passes through `git-forms`, L3-2 the verifier runs before the attestation check, L3-3 the verifier runs after `fetch` on a resumed release, L3-4 the list copy is outside the isolating `try`,
+L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider, pre-existing); the row is archived with its spec. Written while it was staged:
   PLAN-15, PLAN-16, PLAN-25 and PLAN-27 now name PLAN-28 in their Depends-on line and run after it (the shared documents and the `git-store/` and `git-forms/` trees are strictly
   sequential). It declares 17 surface entries (the two module trees, `doc/adr/`, three specifications, six concepts, `doc/README.adoc`, `AGENTS.md`); the gate puts it to the
   operator against any plan in flight that shares more than one of them. The three open points of the analysis were taken as recommended unless the operator says otherwise at the
@@ -328,6 +331,22 @@ Out of scope: `doc/app/` (CISOs-Friend), which gets its own orchestrator epic, a
   that closed (plans shipped, landings analysed, lessons disposed of, findings routed) and the entries marked Retired or Closed in Open Defects and Watches were moved VERBATIM to
   `settled.md`, with a pointer at each origin; the standing rules, the foundation decisions of 2026-11-17, the Queue annotations, every open defect and every open watch stay. The
   Open Defects of PLAN-08 to PLAN-11 and PLAN-20 that read "open until PLAN-22 ships" or "until PLAN-24 ships" were NOT judged resolved and stay.
+- 2026-11-30 — **Inbox drain: the 34 candidate lessons of PLAN-26 (15) and PLAN-28 (19) disposed of** under the two standing rules, on the operator's word "analyze, cleanup, land and emit".
+  19 are plan-marshall tooling and were filed as `candidate-lesson` messages 128 to 141 of the plan-marshall `lessons-routing` inbox (14 messages; where both plans reported the same
+  lesson one message carries both: executor drift 128, `qgate query` 130, `--deliverable-number` 131, whole-tree build timeout 132, dispatch boundaries 134); 14 are lessons of this repository's modules and were promoted into the
+  local lessons store (`2026-11-30-16-001` to `-014`: eight `git-timestamp`, five `git-store`, one `git-forms`); 1 (`plan-28-...-006`, `skills_by_profile` undeclared-empty) was discarded onto the open Watch of the
+  same name. The mapping is in `lessons-moved.md` § "Drain of 2026-11-30". Not verified by this orchestrator: the claims inside the lessons are the plans' own reports (the retrospective aspects, the review-bot findings with
+  their commits); none was re-read against code, which a lesson does not require.
+- 2026-11-30 — **Landings PLAN-26 (PR #88, `1c4d3e7`) and PLAN-28 (PR #86, `0681d36`) analysed and reconciled** (`landings/PLAN-26.md`, `landings/PLAN-28.md`), one read-only level-3 leaf per landing, the orchestrator
+  re-reading the points marked in each report. Both landing messages were incomplete (`landing-check`); both rows are `shipped`, stamped (`pr`, `landing`, `plan_marshall_plan_id`) and archived. No blocker and no major
+  in either; the layer-3 minors are in Open Defects and need the operator's word to be staged (standing routing rule), none was folded.
+- 2026-11-30 — **`cleanup` of the corpus and the emit** (the operator's word "analyze, cleanup, land and emit"). The six staged specs were re-grounded at `1c4d3e7` by one read-only level-3 leaf and 28 verdicts persisted
+  (`corroborated` 22, `contradicted` 2, `unverifiable` 4 over PLAN-15, 16, 24, 25, 27, 29; `blocking_count` 0). PLAN-16 claim 1 flipped to `corroborated`: `StoreWriter.save(..., SaveStep)` and `SaveStep.Attempt.tip()` exist.
+  PLAN-15 claim 1 stays `contradicted` (the Crockford encoder is private) and is now `rescoped: yes`, the spec carrying its own encoder. The specs of PLAN-15, 16, 24, 25, 27 and 29 were re-scoped in place (`authority` and `subject`,
+  `Attestation`, `verify-identity`, `IDENTITY_NOT_VERIFIED`, the GDR-NFR-3 wording, moved lines, PLAN-26 and PLAN-28 shipped); nothing was declined except the line numbers inside PLAN-29's and PLAN-25's deliverables,
+  which each re-reads at its outline. The `archive-plan` sweep moved the 21 shipped pairs and the WS-05 charter to the archive directories (`archive-plan --restore` moves one back); `compact` verified both invariants and no section
+  of `epic.md` was relocated. **Emit:** the operator chose PLAN-25, PLAN-29 and PLAN-24 and accepted the two shared files (`AGENTS.md`, `general.adoc`) between each pair; PLAN-15 and PLAN-16 follow, PLAN-27 after PLAN-29;
+  `auto_emit` is `false`, so nothing is recorded `launched` until the operator says so.
 
 ## Open Defects
 
@@ -474,6 +493,24 @@ Out of scope: `doc/app/` (CISOs-Friend), which gets its own orchestrator epic, a
   L3-12. The layer-2 test gaps are L2-1 to L2-7 and the unexplained files L2-8. Routed on the operator's word "stage plan-14 defects" (2026-11-28) into the new `git-forms`
   container plan **PLAN-29** (four deliverables: the two majors, the five minors, the four points reading could not settle, the test gaps and the GDR-FORMS-6 wording), not
   into PLAN-27, whose fold was declined once; PLAN-29 runs before PLAN-27.
+- **PLAN-26's layer-3 and layer-2 findings** (2026-11-30, `landings/PLAN-26.md`; all minor, none fixed inline, **awaiting the operator's word to stage**; no staged plan is a `git-timestamp` plan): L3-1
+  `Rfc3161AnchorProvider.from` (137) builds the transport eagerly and `SharedHttpClient.defaultContext` (117-124) throws `IllegalStateException` when the JVM default `SSLContext` cannot initialise, so `from` throws
+  although it is documented to return a result (re-read); L3-2 `Rfc3161VerifyTest` 1227 asserts a JDK behaviour (observed on OpenJDK 25.0.3 only) with no `assumeTrue` guard (re-read); layer 2: `ProductionTransportTest`
+  is coupled to the class-path surefire run, and a self-issued signer signed by another key is now `UNTRUSTED` even when listed (documented, tested, not in the spec); not shown by reading: the Java 21 behaviour of the
+  self-issued path validation, which only CI shows. The items of the PLAN-17 entry above that this plan names (L2-2, L2-3, L3-1 to L3-4, L3-6, L3-7, L1-1) were traced to code and to tests by the leaf; they are NOT yet
+  judged resolved here and stay until a `handle-open` pass reads them one by one.
+- **PLAN-28's layer-3, layer-2 and layer-1 findings** (2026-11-30, `landings/PLAN-28.md`; no blocker, no major, **awaiting the operator's word to stage**): `git-forms` — L3-1 `TransitionCall.commitAttestation` forwards an
+  attestation the caller already marked `verified` for a transition that ran no verifier, so "git-forms marks only after VERIFIED" is false for a pre-marked one (re-read); L3-2 the verifier runs before the
+  store checks the attestation, so a malformed one ends `MALFORMED` after a verification and a state draft; L3-3 the verifier runs after `writer.fetch()` on a resumed release (re-read; the spec's own ordering
+  cannot hold literally); L3-6 the store re-reads `trailers()` on each save of one transition. `git-store` — L3-4 `IdentityTrailers.check` (204) copies the caller's list outside the isolating `try` (re-read); L3-5 U+2028, U+2029
+  and U+202A to U+202E are not refused (re-read); L3-7 a caller message with a `---` line hides the trailers from `git interpret-trailers` (pre-existing). Layer 2: the evidence trailer has no test on a stale-output
+  rewrite save or a resumed release; the fixture `Auth-Method: mfa` (`DocumentTransitionsTest` 125, `IdentityVerificationTest` 442-446, `TransitionSecretsTest` 105) names a method of authentication against the
+  spec's standing constraint (re-read); `Rfc3161AnchoringTest` was edited and is not in the narrative. Candidates by content: PLAN-29 (`git-forms`) for L3-1 to L3-3 and the fixtures, PLAN-25 (`git-store`) for L3-4, L3-5 and L3-7.
+- **PLAN-28's fourth in-code Sonar suppression** (2026-11-30): the merged code carries four (`TransitionRunner` 217 `S1181` and 220 `S2583`, `IdentityTrailers` 162 `S1181` and 166 `S2583`); the operator selected three
+  keys (`AaIr_HQ23m9LShut72fd`, `AaIr_HQ23m9LShut72fb`, `AaIr_HR53m9LShut72fk`); the fourth has no recorded selection. Needs the operator's word (same class as the open item on the PLAN-14, PLAN-17 and PLAN-22 suppressions).
+- **Incomplete landings PLAN-26 and PLAN-28** (2026-11-30): `landing-check` reports `complete: false`, PLAN-26 missing `unresolved_review_threads`, `review_body_findings_total` and `review_body_findings_handled` (`unknown`: no
+  finalize step records them), PLAN-28 missing `effort` (the harness reported none). The three review numbers were re-read from the provider (PLAN-26: 0 threads, 17 body findings; PLAN-28: 0 threads, 3 findings against the
+  landing's 2, `undecidable` since all three records predate the merge); the handled counts are not re-verified. The Sonar read on both merged PRs is `undecidable` (`head_revision_unavailable`).
 
 ## Watches
 
