@@ -351,8 +351,8 @@ public final class StoreWriter implements AutoCloseable {
      * since that commit. A tag
      * push the remote refuses is checked by a fetch of that tag: when the remote holds it at the released commit
      * already, the release is complete. A release tag on the remote is never moved or deleted; a local tag whose push of
-     * {@code main} failed for any reason, a lost lease included, is deleted again at once, so no local tag points at a
-     * commit the remote never accepted. A numbered release copies the entry's paths
+     * {@code main} failed for any reason, a lost lease included, is deleted again at once, best effort: a delete that
+     * fails is only logged and leaves the tag to the next pruning fetch. A numbered release copies the entry's paths
      * onto {@code main} only when {@code main} did not change them since the previous release.
      * <p>
      * This form releases the tip of the working or collection branch as each attempt finds it after its fetch, so a

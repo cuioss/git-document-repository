@@ -129,9 +129,9 @@ import org.jspecify.annotations.Nullable;
  * release as {@link GitOutcome#REJECTED} with the detail {@code refs/heads/main: lease refused, retry interrupted}.
  * Every other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at
  * once with its passed-on outcome. Every failure of the push of {@code main}, a lost lease included, deletes the local
- * tag of the attempt at once, expecting the release commit, so no local tag, that of the last attempt included, points
- * at a commit the remote never accepted; the local {@code main} is not moved, and the unreferenced release commit is
- * left to the garbage collection. No tag on the remote is ever moved or deleted.
+ * tag of the attempt at once, expecting the release commit, that of the last attempt included, best effort: a delete
+ * that fails is only logged and leaves the tag, which points at a commit the remote never accepted, to the next pruning
+ * fetch; the local {@code main} is not moved, and the unreferenced release commit is left to the garbage collection. No tag on the remote is ever moved or deleted.
  * <p>
  * After the release released every lock, the references its fetches moved in the clone, the release commit its push
  * placed on {@code main} and its pushed tag are emitted to the {@link StoreEvents} of the writer, so the index
