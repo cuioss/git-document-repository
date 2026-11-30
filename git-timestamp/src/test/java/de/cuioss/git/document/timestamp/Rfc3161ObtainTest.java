@@ -506,6 +506,20 @@ class Rfc3161ObtainTest {
                 () -> "refusal logged: " + logTexts());
     }
 
+    @Test
+    @DisplayName("GDR-TSA-1: a granted token whose tsa is no name of its signer is REFUSED (RFC 3161, 2.4.2)")
+    void shouldRefuseTokenWithForeignTsa() {
+        authority.answer(TestTimestampAuthority.Answer.WRONG_TSA);
+
+        var result = provider().obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "outcome"),
+                () -> assertEquals(Rfc3161AnchorProvider.TOKEN_INVALID, result.detail(), "detail"),
+                () -> assertTrue(logTexts().stream().anyMatch(text -> text.startsWith("GIT_TIMESTAMP-101:")),
+                        () -> "refusal logged: " + logTexts()));
+    }
+
     private static byte[] tstInfo(byte[]... optional) {
         List<byte[]> fields = new ArrayList<>(List.of(Der.integer(1), Der.oid(TestTimestampAuthority.POLICY),
                 TimeStampRequests.messageImprint(TimeStampRequests.sha256(new byte[]{1})), Der.integer(7),

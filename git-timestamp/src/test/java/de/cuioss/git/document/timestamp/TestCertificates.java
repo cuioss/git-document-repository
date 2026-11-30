@@ -44,8 +44,9 @@ import javax.net.ssl.TrustManagerFactory;
  * Test-side certificates, made with the module's own DER writer at run time, so no test resource with a private key is
  * committed: a self-signed CA, an intermediate CA, a timestamping certificate (extended key usage
  * {@code id-kp-timeStamping}, critical, as RFC 3161, 2.3 requires), also with an Authority Information Access URI, with
- * the subject key identifier extension, with a non-critical extended key usage or a second purpose, or a signer without
- * it, and the TLS server certificate of the in-process test authority for the loopback address, with the key store and
+ * the subject key identifier extension, with a subject alternative name {@code dNSName}, with a non-critical extended
+ * key usage or a second purpose, or a signer without it, self-signed and self-issued signers (one whose signature does
+ * not verify under its own key), and the TLS server certificate of the in-process test authority for the loopback address, with the key store and
  * the {@link SSLContext}s of server and client.
  * <p>
  * Two test PKIs exist side by side: the EC one, whose keys are on the curve P-256 and whose certificates are signed with
@@ -206,10 +207,85 @@ final class TestCertificates {
      * @return the signer
      */
     static Issued rsaSigner(Issued issuer, String name) {
-        KeyPair keys = rsaKeyPair(RSA_KEY_SIZE);
+        return rsaSigner(issuer, name, RSA_KEY_SIZE);
+    }
+
+    /**
+     * Issues a timestamp signer certificate with an RSA key of a given size and the critical extended key usage
+     * {@code id-kp-timeStamping}.
+     *
+     * @param issuer the issuing CA
+     * @param name   the common name
+     * @param bits   the size of the modulus in bits, such as 512 for a key the JVM's algorithm constraints disable
+     * @return the signer
+     */
+    static Issued rsaSigner(Issued issuer, String name, int bits) {
+        KeyPair keys = rsaKeyPair(bits);
+        return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), timeStampingExtensions()));
+    }
+
+    /**
+     * Creates a self-signed timestamp signer certificate on the curve P-256, with the critical extended key usage
+     * {@code id-kp-timeStamping}.
+     *
+     * @param name the common name, the subject and the issuer
+     * @return the signer
+     */
+    static Issued selfSignedSigner(String name) {
+        KeyPair keys = keyPair();
+        return selfIssued(name, keys, keys);
+    }
+
+    /**
+     * Creates a self-signed timestamp signer certificate with an RSA key of a given size and the critical extended key
+     * usage {@code id-kp-timeStamping}.
+     *
+     * @param name the common name, the subject and the issuer
+     * @param bits the size of the modulus in bits
+     * @return the signer, signed with {@code sha256WithRSAEncryption} by its own key
+     */
+    static Issued selfSignedRsaSigner(String name, int bits) {
+        KeyPair keys = rsaKeyPair(bits);
+        return selfIssued(name, keys, keys);
+    }
+
+    /**
+     * Creates a self-issued timestamp signer certificate (its subject is its issuer, RFC 5280, 6.1) whose signature
+     * was made by another key than its own, so it does not verify under the key it certifies.
+     *
+     * @param name the common name, the subject and the issuer
+     * @return the signer, whose key pair is the certified one
+     */
+    static Issued selfIssuedSignerSignedByOtherKey(String name) {
+        return selfIssued(name, keyPair(), keyPair());
+    }
+
+    private static Issued selfIssued(String name, KeyPair keys, KeyPair signedBy) {
+        return new Issued(keys, sign(name(name), name(name), keys, signedBy, timeStampingExtensions()));
+    }
+
+    /**
+     * Issues a timestamp signer certificate on the curve P-256 that carries a subject alternative name extension with
+     * one {@code dNSName} (RFC 5280, 4.2.1.6) and the critical extended key usage {@code id-kp-timeStamping}.
+     *
+     * @param issuer  the issuing CA
+     * @param name    the common name
+     * @param dnsName the {@code dNSName}, ASCII
+     * @return the signer
+     */
+    static Issued signerWithDnsName(Issued issuer, String name, String dnsName) {
+        KeyPair keys = keyPair();
+        byte[] alternative = Der.tlv(Der.contextPrimitive(2), dnsName.getBytes(US_ASCII));
         return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
                 extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
-                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))))));
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
+                extension(SUBJECT_ALT_NAME, false, Der.sequence(alternative)))));
+    }
+
+    private static byte[] timeStampingExtensions() {
+        return Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))));
     }
 
     /**

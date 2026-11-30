@@ -69,6 +69,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
     /** The detail of a stored token whose imprint is not that of the subject. */
     static final String IMPRINT_MISMATCH = "rfc3161: the token's imprint is not that of the subject";
 
+    /** The detail of a stored proof larger than {@link TimestampTransport#MAX_REPLY_BYTES}. */
+    static final String PROOF_TOO_LARGE = "rfc3161: the proof is larger than the limit";
+
     private static final CuiLogger LOGGER = new CuiLogger(Rfc3161AnchorProvider.class);
 
     private final @Nullable TimestampConfiguration configuration;
@@ -219,15 +222,20 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * it states; the rules are those of {@link TimeStampTokens}. Its imprint must then be SHA-256 over the object id as
      * lowercase ASCII hex. {@value #PROVIDER_ID} forms no chain, so the previous proof is ignored and
      * {@link StoreOutcome#CHAIN_BROKEN} is never returned.
+     * <p>
+     * A proof larger than {@link TimestampTransport#MAX_REPLY_BYTES}, the bound under which every proof was obtained,
+     * is refused before it is parsed: the DER reader bounds lengths and nesting, but not the total size or the number
+     * of carried certificates, each of which is parsed.
      *
      * @param subject  the object id of the subject
      * @param proof    the stored token, the DER encoding of the {@code TimeStampToken}
      * @param previous the previous proof, not used
      * @return {@link StoreOutcome#OK} with the time the token states; {@link StoreOutcome#IMPRINT_MISMATCH} with
      *         {@value #IMPRINT_MISMATCH} for a valid token about another object or of another hash algorithm;
-     *         {@link StoreOutcome#SIGNATURE_INVALID} for a token that cannot be read, a signature that does not verify,
-     *         a signer certificate that is not a timestamping certificate or has no valid path to
-     *         {@code timestamp.trust}, or with {@value #UNCONFIGURED} for an unconfigured instance
+     *         {@link StoreOutcome#SIGNATURE_INVALID} for a proof larger than the limit (with
+     *         {@value #PROOF_TOO_LARGE}), a token that cannot be read, a signature that does not verify, a signer
+     *         certificate that is not a timestamping certificate or has no valid path to {@code timestamp.trust}, or
+     *         with {@value #UNCONFIGURED} for an unconfigured instance
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -238,6 +246,9 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
         TimestampConfiguration section = configuration;
         if (section == null) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, UNCONFIGURED);
+        }
+        if (proof.length > TimestampTransport.MAX_REPLY_BYTES) {
+            return rejected(subject, StoreOutcome.SIGNATURE_INVALID, PROOF_TOO_LARGE);
         }
         StoreResult<TimeStampRequests.TstInfo> verified = TimeStampTokens.verify(proof, section.trust());
         TimeStampRequests.TstInfo info = verified.value();

@@ -22,6 +22,7 @@ import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -101,7 +102,9 @@ final class TestTimestampAuthority implements AutoCloseable {
         /** A granted token signed by a timestamping certificate of a CA outside {@code timestamp.trust}. */
         UNTRUSTED_SIGNER,
         /** A granted token signed by a certificate of the trusted CA without {@code id-kp-timeStamping}. */
-        SIGNER_WITHOUT_TIME_STAMPING
+        SIGNER_WITHOUT_TIME_STAMPING,
+        /** A granted token whose {@code tsa} names another authority than the signer (RFC 3161, 2.4.2). */
+        WRONG_TSA
     }
 
     /**
@@ -334,13 +337,18 @@ final class TestTimestampAuthority implements AutoCloseable {
         BigInteger nonce = current == Answer.WRONG_NONCE || request.nonce() == null
                 ? new BigInteger(64, random)
                 : request.nonce();
-        byte[] tstInfo = Der.sequence(
+        List<byte[]> fields = new ArrayList<>(List.of(
                 Der.integer(1),
                 Der.oid(POLICY),
                 TimeStampRequests.messageImprint(imprint),
                 Der.integer(serials.getAndIncrement()),
                 Der.generalizedTime(Instant.now()),
-                Der.integer(nonce));
+                Der.integer(nonce)));
+        if (current == Answer.WRONG_TSA) {
+            // the subject of the untrusted signer is no name of the signer of this authority
+            fields.add(tsa(directoryName(TestCertificates.name(untrustedSigner))));
+        }
+        byte[] tstInfo = Der.sequence(fields.toArray(byte[][]::new));
         TestCertificates.Issued by = switch (current) {
             case UNTRUSTED_SIGNER -> untrustedSigner;
             case SIGNER_WITHOUT_TIME_STAMPING -> signerWithoutTimeStamping;
@@ -473,6 +481,38 @@ final class TestTimestampAuthority implements AutoCloseable {
      */
     static byte[] attribute(String oid, byte[]... values) {
         return Der.sequence(Der.oid(oid), Der.setOf(values));
+    }
+
+    /**
+     * Encodes the optional field {@code tsa [0] GeneralName} of a {@code TSTInfo} (RFC 3161, 2.4.2), which follows the
+     * nonce. The tag is explicit, because {@code GeneralName} is a CHOICE (X.680, 31.2.7).
+     *
+     * @param generalName the DER of the {@code GeneralName}
+     * @return the DER of the field
+     */
+    static byte[] tsa(byte[] generalName) {
+        return Der.explicit(0, generalName);
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code directoryName [4] Name} (RFC 5280, 4.2.1.6), explicitly tagged
+     * because {@code Name} is a CHOICE.
+     *
+     * @param name the DER of the distinguished name
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] directoryName(byte[] name) {
+        return Der.explicit(4, name);
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code dNSName [2] IA5String} (RFC 5280, 4.2.1.6).
+     *
+     * @param host the DNS name, ASCII
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] dnsName(String host) {
+        return Der.tlv(Der.contextPrimitive(2), host.getBytes(StandardCharsets.US_ASCII));
     }
 
     /**

@@ -19,22 +19,30 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.security.Security;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.LogRecord;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -43,6 +51,7 @@ import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.AfterAll;
@@ -74,6 +83,20 @@ class Rfc3161VerifyTest {
     private static final String ID_DATA = "1.2.840.113549.1.7.1";
     /** The digests of RFC 5754, 2 by JCA name. */
     private static final List<String> HASHES = List.of("SHA-256", "SHA-384", "SHA-512");
+    /** An RSA key size the default {@code jdk.certpath.disabledAlgorithms} of OpenJDK disables. */
+    private static final int WEAK_RSA_KEY_SIZE = 512;
+    /** An entry of {@code jdk.certpath.disabledAlgorithms} that limits the RSA key size without a further constraint. */
+    private static final Pattern RSA_KEY_SIZE_CONSTRAINT = Pattern.compile("RSA\\s+keySize\\s*(<=?)\\s*(\\d+)");
+    /** The common name of the signer that carries a {@code dNSName}. */
+    private static final String TSA_COMMON_NAME = "tsa with dns name";
+    /** The {@code dNSName} of that signer, in the domain reserved for examples (RFC 2606, 3). */
+    private static final String TSA_DNS_NAME = "tsa.example.org";
+    /** A DNS name that signer does not carry. */
+    private static final String OTHER_DNS_NAME = "other.example.org";
+    /** The object identifier of {@code id-RSASSA-PSS} (RFC 4055, 3.1). */
+    private static final String ID_RSASSA_PSS = "1.2.840.113549.1.1.10";
+    /** The object identifier of {@code id-mgf1} (RFC 4055, 2.2). */
+    private static final String ID_MGF1 = "1.2.840.113549.1.1.8";
 
     private static TestCertificates.Issued ca;
     private static TestCertificates.Issued signer;
@@ -794,5 +817,220 @@ class Rfc3161VerifyTest {
                 () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, otherResult.outcome(), "another key identifier"),
                 () -> assertEquals(TimeStampTokens.SIGNER_UNKNOWN, otherResult.detail(),
                         "detail of another key identifier"));
+    }
+
+    // ---------------------------------------------------------------- key size of a directly trusted signer
+
+    /**
+     * Tells whether {@code jdk.certpath.disabledAlgorithms} of this JVM disables an RSA key of a given size for every
+     * use, by an entry {@code RSA keySize < n} or {@code RSA keySize <= n} without a further constraint. The default of
+     * OpenJDK is {@code RSA keySize < 1024} (checked in the {@code conf/security/java.security} of Temurin 25.0.3).
+     */
+    private static boolean disablesRsaKeySize(int bits) {
+        String disabled = Security.getProperty("jdk.certpath.disabledAlgorithms");
+        if (disabled == null) {
+            return false;
+        }
+        for (String entry : disabled.split(",")) {
+            Matcher constraint = RSA_KEY_SIZE_CONSTRAINT.matcher(entry.trim());
+            if (constraint.matches()) {
+                int limit = Integer.parseInt(constraint.group(2));
+                if ("<".equals(constraint.group(1)) ? bits < limit : bits <= limit) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a signer with a disabled RSA key size is UNTRUSTED, trusted directly as through a path")
+    void shouldRejectDisabledKeySizeTrustedDirectly() throws Exception {
+        assumeTrue(disablesRsaKeySize(WEAK_RSA_KEY_SIZE),
+                "jdk.certpath.disabledAlgorithms of this JVM does not disable an RSA key of " + WEAK_RSA_KEY_SIZE
+                        + " bits");
+        var subject = subject();
+        var selfSigned = TestCertificates.selfSignedRsaSigner("weak self-signed tsa", WEAK_RSA_KEY_SIZE);
+        var belowCa = TestCertificates.rsaSigner(rsaCa, "weak tsa below ca", WEAK_RSA_KEY_SIZE);
+        byte[] direct = TestTimestampAuthority.token(selfSigned, tstInfo(subject), true);
+        byte[] throughPath = TestTimestampAuthority.token(belowCa, tstInfo(subject), true);
+
+        var directResult = provider(selfSigned.certificate()).verify(subject, direct, new byte[0]);
+        var pathResult = provider(rsaCa.certificate()).verify(subject, throughPath, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, directResult.outcome(), "trusted directly"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, directResult.detail(), "detail of the direct trust"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, pathResult.outcome(), "through a path"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, pathResult.detail(), "detail of the path"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a directly trusted signer verifies, self-signed with an allowed key or issued by a CA")
+    void shouldVerifyDirectlyTrustedSigners() throws Exception {
+        var subject = subject();
+        var selfSigned = TestCertificates.selfSignedSigner("self-signed tsa");
+        var selfSignedRsa = TestCertificates.selfSignedRsaSigner("self-signed rsa tsa", TestCertificates.RSA_KEY_SIZE);
+        byte[] selfSignedToken = TestTimestampAuthority.token(selfSigned, tstInfo(subject), true);
+        byte[] selfSignedRsaToken = TestTimestampAuthority.token(selfSignedRsa, tstInfo(subject), true);
+        byte[] caIssuedToken = TestTimestampAuthority.token(signer, tstInfo(subject), true);
+
+        var selfSignedResult = provider(selfSigned.certificate()).verify(subject, selfSignedToken, new byte[0]);
+        var selfSignedRsaResult = provider(selfSignedRsa.certificate()).verify(subject, selfSignedRsaToken,
+                new byte[0]);
+        var caIssuedResult = provider(signer.certificate()).verify(subject, caIssuedToken, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(selfSignedResult.isOk(), () -> "self-signed EC: " + selfSignedResult.detail()),
+                () -> assertTrue(selfSignedRsaResult.isOk(), () -> "self-signed RSA: " + selfSignedRsaResult.detail()),
+                () -> assertTrue(caIssuedResult.isOk(), () -> "issued by a CA: " + caIssuedResult.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a self-issued signer of timestamp.trust whose signature fails under its own key is UNTRUSTED")
+    void shouldRejectSelfIssuedSignerWithForeignSignature() throws Exception {
+        var subject = subject();
+        var forged = TestCertificates.selfIssuedSignerSignedByOtherKey("self-issued tsa signed by another key");
+        byte[] token = TestTimestampAuthority.token(forged, tstInfo(subject), true);
+
+        var result = provider(forged.certificate()).verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+    }
+
+    // ---------------------------------------------------------------- tsa of the TSTInfo
+
+    /** A {@code TSTInfo} about the subject that carries the optional {@code tsa}, which follows {@code genTime}. */
+    private static byte[] tstInfoWithTsa(ObjectId subject, byte[] generalName) {
+        return Der.sequence(Der.integer(1), Der.oid(TestTimestampAuthority.POLICY),
+                TimeStampRequests.messageImprint(TimeStampRequests.imprint(subject)), Der.integer(1),
+                Der.generalizedTime(Instant.now()), TestTimestampAuthority.tsa(generalName));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa naming the signer's subject or dNSName, or no tsa, verifies (RFC 3161, 2.4.2)")
+    void shouldVerifyTsaNamingSigner() throws Exception {
+        var subject = subject();
+        var named = TestCertificates.signerWithDnsName(ca, TSA_COMMON_NAME, TSA_DNS_NAME);
+        Map<String, byte[]> tsaForms = Map.of(
+                "the subject DN", TestTimestampAuthority.directoryName(TestCertificates.name(named)),
+                "the subject DN as PrintableString", TestTimestampAuthority.directoryName(
+                        name(PRINTABLE_STRING, TSA_COMMON_NAME)),
+                "the dNSName", TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                "the dNSName in upper case", TestTimestampAuthority.dnsName(TSA_DNS_NAME.toUpperCase(Locale.ROOT)));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject, form.getValue()), true);
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "tsa naming " + form.getKey() + ": " + result.detail());
+        }
+        var withoutTsa = provider.verify(subject, TestTimestampAuthority.token(named, tstInfo(subject), true),
+                new byte[0]);
+        assertTrue(withoutTsa.isOk(), () -> "no tsa: " + withoutTsa.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa naming another DN or another DNS name is TSA_NAME_MISMATCH (RFC 3161, 2.4.2)")
+    void shouldRejectTsaNamingAnother() throws Exception {
+        var subject = subject();
+        var named = TestCertificates.signerWithDnsName(ca, TSA_COMMON_NAME, TSA_DNS_NAME);
+        // the subject of another signer of the same CA, and a DNS name the signer does not carry
+        byte[] otherDn = TestTimestampAuthority.directoryName(TestCertificates.name(signer));
+        byte[] otherDns = TestTimestampAuthority.dnsName(OTHER_DNS_NAME);
+        var provider = provider();
+
+        var otherDnResult = provider.verify(subject,
+                TestTimestampAuthority.token(named, tstInfoWithTsa(subject, otherDn), true), new byte[0]);
+        var otherDnsResult = provider.verify(subject,
+                TestTimestampAuthority.token(named, tstInfoWithTsa(subject, otherDns), true), new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, otherDnResult);
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, otherDnsResult);
+        // GDR-NFR-3: the name the token carries is a value of the token, rendered in no log record
+        assertFalse(logTexts().stream().anyMatch(text -> text.contains(OTHER_DNS_NAME)),
+                () -> "log records without the tsa: " + logTexts());
+    }
+
+    private static List<String> logTexts() {
+        List<String> texts = new ArrayList<>();
+        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+        }
+        return texts;
+    }
+
+    // ---------------------------------------------------------------- parameters of the algorithms
+
+    /**
+     * The {@code RSASSA-PSS-params} (RFC 4055, 3.1) of SHA-256, MGF1 with SHA-256 and a salt of 32 octets.
+     */
+    private static byte[] pssParameters() {
+        return Der.sequence(
+                Der.explicit(0, TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256)),
+                Der.explicit(1, TestTimestampAuthority.algorithmIdentifier(ID_MGF1,
+                        TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256))),
+                Der.explicit(2, Der.integer(32)));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: RSASSA-PSS, or a supported algorithm with other parameters, is ALGORITHM_UNSUPPORTED")
+    void shouldRejectAlgorithmParameters() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(rsaSigner));
+        // the identifier is refused before the signature value is read, so the value is that of PKCS #1 v1.5
+        byte[] pss = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(ID_RSASSA_PSS, pssParameters()),
+                        TestCertificates.RSA_SIGNATURE_ALGORITHM)
+                .build();
+        // a supported signature algorithm whose value verifies, only its parameters are not NULL
+        byte[] signatureWithParameters = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        Der.integer(1)), TestCertificates.RSA_SIGNATURE_ALGORITHM)
+                .build();
+        byte[] digestWithParameters = TestTimestampAuthority.builder(rsaSigner, tstInfo).middle(middle)
+                .digestAlgorithm(TestTimestampAuthority.algorithmIdentifier(TimeStampRequests.SHA_256,
+                        Der.integer(1)))
+                .build();
+        var provider = provider(rsaCa.certificate());
+
+        var pssResult = provider.verify(subject, pss, new byte[0]);
+        var signatureResult = provider.verify(subject, signatureWithParameters, new byte[0]);
+        var digestResult = provider.verify(subject, digestWithParameters, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, pssResult.outcome(), "outcome of RSASSA-PSS"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, pssResult.detail(), "RSASSA-PSS"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, signatureResult.detail(),
+                        "sha256WithRSAEncryption with parameters"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, digestResult.detail(),
+                        "SHA-256 with parameters"));
+    }
+
+    // ---------------------------------------------------------------- size of the proof
+
+    @Test
+    @DisplayName("GDR-TSA-2: a proof larger than the reply limit is refused before parsing, one at the limit is parsed")
+    void shouldRefuseProofLargerThanLimit() throws Exception {
+        var subject = subject();
+        var provider = provider();
+
+        var tooLarge = provider.verify(subject, new byte[TimestampTransport.MAX_REPLY_BYTES + 1], new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, Rfc3161AnchorProvider.PROOF_TOO_LARGE, tooLarge);
+
+        var atLimit = provider.verify(subject, new byte[TimestampTransport.MAX_REPLY_BYTES], new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, atLimit.outcome(), "outcome at the limit"),
+                () -> assertEquals(TimeStampTokens.UNREADABLE, atLimit.detail(), "the parser refuses the octets"));
     }
 }
