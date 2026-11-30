@@ -503,10 +503,15 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException | RuntimeException e) { // cui-rewrite:disable InvalidExceptionUsageRecipe
-            // the JDK throws the unchecked RuntimeException here, so no narrower type can be caught: an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
+        } catch (CertificateParsingException e) {
+            return false;
+        }
+        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        catch (RuntimeException e) { // cui-rewrite:disable InvalidExceptionUsageRecipe
+            // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not
             // contiguous, for which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot
-            // be parsed" (observed in OpenJDK 25.0.3): no alternative name can be compared
+            // be parsed" (observed in OpenJDK 25.0.3): no narrower type exists to catch, and no alternative name can
+            // be compared
             return false;
         }
         if (alternatives == null) {
