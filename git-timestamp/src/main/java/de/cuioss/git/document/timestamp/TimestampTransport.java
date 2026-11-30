@@ -47,7 +47,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The transport runs on the JDK {@link HttpClient} of {@code java.net.http} that {@link SharedHttpClient} shares
  * across the JVM, the client of one {@code HttpHandler} of cui-http 3.2: HTTPS only, the JVM default trust, TLS 1.2 or
- * 1.3, redirects never followed, the connection timing out after {@link #CONNECT_TIMEOUT}. Each request asks for
+ * 1.3, redirects never followed, the connection timing out after
+ * {@value SharedHttpClient#CONNECT_TIMEOUT_SECONDS} seconds. Each request asks for
  * HTTP/1.1. The rest is the transport's own: one deadline of {@link #REQUEST_TIMEOUT} runs from sending the request to
  * the end of the reply body, and at most {@value #MAX_REPLY_BYTES} octets of a reply are read.
  * <p>
@@ -89,9 +90,6 @@ final class TimestampTransport {
 
     /** The media type of a reply. */
     static final String REPLY = "application/timestamp-reply";
-
-    /** The time to establish the connection, that of the {@link SharedHttpClient}. */
-    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(SharedHttpClient.CONNECT_TIMEOUT_SECONDS);
 
     /** The time to wait for the reply once the request is sent. */
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
