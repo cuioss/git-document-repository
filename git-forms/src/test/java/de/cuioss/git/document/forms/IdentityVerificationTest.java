@@ -221,7 +221,7 @@ class IdentityVerificationTest {
             return decisions.removeFirst();
         };
         try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
-                signing, verifier)) {
+                     signing, verifier)) {
             value(fixture.writer().fetch());
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), StoreReferences.target(key));
@@ -285,7 +285,7 @@ class IdentityVerificationTest {
 
     @Test
     @DisplayName("GDR-FORMS-7: a verifier that throws ends FAILED naming the class, on a changed and an unchanged save")
-    void throwingVerifierIsFailed(@Remote LocalRemote remote) throws IOException {
+    void throwingVerifierIsFailed(@Remote LocalRemote remote) throws Exception {
         var key = document();
         var selfLoop = document();
         var working = inReview(remote, key);
@@ -303,25 +303,25 @@ class IdentityVerificationTest {
         DocumentTransitions.Result changed;
         DocumentTransitions.Result unchanged;
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
-                runtime)) {
+                     perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
+                     runtime)) {
             value(fixture.writer().fetch());
             changed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
         }
         Path second = Files.createDirectories(temp.resolve("second"));
         try (var fixture = DocumentTransitionsTest.open(second, remote,
-                perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
-                error)) {
+                     perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
+                     error)) {
             value(fixture.writer().fetch());
             unchanged = fixture.perform(AUTHOR, ATTESTATION, selfLoop, "republish", List.of());
         }
 
         assertAll(
                 () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
-                        "identity: verifier: " + IllegalStateException.class.getName()), changed,
+                                "identity: verifier: " + IllegalStateException.class.getName()), changed,
                         "a RuntimeException on the changed save"),
                 () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
-                        "identity: verifier: " + AssertionError.class.getName()), unchanged,
+                                "identity: verifier: " + AssertionError.class.getName()), unchanged,
                         "an Error on the unchanged save"),
                 () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
                 () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(selfLoop, 1)),
@@ -330,7 +330,7 @@ class IdentityVerificationTest {
 
     @Test
     @DisplayName("GDR-FORMS-7: a verifier that returns no result ends FAILED; a VirtualMachineError propagates")
-    void noResultAndVirtualMachineError(@Remote LocalRemote remote) throws IOException {
+    void noResultAndVirtualMachineError(@Remote LocalRemote remote) throws Exception {
         var key = document();
         var working = inReview(remote, key);
         IdentityVerifier nothing = request -> nullValue();
@@ -344,7 +344,7 @@ class IdentityVerificationTest {
         }
         Path second = Files.createDirectories(temp.resolve("second"));
         try (var fixture = DocumentTransitionsTest.open(second, remote,
-                perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE), exhausted)) {
+                     perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE), exhausted)) {
             value(fixture.writer().fetch());
 
             assertThrows(OutOfMemoryError.class,
@@ -414,7 +414,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, byAuthor.outcome(), "the author refused"),
                     () -> performed(byReviewer),
                     () -> assertEquals(List.of(new VerificationRequest(ATTESTATION, "p-author", key, expected),
-                            new VerificationRequest(ATTESTATION, "p-reviewer", key, expected)), requests,
+                                    new VerificationRequest(ATTESTATION, "p-reviewer", key, expected)), requests,
                             "the attestation, the pseudonym, the key and the transition"));
         }
     }

@@ -88,7 +88,7 @@ class WorkflowVerifyIdentityTest {
                 """);
 
         assertEquals(List.of(new Transition("submit", "draft", "review", Mechanism.SAVE, true),
-                new Transition("approve", "review", "approved", Mechanism.RELEASE, false)), workflow.transitions(),
+                        new Transition("approve", "review", "approved", Mechanism.RELEASE, false)), workflow.transitions(),
                 "both directions");
     }
 
@@ -113,7 +113,7 @@ class WorkflowVerifyIdentityTest {
                 """);
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, WorkflowTest.PATH
-                + ": transitions[0].verify-identity: not allowed for the mechanism intermediate-save")), result,
+                        + ": transitions[0].verify-identity: not allowed for the mechanism intermediate-save")), result,
                 "refused");
     }
 

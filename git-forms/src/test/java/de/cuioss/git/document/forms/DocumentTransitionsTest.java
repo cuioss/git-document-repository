@@ -515,8 +515,8 @@ class DocumentTransitionsTest {
         var key = document();
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
-            var notAllowed = fixture.perform(author, ATTESTATION,key, "approve", complete(key, "First"));
-            var unknown = fixture.perform(author, ATTESTATION,key, "publish", complete(key, "First"));
+            var notAllowed = fixture.perform(author, ATTESTATION, key, "approve", complete(key, "First"));
+            var unknown = fixture.perform(author, ATTESTATION, key, "publish", complete(key, "First"));
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
@@ -541,7 +541,7 @@ class DocumentTransitionsTest {
             var edits = List.<TreeEdit>of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                     data("First", null, null)));
 
-            var result = fixture.perform(author, ATTESTATION,key, "submit", edits);
+            var result = fixture.perform(author, ATTESTATION, key, "submit", edits);
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -568,8 +568,8 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
-            var release = fixture.perform(author, ATTESTATION,inReview, "approve", List.of());
-            var revise = fixture.perform(author, ATTESTATION,approved, "revise", List.of());
+            var release = fixture.perform(author, ATTESTATION, inReview, "approve", List.of());
+            var revise = fixture.perform(author, ATTESTATION, approved, "revise", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -590,7 +590,7 @@ class DocumentTransitionsTest {
         var key = document();
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
-            var result = fixture.perform(author, ATTESTATION,key, "submit", complete(key, "x".repeat(41)));
+            var result = fixture.perform(author, ATTESTATION, key, "submit", complete(key, "x".repeat(41)));
 
             var refused = assertInstanceOf(DocumentTransitions.Result.Refused.class, result);
             var invalid = assertInstanceOf(ValidationResult.Invalid.class, refused.findings());
@@ -618,14 +618,14 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, ATTESTATION,key, "edit",
+            performed(fixture.perform(author, ATTESTATION, key, "edit",
                     List.of(new TreeEdit.Put(document, data("Second", "owner", "draft")))));
             Map<String, byte[]> moved = new TreeMap<>();
             moved.put(document, data("First", "owner", "draft"));
             moved.put(summary, bytes("A concurrent summary.\n"));
             commit(remote.repository(), target, moved, first);
 
-            var saved = performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
+            var saved = performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
             var files = files(remote.repository(), target);
             var output = Objects.requireNonNull(files.get(directory(key) + DocumentLayout.OUTPUT_FILE));
@@ -650,7 +650,7 @@ class DocumentTransitionsTest {
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = Author.of("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
-            performed(fixture.perform(author, ATTESTATION,key, "submit",
+            performed(fixture.perform(author, ATTESTATION, key, "submit",
                     List.of(new TreeEdit.Put(entry, data("First", "owner", null)))));
 
             var files = files(remote.repository(), StoreReferences.target(key));
@@ -675,7 +675,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
 
-            var released = performed(fixture.perform(author, ATTESTATION,key, "approve", List.of()));
+            var released = performed(fixture.perform(author, ATTESTATION, key, "approve", List.of()));
 
             var saveCommit = Objects.requireNonNull(tip(remote.repository(), target));
             var files = files(remote.repository(), target);
@@ -735,8 +735,8 @@ class DocumentTransitionsTest {
             perform(fixture, key, TO_FIRST_RELEASE);
             var released = tip(remote.repository(), StoreReferences.MAIN);
 
-            var again = fixture.perform(Author.of("p-author"), ATTESTATION,key, "approve", List.of());
-            var submit = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", List.of());
+            var again = fixture.perform(Author.of("p-author"), ATTESTATION, key, "approve", List.of());
+            var submit = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
@@ -763,7 +763,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()), signing)) {
             value(fixture.writer().fetch());
             assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
-                    fixture.perform(author, ATTESTATION,key, "approve", List.of()), "the first release is refused");
+                    fixture.perform(author, ATTESTATION, key, "approve", List.of()), "the first release is refused");
             var other = commit(remote.repository(), target, Map.of(document, data("Other", "owner", "approved")),
                     Objects.requireNonNull(tip(remote.repository(), target)));
             signing.allowEvery();
@@ -774,7 +774,7 @@ class DocumentTransitionsTest {
                                  other);
                      }
                  })) {
-                var result = fixture.perform(author, ATTESTATION,key, "approve", List.of());
+                var result = fixture.perform(author, ATTESTATION, key, "approve", List.of());
 
                 var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result);
                 assertAll(
@@ -798,7 +798,7 @@ class DocumentTransitionsTest {
                 new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new TreeEdit.Put(directory(key) + "narrative/summary.adoc", fragment));
         try (var fixture = open(remote)) {
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits);
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
 
             assertAll(
                     () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
@@ -827,7 +827,7 @@ class DocumentTransitionsTest {
                 new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
         try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits);
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
@@ -847,7 +847,7 @@ class DocumentTransitionsTest {
         List<TreeEdit> edits = new ArrayList<>(complete(key, "First"));
         edits.add(new TreeEdit.Put(output, bytes("foreign content\n")));
         try (var fixture = open(remote)) {
-            performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "submit", edits));
+            performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits));
 
             var committed = Objects.requireNonNull(files(remote.repository(), StoreReferences.target(key)).get(output));
             assertAll(
@@ -907,7 +907,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of());
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "the validation of the saved commit"),
@@ -928,7 +928,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of());
+            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -948,7 +948,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var saved = tip(remote.repository(), target);
 
-            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of()));
+            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of()));
 
             var release = ObjectId.fromString(republished.commitId());
             assertAll(
@@ -972,7 +972,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "republish", List.of()));
+            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of()));
 
             var rewritten = tip(remote.repository(), target);
             assertAll(
@@ -995,7 +995,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var before = tip(remote.repository(), target);
 
-            var saved = performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "resave",
+            var saved = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "resave",
                     List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner",
                             null)))));
 
@@ -1021,7 +1021,7 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "review")), first);
 
-            performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "rework", List.of()));
+            performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "rework", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "draft"),
                     decoded(remote, target, key), "the concurrent title and the new state");
@@ -1039,11 +1039,11 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, ATTESTATION,key, "edit",
+            performed(fixture.perform(author, ATTESTATION, key, "edit",
                     List.of(new TreeEdit.Put(document, data("First", "other", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "draft")), first);
 
-            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "other", "state", "review"),
                     decoded(remote, target, key), "the draft's owner, the tip's title");
@@ -1061,11 +1061,11 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, ATTESTATION,key, "edit",
+            performed(fixture.perform(author, ATTESTATION, key, "edit",
                     List.of(new TreeEdit.Put(document, data("Mine", "owner", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Theirs", "owner", "draft")), first);
 
-            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
             assertEquals("Mine", decoded(remote, target, key).get("title"), "the draft changed the title");
         }
@@ -1087,13 +1087,13 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
-            performed(fixture.perform(author, ATTESTATION,key, "edit",
+            performed(fixture.perform(author, ATTESTATION, key, "edit",
                     List.of(new TreeEdit.Put(document, data("First", "owner", "draft")))));
             Map<String, @Nullable Object> moved = new LinkedHashMap<>(withNote);
             moved.put("title", "Changed");
             commit(remote.repository(), target, Map.of(document, fields(moved)), first);
 
-            performed(fixture.perform(author, ATTESTATION,key, "submit", List.of()));
+            performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "review"),
                     decoded(remote, target, key), "the note removed, the tip's title kept");
@@ -1138,7 +1138,7 @@ class DocumentTransitionsTest {
                                  saved[0]);
                      }
                  })) {
-                var result = fixture.perform(Author.of("p-author"), ATTESTATION,key, "approve", List.of());
+                var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "approve", List.of());
 
                 var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result);
                 assertAll(
@@ -1184,7 +1184,7 @@ class DocumentTransitionsTest {
 
     /** Edits an item with a link and submits it, the save that checks the link. */
     private static DocumentTransitions.Result submitLinking(Fixture fixture, DocumentKey key, String related) {
-        performed(fixture.perform(Author.of("p-author"), ATTESTATION,key, "edit", linking(key, related)));
+        performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "edit", linking(key, related)));
         return fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", List.of());
     }
 
