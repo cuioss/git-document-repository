@@ -63,8 +63,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code git-testing} local remote: a link to an existing document passes and one to a missing document is refused
  * {@code INVALID} at its field with nothing saved; a fragment is stripped, so a link with one passes when its document
  * exists and is refused when it does not; a retired catalog entry resolves and a missing one is refused; a link field
- * declared under {@code $ref} and under {@code allOf} is checked like a plain one; and no link text appears in a detail
- * of a result or in a log record.
+ * declared under {@code $ref} and under {@code allOf} is checked like a plain one; a catalog resolver that throws, on a
+ * changed save as on an unchanged one, ends the transition as the passed-on {@code FAILED} naming the class only; and no
+ * link text appears in a detail of a result or in a log record.
  * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
  * ULIDs, unique enough to appear in no text by chance.
@@ -324,6 +325,38 @@ class TypedLinkCheckTest {
                             "no log record carries the message of the exception"),
                     () -> assertEquals(savedTip, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch stays at the submitted save"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a changed save ends it FAILED, naming the class only")
+    void throwingResolverOnChangedSave(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var secret = "resolver-" + Ulid.next();
+        CatalogResolver resolver = (catalog, id) -> {
+            throw new IllegalStateException(secret);
+        };
+        var definition = definition();
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
+            var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
+                    definition, links, DocumentTransitionsTest.VERIFY_EVERY));
+
+            var result = linking.submit(key, Map.of("related", "team:payments"));
+
+            var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
+                    () -> "not performed: " + result.outcome() + " " + result.detail());
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            notPerformed.outcome(), "the passed-on FAILED of the step isolation"),
+                    () -> assertEquals(Optional.of(StoreReferences.target(key) + ": step: "
+                                    + IllegalStateException.class.getName()), result.detail(),
+                            "the detail names the class of the exception only"),
+                    () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
+                            "no log record carries the message of the exception"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
         }
     }
 

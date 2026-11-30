@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
@@ -44,7 +47,8 @@ import org.junit.jupiter.api.function.Executable;
  * The numbers of {@link DataNode} (GDR-FORMS-2): equality by value without expanding a number by its exponent, the
  * digit limit of an integer, and the keywords {@code const}, {@code enum} and {@code uniqueItems} on numbers with an
  * exponent near the end of the range of {@code int}; and the structure of a value: a child shares its parent's JSON
- * Pointer instead of a copy of it, and a container shared by several parents is checked once, at its deepest
+ * Pointer instead of a copy of it, so the validation of a map-of-maps document allocates less than half of what one
+ * pointer string per value would cost, and a container shared by several parents is checked once, at its deepest
  * occurrence.
  * <p>
  * The large exponents are literals, being the case under test; the ordinary numbers are generated.
@@ -300,6 +304,64 @@ class DataNodeTest {
                     () -> assertEquals("/a~1b~0c", list.getJsonPointer(), "the key escaped"),
                     () -> assertEquals("/a~1b~0c/1/0", list.asArray().get(1).asArray().getFirst().getJsonPointer(),
                             "items by index"));
+        }
+
+        /** The mappings of the map-of-maps document, each under a long key. */
+        private static final int OUTER = 100;
+
+        /** The characters of each key of an outer mapping. */
+        private static final int OUTER_KEY_LENGTH = 4_000;
+
+        /** The integer entries of each inner mapping, under short keys. */
+        private static final int INNER = 1_000;
+
+        /** A schema of a mapping of mappings of integers, through {@code additionalProperties} at both levels. */
+        private static final String MAP_OF_MAPS = """
+                { "type": "object",
+                  "additionalProperties": { "type": "object", "additionalProperties": { "type": "integer" } } }
+                """;
+
+        /** {@link #OUTER} mappings under keys of {@link #OUTER_KEY_LENGTH} characters, {@link #INNER} integers each. */
+        private Map<String, Object> mapOfMaps() {
+            String stem = Generators.letterStrings(OUTER_KEY_LENGTH, OUTER_KEY_LENGTH).next();
+            Map<String, Object> outer = new LinkedHashMap<>();
+            for (int mapping = 0; mapping < OUTER; mapping++) {
+                Map<String, Object> inner = new LinkedHashMap<>();
+                for (int entry = 0; entry < INNER; entry++) {
+                    inner.put("e" + entry, (long) entry);
+                }
+                String key = mapping + stem;
+                outer.put(key.substring(0, OUTER_KEY_LENGTH), inner);
+            }
+            return outer;
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-2: validating a map-of-maps document allocates less than one pointer string per value")
+        void mapOfMapsValidationAllocation() {
+            // the JDK's own counter of the bytes a thread allocated, so no further dependency
+            var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+            assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled(),
+                    "the JVM measures the allocation per thread");
+            var validator = new SchemaValidator();
+            var schema = SchemaValidatorTest.schema(MAP_OF_MAPS);
+            var data = mapOfMaps();
+            // a pointer string per value would hold the long key of its mapping: at least this many bytes in all
+            long eagerPointers = (long) OUTER * INNER * OUTER_KEY_LENGTH;
+            assertEquals(new ValidationResult.Valid(), validator.validate(schema, data), "warmed up, and valid");
+
+            long before = threads.getCurrentThreadAllocatedBytes();
+            var result = validator.validate(schema, data);
+            long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+
+            System.out.printf("L3-3 map-of-maps validation (%d x %d values, keys of %d characters): %d bytes "
+                    + "allocated, eager pointers at least %d bytes%n", OUTER, INNER, OUTER_KEY_LENGTH, allocated,
+                    eagerPointers);
+            assertAll(
+                    () -> assertEquals(new ValidationResult.Valid(), result, "the document is valid"),
+                    () -> assertTrue(allocated < eagerPointers / 2,
+                            () -> "allocated " + allocated + " bytes, a pointer per value would cost at least "
+                                    + eagerPointers));
         }
 
         /** {@code x = List.of(x, x)} built {@code levels - 1} times over an empty list: {@code levels} containers deep. */
