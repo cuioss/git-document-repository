@@ -32,7 +32,9 @@ below); reusing it avoids the extra database.
 * *A maintained Git server exists*, with backups, in the organisation that runs the application.
 * *Authentication is given.* User login runs in the application against the identity provider, with the token
   libraries of https://github.com/cuioss/TokenSheriff[Token Sheriff], which live in a repository of their own. The
-  libraries of this repository consume the user's claims and the technical user's credential; they run no login flow.
+  libraries of this repository consume what the application attests about the user, the application's decision on a
+  verification of the user's identity, and the technical user's credential; they run no login flow and interpret
+  neither the attestation nor the decision.
 
 == The Structural Response
 
@@ -48,10 +50,11 @@ in memory; references move by compare-and-swap. Drafts are references per user; 
 merge in core and pushes the result to the repository's remote.
 |xref:storage-engine.adoc[The Storage Engine on Git]
 
-|*Identity by signature.* Only a technical user talks to Git; the application signs every commit and records the
-claims of the logged-in user as trailers. A transition the workflow marks, by default every approval, requires a
-renewed authentication with the deployment's chosen methods (MFA by default) no older than a configured maximum age
-(step-up), which a deployment may switch off.
+|*Identity by signature.* Only a technical user talks to Git; the application signs every commit, and the store
+records the pseudonym of the user and what the application attests about the user as trailers, checking their syntax
+only. A transition the workflow marks, by default every approval, runs only after the verifier of the application
+confirmed the identity of the user, and its commits record that a verification ran. The libraries interpret neither
+the attestation nor the verification.
 |xref:identity-and-signing.adoc[Identity and Signing]
 
 |*Data protection by pseudonyms.* Commits and documents name persons only by pseudonym; names lie in one place, the
@@ -152,8 +155,8 @@ underneath is generic, and every domain needs it identically. Separating it has 
 
 * the user interface,
 * the domain schemas (assessment models, threat model formats, report formats, register entities),
-* the OAuth flows (Token Sheriff, in the application) and the identity provider; the libraries only consume
-  credentials,
+* the login of a user and the verification of its identity, which the application runs with the mechanism of its
+  choice; the libraries only record the attestation it passes and call the verifier it supplies,
 * integrations with issue trackers and ticket systems.
 
 == Risks and Limits

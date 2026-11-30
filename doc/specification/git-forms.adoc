@@ -9,7 +9,7 @@ documents on top of `git-store`, on which alone it depends. It holds the kinds o
 (<<GDR-FORMS-1>>), schema validation (<<GDR-FORMS-2>>), the data layout with the codecs of the YAML data and the
 counter file (<<GDR-FORMS-3>>), the generated output with its check (<<GDR-FORMS-4>>), the workflow with its
 transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines per state computed from the index
-(<<GDR-FORMS-6>>), the step-up per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
+(<<GDR-FORMS-6>>), the identity verification per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
 the running numbers allocated on the first save (<<GDR-FORMS-9>>), with
 its closed outcome list `FormsOutcome`, its result `FormsResult` and its log messages
 (xref:general.adoc#GDR-GEN-3[GDR-GEN-3], xref:general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
@@ -63,16 +63,25 @@ exercised by the tests; javac still compiles and checks `module-info.java`.
 The code of `git-forms` holds no `@SuppressWarnings`, its tests included: `YamlReader.readMapping` returns the root of
 a document whose root must be a mapping typed as the reader builds it, so `FormSchema.parse` and
 `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml` with every key checked
-as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Two
-markers remain, each `cui-rewrite:disable InvalidExceptionUsageRecipe`. One is on the `catch (Throwable failure)` of
-`NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread it starts throws, an assertion failure
-or a `StackOverflowError`, to the test. The other is on the `catch (RuntimeException e)` of
-`SchemaValidator.prepare`, which keeps the OpenRewrite recipe of the build from narrowing that catch: the validator
-signals a schema it refuses not only by its own `JsonSchemaException` types but also by exceptions of the JDK, for
-example the `IllegalArgumentException` the constructor of its `PatternEvaluator` throws for a `pattern` that is not a
-string and the `PatternSyntaxException` of `Pattern.compile` for one that is no regular expression (checked against
-the class files of `dev.harrel:json-schema` 1.9.1), and such a message may quote the schema, so the catch must be
-broad and the refusal quotes nothing.
+as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Four
+markers remain, each `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the
+build from narrowing a broad catch:
+
+* on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
+  it starts throws, an assertion failure or a `StackOverflowError`, to the test;
+* on the `catch (RuntimeException e)` of `SchemaValidator.prepare`: the validator signals a schema it refuses not only
+  by its own `JsonSchemaException` types but also by exceptions of the JDK, for example the `IllegalArgumentException`
+  the constructor of its `PatternEvaluator` throws for a `pattern` that is not a string and the
+  `PatternSyntaxException` of `Pattern.compile` for one that is no regular expression (checked against the class files
+  of `dev.harrel:json-schema` 1.9.1), and such a message may quote the schema, so the catch must be broad and the
+  refusal quotes nothing;
+* on the `catch (RuntimeException e)` of `UnchangedSave.verifySaved`, which runs the checks of the step outside the
+  step isolation of the store (<<GDR-FORMS-5>>), so a callback of those checks, such as a `CatalogResolver`, that
+  throws ends the transition with the passed-on `FAILED` naming the class only, as the store ends a save whose step
+  throws;
+* on the `catch (RuntimeException | Error e)` of `TransitionRunner.verify`, which isolates the `IdentityVerifier` of
+  the application (<<GDR-FORMS-7>>): a `VirtualMachineError` is rethrown by a catch before it, and every other failure
+  of the verifier ends the transition as a result, never as a throw.
 
 The template engine is decided; the owner chose on 2026-11-23 that `git-forms` uses no third-party template engine but
 an own minimal template language, a strict subset of the Mustache syntax without lambdas and without partials loaded
@@ -647,9 +656,10 @@ the draft references of `git-store`, which hold intermediate saves in any state.
 `Workflow.parse(path, content)` reads a workflow file as YAML within the JSON data model of ADR-0008 through the
 `YamlReader` of <<GDR-FORMS-1>>, with its bounds, and at most 1 MiB. The file holds `states`, a non-empty list of state
 names whose first is the initial state, `transitions`, a list of transitions with the keys `name`, `from`, `to`,
-`mechanism` and the optional boolean `step-up` (<<GDR-FORMS-7>>), and the optional `deadlines`, a list of entries with
-the key `state` and exactly one of `within`, `review-interval` and `field`. `Workflow.defaultWorkflow()` is the example
-above, available without a file. A transition is the record `Transition` (`name`, `from`, `to`, `mechanism`, `stepUp`),
+`mechanism` and the optional boolean `verify-identity` (<<GDR-FORMS-7>>), and the optional `deadlines`, a list of
+entries with the key `state` and exactly one of `within`, `review-interval` and `field`. `Workflow.defaultWorkflow()` is
+the example above, available without a file. A transition is the record `Transition` (`name`, `from`, `to`,
+`mechanism`, `verifyIdentity`),
 its mechanism one of the enum `Mechanism` (`INTERMEDIATE_SAVE`, `SAVE`, `RELEASE`, spelled `intermediate-save`, `save`
 and `release` in the file). The deadlines are read into the record `Deadline` and evaluated by `Deadlines`
 (<<GDR-FORMS-6>>); `within` and `review-interval` must be positive ISO 8601 durations, read by `java.time.Period.parse` and,
@@ -661,8 +671,8 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Dura
 A workflow the loader does not accept is the passed-on `MALFORMED`: a file too large, not UTF-8 or not YAML of the data
 model, a root that is not a mapping, a missing or unknown key, a value of the wrong type, an empty list of states, a
 blank or duplicate state, a transition whose `from` or `to` names no state, a duplicate transition name, an unknown
-mechanism, a `step-up` that is not a boolean, a transition on `intermediate-save` that declares `step-up: true`
-(<<GDR-FORMS-7>>) or whose `from` and `to` differ, since an intermediate save never changes the state, a deadline
+mechanism, a `verify-identity` that is not a boolean, a transition on `intermediate-save` that declares
+`verify-identity: true` (<<GDR-FORMS-7>>) or whose `from` and `to` differ, since an intermediate save never changes the state, a deadline
 whose state names no state, a deadline without or with more than one rule, a duration that is not a positive ISO 8601
 duration, and a `field` that is blank. The detail names the file, the key path, positions counted from 0, and the rule
 (`workflows/approval.yaml: transitions[1].mechanism: unknown mechanism`), or the line and column of the text, never a
@@ -673,12 +683,15 @@ have and `transition: not allowed in the current state` for a transition whose `
 `DocumentTransitions` performs the transitions of one kind over a `StoreWriter`. It is built from the writer, the bare
 clone of the writer opened by the caller on the git directory it passed to `StoreWriter.open` (only read, for the
 current state and the draft), the record `DocumentTransitions.Definition` of the kind, its `FormSchema`, its `Workflow`
-and its `DocumentTemplate` or none, the `StepUpPolicy` of the application (<<GDR-FORMS-7>>) and a clock. `perform`
-takes the `Author`, the `IdentityClaims`, the `DocumentKey`, the name of the transition and the record
-`DocumentTransitions.Change` (the caller's edits, the expected blob ids of xref:git-store.adoc#GDR-STORE-4[GDR-STORE-4]
-and the message). The current state is the field `state` of `document.yaml` or the entry file on the local target
-branch, else on `main`; a missing file or field is the initial state. After the lookup of the transition and the
-step-up check, the mechanism runs:
+and its `DocumentTemplate` or none, and the `IdentityVerifier` of the application (<<GDR-FORMS-7>>), which may be
+`null` only for a workflow none of whose transitions requires identity verification. `perform` takes the `Author`, the
+`Attestation` of xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `DocumentKey`, the name of the transition and the
+record `DocumentTransitions.Change` (the caller's edits, the expected blob ids of
+xref:git-store.adoc#GDR-STORE-4[GDR-STORE-4] and the message). The current state is the field `state` of
+`document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the initial
+state. After the lookup of the transition and, for a transition that requires it, the identity verification
+(<<GDR-FORMS-7>>), the mechanism runs; every save and release commit it writes carries the attestation, marked as
+verified when the transition was verified:
 
 * `intermediate-save` writes the caller's edits as a draft through `StoreWriter.draft`
   (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]); the state stays.
@@ -690,7 +703,8 @@ step-up check, the mechanism runs:
   entry file by the merge rule below, validates the data (<<GDR-FORMS-2>>), checks `required` when the transition
   leaves the initial state or has the mechanism `release`, and regenerates the output (<<GDR-FORMS-4>>).
 * `release` is the same single save, whose commit carries the state and the regenerated output, followed by
-  `StoreWriter.release(author, claims, key, expectedCommitId)` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), pinned to
+  `StoreWriter.release(author, attestation, key, expectedCommitId)` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]),
+  pinned to
   the commit the transition saved: a new release commit is written only from that commit, and the release is refused
   when the working or collection branch moved after it, for example by a save of the same document by another writer
   or clone. The pin guards only the writing of a new release commit: when an earlier release of the document is
@@ -711,8 +725,8 @@ failed release attempt the remote never accepted. The release is complete when a
 commit whose file of the document or entry (`document.yaml` or the entry file) is byte for byte the file on the tip of
 the target branch; without a target branch, without that file on its tip, or with a file whose `state` is not the
 `to` of the transition, nothing is resumed. A resumed
-transition runs the step-up check unchanged (<<GDR-FORMS-7>>) and then only `StoreWriter.release(author, claims, key,
-tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
+transition is verified once more, as every perform of a transition that requires identity verification is
+(<<GDR-FORMS-7>>), and then runs only `StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
 so a branch that moved since the clone was read is refused by the pin with nothing written. Each failure of the first
 release (`UNREACHABLE`, a lease lost on every attempt, `REJECTED`, an `INCOMPLETE` tag push, `REFUSED` of the signing
 key source, the `CONFLICT` of the pin) is thus repaired by a retry, or ends with the passed-on failure and nothing
@@ -748,10 +762,11 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data as `
 `Performed` with the commit the transition wrote (the draft commit, the save commit or the release commit), the key of
 the document or entry after the transition (<<GDR-FORMS-9>>) and the `Release` of a release; `Refused` with the `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations
 or JSON Pointers as data; `Conflicting` with the conflicting paths of the save; and `NotPerformed` with
-`TRANSITION_REFUSED`, `STEP_UP_REQUIRED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on. A step
-refusal of the save,
+`TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on.
+A step refusal of the save,
 `REFUSED` without text in `git-store`, is mapped to what the step captured on that attempt, a fresh capture per
-attempt. A detail names a path of the document, a reference or the problem, never a data value, a pseudonym or a claim;
+attempt. A detail names a path of the document, a reference or the problem, never a data value, a pseudonym or an
+attested value;
 every result is logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism and the commit id or the name of the
 outcome only (`git-forms/doc/LogMessages.adoc`).
 
@@ -805,74 +820,68 @@ read with its Git outcome passed on; never an exception. A detail names the key 
 pseudonym (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-7]
-== GDR-FORMS-7: Step-Up per Transition
+== GDR-FORMS-7: Identity Verification per Transition
 
-* A transition may declare whether it requires step-up with the boolean `step-up`. Without the declaration a
-  transition with the mechanism `release` (every approval is one) must require step-up and every other transition must
-  not.
-* A transition with the mechanism `intermediate-save` must not require step-up; a workflow that declares it for one
-  must be refused when the workflow is loaded.
-* A transition that requires step-up must be refused with the outcome step-up required unless the caller's
-  `Auth-Context` holds a value of `step-up.amr` or `step-up.acr` and its `Auth-Time` is not older than
-  `step-up.max-age`.
-* A deployment must be able to switch step-up off with `step-up.enabled: false`; then no transition requires it.
+* A transition may declare whether it requires identity verification with the boolean `verify-identity`. Without the
+  declaration a transition with the mechanism `release` (every approval is one) must require it and every other
+  transition must not.
+* A transition with the mechanism `intermediate-save` must not require identity verification; a workflow that declares
+  it for one must be refused when the workflow is loaded.
+* A transition that requires identity verification must call the verifier of the application once per perform, before
+  anything is written, and must run only when the verifier confirms the identity; a refusal must end it with the
+  outcome identity not verified, and a verifier that cannot decide must never count as a refusal.
+* `git-forms` must never decide itself which proof of identity is enough.
+* Every save and release commit of a verified transition must carry the evidence that a verification ran.
+* A workflow with a transition that requires identity verification must not be usable without a verifier.
 
 [source,yaml]
 ----
 transitions:
-  - { name: submit,  from: draft,  to: review,   mechanism: save,    step-up: true }
-  - { name: approve, from: review, to: approved, mechanism: release, step-up: false }
+  - { name: submit,  from: draft,  to: review,   mechanism: save,    verify-identity: true }
+  - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
 ----
 
-The example deviates from the default in both directions: the submission into review requires step-up, the approval
-does not. The keys below are one setting for every transition that requires step-up; the workflow only decides where
-it applies.
+The example deviates from the default in both directions: the submission into review requires identity verification,
+the approval does not. The workflow decides only where a verification is required; how the identity is verified is
+the application's decision
+(xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 
-[cols="1,2"]
-|===
-|Key |Semantics
+`Workflow.parse` resolves the `verifyIdentity` of every `Transition` when it loads the file, from the declaration or
+the default (`Transition.defaultVerifyIdentity`: required for `release`, not for the others), and refuses
+`verify-identity: true` on an `intermediate-save` transition (<<GDR-FORMS-5>>). The library has no setting of its own
+for the verification, no switch, no accepted method and no maximum age: an application that wants no verification
+declares `verify-identity: false` on every transition, or passes a verifier of its own that returns `VERIFIED`.
 
-|`step-up.enabled` |boolean, default `true`; when `false`, no transition requires step-up, whatever the workflow
-declares, and the other keys are not required
-|`step-up.amr` |`amr` values the deployment accepts as step-up, default `mfa` (multi-factor authentication,
-https://www.rfc-editor.org/rfc/rfc8176.html[RFC 8176]); a single method such as `pwd`, for a renewed password check,
-is allowed
-|`step-up.acr` |`acr` values the deployment accepts as step-up
-|`step-up.max-age` |required when step-up is enabled; ISO 8601 duration, for example `PT5M`
-|===
-
-Every commit is signed the same way; step-up changes only the authentication the trailers record.
-
-`Workflow.parse` resolves the `stepUp` of every `Transition` when it loads the file, from the declaration or the default
-(`Transition.defaultStepUp`: required for `release`, not for the others), and refuses `step-up: true` on an
-`intermediate-save` transition (<<GDR-FORMS-5>>), whatever the switch, since the workflow knows no policy. The keys of
-the table are the record `StepUpPolicy(enabled, amr, acr, maxAge)`, which the application passes into `git-forms`; it
-is not read from a file. `StepUpPolicy.of(maxAge)` is the enabled policy, the setting when `step-up.enabled` is absent,
-with the default `amr` value `mfa` of RFC 8176, section 2 (https://www.rfc-editor.org/rfc/rfc8176.html#section-2[RFC
-8176]) and no `acr` value. `StepUpPolicy.disabled()` is the policy of `step-up.enabled: false`, without `amr`, `acr`
-or `maxAge`. `maxAge` is required for an enabled policy, may be `null` only for a disabled one and, when given, must be
-positive, a `java.time.Duration` the application reads from the ISO 8601 form, for example `Duration.parse("PT5M")`; a
-missing or non-positive value is a programming error of the application and refused with an exception.
-`requires(transition)` tells whether a transition requires step-up: the policy is enabled and the transition's
-`stepUp` is set. `holds(claims, now)` tells whether the claims hold step-up: always for a disabled policy; otherwise
-their `amr` contains a value of `step-up.amr` or their `acr` is a value of `step-up.acr`, and their `auth_time` is at
-most `maxAge` before `now`; an `auth_time` after `now` counts as not older. That is deliberate: validating the
-ID Token, its `iat` and `auth_time` against the clock skew of the deployment included, is the caller's duty, which
-passes validated claims only, and any bound `git-forms` set on a future `auth_time` would be arbitrary, since the
-library knows neither the skew of the provider nor that of the deployment. Which values satisfy step-up is the
-deployment's decision: `mfa` is the default, and a single method such as `pwd`, `otp` or `hwk` holds step-up when the
-application names it in `step-up.amr`. The claims are the `IdentityClaims` of `git-store` that the caller took from the
-ID Token it validated (`acr`, `amr` and `auth_time`,
-https://openid.net/specs/openid-connect-core-1_0.html#IDToken[OpenID Connect Core 1.0, section 2]), the same that the
-save and the release record as the trailers `Auth-Time` and `Auth-Context`
-(xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The check reads the claims only; it logs nothing and returns no claim
-value.
-
-`DocumentTransitions.perform` checks a transition for which `requires(transition)` holds with
-`holds(claims, clock.instant())` right after the lookup of the transition and before anything is written, a
-transition resumed by the resume rule of <<GDR-FORMS-5>> included. A refusal is `STEP_UP_REQUIRED` with the detail
-`step-up: the claims do not hold step-up`, naming no claim value (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]); the draft,
-the working or collection branch and `main` stay unchanged.
+* *The seam.* `IdentityVerifier` is a functional interface of the application with the one method
+  `verifyIdentity(VerificationRequest)`. The record `VerificationRequest(attestation, pseudonym, key, transition)`
+  carries the `Attestation` the caller passed to `perform`, unchanged, the pseudonym of the author, the `DocumentKey`
+  and the `Transition` with its name, the state it leaves, the state it enters and its mechanism. An application that
+  implements `Attestation` with a type of its own reads its values back there; `git-forms` interprets none of the
+  components. How the application establishes the identity, from the attestation, a session or a renewed sign-in, is
+  its own decision.
+* *The call.* `DocumentTransitions.perform` calls the verifier exactly once for a transition whose `verifyIdentity` is
+  set, right after the lookup of the transition and before anything is written, outside every lock of the store, so
+  the verifier may take the time a renewed authentication of the user takes. A transition resumed by the resume rule
+  of <<GDR-FORMS-5>> is verified once more. The verifier is never called for a transition that does not require it.
+* *The three results.* The enum `VerificationResult` decides: `VERIFIED` performs the transition; `NOT_VERIFIED` ends
+  it as `IDENTITY_NOT_VERIFIED` with the detail `identity: not verified`; `UNAVAILABLE`, a verifier that could not
+  decide, for example because the service it asks cannot be reached, ends it with the passed-on `UNAVAILABLE` of the
+  store and the detail `identity: the verifier could not decide`, and is never read as not verified. A verifier that
+  throws a `RuntimeException` or an `Error` other than a `VirtualMachineError` ends the transition with the passed-on
+  `FAILED` and the detail `identity: verifier: <class name of the throwable>`, one that returns `null` with the
+  passed-on `FAILED` and the detail `identity: verifier: no result`; a `VirtualMachineError` propagates. Every result
+  but `VERIFIED` leaves the draft, the working or collection branch and `main` unchanged, and no detail names an
+  attested value or a message of the verifier (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* *Fail-closed construction.* The constructor of `DocumentTransitions` takes the verifier as its last argument and
+  refuses `null` with an `IllegalArgumentException` naming the transition when a transition of the workflow requires
+  identity verification, as the default workflow's transitions on `release` do. A verifier may be omitted only for a
+  workflow none of whose transitions requires it, so "no verification" is only ever a verifier the application wrote.
+* *The evidence.* After `VERIFIED` every save and release commit of the transition, a second save that rewrites a
+  stale output and the release of a resumed transition included, carries the caller's attestation marked through
+  `Attestation.verified`, so the store writes the trailer `Identity-Verification: performed` after it
+  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The draft commit of an `intermediate-save`, which never requires
+  verification, carries no trailer. Every commit is signed the same way, verified or not
+  (xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12]).
 
 [#GDR-FORMS-8]
 == GDR-FORMS-8: Typed Links

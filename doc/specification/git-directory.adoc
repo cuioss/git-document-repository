@@ -40,13 +40,13 @@ xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catal
 * A bound entry must hold the subject hash, the name, the memberships (pairs of team and role), the date `since` and
   the date of the last confirmation `confirmed`, and no further field unless the operator extends the schema; an
   unbound entry (<<GDR-DIR-7>>) holds the same without subject hash and `confirmed`.
-* The subject hash must be the SHA-256 over the UTF-8 bytes of the issuer, a line feed and the `sub`, in lowercase
-  hex; the entry must hold neither issuer nor `sub`, and `sub` must never be written to a repository. The issuer is
-  not personal and appears in the `Actor-Issuer` trailer of every save
-  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+* The subject hash must be the SHA-256 over the UTF-8 bytes of the authority, a line feed and the subject, in
+  lowercase hex; the entry must hold neither authority nor subject, and the subject must never be written to a
+  repository. The key of a person is the pair of authority and subject of
+  xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
 * A new pseudonym must be `p-` followed by 26 characters of Crockford base32 (5 bits per character, digits and
   letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over
-  128 random bits from `SecureRandom`, never derived from issuer or `sub`.
+  128 random bits from `SecureRandom`, never derived from authority or subject.
 
 At start and after every fetch that moves `main` of the persons' repository the provider reads the entries into
 memory, indexed by subject hash and by pseudonym.
@@ -54,9 +54,10 @@ memory, indexed by subject hash and by pseudonym.
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
 
-* For an issuer and `sub` without a bound entry the module must create a pseudonym, hold it in memory only, and
-  report entry required with a prefill (`name` from the token, memberships from identity-provider groups where
-  mapped).
+* The login of a user is the application's: the application calls the module when a user it authenticated acts for
+  the first time. For an authority and a subject without a bound entry the module must create a pseudonym, hold it in
+  memory only, and report entry required with the prefill the application passes in that call (a name and
+  memberships, as far as the application knows them).
 * For entered memberships the module must list the binding candidates: the unbound entries (<<GDR-DIR-7>>) that hold
   at least one of them.
 * Saving the first entry must take the caller's choice: *create*, a new entry under the pseudonym held in memory, or
@@ -75,8 +76,10 @@ memory, indexed by subject hash and by pseudonym.
   written and the pseudonym resolves to that entry; when the chosen entry is bound meanwhile, the save must be
   refused with the outcome not bindable.
 
-A first login interrupted before the entry is saved leaves nothing in Git; the next login creates a new pseudonym,
-and nothing refers to the old one, because no save happened under it. The binding rests on the user's statement; see
+A first login interrupted before the entry is saved leaves nothing in Git; the next call of the application for the
+same authority and subject creates a new pseudonym, and nothing refers to the old one, because no save happened under
+it. When the session of the user ends, the application drops a pseudonym held in memory by a call of its own; the
+module learns of no session and keeps no session state. The binding rests on the user's statement; see
 xref:../concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login].
 
 [#GDR-DIR-4]
@@ -114,8 +117,8 @@ xref:../concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs
       role: role:security-champion
 ----
 
-The erasure commit is a save of the administrator who erases, with that administrator's trailers
-(xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The history of the repository keeps
+The erasure commit is a save of the administrator who erases, with that administrator's pseudonym in `Actor` and the
+attestation the application passes (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The history of the repository keeps
 the earlier versions of the entry; see xref:../concepts/data-protection.adoc#_erasing_a_person[Data Protection,
 Erasing a Person].
 

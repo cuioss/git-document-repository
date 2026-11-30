@@ -55,7 +55,7 @@ import org.jspecify.annotations.Nullable;
  * mechanism, a {@code verify-identity} that is not a boolean, a transition on {@code intermediate-save} that declares
  * {@code verify-identity: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline
  * without or with more than one rule, a duration that is not a positive ISO 8601 duration, and a {@code field} that is
- * blank. The former key {@code step-up} is an unknown key.
+ * blank.
  * The detail names the file, the key path, positions counted from 0, and the rule
  * ({@code workflows/approval.yaml: transitions[1].mechanism: unknown mechanism}), or the line and column of the text,
  * never a configured value (GDR-NFR-3). A workflow is immutable and may serve every thread.

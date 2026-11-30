@@ -13,15 +13,15 @@ application adds, and a small directory of persons under pseudonyms, all referen
 == Scope of the First Iteration
 
 * *Roles are names only.* They describe who is responsible or the contact for something; no right is derived from
-  them. Approvals and access are not tied to a role of the directory; access stays a matter of the identity provider
-  and the application.
+  them. Approvals and access are not tied to a role of the directory; access stays a matter of the application and
+  its login.
 * *Hence no staging.* An assignment a user makes is valid at once; there is no pending state and no confirmation by a
   team lead or an administrator. The history of the directory shows who changed what.
 * *Roles and teams come from a catalog.* A user picks them; free text is not allowed. A missing entry is requested
   and added to the catalog by a user the application lets change it.
 
 A later iteration may derive rights from roles. Then a self-chosen role must not grant them: assignments of such roles
-need a confirmation by a team lead or an administrator, or come from the identity provider, and a workflow counts
+need a confirmation by a team lead or an administrator, or come from the application's login, and a workflow counts
 confirmed assignments only.
 
 == Layout
@@ -33,7 +33,7 @@ directory (repository)
   catalog/roles.yaml            ← catalog of roles, not personal
   catalog/teams.yaml            ← catalog of teams, not personal
   catalog/…                     ← catalogs the application declares, not personal
-  persons/<pseudonym>.yaml      ← one entry per person: name, memberships, hash of the login, no issuer, no sub
+  persons/<pseudonym>.yaml      ← one entry per person: name, memberships, hash of the login, no authority, no subject
   erasures.yaml                 ← erased pseudonyms with their date, no person
 ----
 
@@ -77,7 +77,7 @@ The catalogs are xref:schema-driven-documents.adoc[schema-driven documents]: for
 [source,yaml]
 ----
 # persons/<pseudonym>.yaml
-subject-hash: 9f2c…e41a          # SHA-256 over issuer and sub, not the OIDC sub; neither is stored
+subject-hash: 9f2c…e41a          # SHA-256 over authority and subject; neither is stored
 name: Erika Example
 memberships:                     # role per team, not global
   - team: team:payments
@@ -107,10 +107,12 @@ on the prefilled one behind. The first login therefore offers to *bind* the logi
 
 === First Login
 
-. The login yields the issuer, the `sub` and usually the name. The person directory finds no bound entry for the
-  hash of issuer and `sub`, creates a random pseudonym, held in memory until the entry is saved, and asks the
-  application to show the entry form.
-. The form is prefilled with the name from the token. The user confirms the name and picks team and role from the
+. The application logs the user in with the mechanism of its choice and calls the person directory with the
+  authority and the subject of the user, and usually the name. A person is keyed by that pair, because a subject is
+  unique only within its authority; what an authority is, an issuer of tokens or any other source of identities, is
+  the application's choice. The person directory finds no bound entry for the hash of authority and subject, creates
+  a random pseudonym, held in memory until the entry is saved, and asks the application to show the entry form.
+. The form is prefilled with the name the application passed. The user confirms the name and picks team and role from the
   catalogs; a missing entry can be requested for the catalog.
 . Before saving, the directory looks for unbound entries that hold at least one of the entered memberships. If it
   finds any, it shows them with name and memberships, and the user chooses: *bind* to one of them, or *create* a new
@@ -125,17 +127,18 @@ on the prefilled one behind. The first login therefore offers to *bind* the logi
 ====
 The binding rests on the user's own statement: whoever logs in first with a matching team and role can bind an entry
 meant for someone else, and then appears as the person the documents name. The binding commit carries that user's
-trailers, so it can be traced and corrected, but it is not prevented.
+pseudonym and the attestation of the application, so it can be traced and corrected, but it is not prevented.
 ====
 
-With a person directory for the operator's own source (identity provider, SCIM, LDAP) there is no entry form: names
+With a person directory for the operator's own source (a directory service, SCIM, LDAP) there is no entry form: names
 and memberships come from that source, and the operator maintains them there.
 
 === Staying Current
 
 Self-entered data age: teams change and nobody updates. Hence:
 
-* where the identity provider delivers groups or departments, they are taken over and prefill the form; SCIM 2.0
+* where the application knows groups or departments, from its login or from an organisation directory, it passes
+  them on and they prefill the form; SCIM 2.0
   defines a `Group` resource and the `department` attribute of the enterprise user extension
   (link:https://www.rfc-editor.org/rfc/rfc7643#section-4.2[RFC 7643, sections 4.2 and 4.3]), and Microsoft Entra ID,
   for example, provisions users and groups to an application's SCIM endpoint
@@ -146,7 +149,7 @@ Self-entered data age: teams change and nobody updates. Hence:
 == What It Means for the Architecture
 
 * Documents refer to roles and teams instead of persons, and the directory resolves `<catalog>:<id>` to entries and a
-  role in a team to persons, whether or not the identity provider delivers groups.
+  role in a team to persons, whether or not the application knows groups from its login.
 * Every kind of document that names persons, roles or teams needs it, so it is a shared part, not one kind among
   others: the optional module `git-directory` (see xref:module-structure.adoc[Module Structure]). It is built on
   `git-forms`; `git-directory` also provides the default person directory `git`.

@@ -14,7 +14,7 @@ WARN 100-199, ERROR 200-299). The messages are declared in
 No message carries anything xref:../../doc/specification/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
 provider id, a configuration key, a repository alias, a path, a reference, a commit id, an outcome or a number, never
 a configured value, a key reference, key material, a token, a password, the user information of a remote, a content,
-an e-mail address or a person name. The messages of a save name no path of the saved document, only the number of
+an e-mail address, a person name or a value of an attestation. The messages of a save name no path of the saved document, only the number of
 conflicting paths.
 Debug and trace messages carry no identifier and are not listed.
 
@@ -139,7 +139,7 @@ be reached or threw a `RuntimeException` for the public key or the signature, or
 Ed25519. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
 `checkpoint tag`, `notes reference` or `reference`) and the name of the outcome (`REFUSED` or `UNAVAILABLE`); never the
 reference name, which may carry a document id, the key reference, a key path, key material, the detail of the source
-or a claim. No throwable is attached. Nothing of the save or release is on the remote.
+or an attested value. No throwable is attached. Nothing of the save or release is on the remote.
 |GIT_STORE-111 |GIT_STORE |Left anchor subjects of repository %s pending: %s
 |Logged when a due check of the anchoring ended with subjects still pending
 (xref:../../doc/specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): the fetch failed, the anchor provider refused,
