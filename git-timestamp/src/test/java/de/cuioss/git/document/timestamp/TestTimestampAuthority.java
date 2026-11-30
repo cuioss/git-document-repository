@@ -538,7 +538,101 @@ final class TestTimestampAuthority implements AutoCloseable {
      * @return the DER of the {@code GeneralName}
      */
     static byte[] dnsName(String host) {
-        return Der.tlv(Der.contextPrimitive(2), host.getBytes(StandardCharsets.US_ASCII));
+        return primitiveName(2, host.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code rfc822Name [1] IA5String} (RFC 5280, 4.2.1.6).
+     *
+     * @param mailbox the mailbox, ASCII
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] rfc822Name(String mailbox) {
+        return primitiveName(1, mailbox.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code uniformResourceIdentifier [6] IA5String} (RFC 5280, 4.2.1.6).
+     *
+     * @param uri the URI, ASCII
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] uniformResourceIdentifier(String uri) {
+        return primitiveName(6, uri.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code iPAddress [7] OCTET STRING} (RFC 5280, 4.2.1.6).
+     *
+     * @param octets the octets of the address, four or sixteen for an address; any other number is written as given
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] ipAddress(byte[] octets) {
+        return primitiveName(7, octets.clone());
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code registeredID [8] OBJECT IDENTIFIER} (RFC 5280, 4.2.1.6).
+     *
+     * @param oid the dotted object identifier
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] registeredId(String oid) {
+        byte[] encoded = Der.oid(oid);
+        encoded[0] = (byte) Der.contextPrimitive(8);
+        return encoded;
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code otherName [0] OtherName} (RFC 5280, 4.2.1.6): the type id and the
+     * value {@code [0] EXPLICIT}, here a UTF8String.
+     *
+     * @param typeId the dotted object identifier of the type
+     * @param value  the value
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] otherName(String typeId, String value) {
+        return implicit(0, Der.sequence(Der.oid(typeId), Der.explicit(0, Der.utf8String(value))));
+    }
+
+    /**
+     * Encodes the {@code GeneralName} form {@code x400Address [3] ORAddress} (RFC 5280, 4.2.1.6) with a content of
+     * one UTF8String; the content is no valid {@code ORAddress}, which neither the JDK nor the verification reads.
+     *
+     * @param value the value
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] x400Address(String value) {
+        return implicit(3, Der.sequence(Der.utf8String(value)));
+    }
+
+    /**
+     * Encodes a primitive {@code GeneralName} of a given tag number and content, valid or not.
+     *
+     * @param number  the tag number
+     * @param content the content octets
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] primitiveName(int number, byte[] content) {
+        return Der.tlv(Der.contextPrimitive(number), content);
+    }
+
+    /**
+     * Encodes a constructed {@code GeneralName} of a given tag number and content, valid or not.
+     *
+     * @param number  the tag number
+     * @param content the content octets
+     * @return the DER of the {@code GeneralName}
+     */
+    static byte[] constructedName(int number, byte[] content) {
+        return Der.tlv(Der.contextConstructed(number), content);
+    }
+
+    /** Replaces the tag of a constructed element by the implicit context-specific tag of a number. */
+    private static byte[] implicit(int number, byte[] constructed) {
+        byte[] tagged = constructed.clone();
+        tagged[0] = (byte) Der.contextConstructed(number);
+        return tagged;
     }
 
     /**

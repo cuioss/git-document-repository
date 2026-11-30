@@ -21,35 +21,56 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.NoSuchAlgorithmException;
+import java.security.NoSuchProviderException;
+import java.security.Principal;
 import java.security.PrivateKey;
+import java.security.Provider;
+import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.security.SignatureException;
+import java.security.cert.CertificateEncodingException;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateFactory;
+import java.security.cert.CertificateNotYetValidException;
+import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
+import javax.security.auth.x500.X500Principal;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Test-side certificates, made with the module's own DER writer at run time, so no test resource with a private key is
  * committed: a self-signed CA, an intermediate CA, a timestamping certificate (extended key usage
  * {@code id-kp-timeStamping}, critical, as RFC 3161, 2.3 requires), also with an Authority Information Access URI, with
- * the subject key identifier extension, with a subject alternative name {@code dNSName}, with a non-critical extended
+ * the subject key identifier extension, with a subject alternative name {@code dNSName} or with given subject
+ * alternative names (and a view of a certificate whose subject alternative names are replaced or cannot be parsed),
+ * with a non-critical extended
  * key usage or a second purpose, or a signer without it, self-signed and self-issued signers (one whose signature does
  * not verify under its own key), and the TLS server certificate of the in-process test authority for the loopback address
  * (or for another address, which the hostname check refuses), with the key store and the {@link SSLContext}s of server
@@ -284,12 +305,50 @@ final class TestCertificates {
      * @return the signer
      */
     static Issued signerWithDnsName(Issued issuer, String name, String dnsName) {
+        return signerWithAlternativeNames(issuer, name, Der.tlv(Der.contextPrimitive(2), dnsName.getBytes(US_ASCII)));
+    }
+
+    /**
+     * Issues a timestamp signer certificate on the curve P-256 that carries a subject alternative name extension with
+     * given {@code GeneralName}s (RFC 5280, 4.2.1.6) and the critical extended key usage {@code id-kp-timeStamping}.
+     *
+     * @param issuer       the issuing CA
+     * @param name         the common name
+     * @param generalNames the DER of each {@code GeneralName}, in order
+     * @return the signer
+     */
+    static Issued signerWithAlternativeNames(Issued issuer, String name, byte[]... generalNames) {
         KeyPair keys = keyPair();
-        byte[] alternative = Der.tlv(Der.contextPrimitive(2), dnsName.getBytes(US_ASCII));
         return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
                 extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
                 extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
-                extension(SUBJECT_ALT_NAME, false, Der.sequence(alternative)))));
+                extension(SUBJECT_ALT_NAME, false, Der.sequence(generalNames)))));
+    }
+
+    /**
+     * Returns a view of a certificate that answers every call as the certificate does, except
+     * {@link X509Certificate#getSubjectAlternativeNames()}, which returns the given entries, in the form of that
+     * method: a list of the type and the value. The entries need not be any a parsed certificate could yield, such as a
+     * type outside 0 to 8 or a value of the wrong class.
+     *
+     * @param certificate      the certificate
+     * @param alternativeNames the entries to return
+     * @return the view
+     */
+    static X509Certificate withAlternativeNames(X509Certificate certificate, List<List<?>> alternativeNames) {
+        return new AlternativeNamesView(certificate, List.copyOf(alternativeNames));
+    }
+
+    /**
+     * Returns a view of a certificate that answers every call as the certificate does, except
+     * {@link X509Certificate#getSubjectAlternativeNames()}, which throws {@link CertificateParsingException} as for an
+     * extension that cannot be parsed.
+     *
+     * @param certificate the certificate
+     * @return the view
+     */
+    static X509Certificate withUnparseableAlternativeNames(X509Certificate certificate) {
+        return new AlternativeNamesView(certificate, null);
     }
 
     private static byte[] timeStampingExtensions() {
@@ -654,6 +713,187 @@ final class TestCertificates {
             return generator.generateKeyPair();
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("no EC key pair", e);
+        }
+    }
+
+    /**
+     * A certificate that delegates every call to another one, except the subject alternative names: either given
+     * entries or, when none are given, a {@link CertificateParsingException}.
+     */
+    private static final class AlternativeNamesView extends X509Certificate {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final transient X509Certificate certificate;
+        private final transient @Nullable List<List<?>> alternativeNames;
+
+        private AlternativeNamesView(X509Certificate certificate, @Nullable List<List<?>> alternativeNames) {
+            this.certificate = certificate;
+            this.alternativeNames = alternativeNames;
+        }
+
+        @Override
+        public Collection<List<?>> getSubjectAlternativeNames() throws CertificateParsingException {
+            if (alternativeNames == null) {
+                throw new CertificateParsingException("the subject alternative names cannot be parsed");
+            }
+            return alternativeNames;
+        }
+
+        @Override
+        public byte[] getEncoded() throws CertificateEncodingException {
+            return certificate.getEncoded();
+        }
+
+        @Override
+        public void verify(PublicKey key) throws CertificateException, NoSuchAlgorithmException, InvalidKeyException,
+                NoSuchProviderException, SignatureException {
+            certificate.verify(key);
+        }
+
+        @Override
+        public void verify(PublicKey key, String sigProvider) throws CertificateException, NoSuchAlgorithmException,
+                InvalidKeyException, NoSuchProviderException, SignatureException {
+            certificate.verify(key, sigProvider);
+        }
+
+        @Override
+        public void verify(PublicKey key, Provider sigProvider) throws CertificateException, NoSuchAlgorithmException,
+                InvalidKeyException, SignatureException {
+            certificate.verify(key, sigProvider);
+        }
+
+        @Override
+        public String toString() {
+            return "a view of a test certificate with replaced subject alternative names";
+        }
+
+        @Override
+        public PublicKey getPublicKey() {
+            return certificate.getPublicKey();
+        }
+
+        @Override
+        public boolean hasUnsupportedCriticalExtension() {
+            return certificate.hasUnsupportedCriticalExtension();
+        }
+
+        @Override
+        public Set<String> getCriticalExtensionOIDs() {
+            return certificate.getCriticalExtensionOIDs();
+        }
+
+        @Override
+        public Set<String> getNonCriticalExtensionOIDs() {
+            return certificate.getNonCriticalExtensionOIDs();
+        }
+
+        @Override
+        public byte @Nullable [] getExtensionValue(String oid) {
+            return certificate.getExtensionValue(oid);
+        }
+
+        @Override
+        public void checkValidity() throws CertificateExpiredException, CertificateNotYetValidException {
+            certificate.checkValidity();
+        }
+
+        @Override
+        public void checkValidity(Date date) throws CertificateExpiredException, CertificateNotYetValidException {
+            certificate.checkValidity(date);
+        }
+
+        @Override
+        public int getVersion() {
+            return certificate.getVersion();
+        }
+
+        @Override
+        public BigInteger getSerialNumber() {
+            return certificate.getSerialNumber();
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public Principal getIssuerDN() {
+            return certificate.getIssuerDN();
+        }
+
+        @Override
+        public X500Principal getIssuerX500Principal() {
+            return certificate.getIssuerX500Principal();
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public Principal getSubjectDN() {
+            return certificate.getSubjectDN();
+        }
+
+        @Override
+        public X500Principal getSubjectX500Principal() {
+            return certificate.getSubjectX500Principal();
+        }
+
+        @Override
+        public Date getNotBefore() {
+            return certificate.getNotBefore();
+        }
+
+        @Override
+        public Date getNotAfter() {
+            return certificate.getNotAfter();
+        }
+
+        @Override
+        public byte[] getTBSCertificate() throws CertificateEncodingException {
+            return certificate.getTBSCertificate();
+        }
+
+        @Override
+        public byte[] getSignature() {
+            return certificate.getSignature();
+        }
+
+        @Override
+        public String getSigAlgName() {
+            return certificate.getSigAlgName();
+        }
+
+        @Override
+        public String getSigAlgOID() {
+            return certificate.getSigAlgOID();
+        }
+
+        @Override
+        public byte @Nullable [] getSigAlgParams() {
+            return certificate.getSigAlgParams();
+        }
+
+        @Override
+        public boolean @Nullable [] getIssuerUniqueID() {
+            return certificate.getIssuerUniqueID();
+        }
+
+        @Override
+        public boolean @Nullable [] getSubjectUniqueID() {
+            return certificate.getSubjectUniqueID();
+        }
+
+        @Override
+        public boolean @Nullable [] getKeyUsage() {
+            return certificate.getKeyUsage();
+        }
+
+        @Override
+        public @Nullable List<String> getExtendedKeyUsage() throws CertificateParsingException {
+            return certificate.getExtendedKeyUsage();
+        }
+
+        @Override
+        public int getBasicConstraints() {
+            return certificate.getBasicConstraints();
         }
     }
 }

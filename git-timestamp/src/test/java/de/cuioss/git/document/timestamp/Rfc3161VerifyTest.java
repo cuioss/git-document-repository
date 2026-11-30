@@ -94,6 +94,30 @@ class Rfc3161VerifyTest {
     private static final String TSA_DNS_NAME = "tsa.example.org";
     /** A DNS name that signer does not carry. */
     private static final String OTHER_DNS_NAME = "other.example.org";
+    /** The {@code rfc822Name} of the signer with alternative names. */
+    private static final String TSA_MAILBOX = "tsa@example.org";
+    /** A mailbox that signer does not carry. */
+    private static final String OTHER_MAILBOX = "other@example.org";
+    /** The {@code uniformResourceIdentifier} of the signer with alternative names. */
+    private static final String TSA_URI = "https://tsa.example.org/rfc3161";
+    /** A URI that signer does not carry. */
+    private static final String OTHER_URI = "https://other.example.org/rfc3161";
+    /** The {@code registeredID} of the signer with alternative names, an arc of the example OID tree. */
+    private static final String TSA_REGISTERED_ID = "1.2.3.4.2";
+    /** A registered id that signer does not carry. */
+    private static final String OTHER_REGISTERED_ID = "1.2.3.4.3";
+    /** The type id of the {@code otherName} of the signer with constructed names. */
+    private static final String OTHER_NAME_TYPE = "1.2.3.4.4";
+    /** Another type id of an {@code otherName}. */
+    private static final String OTHER_OTHER_NAME_TYPE = "1.2.3.4.5";
+    /** The value of the {@code otherName} of the signer with constructed names. */
+    private static final String TSA_OTHER_NAME = "tsa other name";
+    /** The value of the {@code x400Address} of the signer with constructed names. */
+    private static final String TSA_X400_ADDRESS = "tsa x400 address";
+    /** A value of an {@code otherName} or {@code x400Address} that signer does not carry. */
+    private static final String OTHER_CONSTRUCTED_VALUE = "another constructed name";
+    /** An octet outside ASCII, so outside an IA5String (X.680, 41). */
+    private static final byte NON_ASCII = (byte) 0xE9;
     /** The object identifier of {@code id-RSASSA-PSS} (RFC 4055, 3.1). */
     private static final String ID_RSASSA_PSS = "1.2.840.113549.1.1.10";
     /** The object identifier of {@code id-mgf1} (RFC 4055, 2.2). */
@@ -952,6 +976,214 @@ class Rfc3161VerifyTest {
         // GDR-NFR-3: the name the token carries is a value of the token, rendered in no log record
         assertFalse(logTexts().stream().anyMatch(text -> text.contains(OTHER_DNS_NAME)),
                 () -> "log records without the tsa: " + logTexts());
+    }
+
+    /** The {@code iPAddress} of the signer with alternative names, of the block reserved for documentation (RFC 5737). */
+    private static byte[] tsaIpv4() {
+        return new byte[]{(byte) 192, 0, 2, 1};
+    }
+
+    /** The IPv6 {@code iPAddress} of that signer, of the prefix reserved for documentation (RFC 3849). */
+    private static byte[] tsaIpv6() {
+        byte[] address = new byte[16];
+        address[0] = 0x20;
+        address[1] = 0x01;
+        address[2] = 0x0D;
+        address[3] = (byte) 0xB8;
+        address[15] = 1;
+        return address;
+    }
+
+    /** Returns the ASCII octets of a text whose first octet is replaced by one outside ASCII. */
+    private static byte[] withNonAscii(String text) {
+        byte[] octets = text.getBytes(US_ASCII);
+        octets[0] = NON_ASCII;
+        return octets;
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] joined = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
+
+    /**
+     * A signer whose subject alternative names hold one of each primitive form the verification compares, and a
+     * {@code directoryName} of another subject (RFC 5280, 4.2.1.6).
+     */
+    private static TestCertificates.Issued signerWithPrimitiveNames() {
+        return TestCertificates.signerWithAlternativeNames(ca, "tsa with primitive names",
+                TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                TestTimestampAuthority.ipAddress(tsaIpv4()),
+                TestTimestampAuthority.ipAddress(tsaIpv6()),
+                TestTimestampAuthority.registeredId(TSA_REGISTERED_ID),
+                TestTimestampAuthority.directoryName(TestCertificates.name(signer)));
+    }
+
+    /** Verifies a token of a signer, which carries its certificate, whose {@code tsa} is a given name. */
+    private static StoreResult<Instant> verifyTsa(Rfc3161AnchorProvider provider, TestCertificates.Issued named,
+            byte[] generalName) {
+        var subject = subject();
+        return provider.verify(subject, TestTimestampAuthority.token(named, tstInfoWithTsa(subject, generalName), true),
+                new byte[0]);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa equal to an rfc822Name, URI, IPv4, IPv6 or registeredID of the signer verifies")
+    void shouldVerifyTsaNamingAlternativeName() throws Exception {
+        var named = signerWithPrimitiveNames();
+        Map<String, byte[]> tsaForms = Map.of(
+                "the rfc822Name", TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                "the uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                "the iPAddress of four octets", TestTimestampAuthority.ipAddress(tsaIpv4()),
+                "the iPAddress of sixteen octets", TestTimestampAuthority.ipAddress(tsaIpv6()),
+                "the registeredID", TestTimestampAuthority.registeredId(TSA_REGISTERED_ID));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertTrue(result.isOk(), () -> "tsa naming " + form.getKey() + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa of another value, of no IA5String, or that cannot be read is TSA_NAME_MISMATCH")
+    void shouldRejectTsaNamingAnotherAlternativeName() throws Exception {
+        var named = signerWithPrimitiveNames();
+        byte[] subjectName = TestCertificates.name(named);
+        byte[] otherIpv6 = tsaIpv6();
+        otherIpv6[15] = 2;
+        Map<String, byte[]> tsaForms = Map.ofEntries(
+                Map.entry("another rfc822Name", TestTimestampAuthority.rfc822Name(OTHER_MAILBOX)),
+                Map.entry("an rfc822Name with an octet outside ASCII",
+                        TestTimestampAuthority.primitiveName(1, withNonAscii(TSA_MAILBOX))),
+                Map.entry("a dNSName with an octet outside ASCII",
+                        TestTimestampAuthority.primitiveName(2, withNonAscii(TSA_DNS_NAME))),
+                Map.entry("another uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(OTHER_URI)),
+                Map.entry("another iPAddress of four octets",
+                        TestTimestampAuthority.ipAddress(new byte[]{(byte) 192, 0, 2, 2})),
+                Map.entry("another iPAddress of sixteen octets", TestTimestampAuthority.ipAddress(otherIpv6)),
+                Map.entry("an iPAddress of five octets",
+                        TestTimestampAuthority.ipAddress(Arrays.copyOf(tsaIpv4(), 5))),
+                Map.entry("another registeredID", TestTimestampAuthority.registeredId(OTHER_REGISTERED_ID)),
+                Map.entry("a registeredID without content", TestTimestampAuthority.primitiveName(8, new byte[0])),
+                Map.entry("a directoryName in the primitive form",
+                        TestTimestampAuthority.primitiveName(4, TestCertificates.name(signer))),
+                Map.entry("a directoryName that is no Name",
+                        TestTimestampAuthority.directoryName(Der.sequence(Der.integer(1)))),
+                Map.entry("a directoryName of two names",
+                        TestTimestampAuthority.constructedName(4, concat(subjectName, subjectName))));
+        var provider = provider();
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+        // a signer without the subject alternative name extension carries no name of any other form
+        var withoutAlternativeNames = verifyTsa(provider, signer, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.TSA_NAME_MISMATCH, withoutAlternativeNames);
+        // GDR-NFR-3: the names the tokens carry are values of the tokens, rendered in no log record
+        assertFalse(logTexts().stream().anyMatch(text -> text.contains(OTHER_MAILBOX) || text.contains(OTHER_URI)
+                || text.contains(OTHER_REGISTERED_ID)), () -> "log records without the tsa: " + logTexts());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a tsa of the otherName or x400Address of the signer verifies, another value does not")
+    void shouldCompareConstructedTsaForms() throws Exception {
+        byte[] otherName = TestTimestampAuthority.otherName(OTHER_NAME_TYPE, TSA_OTHER_NAME);
+        byte[] x400Address = TestTimestampAuthority.x400Address(TSA_X400_ADDRESS);
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with constructed names", otherName,
+                x400Address);
+        Map<String, byte[]> mismatching = Map.of(
+                "an otherName of another value",
+                TestTimestampAuthority.otherName(OTHER_NAME_TYPE, OTHER_CONSTRUCTED_VALUE),
+                "an otherName of another type", TestTimestampAuthority.otherName(OTHER_OTHER_NAME_TYPE, TSA_OTHER_NAME),
+                "an x400Address of another value", TestTimestampAuthority.x400Address(OTHER_CONSTRUCTED_VALUE),
+                "an ediPartyName the signer does not carry",
+                TestTimestampAuthority.constructedName(5, Der.utf8String(TSA_OTHER_NAME)));
+        var provider = provider();
+
+        var otherNameResult = verifyTsa(provider, named, otherName);
+        var x400AddressResult = verifyTsa(provider, named, x400Address);
+
+        assertAll(
+                () -> assertTrue(otherNameResult.isOk(), () -> "the otherName: " + otherNameResult.detail()),
+                () -> assertTrue(x400AddressResult.isOk(), () -> "the x400Address: " + x400AddressResult.detail()));
+        for (var form : mismatching.entrySet()) {
+            var result = verifyTsa(provider, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+    }
+
+    /** Verifies a token of a signer, without its certificate, against the one trusted certificate given. */
+    private static StoreResult<TimeStampRequests.TstInfo> verifyTsaTrusting(X509Certificate trusted,
+            TestCertificates.Issued by, byte[] generalName) {
+        byte[] token = TestTimestampAuthority.token(by, tstInfoWithTsa(subject(), generalName), false);
+        return TimeStampTokens.verify(token, List.of(trusted));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: subject alternative names that cannot be parsed name no tsa, the subject still does")
+    void shouldRejectTsaWhenAlternativeNamesUnparseable() {
+        var named = TestCertificates.signer(ca, "tsa with unparseable names", true);
+        X509Certificate unparseable = TestCertificates.withUnparseableAlternativeNames(named.certificate());
+
+        var bySubject = verifyTsaTrusting(unparseable, named,
+                TestTimestampAuthority.directoryName(TestCertificates.name(named)));
+        var byDnsName = verifyTsaTrusting(unparseable, named, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+
+        assertAll(
+                () -> assertTrue(bySubject.isOk(), () -> "the subject: " + bySubject.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, byDnsName.outcome(), "outcome of the dNSName"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, byDnsName.detail(), "detail of the dNSName"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a subject alternative name of an unknown type or a malformed entry names no tsa")
+    void shouldSkipMalformedAlternativeNames() {
+        var named = TestCertificates.signer(ca, "tsa behind a view", true);
+        byte[] octets = TSA_DNS_NAME.getBytes(US_ASCII);
+        // entries no parsed certificate yields: a type outside 0 to 8, a short entry, a type that is no Integer, a
+        // value of the wrong class for its type, and an encoded value that is no DER
+        List<List<?>> malformed = List.of(
+                List.of(-1, TSA_DNS_NAME),
+                List.of(9, TSA_DNS_NAME),
+                List.of(2),
+                List.of("2", TSA_DNS_NAME),
+                List.of(0, new byte[]{1}),
+                List.of(0, TSA_OTHER_NAME),
+                List.of(1, octets),
+                List.of(2, octets),
+                List.of(6, octets),
+                List.of(7, octets),
+                List.of(8, octets));
+        List<List<?>> withDnsNameLast = new ArrayList<>(malformed);
+        withDnsNameLast.add(List.of(2, TSA_DNS_NAME));
+        X509Certificate malformedOnly = TestCertificates.withAlternativeNames(named.certificate(), malformed);
+        X509Certificate dnsNameLast = TestCertificates.withAlternativeNames(named.certificate(), withDnsNameLast);
+        Map<String, byte[]> tsaForms = Map.of(
+                "a dNSName", TestTimestampAuthority.dnsName(TSA_DNS_NAME),
+                "an rfc822Name", TestTimestampAuthority.rfc822Name(TSA_MAILBOX),
+                "a uniformResourceIdentifier", TestTimestampAuthority.uniformResourceIdentifier(TSA_URI),
+                "an iPAddress", TestTimestampAuthority.ipAddress(tsaIpv4()),
+                "a registeredID", TestTimestampAuthority.registeredId(TSA_REGISTERED_ID),
+                "an otherName", TestTimestampAuthority.otherName(OTHER_NAME_TYPE, TSA_OTHER_NAME));
+
+        for (var form : tsaForms.entrySet()) {
+            var result = verifyTsaTrusting(malformedOnly, named, form.getValue());
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + form.getKey());
+            assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), () -> "detail of " + form.getKey());
+        }
+        var afterMalformed = verifyTsaTrusting(dnsNameLast, named, TestTimestampAuthority.dnsName(TSA_DNS_NAME));
+        assertTrue(afterMalformed.isOk(), () -> "the dNSName after the malformed entries: " + afterMalformed.detail());
     }
 
     private static List<String> logTexts() {
