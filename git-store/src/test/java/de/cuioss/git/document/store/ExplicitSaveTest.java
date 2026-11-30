@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -279,9 +281,12 @@ class ExplicitSaveTest {
         return merged;
     }
 
-    /** The writer under test with its clone, its technical user, its clock and its transport double. */
+    /**
+     * The writer under test with its clone, its technical user, its clock, its transport double and its pause between
+     * lost leases, which never sleeps.
+     */
     private record Fixture(StoreWriter writer, Path gitDir, TechnicalUser user, Instant now,
-    ScriptedRepositoryOperations operations) implements AutoCloseable {
+    ScriptedRepositoryOperations operations, RecordingLeasePause pause) implements AutoCloseable {
 
         Repository openClone() throws IOException {
             return new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
@@ -318,13 +323,19 @@ class ExplicitSaveTest {
 
     private Fixture open(LocalRemote remote, StoreConfiguration configuration, TechnicalUser user,
             SigningKeySource source) {
+        return open(remote, configuration, user, source, RecordingLeasePause.recording());
+    }
+
+    /** Opens the writer through the package-private seam, with a pause between lost leases that never sleeps. */
+    private Fixture open(LocalRemote remote, StoreConfiguration configuration, TechnicalUser user,
+            SigningKeySource source, RecordingLeasePause pause) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var now = time();
         var operations = new ScriptedRepositoryOperations();
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), source,
-                operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, gitDir, user, now, operations);
+        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
+        return new Fixture(writer, gitDir, user, now, operations, pause);
     }
 
     /** A signing key source that cannot be reached for any call. */
@@ -348,6 +359,81 @@ class ExplicitSaveTest {
 
     private Fixture open(LocalRemote remote) {
         return open(remote, configuration(null, ATTEMPTS), user(null));
+    }
+
+    /** The outcomes of a remote that refuses the lease of every one of a number of pushes. */
+    private static GitOutcome[] refusals(int pushes) {
+        var outcomes = new GitOutcome[pushes];
+        Arrays.fill(outcomes, GitOutcome.LEASE_REFUSED);
+        return outcomes;
+    }
+
+    @Nested
+    @DisplayName("Pause between lost leases (GDR-STORE-3)")
+    class LostLeasePause {
+
+        @Test
+        @DisplayName("GDR-STORE-3: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) throws Exception {
+            var attempts = Generators.integers(2, 6).next();
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, configuration(null, attempts), user(null))) {
+                fixture.draft(author, key, puts(files(word() + "d")));
+                fixture.operations().failPushTo(target, refusals(attempts));
+
+                var result = fixture.save(author, key, Map.of());
+
+                List<Integer> between = IntStream.range(1, attempts).boxed().toList();
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                                target + ": lease refused on every attempt (" + attempts + ")"), result,
+                                "rejected after the last attempt"),
+                        () -> assertEquals(between, fixture.pause().calls(),
+                                "one pause between two attempts, none after the last"),
+                        () -> assertEquals(attempts, fixture.operations().pushes().size(), "one push per attempt"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: an interrupted pause ends the save as REJECTED, the interrupt flag set again")
+        void interruptedPauseEndsTheSave(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.interruptedAt(1);
+
+            try (var fixture = open(remote, configuration(null, ATTEMPTS), user(null), TestKeys.ed25519().source(),
+                    pause)) {
+                var draft = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                fixture.operations().failPushTo(target, refusals(ATTEMPTS));
+
+                SaveResult result;
+                boolean flagged;
+                try {
+                    result = fixture.save(author, key, Map.of());
+                } finally {
+                    flagged = Thread.interrupted();
+                }
+
+                var saved = result;
+                var interrupted = flagged;
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                                target + ": lease refused, retry interrupted"), saved, "the retry ends"),
+                        () -> assertTrue(interrupted, "the interrupt flag is set again"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draft, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
     }
 
     @Nested

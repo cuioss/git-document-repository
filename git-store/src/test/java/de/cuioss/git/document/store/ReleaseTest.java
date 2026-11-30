@@ -35,6 +35,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,7 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
+import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -152,8 +154,12 @@ class ReleaseTest {
     }
 
     private static StoreConfiguration configuration(List<String> requiredTrailers) {
+        return configuration(requiredTrailers, ATTEMPTS);
+    }
+
+    private static StoreConfiguration configuration(List<String> requiredTrailers, int attempts) {
         Map<String, Object> tree = new LinkedHashMap<>();
-        tree.put("save", Map.of("max-attempts", ATTEMPTS));
+        tree.put("save", Map.of("max-attempts", attempts));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
         tree.put("signing", Map.of("key", word()));
@@ -310,8 +316,9 @@ class ReleaseTest {
         }
     }
 
-    /** The writer under test with its transport double. */
-    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations) implements AutoCloseable {
+    /** The writer under test with its transport double and its pause between lost leases, which never sleeps. */
+    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause)
+            implements AutoCloseable {
 
         StoreResult<Release> release(Author author, DocumentKey key) {
             return writer.release(author, ATTESTATION, key);
@@ -336,14 +343,20 @@ class ReleaseTest {
     }
 
     private Fixture open(LocalRemote remote, SigningKeySource source, StoreConfiguration configuration) {
+        return open(remote, source, configuration, RecordingLeasePause.recording());
+    }
+
+    /** Opens the writer through the package-private seam, with a pause between lost leases that never sleeps. */
+    private Fixture open(LocalRemote remote, SigningKeySource source, StoreConfiguration configuration,
+            RecordingLeasePause pause) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), source,
-                operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, operations);
+        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
+        return new Fixture(writer, operations, pause);
     }
 
     /** A signing key source over a generated key that can be switched to unavailable. */
@@ -945,6 +958,36 @@ class ReleaseTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: a lease of main lost on every attempt leaves no local tag; its snapshot finds nothing")
+        void lostLeaseOnEveryAttemptLeavesNoLocalTag(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var tag = StoreReferences.releaseTag(key, 1);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+
+                var result = fixture.release(author, key);
+
+                var clone = fixture.writer().storeClone().repository();
+                try (var index = value(StoreIndex.<String>open(fixture.writer(), Map.of()))) {
+                    var snapshot = index.snapshot(tag);
+                    assertAll(
+                            () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                    StoreReferences.MAIN + ": lease refused on every attempt (" + ATTEMPTS + ")"),
+                                    result, "rejected after the last attempt"),
+                            () -> assertNull(tip(clone, tag), "no local tag of a commit the remote never accepted"),
+                            () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), snapshot.outcome(),
+                                    "the snapshot of the tag finds nothing"),
+                            () -> assertEquals(forked.main(), tip(clone, StoreReferences.MAIN),
+                                    "the local main is not moved"),
+                            () -> assertNull(tip(remote.repository(), tag), "no tag on the remote"));
+                }
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-6: a lost lease of main retries from the fetch and releases onto the new tip")
         void lostLeaseRetries(@Remote LocalRemote remote) {
             var key = document();
@@ -961,7 +1004,7 @@ class ReleaseTest {
                 var commit = ObjectId.fromString(release.commitId());
                 assertAll(
                         () -> assertEquals(StoreReferences.releaseTag(key, 1), release.tag(),
-                                "still v1: the unpushed local tag was pruned by the next fetch"),
+                                "still v1: the unpushed local tag was deleted after the lost lease"),
                         () -> assertEquals(2, fixture.operations().fetches().size(), "a second attempt"),
                         () -> assertEquals(List.of(moved[0], forked.working()), parents(remote.repository(), commit),
                                 "on the new tip"),
@@ -1249,6 +1292,80 @@ class ReleaseTest {
                             }
                         },
                         () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 3)), "no v3"));
+            }
+        }
+    }
+
+    /** The outcomes of a remote that refuses the lease of every one of a number of pushes. */
+    private static GitOutcome[] refusals(int pushes) {
+        var outcomes = new GitOutcome[pushes];
+        Arrays.fill(outcomes, GitOutcome.LEASE_REFUSED);
+        return outcomes;
+    }
+
+    @Nested
+    @DisplayName("Pause between lost leases of main (GDR-STORE-6)")
+    class LostLeasePause {
+
+        @Test
+        @DisplayName("GDR-STORE-6: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) throws Exception {
+            var attempts = Generators.integers(2, 6).next();
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(List.of(), attempts))) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(attempts));
+
+                var result = fixture.release(author, key);
+
+                List<Integer> between = IntStream.range(1, attempts).boxed().toList();
+                assertAll(
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")"), result,
+                                "rejected after the last attempt"),
+                        () -> assertEquals(between, fixture.pause().calls(),
+                                "one pause between two attempts, none after the last"),
+                        () -> assertEquals(attempts, fixture.operations().pushes().size(),
+                                "one push of main per attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: an interrupted pause ends the release as REJECTED, the interrupt flag set again")
+        void interruptedPauseEndsTheRelease(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.interruptedAt(1);
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(), pause)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+
+                StoreResult<Release> result;
+                boolean flagged;
+                try {
+                    result = fixture.release(author, key);
+                } finally {
+                    flagged = Thread.interrupted();
+                }
+
+                var released = result;
+                var interrupted = flagged;
+                assertAll(
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                StoreReferences.MAIN + ": lease refused, retry interrupted"), released,
+                                "the retry ends"),
+                        () -> assertTrue(interrupted, "the interrupt flag is set again"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
             }
         }
     }

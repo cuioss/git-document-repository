@@ -126,7 +126,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The save is a cooperative compare-and-swap against the remote: a lease refusal, which {@code git-core} also reports
  * for a push that lost a race on the remote reference after the advertisement, starts the next attempt from the fetch,
- * up to the configured attempts, then the save is {@link GitOutcome#REJECTED}; a permanent rejection of the push, for
+ * up to the configured attempts, then the save is {@link GitOutcome#REJECTED}. Between two attempts the save pauses
+ * through its {@link LeasePause}, after the transport lock was released and never after the last attempt, with the
+ * bounded backoff of {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again
+ * and ends the save as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_INTERRUPTED}. A
+ * permanent rejection of the push, for
  * example by a protected branch or a hook, ends the save at once as {@link GitOutcome#REJECTED}, and an unreachable
  * remote or invalid credentials end the save at once with nothing changed. Only after the remote accepted the commit
  * the local target branch moves by a {@link RefUpdate} expecting the base, with the reflog disabled (an I/O failure
@@ -168,6 +172,12 @@ final class ExplicitSave {
 
     /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
     private static final String STEP_FAILED = ": step: ";
+
+    /**
+     * The detail of a save or release whose pause after a lost lease was interrupted, after the reference whose lease
+     * was refused.
+     */
+    static final String RETRY_INTERRUPTED = ": lease refused, retry interrupted";
 
     /**
      * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, tag or note
@@ -232,6 +242,7 @@ final class ExplicitSave {
     private final TechnicalUser user;
     private final Committing committing;
     private final int attempts;
+    private final LeasePause pause;
     private final StoreEvents events;
     private final InCoreWriter writer = new InCoreWriter();
     private final ReferenceUpdater updater = new ReferenceUpdater(writer);
@@ -296,13 +307,14 @@ final class ExplicitSave {
      * @param user       the technical user, holder of the credentials of every fetch and push
      * @param committing the identities, the signing seam and the clock of the save commits
      * @param attempts   the attempts of a save ({@code save.max-attempts}), at least 1
+     * @param pause      the pause between two attempts after a lost lease
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, StoreEvents events) {
+            int attempts, LeasePause pause, StoreEvents events) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -311,6 +323,7 @@ final class ExplicitSave {
             throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
         }
         this.attempts = attempts;
+        this.pause = Objects.requireNonNull(pause, "pause");
         this.events = Objects.requireNonNull(events, "events");
     }
 
@@ -333,7 +346,8 @@ final class ExplicitSave {
      *         {@link StoreOutcome#REFUSED} for a refusal
      *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, {@link GitOutcome#FAILED} for a step
-     *         that threw, {@link GitOutcome#REJECTED} after every attempt lost its lease or at once for a permanent
+     *         that threw, {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
+     *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}) or at once for a permanent
      *         rejection of the push, or the passed-on outcome that ended the save, for example
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
@@ -402,6 +416,10 @@ final class ExplicitSave {
                 return done.get();
             }
             LOGGER.debug("The save onto %s lost its lease, attempt %s of %s", request.target(), attempt, attempts);
+            // the pause runs after the transport lock was released and never after the last attempt
+            if (attempt < attempts && !pause.pause(attempt)) {
+                return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
+            }
         }
         return notSaved(GitOutcome.REJECTED,
                 request.target() + ": lease refused on every attempt (" + attempts + ")");

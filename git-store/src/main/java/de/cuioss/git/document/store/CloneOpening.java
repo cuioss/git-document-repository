@@ -45,7 +45,8 @@ import org.jspecify.annotations.Nullable;
  * clone: among them one {@link CommitSignatures} per clone over the
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
- * user, the guard and the clock.
+ * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentRelease} with the {@link LeasePause}
+ * of the arguments.
  */
 final class CloneOpening {
 
@@ -84,10 +85,13 @@ final class CloneOpening {
      * @param collections     the declared collections of the repository, checked before anything is cloned
      * @param operations      the repository operations of {@code git-core}
      * @param clock           the clock of every commit time and of the due checks of the anchoring
+     * @param pause           the pause of a save or release between two attempts after a lost lease;
+     *                        {@link LeasePause#backoff()} for the public {@code open}, a pause that never sleeps for
+     *                        the tests of the package
      */
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
-    Clock clock) {
+    Clock clock, LeasePause pause) {
     }
 
     /**
@@ -125,6 +129,7 @@ final class CloneOpening {
         List<DocumentCollection> collections = Objects.requireNonNull(arguments.collections(), "collections");
         RepositoryOperations operations = Objects.requireNonNull(arguments.operations(), "operations");
         Clock clock = Objects.requireNonNull(arguments.clock(), "clock");
+        LeasePause pause = Objects.requireNonNull(arguments.pause(), "pause");
         if (!StoreReferences.collections(collections).isOk()) {
             // the detail of StoreReferences names the collection; the writer names the argument only
             return StoreResult.of(StoreOutcome.MALFORMED, StoreWriter.COLLECTIONS_DECLARED_TWICE);
@@ -175,8 +180,8 @@ final class CloneOpening {
                 closed);
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(repository, updater, identities, clock, attempts),
-                        new ExplicitSave(bareClone, operations, user, committing, attempts, events),
-                        new DocumentRelease(bareClone, operations, user, committing, attempts, events),
+                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events),
+                        new DocumentRelease(bareClone, operations, user, committing, attempts, pause, events),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());

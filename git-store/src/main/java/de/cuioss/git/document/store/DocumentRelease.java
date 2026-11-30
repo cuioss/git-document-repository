@@ -122,10 +122,15 @@ import org.jspecify.annotations.Nullable;
  * ({@link StoreOutcome#OK}); a tag the remote holds at another commit, or a tag push that failed for another reason,
  * leaves the release {@link StoreOutcome#INCOMPLETE}, and a repeated release creates the missing tag. A lease refusal
  * of {@code main} starts the next attempt from the fetch, up to the configured attempts, then the release is
- * {@link GitOutcome#REJECTED}; the local tag of that attempt is pruned by the next fetch, since the remote lacks it. Every
- * other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at once
- * with its passed-on outcome and deletes the local tag of the attempt, expecting the release commit, so no local tag
- * points at a commit the remote never accepted. No tag on the remote is ever moved or deleted.
+ * {@link GitOutcome#REJECTED}. Between two attempts the release pauses through its {@link LeasePause}, after the
+ * transport lock was released and never after the last attempt, with the bounded backoff of
+ * {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again and ends the
+ * release as {@link GitOutcome#REJECTED} with the detail {@code refs/heads/main: lease refused, retry interrupted}.
+ * Every other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at
+ * once with its passed-on outcome. Every failure of the push of {@code main}, a lost lease included, deletes the local
+ * tag of the attempt at once, expecting the release commit, so no local tag, that of the last attempt included, points
+ * at a commit the remote never accepted; the local {@code main} is not moved, and the unreferenced release commit is
+ * left to the garbage collection. No tag on the remote is ever moved or deleted.
  * <p>
  * After the release released every lock, the references its fetches moved in the clone, the release commit its push
  * placed on {@code main} and its pushed tag are emitted to the {@link StoreEvents} of the writer, so the index
@@ -165,6 +170,7 @@ final class DocumentRelease {
     private final TechnicalUser user;
     private final ExplicitSave.Committing committing;
     private final int attempts;
+    private final LeasePause pause;
     private final StoreEvents events;
     private final InCoreWriter writer = new InCoreWriter();
     private final InCoreMerger merger = new InCoreMerger();
@@ -177,13 +183,14 @@ final class DocumentRelease {
      * @param user       the technical user, holder of the credentials of every fetch and push
      * @param committing the identities, the signing seam and the clock of the release commits
      * @param attempts   the attempts of a release ({@code save.max-attempts}), at least 1
+     * @param pause      the pause between two attempts after a lost lease of {@code main}
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     DocumentRelease(ExplicitSave.Clone clone, RepositoryOperations operations, TechnicalUser user,
-            ExplicitSave.Committing committing, int attempts, StoreEvents events) {
+            ExplicitSave.Committing committing, int attempts, LeasePause pause, StoreEvents events) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -192,6 +199,7 @@ final class DocumentRelease {
             throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
         }
         this.attempts = attempts;
+        this.pause = Objects.requireNonNull(pause, "pause");
         this.events = Objects.requireNonNull(events, "events");
     }
 
@@ -217,7 +225,8 @@ final class DocumentRelease {
      *         source; the passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
      *         commit, or a numbered entry whose paths {@code main} changed since the previous release,
-     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main} or after every attempt lost its lease, or
+     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease or when
+     *         the pause after a lost lease was interrupted, or
      *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
@@ -255,8 +264,12 @@ final class DocumentRelease {
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("The release of %s lost its lease on %s, attempt %s of %s", request.source(),
-                    StoreReferences.MAIN, attempt, attempts);
+            LOGGER.debug("The release of %s lost its lease on %s, its local tag deleted, attempt %s of %s",
+                    request.source(), StoreReferences.MAIN, attempt, attempts);
+            // the pause runs after the transport lock was released and never after the last attempt
+            if (attempt < attempts && !pause.pause(attempt)) {
+                return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_INTERRUPTED);
+            }
         }
         return passedOn(GitOutcome.REJECTED,
                 StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")");
@@ -333,7 +346,7 @@ final class DocumentRelease {
 
     /**
      * Writes the signed release commit, tags it and pushes {@code main} with the lease of the fetched tip, then the tag.
-     * A failure of the push of {@code main} other than a lost lease deletes the local tag again.
+     * Every failure of the push of {@code main}, a lost lease included, deletes the local tag again.
      *
      * @return the result of the release, or empty when the push of {@code main} lost its lease
      */
@@ -361,12 +374,11 @@ final class DocumentRelease {
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit.name()).remoteRef(StoreReferences.MAIN).expectedRemoteHead(lease.name())
                 .credentials(user.credentials()).build());
-        if (pushed.outcome() == GitOutcome.LEASE_REFUSED) {
-            return Optional.empty();
-        }
         if (!pushed.isOk()) {
+            // no local tag may point at a release commit the remote never accepted, the last lost lease included
             deleteTag(repository, state.tag(), commit);
-            return Optional.of(StoreResult.passOn(pushed));
+            return pushed.outcome() == GitOutcome.LEASE_REFUSED ? Optional.empty()
+                    : Optional.of(StoreResult.passOn(pushed));
         }
         request.updates().add(StoreEvents.Update.pushed(StoreReferences.MAIN, lease.name(), commit.name()));
         moveMain(repository, lease, commit);
