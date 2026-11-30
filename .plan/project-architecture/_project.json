@@ -27,6 +27,20 @@
         "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
       }
     },
+    "git-forms": {
+      "description": "",
+      "generation": {
+        "by": "architecture",
+        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+      }
+    },
+    "git-store": {
+      "description": "",
+      "generation": {
+        "by": "architecture",
+        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+      }
+    },
     "git-testing": {
       "description": "Test-support library with generators and fixtures for local and in-memory Git repositories and a local remote, consumed by the other modules' tests. Currently a scaffold.",
       "generation": {
@@ -34,11 +48,11 @@
         "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
       }
     },
-    "git-worktrees": {
-      "description": "Library for linked working trees on top of git-core: commit from a working tree and working-tree status. Currently a scaffold.",
+    "git-timestamp": {
+      "description": "",
       "generation": {
         "by": "architecture",
-        "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
       }
     }
   },

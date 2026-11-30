@@ -518,7 +518,7 @@ class StoreWriterDraftTest {
         }
 
         private static DraftReferences drafts(Repository repository, Clock clock) {
-            return new DraftReferences(repository, new ReferenceUpdater(new InCoreWriter()),
+            return new DraftReferences(word(), repository, new ReferenceUpdater(new InCoreWriter()),
                     new CommitIdentities(configuration(null).commit(), user(null)), clock, ATTEMPTS);
         }
 

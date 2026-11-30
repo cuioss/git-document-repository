@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * be absent. The changes of the draft are the paths changed since the draft commit a former save applied
  * ({@link StoreReferences#APPLIED}), when the draft descends from it; otherwise between the merge base of draft tip
  * and base ({@code RevFilter.MERGE_BASE}) and the draft tip ({@link RepositoryReader#changes}); without a merge base
- * every file of the draft is a change. Every changed path with an expected blob id is checked against the base, the
+ * every entry of the draft tree but a directory is a change, a symbolic link and a gitlink included. Every changed path with an expected blob id is checked against the base, the
  * zero id expecting the path to be absent there, and every written path that would turn a file of the base into a
  * directory, or replace a directory of the base holding a file the draft did not change, is checked for that overlap;
  * every differing or overlapping path is a conflict: nothing is pushed, draft and target branch stay as they are.
@@ -123,10 +123,18 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every put of the draft keeps the mode the draft holds the path in: an executable file stays executable and a
  * symbolic link stays one ({@link TreeEdit.Mode}); the step's view reports that mode ({@link SaveStep.Attempt#mode}).
+ * A gitlink among the added or modified paths of the draft (mode {@code 160000}, a submodule entry a foreign tool
+ * wrote) ends the save, after the conflict check and before any blob of the draft is read, as
+ * {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, nothing written or pushed and the draft kept:
+ * {@link TreeEdit.Mode} carries no gitlink, as for the release ({@link DocumentRelease#GITLINK}).
  * <p>
  * The save is a cooperative compare-and-swap against the remote: a lease refusal, which {@code git-core} also reports
  * for a push that lost a race on the remote reference after the advertisement, starts the next attempt from the fetch,
- * up to the configured attempts, then the save is {@link GitOutcome#REJECTED}; a permanent rejection of the push, for
+ * up to the configured attempts, then the save is {@link GitOutcome#REJECTED}. Between two attempts the save pauses
+ * through its {@link LeasePause}, after the transport lock was released and never after the last attempt, with the
+ * bounded backoff of {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again
+ * and ends the save as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_INTERRUPTED}. A
+ * permanent rejection of the push, for
  * example by a protected branch or a hook, ends the save at once as {@link GitOutcome#REJECTED}, and an unreachable
  * remote or invalid credentials end the save at once with nothing changed. Only after the remote accepted the commit
  * the local target branch moves by a {@link RefUpdate} expecting the base, with the reflog disabled (an I/O failure
@@ -163,11 +171,20 @@ final class ExplicitSave {
     /** The detail of a save whose message carries the subject of a release of its document. */
     static final String RELEASE_SUBJECT = "message: release subject";
 
+    /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
+    static final String GITLINK = "draft: a gitlink path cannot be saved";
+
     /** The detail of a save whose per-attempt step refused, after the target. */
     private static final String STEP_REFUSED = ": step: refused";
 
     /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
     private static final String STEP_FAILED = ": step: ";
+
+    /**
+     * The detail of a save or release whose pause after a lost lease was interrupted, after the reference whose lease
+     * was refused.
+     */
+    static final String RETRY_INTERRUPTED = ": lease refused, retry interrupted";
 
     /**
      * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, tag or note
@@ -232,6 +249,7 @@ final class ExplicitSave {
     private final TechnicalUser user;
     private final Committing committing;
     private final int attempts;
+    private final LeasePause pause;
     private final StoreEvents events;
     private final InCoreWriter writer = new InCoreWriter();
     private final ReferenceUpdater updater = new ReferenceUpdater(writer);
@@ -296,13 +314,14 @@ final class ExplicitSave {
      * @param user       the technical user, holder of the credentials of every fetch and push
      * @param committing the identities, the signing seam and the clock of the save commits
      * @param attempts   the attempts of a save ({@code save.max-attempts}), at least 1
+     * @param pause      the pause between two attempts after a lost lease
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, StoreEvents events) {
+            int attempts, LeasePause pause, StoreEvents events) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -311,6 +330,7 @@ final class ExplicitSave {
             throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
         }
         this.attempts = attempts;
+        this.pause = Objects.requireNonNull(pause, "pause");
         this.events = Objects.requireNonNull(events, "events");
     }
 
@@ -328,12 +348,14 @@ final class ExplicitSave {
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
-     *         id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release subject as the
-     *         message (of the document, and onto {@code main} of any document),
+     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a release subject as the
+     *         message (of the document, and onto {@code main} of any document) or a draft that holds a gitlink among
+     *         its changed paths (detail {@value #GITLINK}),
      *         {@link StoreOutcome#REFUSED} for a refusal
      *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, {@link GitOutcome#FAILED} for a step
-     *         that threw, {@link GitOutcome#REJECTED} after every attempt lost its lease or at once for a permanent
+     *         that threw, {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
+     *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}) or at once for a permanent
      *         rejection of the push, or the passed-on outcome that ended the save, for example
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
@@ -401,7 +423,11 @@ final class ExplicitSave {
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("The save onto %s lost its lease, attempt %s of %s", request.target(), attempt, attempts);
+            LOGGER.debug("A save in %s lost its lease, attempt %s of %s", clone.alias(), attempt, attempts);
+            // the pause runs after the transport lock was released and never after the last attempt
+            if (attempt < attempts && !pause.pause(attempt)) {
+                return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
+            }
         }
         return notSaved(GitOutcome.REJECTED,
                 request.target() + ": lease refused on every attempt (" + attempts + ")");
@@ -441,7 +467,11 @@ final class ExplicitSave {
                 if (!conflicts.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(conflicts));
                 }
-                List<TreeEdit> edits = edits(repository, changed, draftCommit.getTree());
+                var edited = edits(repository, changed, draftCommit.getTree());
+                if (!edited.isOk()) {
+                    return Optional.of(SaveResult.NotSaved.of(edited));
+                }
+                List<TreeEdit> edits = Objects.requireNonNull(edited.value());
                 @Nullable SaveStep step = request.step();
                 if (step == null) {
                     return apply(request, drafted, base, edits);
@@ -469,7 +499,7 @@ final class ExplicitSave {
      * {@link VirtualMachineError}) with the passed-on {@link GitOutcome#FAILED}, naming its class by
      * {@link Class#getName()} only and attaching no throwable to a log record.
      */
-    private static Stepped step(Request request, SaveStep step, AttemptView view) {
+    private Stepped step(Request request, SaveStep step, AttemptView view) {
         SaveStep.Outcome outcome;
         try {
             outcome = Objects.requireNonNull(step.apply(view), "the step returned no outcome");
@@ -481,7 +511,7 @@ final class ExplicitSave {
         catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
             StoreEvents.rethrowIfFatal(e);
             String type = e.getClass().getName();
-            LOGGER.debug("The save step of the save onto %s threw %s", request.target(), type);
+            LOGGER.debug("The save step of a save in %s threw %s", clone.alias(), type);
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type));
         }
         return switch (outcome) {
@@ -521,8 +551,8 @@ final class ExplicitSave {
     }
 
     /** The failure of an I/O error: the target and the class of the error, never its message. */
-    private static SaveResult failed(Request request, IOException e) {
-        LOGGER.debug("I/O failure of the save onto %s: %s", request.target(), e.getClass().getSimpleName());
+    private SaveResult failed(Request request, IOException e) {
+        LOGGER.debug("I/O failure of a save in %s: %s", clone.alias(), e.getClass().getSimpleName());
         return notSaved(GitOutcome.FAILED, request.target() + ": " + e.getClass().getSimpleName());
     }
 
@@ -571,7 +601,7 @@ final class ExplicitSave {
             moveLocal(request.target(), base.localExpected(), ObjectId.fromString(commit));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
-            LOGGER.debug("The local branch %s was not moved after the accepted save: %s", request.target(), type);
+            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), type);
             LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
         }
         settle(request.draft(), draft);
@@ -609,8 +639,8 @@ final class ExplicitSave {
 
     /**
      * The paths the draft changed: since the draft commit a former save applied, when the draft descends from it;
-     * otherwise between the merge base of draft tip and base and the draft tip, or every file of the draft when there
-     * is no merge base.
+     * otherwise between the merge base of draft tip and base and the draft tip, or every entry of the draft tree when
+     * there is no merge base ({@link #entries}).
      */
     private GitResult<List<PathChange>> changes(Repository repository, RevCommit draft, @Nullable RevCommit base,
             @Nullable ObjectId applied) throws IOException {
@@ -621,12 +651,25 @@ final class ExplicitSave {
         if (mergeBase != null) {
             return reader.changes(repository, mergeBase.name(), draft.name());
         }
-        var snapshot = reader.snapshot(repository, draft.name());
-        if (!snapshot.isOk()) {
-            return GitResult.of(snapshot.outcome(), Objects.requireNonNull(snapshot.detail()));
+        return GitResult.ok(entries(repository, draft.getTree()));
+    }
+
+    /**
+     * Every entry of a tree but a directory, each as an added path: a regular or executable file, a symbolic link and
+     * a gitlink alike, so {@link #edits} sees a gitlink and keeps the mode of a symbolic link. A recursive
+     * {@link TreeWalk} of JGit 7.8.0 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
+     * returned as an entry and never entered. No blob is read.
+     */
+    private static List<PathChange> entries(Repository repository, RevTree tree) throws IOException {
+        List<PathChange> entries = new ArrayList<>();
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            walk.setRecursive(true);
+            while (walk.next()) {
+                entries.add(new PathChange(walk.getPathString(), ChangeType.ADDED));
+            }
         }
-        return GitResult.ok(Objects.requireNonNull(snapshot.value()).files().stream()
-                .map(file -> new PathChange(file.path(), ChangeType.ADDED)).toList());
+        return entries;
     }
 
     private static @Nullable ObjectId mergeBase(Repository repository, RevCommit draft, RevCommit base)
@@ -750,10 +793,21 @@ final class ExplicitSave {
     /**
      * The edits of the save: the content of every added or modified path of the draft with the mode the draft holds it
      * in, so an executable file or a symbolic link stays one ({@link DocumentRelease#mode}), and a delete of every
-     * other.
+     * other. A gitlink among the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote
+     * into the draft) names a commit of another repository, not a blob, and {@link TreeEdit.Mode} carries no gitlink: it
+     * ends the save as {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, which names the class of the
+     * path, never the path, before any blob of the draft is read.
+     *
+     * @return {@link StoreOutcome#OK} with the edits, or {@link StoreOutcome#MALFORMED} with {@value #GITLINK}
      */
-    private static List<TreeEdit> edits(Repository repository, List<PathChange> changed, RevTree draftTree)
-            throws IOException {
+    private static StoreResult<List<TreeEdit>> edits(Repository repository, List<PathChange> changed,
+            RevTree draftTree) throws IOException {
+        for (PathChange change : changed) {
+            if (change.type() != ChangeType.DELETED
+                    && FileMode.GITLINK.equals(draftMode(repository, change, draftTree))) {
+                return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
+            }
+        }
         List<TreeEdit> edits = new ArrayList<>(changed.size());
         for (PathChange change : changed) {
             if (change.type() == ChangeType.DELETED) {
@@ -761,13 +815,19 @@ final class ExplicitSave {
             } else {
                 try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
                     TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
-                    ObjectId blob = entry.getObjectId(0);
-                    byte[] content = readBlob(repository, blob);
+                    byte[] content = readBlob(repository, entry.getObjectId(0));
                     edits.add(new TreeEdit.Put(change.path(), content, DocumentRelease.mode(entry.getRawMode(0))));
                 }
             }
         }
-        return edits;
+        return StoreResult.ok(edits);
+    }
+
+    /** The raw mode of an added or modified path in the draft tree, read from the tree entry without its object. */
+    private static int draftMode(Repository repository, PathChange change, RevTree draftTree) throws IOException {
+        try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
+            return Objects.requireNonNull(found, "a changed path exists on the draft").getRawMode(0);
+        }
     }
 
     /**
@@ -781,7 +841,7 @@ final class ExplicitSave {
         update.disableRefLog();
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
-            LOGGER.debug("The local branch %s was not moved after the accepted save: %s", target, result);
+            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), result);
         }
     }
 

@@ -70,8 +70,11 @@ import org.jspecify.annotations.Nullable;
  * The verification walks the history itself, newest commit time first like {@code RevWalk}, and reads every commit
  * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.0), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
- * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so the memory of the
- * verification does not grow with the history. A larger commit is {@link Reason#MALFORMED} and is never loaded: its
+ * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
+ * retained beyond its check and no single commit is read beyond that limit. The walk itself still keeps one
+ * {@code RevCommit} per visited commit in its pool, with its id, parents and commit time, so the memory of the
+ * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
+ * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED} and is never loaded: its
  * header is read as a stream for its parents and its commit time only, so the commits behind it are still verified
  * and the verification goes on.
  * <p>

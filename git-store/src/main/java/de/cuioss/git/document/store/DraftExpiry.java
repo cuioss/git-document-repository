@@ -16,13 +16,16 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -79,6 +82,13 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * collection of the same clone, not a writer; a grace period would protect a writer outside the process, which the
  * store does not have, and would let the objects of a deleted draft survive the expiry.
  * <p>
+ * The cutoff is computed inside the action the exclusive side of that lock runs, so a call the guard refuses never
+ * reaches it. A {@code now} that lies, or whose cutoff lies, outside the range of {@link OffsetDateTime} (such as
+ * {@link Instant#MAX}, or an instant close to {@link Instant#MIN}) makes the conversion throw a
+ * {@link DateTimeException} or an {@link ArithmeticException}; the expiry then ends as {@link StoreOutcome#MALFORMED}
+ * with the detail {@value #OUT_OF_RANGE}, which names the argument, never its value, with no draft deleted and no
+ * garbage collected.
+ * <p>
  * A reference below {@code refs/drafts/} whose tip is no commit was not written by the store; it is no draft, is kept
  * and does not end the expiry.
  * <p>
@@ -97,6 +107,9 @@ final class DraftExpiry {
 
     /** The detail of a skipped garbage collection. */
     static final String GC_SKIPPED = "gc: skipped, another collection holds " + GC_PID;
+
+    /** The detail of an expiry whose cutoff cannot be computed; it names the argument, never its value. */
+    static final String OUT_OF_RANGE = "now: out of range for drafts.expiry";
 
     private final String alias;
     private final Repository repository;
@@ -130,7 +143,10 @@ final class DraftExpiry {
      * Deletes every draft unchanged for {@code drafts.expiry} and collects the garbage.
      *
      * @param now the current time
-     * @return {@link StoreOutcome#OK} with the deleted draft references, sorted, possibly none; the passed-on
+     * @return {@link StoreOutcome#OK} with the deleted draft references, sorted, possibly none;
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #OUT_OF_RANGE} when {@code now} or {@code now}
+     *         minus {@code drafts.expiry} lies outside the range of {@link OffsetDateTime} (such as
+     *         {@link Instant#MAX}), nothing deleted and no garbage collected; the passed-on
      *         {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID}; or the passed-on
      *         {@link GitOutcome#FAILED} of a failed read, delete or garbage collection, the detail naming the
      *         exception class or the reference only
@@ -140,13 +156,31 @@ final class DraftExpiry {
         Objects.requireNonNull(now, "now");
         // the cutoff is computed inside the action, so a call the guard refuses, from a callback that holds the shared
         // lock, never reaches the conversion of the time
-        StoreResult<List<String>> deleted = guard
-                .exclusive(() -> deleteAndCollect(now.atOffset(ZoneOffset.UTC).minus(expiry).toInstant()));
+        StoreResult<List<String>> deleted = guard.exclusive(() -> {
+            Optional<Instant> cutoff = cutoff(now);
+            return cutoff.isPresent() ? deleteAndCollect(cutoff.get()) : StoreResult.of(StoreOutcome.MALFORMED,
+                    OUT_OF_RANGE);
+        });
         if (deleted.isOk()) {
             List<String> names = Objects.requireNonNull(deleted.value());
             LOGGER.info(GitStoreLogMessages.INFO.DRAFTS_EXPIRED, alias, names.size());
         }
         return deleted;
+    }
+
+    /**
+     * The cutoff {@code now} minus {@code drafts.expiry}, computed in UTC; empty when {@code now} or the cutoff lies
+     * outside the range of {@link OffsetDateTime}, such as {@link Instant#MAX} or an instant close to
+     * {@link Instant#MIN}, for which the conversion throws a {@link DateTimeException} or an
+     * {@link ArithmeticException}.
+     */
+    private Optional<Instant> cutoff(Instant now) {
+        try {
+            return Optional.of(now.atOffset(ZoneOffset.UTC).minus(expiry).toInstant());
+        } catch (DateTimeException | ArithmeticException e) {
+            LOGGER.debug("The expiry cutoff lies outside the computable range: %s", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     /** Deletes the stale drafts, then collects the garbage; both under the exclusive side of the maintenance lock. */
@@ -180,7 +214,7 @@ final class DraftExpiry {
             }
             return StoreResult.ok(List.of());
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(StoreReferences.APPLIED, e));
+            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.APPLIED, e));
         }
     }
 
@@ -201,7 +235,7 @@ final class DraftExpiry {
             }
             return StoreResult.ok(List.copyOf(deleted));
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(StoreReferences.DRAFTS, e));
+            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.DRAFTS, e));
         }
     }
 
@@ -233,7 +267,7 @@ final class DraftExpiry {
             return GitResult.ok(true);
         }
         if (result.outcome() == GitOutcome.CONFLICT) {
-            LOGGER.debug("The draft %s changed meanwhile and is kept", ref.getName());
+            LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
             return GitResult.ok(false);
         }
         return GitResult.of(result.outcome(), Objects.requireNonNull(result.detail()));

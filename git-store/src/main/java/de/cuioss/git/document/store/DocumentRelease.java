@@ -83,7 +83,8 @@ import org.jspecify.annotations.Nullable;
  * previous release {@code v<n-1>} (with the empty tree for the first release), and a path {@code main} changed since
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of such paths, nothing written.
  * Every changed file keeps its mode, so an executable file or a symbolic link of the source stays one
- * ({@link TreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}) ends the
+ * ({@link TreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}), and
+ * onto an absent {@code main} a gitlink anywhere in the tree of the working branch the release commit keeps, ends the
  * release with {@link StoreOutcome#MALFORMED} and the detail {@value #GITLINK}, before any blob is read:
  * {@link TreeEdit.Mode} carries no gitlink, so {@code git-core} cannot write one. A conflicting merge
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of conflicting paths. The commit is
@@ -105,8 +106,13 @@ import org.jspecify.annotations.Nullable;
  * change what an object id names. The pin is that comparison of the fetched tip with the saved commit id plus the use
  * of that id as the merge input; it is no lease on the branch reference, and the only compare-and-swap of the release
  * is the push of {@code main} against the lease of its fetched tip. The pin guards the writing of a new release commit
- * only: a merged release whose tag is missing is completed by its tag, as above, even when the branch moved on since,
- * because that publishes nothing new.
+ * only: a merged release of the same version whose tag is missing is completed by its tag, as above, whatever the pin,
+ * because that publishes nothing new. The {@link Release} of such a completion names the earlier release commit and
+ * its version, not the pinned commit, and its {@link Release#branchMovedOn()} compares the fetched tip of the branch
+ * with what that earlier release merged, as for an unpinned release; a pinned release whose saved commit came after the
+ * earlier release therefore gets {@code branchMovedOn} {@code true}, and the caller releases again to publish its saved
+ * commit as the next version. Refusing the completion instead would never end: nothing else completes the earlier tag,
+ * so every retry of the pinned release would find the same untagged release commit and be refused again.
  * <p>
  * The local tag is written by an update that expects it absent and writes no reflog. Then {@code main} is pushed with
  * the lease of the fetched tip (the zero id for an absent {@code main}), and after that the tag against the zero-id
@@ -117,10 +123,15 @@ import org.jspecify.annotations.Nullable;
  * ({@link StoreOutcome#OK}); a tag the remote holds at another commit, or a tag push that failed for another reason,
  * leaves the release {@link StoreOutcome#INCOMPLETE}, and a repeated release creates the missing tag. A lease refusal
  * of {@code main} starts the next attempt from the fetch, up to the configured attempts, then the release is
- * {@link GitOutcome#REJECTED}; the local tag of that attempt is pruned by the next fetch, since the remote lacks it. Every
- * other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at once
- * with its passed-on outcome and deletes the local tag of the attempt, expecting the release commit, so no local tag
- * points at a commit the remote never accepted. No tag on the remote is ever moved or deleted.
+ * {@link GitOutcome#REJECTED}. Between two attempts the release pauses through its {@link LeasePause}, after the
+ * transport lock was released and never after the last attempt, with the bounded backoff of
+ * {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again and ends the
+ * release as {@link GitOutcome#REJECTED} with the detail {@code refs/heads/main: lease refused, retry interrupted}.
+ * Every other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at
+ * once with its passed-on outcome. Every failure of the push of {@code main}, a lost lease included, deletes the local
+ * tag of the attempt at once, expecting the release commit, that of the last attempt included, best effort: a delete
+ * that fails is only logged and leaves the tag, which points at a commit the remote never accepted, to the next pruning
+ * fetch; the local {@code main} is not moved, and the unreferenced release commit is left to the garbage collection. No tag on the remote is ever moved or deleted.
  * <p>
  * After the release released every lock, the references its fetches moved in the clone, the release commit its push
  * placed on {@code main} and its pushed tag are emitted to the {@link StoreEvents} of the writer, so the index
@@ -160,6 +171,7 @@ final class DocumentRelease {
     private final TechnicalUser user;
     private final ExplicitSave.Committing committing;
     private final int attempts;
+    private final LeasePause pause;
     private final StoreEvents events;
     private final InCoreWriter writer = new InCoreWriter();
     private final InCoreMerger merger = new InCoreMerger();
@@ -172,13 +184,14 @@ final class DocumentRelease {
      * @param user       the technical user, holder of the credentials of every fetch and push
      * @param committing the identities, the signing seam and the clock of the release commits
      * @param attempts   the attempts of a release ({@code save.max-attempts}), at least 1
+     * @param pause      the pause between two attempts after a lost lease of {@code main}
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     DocumentRelease(ExplicitSave.Clone clone, RepositoryOperations operations, TechnicalUser user,
-            ExplicitSave.Committing committing, int attempts, StoreEvents events) {
+            ExplicitSave.Committing committing, int attempts, LeasePause pause, StoreEvents events) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -187,6 +200,7 @@ final class DocumentRelease {
             throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
         }
         this.attempts = attempts;
+        this.pause = Objects.requireNonNull(pause, "pause");
         this.events = Objects.requireNonNull(events, "events");
     }
 
@@ -199,16 +213,21 @@ final class DocumentRelease {
      * @param key              the document or entry
      * @param expectedCommitId the full commit id the working or collection branch must point to on every attempt that
      *                         writes a release commit, which is then the merge input; {@code null} to release the tip
-     *                         of the branch as each attempt finds it
+     *                         of the branch as each attempt finds it. It is not compared when the attempt only
+     *                         completes the missing tag of a merged release of the same version
      * @return {@link StoreOutcome#OK} with the {@link Release}, also when the remote refused the tag because it already
-     *         holds it at the released commit; {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the tag is
+     *         holds it at the released commit, and also when the attempt only completed the missing tag of a merged
+     *         release, whose commit the {@link Release} then names, pinned or not, with
+     *         {@link Release#branchMovedOn()} {@code true} when the branch moved on since that release;
+     *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the tag is
      *         missing or held at another commit; {@link StoreOutcome#MALFORMED} for content without release, an
      *         invalid pseudonym, an expected commit id that is no full commit id or a gitlink among the paths
      *         ({@value #GITLINK}); {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key
      *         source; the passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
      *         commit, or a numbered entry whose paths {@code main} changed since the previous release,
-     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main} or after every attempt lost its lease, or
+     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease or when
+     *         the pause after a lost lease was interrupted, or
      *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
@@ -246,8 +265,12 @@ final class DocumentRelease {
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("The release of %s lost its lease on %s, attempt %s of %s", request.source(),
-                    StoreReferences.MAIN, attempt, attempts);
+            LOGGER.debug("A release in %s lost its lease on %s, its local tag deleted, attempt %s of %s",
+                    clone.alias(), StoreReferences.MAIN, attempt, attempts);
+            // the pause runs after the transport lock was released and never after the last attempt
+            if (attempt < attempts && !pause.pause(attempt)) {
+                return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_INTERRUPTED);
+            }
         }
         return passedOn(GitOutcome.REJECTED,
                 StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")");
@@ -282,7 +305,7 @@ final class DocumentRelease {
             @Nullable ObjectId merged = main == null ? null
                     : mergedRelease(repository, main, versions.previous(), message, request.key(), source);
             if (merged != null) {
-                LOGGER.debug("The release %s is on %s without its tag; pushing the tag only", tag,
+                LOGGER.debug("A release in %s is on %s without its tag; pushing the tag only", clone.alias(),
                         StoreReferences.MAIN);
                 return Optional.of(tagAndPush(request, merged, tag, version,
                         movedOn(repository, merged, request.key(), source)));
@@ -291,7 +314,7 @@ final class DocumentRelease {
                     new Attempt(main, source, versions.previous(), version, tag, message), lazySigning);
         } catch (IOException e) {
             String type = e.getClass().getName();
-            LOGGER.debug("I/O failure of the release of %s: %s", request.source(), type);
+            LOGGER.debug("I/O failure of a release in %s: %s", clone.alias(), type);
             return Optional.of(passedOn(GitOutcome.FAILED, request.source() + ": " + type));
         }
     }
@@ -307,7 +330,7 @@ final class DocumentRelease {
             CommitSignatures.Lazy lazySigning) throws IOException {
         @Nullable ObjectId pinned = request.pinned();
         if (pinned != null && !pinned.equals(state.source())) {
-            LOGGER.debug("The pinned release of %s is refused: the branch moved", request.source());
+            LOGGER.debug("A pinned release in %s is refused: the branch moved", clone.alias());
             return Optional.of(passedOn(GitOutcome.CONFLICT,
                     request.source() + ": no longer points to the saved commit"));
         }
@@ -324,7 +347,7 @@ final class DocumentRelease {
 
     /**
      * Writes the signed release commit, tags it and pushes {@code main} with the lease of the fetched tip, then the tag.
-     * A failure of the push of {@code main} other than a lost lease deletes the local tag again.
+     * Every failure of the push of {@code main}, a lost lease included, deletes the local tag again.
      *
      * @return the result of the release, or empty when the push of {@code main} lost its lease
      */
@@ -352,12 +375,11 @@ final class DocumentRelease {
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit.name()).remoteRef(StoreReferences.MAIN).expectedRemoteHead(lease.name())
                 .credentials(user.credentials()).build());
-        if (pushed.outcome() == GitOutcome.LEASE_REFUSED) {
-            return Optional.empty();
-        }
         if (!pushed.isOk()) {
+            // no local tag may point at a release commit the remote never accepted, the last lost lease included
             deleteTag(repository, state.tag(), commit);
-            return Optional.of(StoreResult.passOn(pushed));
+            return pushed.outcome() == GitOutcome.LEASE_REFUSED ? Optional.empty()
+                    : Optional.of(StoreResult.passOn(pushed));
         }
         request.updates().add(StoreEvents.Update.pushed(StoreReferences.MAIN, lease.name(), commit.name()));
         moveMain(repository, lease, commit);
@@ -389,10 +411,11 @@ final class DocumentRelease {
         }
         boolean refused = pushed.outcome() == GitOutcome.LEASE_REFUSED || pushed.outcome() == GitOutcome.REJECTED;
         if (refused && remoteTagAt(request, tag, commit)) {
-            LOGGER.debug("The release tag %s was refused because the remote holds it at the released commit", tag);
+            LOGGER.debug("A release tag in %s was refused because the remote holds it at the released commit",
+                    clone.alias());
             return StoreResult.ok(new Release(tag, commit.name(), version, branchMovedOn));
         }
-        LOGGER.debug("The push of the release tag %s failed: %s", tag, pushed.outcome());
+        LOGGER.debug("The push of a release tag in %s failed: %s", clone.alias(), pushed.outcome());
         LOGGER.warn(GitStoreLogMessages.WARN.RELEASE_INCOMPLETE, clone.alias(), tag, commit.name());
         return StoreResult.of(StoreOutcome.INCOMPLETE, tag + ": not pushed (" + pushed.outcome().name() + ")");
     }
@@ -406,14 +429,14 @@ final class DocumentRelease {
         var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .refSpecs(List.of("+" + tag + ":" + tag)).credentials(user.credentials()).prune(false).build());
         if (!fetched.isOk()) {
-            LOGGER.debug("The refused release tag %s was not fetched: %s", tag, fetched.outcome());
+            LOGGER.debug("A refused release tag in %s was not fetched: %s", clone.alias(), fetched.outcome());
             return false;
         }
         StoreEvents.fetched(fetched.value(), request.updates());
         try {
             return commit.equals(tip(clone.repository(), tag));
         } catch (IOException e) {
-            LOGGER.debug("The fetched release tag %s was not read: %s", tag, e.getClass().getName());
+            LOGGER.debug("A fetched release tag in %s was not read: %s", clone.alias(), e.getClass().getName());
             return false;
         }
     }
@@ -429,8 +452,10 @@ final class DocumentRelease {
 
     /**
      * The edits of the release commit: for a per-document collection those from {@code main} to the merge of the
-     * working branch into it (none onto an absent {@code main}), for a numbered collection the entry's paths of the
-     * collection branch onto {@code main}, each first checked against the previous release.
+     * working branch into it (none onto an absent {@code main}, whose release commit keeps the tree of the working
+     * branch, so a gitlink anywhere in that tree ends the release as {@link StoreOutcome#MALFORMED}), for a numbered
+     * collection the entry's paths of the collection branch onto {@code main}, each first checked against the previous
+     * release.
      *
      * @return {@link StoreOutcome#OK} with the edits; {@link StoreOutcome#MALFORMED} with {@value #GITLINK}; or the
      *         passed-on {@link GitOutcome#CONFLICT} of a conflicting merge or of entry paths {@code main} changed since
@@ -443,6 +468,11 @@ final class DocumentRelease {
             return entryEdits(repository, request, state);
         }
         if (main == null) {
+            // the release commit keeps the tree of the working branch, so that whole tree is what is published
+            if (holdsGitlink(repository, commitTree(repository, state.source()))) {
+                LOGGER.debug("A release would write a gitlink, which git-core cannot carry");
+                return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
+            }
             return StoreResult.ok(List.of());
         }
         return switch (merger.merge(repository, main.name(), state.source().name())) {
@@ -545,6 +575,23 @@ final class DocumentRelease {
             }
         }
         return StoreResult.ok(changes);
+    }
+
+    /**
+     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.0
+     * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
+     */
+    private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            walk.setRecursive(true);
+            while (walk.next()) {
+                if (FileMode.GITLINK.equals(walk.getRawMode(0))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Reads the content of every put among the changes, keeping its mode; a delete stays a delete. */
@@ -764,14 +811,14 @@ final class DocumentRelease {
     }
 
     /** Writes the local tag by an update that expects it absent, without a reflog; whether it was created. */
-    private static boolean createTag(Repository repository, String tag, ObjectId commit) throws IOException {
+    private boolean createTag(Repository repository, String tag, ObjectId commit) throws IOException {
         RefUpdate update = repository.updateRef(tag);
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW) {
-            LOGGER.debug("The local release tag %s was not created: %s", tag, result);
+            LOGGER.debug("A local release tag in %s was not created: %s", clone.alias(), result);
             return false;
         }
         return true;
@@ -782,7 +829,7 @@ final class DocumentRelease {
      * without a reflog. A failed delete changes nothing the remote holds; the next fetch prunes the tag the remote
      * lacks.
      */
-    private static void deleteTag(Repository repository, String tag, ObjectId commit) {
+    private void deleteTag(Repository repository, String tag, ObjectId commit) {
         try {
             RefUpdate update = repository.updateRef(tag);
             update.setExpectedOldObjectId(commit);
@@ -790,10 +837,10 @@ final class DocumentRelease {
             update.disableRefLog();
             RefUpdate.Result result = update.delete();
             if (result != RefUpdate.Result.FORCED) {
-                LOGGER.debug("The local release tag %s was not deleted: %s", tag, result);
+                LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), result);
             }
         } catch (IOException e) {
-            LOGGER.debug("The local release tag %s was not deleted: %s", tag, e.getClass().getName());
+            LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), e.getClass().getName());
         }
     }
 

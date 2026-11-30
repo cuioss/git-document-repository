@@ -286,7 +286,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
             try {
                 commits = commits(newId);
             } catch (IOException e) {
-                LOGGER.debug("The new commits of %s were not read: %s", branch, e.getClass().getName());
+                LOGGER.debug("The new commits of a subscribed branch in %s were not read: %s", alias,
+                        e.getClass().getName());
                 return;
             }
             for (ObjectId commit : commits) {
@@ -348,7 +349,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     }
                 }
             } catch (IOException e) {
-                LOGGER.debug("The delivered tips of %s were not compared: %s", branch, e.getClass().getName());
+                LOGGER.debug("The delivered tips of a subscribed branch in %s were not compared: %s", alias,
+                        e.getClass().getName());
                 delivered.stream().filter(known -> !next.contains(known)).forEach(next::add);
             }
             return List.copyOf(next);

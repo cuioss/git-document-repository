@@ -132,8 +132,8 @@ public final class StoreWriter implements AutoCloseable {
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
             StoreConfiguration configuration, List<DocumentCollection> collections, SigningKeySource signing,
             RepositoryOperations operations, Clock clock) {
-        return writer(CloneOpening.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                collections, operations, clock), signing));
+        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
+                clock, LeasePause.backoff()), signing);
     }
 
     /**
@@ -160,8 +160,36 @@ public final class StoreWriter implements AutoCloseable {
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
             StoreConfiguration configuration, List<DocumentCollection> collections, StoreProviders providers,
             RepositoryOperations operations, Clock clock) {
-        return writer(CloneOpening.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                collections, operations, clock), providers));
+        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
+                clock, LeasePause.backoff()), providers);
+    }
+
+    /**
+     * Opens the write path of a repository with the signing key source only, like the public form, with the
+     * {@link LeasePause} of the arguments; the seam through which the tests of the package pass a pause that never
+     * sleeps.
+     *
+     * @param arguments the arguments of {@code open}, the pause included
+     * @param signing   the active signing key source
+     * @return the results of the public form
+     * @throws NullPointerException if an argument or a collection is {@code null}
+     */
+    static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, SigningKeySource signing) {
+        return writer(CloneOpening.open(arguments, signing));
+    }
+
+    /**
+     * Opens the write path of a repository with the providers selected at start, like the public form, with the
+     * {@link LeasePause} of the arguments; the seam through which the tests of the package pass a pause that never
+     * sleeps.
+     *
+     * @param arguments the arguments of {@code open}, the pause included
+     * @param providers the selected providers
+     * @return the results of the public form
+     * @throws NullPointerException if an argument or a collection is {@code null}
+     */
+    static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, StoreProviders providers) {
+        return writer(CloneOpening.open(arguments, providers));
     }
 
     /** The writer over an opened clone, or the non-success of opening it. */
@@ -219,8 +247,10 @@ public final class StoreWriter implements AutoCloseable {
      * Saves the draft of the author for the document onto its target branch (GDR-STORE-3): the draft's changes as one
      * commit on the remote tip, pushed with lease by the technical user, re-applied onto a new tip up to
      * {@code save.max-attempts}; then the local target branch moves and the draft is deleted by compare-and-delete.
-     * Every changed path with an expected blob id that differs on the fetched tip is a conflict (GDR-STORE-4,
-     * GDR-STORE-5); a changed path without one overwrites a concurrent change.
+     * Between two attempts after a lost lease the save pauses, with a bounded backoff and jitter, outside the transport
+     * lock and never after the last attempt: at most 94.26 s together for 100 attempts. Every changed path with an
+     * expected blob id that differs on the fetched tip is a conflict (GDR-STORE-4, GDR-STORE-5); a changed path
+     * without one overwrites a concurrent change.
      * <p>
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
      * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
@@ -244,13 +274,17 @@ public final class StoreWriter implements AutoCloseable {
      *         example {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
-     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release
-     *         subject as the message, {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
+     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a release
+     *         subject as the message or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
+     *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
+     *         kept), {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
      *         (detail {@code attestation: <class name of the throwable>}), for a
      *         signing key source that refuses or a key of another type than Ed25519,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
-     *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease or at once
+     *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
+     *         {@code <target>: lease refused on every attempt (<n>)}), when the pause after a lost lease was interrupted
+     *         (detail {@code <target>: lease refused, retry interrupted}, the interrupt flag set again) or at once
      *         for a permanent rejection of the push, for example by a protected branch or a hook,
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
@@ -309,12 +343,16 @@ public final class StoreWriter implements AutoCloseable {
      * that only pushes the missing tag of a merged release never asks the source.
      * <p>
      * The release runs under the shared side of the clone's maintenance lock, each attempt, from the fetch to the push
-     * of the tag, under its transport lock. When {@code main} moved on the remote and the tag is missing there, a
-     * repeated release creates and pushes the missing tag on the release commit instead of merging again, and reports
-     * in {@link Release#branchMovedOn()} whether the working or collection branch moved on since that commit. A tag
+     * of the tag, under its transport lock. A lost lease of {@code main} starts the next attempt, up to
+     * {@code save.max-attempts}, after a pause with a bounded backoff and jitter, outside the transport lock and never
+     * after the last attempt: at most 94.26 s together for 100 attempts. When {@code main} moved on the remote and the
+     * tag is missing there, a repeated release creates and pushes the missing tag on the release commit instead of
+     * merging again, and reports in {@link Release#branchMovedOn()} whether the working or collection branch moved on
+     * since that commit. A tag
      * push the remote refuses is checked by a fetch of that tag: when the remote holds it at the released commit
      * already, the release is complete. A release tag on the remote is never moved or deleted; a local tag whose push of
-     * {@code main} failed for any reason but a lost lease is deleted again. A numbered release copies the entry's paths
+     * {@code main} failed for any reason, a lost lease included, is deleted again at once, best effort: a delete that
+     * fails is only logged and leaves the tag to the next pruning fetch. A numbered release copies the entry's paths
      * onto {@code main} only when {@code main} did not change them since the previous release.
      * <p>
      * This form releases the tip of the working or collection branch as each attempt finds it after its fetch, so a
@@ -340,7 +378,10 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the number of conflicting paths for a
      *         conflicting merge or with the number of entry paths {@code main} changed since the previous release,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} for a refused push of
-     *         {@code main} or after every attempt lost its lease, or the passed-on outcome that ended the release, for
+     *         {@code main}, after every attempt lost its lease (detail
+     *         {@code refs/heads/main: lease refused on every attempt (<n>)}) or when the pause after a lost lease was
+     *         interrupted (detail {@code refs/heads/main: lease refused, retry interrupted}, the interrupt flag set
+     *         again), or the passed-on outcome that ended the release, for
      *         example {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}; no detail names a path, a content or
      *         a pseudonym
      * @throws NullPointerException if an argument is {@code null}
@@ -356,16 +397,21 @@ public final class StoreWriter implements AutoCloseable {
      * {@code expectedCommitId} and refuses the release when they differ, and the merge input is that commit itself, so
      * the release publishes exactly the saved commit. A save of the same document by another writer or clone after the
      * caller's save therefore refuses the release instead of being released under the caller's attestation; the check
-     * is a comparison of the fetched tip, not a lease on the branch. A merged release whose tag is missing is completed by its
-     * tag as before, also when the branch moved on since, since that publishes nothing new. This is the form for a caller
-     * that saves and then releases what it saved.
+     * is a comparison of the fetched tip, not a lease on the branch. The pin guards the writing of a new release commit
+     * only: a merged release of the same version whose tag is missing is completed by its tag as before, whatever the
+     * pin, since that publishes nothing new. The {@link Release} of such a completion names that earlier release commit
+     * and its version, not {@code expectedCommitId}, and {@link Release#branchMovedOn()} tells whether the branch moved on
+     * since that release, comparing its fetched tip as the unpinned form does; a caller that gets
+     * {@code branchMovedOn} {@code true} releases again to publish its saved commit as the next version. This is the form
+     * for a caller that saves and then releases what it saved.
      *
      * @param author           the user who releases, author of the release commit and its trailer {@code Actor}
      * @param attestation      what the application attests about that user, written after {@code Actor}
      * @param key              the document or numbered entry
      * @param expectedCommitId the full id of the commit to release, 40 lower-case hexadecimal digits, as
      *                         {@link SaveResult.Saved} returns it
-     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, and
+     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, among them {@link StoreOutcome#OK}
+     *         with a {@link Release} that names an earlier release commit whose missing tag this release completed, and
      *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
      *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed
@@ -392,7 +438,10 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} with the full names of the deleted draft references, sorted, possibly none;
      *         {@link StoreOutcome#REFUSED} with the detail
      *         {@code maintenance: re-entered from a callback that holds the shared lock} for a call from a thread that
-     *         holds the shared side of the maintenance lock; or the passed-on
+     *         holds the shared side of the maintenance lock; {@link StoreOutcome#MALFORMED} with the detail
+     *         {@code now: out of range for drafts.expiry} when {@code now} or {@code now} minus {@code drafts.expiry}
+     *         lies outside the range of {@link java.time.OffsetDateTime}, such as {@link Instant#MAX}, with no draft
+     *         deleted and no garbage collected; or the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
      *         {@code gc.pid}, or {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a failed read, delete or
      *         garbage collection

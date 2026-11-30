@@ -68,6 +68,7 @@ final class DraftReferences {
 
     private static final CuiLogger LOGGER = new CuiLogger(DraftReferences.class);
 
+    private final String alias;
     private final Repository repository;
     private final ReferenceUpdater updater;
     private final InCoreWriter writer = new InCoreWriter();
@@ -78,6 +79,7 @@ final class DraftReferences {
     /**
      * Creates the draft references of a clone.
      *
+     * @param alias      the alias of the repository, which the debug records name instead of a draft reference
      * @param repository the bare clone
      * @param updater    the compare-and-swap updater
      * @param identities the commit identities
@@ -85,8 +87,9 @@ final class DraftReferences {
      * @param attempts   the attempts of a compare-and-swap, at least 1
      * @throws NullPointerException if an argument is {@code null}
      */
-    DraftReferences(Repository repository, ReferenceUpdater updater, CommitIdentities identities, Clock clock,
-            int attempts) {
+    DraftReferences(String alias, Repository repository, ReferenceUpdater updater, CommitIdentities identities,
+            Clock clock, int attempts) {
+        this.alias = Objects.requireNonNull(alias, "alias");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.updater = Objects.requireNonNull(updater, "updater");
         this.identities = Objects.requireNonNull(identities, "identities");
@@ -122,7 +125,7 @@ final class DraftReferences {
             if (written.isPresent()) {
                 return written.get();
             }
-            LOGGER.debug("The draft %s vanished or its publication was lost, attempt %s of %s", refName, attempt,
+            LOGGER.debug("A draft in %s vanished or its publication was lost, attempt %s of %s", alias, attempt,
                     attempts);
         }
         return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
@@ -143,7 +146,7 @@ final class DraftReferences {
                 return create(author, key, refName, edits, message);
             }
         } catch (IOException e) {
-            return Optional.of(StoreResult.passOn(failure(refName, e)));
+            return Optional.of(StoreResult.passOn(failure(alias, refName, e)));
         }
         TreeOperation operation = current -> {
             if (current == null) {
@@ -190,7 +193,7 @@ final class DraftReferences {
         return switch (result) {
             case NEW -> Optional.of(StoreResult.ok(commit));
             case LOCK_FAILURE -> {
-                LOGGER.debug("The publication of the draft %s met a held lock or another writer", refName);
+                LOGGER.debug("The publication of a draft in %s met a held lock or another writer", alias);
                 yield Optional.empty();
             }
             case IO_FAILURE -> Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.FAILED, refName + ": " + result)));
@@ -228,7 +231,7 @@ final class DraftReferences {
             }
             return StoreResult.ok(List.copyOf(drafts));
         } catch (IOException e) {
-            return StoreResult.passOn(failure(prefix, e));
+            return StoreResult.passOn(failure(alias, prefix, e));
         }
     }
 
@@ -238,12 +241,12 @@ final class DraftReferences {
      *
      * @throws IOException if the tip cannot be read
      */
-    private static Optional<Draft> draft(RevWalk walk, String prefix, Ref ref) throws IOException {
+    private Optional<Draft> draft(RevWalk walk, String prefix, Ref ref) throws IOException {
         String[] segments = ref.getName().substring(prefix.length()).split("/");
         ObjectId id = ref.getObjectId();
         if (segments.length != 2 || id == null) {
             // only this class writes below refs/drafts/, always as <collection>/<id>
-            LOGGER.debug("Skipped the reference %s, which is no draft of the form <collection>/<id>", ref.getName());
+            LOGGER.debug("Skipped a reference in %s, which is no draft of the form <collection>/<id>", alias);
             return Optional.empty();
         }
         try {
@@ -265,11 +268,17 @@ final class DraftReferences {
 
     /**
      * Builds the failure of an I/O error: the reference and the class of the error, never its message, which may
-     * carry a path or a content; the debug log carries the same and no exception (GDR-NFR-3).
+     * carry a path or a content; the debug log names the alias and the class only, no reference, which may carry a
+     * document id or a pseudonym, and no exception (GDR-NFR-3).
+     *
+     * @param alias   the alias of the repository, named by the debug record
+     * @param refName the reference or prefix named by the detail of the failure
+     * @param e       the I/O error, named by its class only
+     * @return the passed-on {@link GitOutcome#FAILED}
      */
-    static <V> GitResult<V> failure(String refName, IOException e) {
+    static <V> GitResult<V> failure(String alias, String refName, IOException e) {
         String type = e.getClass().getSimpleName();
-        LOGGER.debug("I/O failure on %s: %s", refName, type);
+        LOGGER.debug("I/O failure on a draft reference in %s: %s", alias, type);
         return GitResult.of(GitOutcome.FAILED, refName + ": " + type);
     }
 

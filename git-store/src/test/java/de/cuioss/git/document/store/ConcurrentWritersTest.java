@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +78,9 @@ import org.junit.jupiter.api.io.TempDir;
  * time and all succeed, two writers that change the same file from the same loaded blob end in exactly one save and one
  * conflict naming that file, and ten threads sharing one writer all succeed as well. A second save of one draft,
  * started while the first is about to push, waits for it and finds the draft settled instead of replaying its changes.
+ * The bound of {@code save.max-attempts} is tested at {@value #BOUNDARY_ATTEMPTS}: nine scripted lost leases still end
+ * in a save on the tenth push, ten end the save as rejected after exactly ten pushes. Every writer pauses between lost
+ * leases through {@link RecordingLeasePause}, which never sleeps.
  * <p>
  * Names, ids, pseudonyms, paths and contents are generated; the number of writers, the attempts and the details are
  * the specified scenario and kept as literals.
@@ -99,6 +104,12 @@ class ConcurrentWritersTest {
      * {@value #LOSSES_PER_OTHER_WRITER} lost attempts per other writer, and the attempt that wins.
      */
     private static final int ATTEMPTS = (WRITERS - 1) * LOSSES_PER_OTHER_WRITER + 1;
+
+    /**
+     * {@code save.max-attempts} of the boundary cases: {@value #ATTEMPTS} is sized so that no writer of the race
+     * reaches it, so the bound itself is tested by scripted refusals.
+     */
+    private static final int BOUNDARY_ATTEMPTS = 10;
 
     /** The time a scenario may take before it counts as hanging. */
     private static final long TIMEOUT_SECONDS = 120;
@@ -134,9 +145,9 @@ class ConcurrentWritersTest {
         return value(DocumentKey.of(collection, Ulid.next()));
     }
 
-    private static StoreConfiguration configuration() {
+    private static StoreConfiguration configuration(int attempts) {
         Map<String, Object> tree = new LinkedHashMap<>();
-        tree.put("save", Map.of("max-attempts", ATTEMPTS));
+        tree.put("save", Map.of("max-attempts", attempts));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
         tree.put("signing", Map.of("key", word()));
@@ -199,9 +210,73 @@ class ConcurrentWritersTest {
     }
 
     private StoreWriter open(StoreRepository storeRepository, RepositoryOperations operations) {
+        return open(storeRepository, operations, ATTEMPTS);
+    }
+
+    /**
+     * Opens a writer through the package-private seam with a pause between lost leases that never sleeps, so a lost
+     * attempt costs no wall-clock time.
+     */
+    private StoreWriter open(StoreRepository storeRepository, RepositoryOperations operations, int attempts) {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-        return value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user, configuration(), List.of(),
-                TestKeys.ed25519().source(), operations, Clock.fixed(Instant.now(), ZoneOffset.UTC)));
+        return value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, temp.resolve(word() + ".git"), user,
+                configuration(attempts), List.of(), operations, Clock.fixed(Instant.now(), ZoneOffset.UTC),
+                RecordingLeasePause.recording()), TestKeys.ed25519().source()));
+    }
+
+    /** A save onto a branch whose push is refused as a lost lease a number of times, then reaches the remote. */
+    private record Boundary(SaveResult result, int pushes, String target, ObjectId start, ObjectId remoteTip) {
+    }
+
+    private Boundary saveRefused(LocalRemote remote, int refusals) throws IOException {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var start = commit(remote.repository(), target, Map.of(word() + "-base", text()));
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var operations = new ScriptedRepositoryOperations();
+        var refused = new GitOutcome[refusals];
+        Arrays.fill(refused, GitOutcome.LEASE_REFUSED);
+        operations.failPushTo(target, refused);
+        var author = Author.of(pseudonym());
+        try (var writer = open(storeRepository, operations, BOUNDARY_ATTEMPTS)) {
+            value(writer.draft(author, key, put(word(), text()), word()));
+            var result = writer.save(author, ATTESTATION, key, Map.of(), word());
+            var tip = Objects.requireNonNull(remote.repository().exactRef(target), "the branch exists").getObjectId();
+            return new Boundary(result, operations.pushes().size(), target, start, tip);
+        }
+    }
+
+    /**
+     * The last allowed attempt of {@code save.max-attempts} {@value #BOUNDARY_ATTEMPTS}: nine refused leases, then the
+     * tenth push is accepted. A loop that stopped one attempt early would end this save as rejected.
+     */
+    @Test
+    @DisplayName("GDR-STORE-3: nine lost leases and the tenth push accepted end Saved with exactly ten pushes")
+    void lastAllowedAttemptSaves(@Remote LocalRemote remote) throws Exception {
+        var boundary = saveRefused(remote, BOUNDARY_ATTEMPTS - 1);
+
+        var saved = assertInstanceOf(SaveResult.Saved.class, boundary.result(), "saved on the last attempt");
+        assertAll(
+                () -> assertEquals(BOUNDARY_ATTEMPTS, boundary.pushes(), "one push per attempt, ten in all"),
+                () -> assertEquals(ObjectId.fromString(saved.commitId()), boundary.remoteTip(),
+                        "the remote branch moved to the saved commit"));
+    }
+
+    /**
+     * One refusal more than {@code save.max-attempts} allows retries for: ten refused leases end the save after the
+     * tenth push. A loop that ran one attempt too many would push an eleventh time and save.
+     */
+    @Test
+    @DisplayName("GDR-STORE-3: ten lost leases end NotSaved REJECTED with exactly ten pushes")
+    void everyAttemptRefusedIsRejected(@Remote LocalRemote remote) throws Exception {
+        var boundary = saveRefused(remote, BOUNDARY_ATTEMPTS);
+
+        assertAll(
+                () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                        boundary.target() + ": lease refused on every attempt (10)"), boundary.result(),
+                        "rejected after the last attempt"),
+                () -> assertEquals(BOUNDARY_ATTEMPTS, boundary.pushes(), "one push per attempt, ten in all"),
+                () -> assertEquals(boundary.start(), boundary.remoteTip(), "the remote branch is unchanged"));
     }
 
     /** Waits until the thread parks on a lock or ends, from a callback that may not throw a checked exception. */

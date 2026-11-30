@@ -327,7 +327,10 @@ duplicate alias, a remote with user information or an anchor key equal to the co
 that is missing or not unique or whose id cannot be read; a content a codec cannot decode; a save whose expected blob
 id is no full object id (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), the detail naming the argument
 `expectedBlobIds`; a release that would write a gitlink (detail `entry: a gitlink path cannot be released`,
-xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save or release whose attestation is malformed or lacks a trailer
+xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save of a draft that holds a gitlink among its changed paths, which for a
+draft without a merge base with the base are every entry of its tree (detail `draft: a gitlink path cannot be saved`, xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry whose `now`,
+or `now` minus `drafts.expiry`, lies outside the range of `OffsetDateTime`, such as `Instant.MAX` (detail
+`now: out of range for drafts.expiry`, xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation is malformed or lacks a trailer
 `commit.required-trailers` names (detail `attestation: trailer <n>: <rule>` or
 `attestation: required trailer <n>: missing`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the detail names the key, alias, path, argument, class of path or
 provider interface, never the value

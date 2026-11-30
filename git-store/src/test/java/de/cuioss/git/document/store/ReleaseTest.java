@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -34,6 +35,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +45,7 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
+import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -151,8 +154,12 @@ class ReleaseTest {
     }
 
     private static StoreConfiguration configuration(List<String> requiredTrailers) {
+        return configuration(requiredTrailers, ATTEMPTS);
+    }
+
+    private static StoreConfiguration configuration(List<String> requiredTrailers, int attempts) {
         Map<String, Object> tree = new LinkedHashMap<>();
-        tree.put("save", Map.of("max-attempts", ATTEMPTS));
+        tree.put("save", Map.of("max-attempts", attempts));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
         tree.put("signing", Map.of("key", word()));
@@ -309,8 +316,9 @@ class ReleaseTest {
         }
     }
 
-    /** The writer under test with its transport double. */
-    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations) implements AutoCloseable {
+    /** The writer under test with its transport double and its pause between lost leases, which never sleeps. */
+    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause)
+            implements AutoCloseable {
 
         StoreResult<Release> release(Author author, DocumentKey key) {
             return writer.release(author, ATTESTATION, key);
@@ -335,14 +343,20 @@ class ReleaseTest {
     }
 
     private Fixture open(LocalRemote remote, SigningKeySource source, StoreConfiguration configuration) {
+        return open(remote, source, configuration, RecordingLeasePause.recording());
+    }
+
+    /** Opens the writer through the package-private seam, with a pause between lost leases that never sleeps. */
+    private Fixture open(LocalRemote remote, SigningKeySource source, StoreConfiguration configuration,
+            RecordingLeasePause pause) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), source,
-                operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, operations);
+        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
+        return new Fixture(writer, operations, pause);
     }
 
     /** A signing key source over a generated key that can be switched to unavailable. */
@@ -944,6 +958,36 @@ class ReleaseTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: a lease of main lost on every attempt leaves no local tag; its snapshot finds nothing")
+        void lostLeaseOnEveryAttemptLeavesNoLocalTag(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var tag = StoreReferences.releaseTag(key, 1);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+
+                var result = fixture.release(author, key);
+
+                var clone = fixture.writer().storeClone().repository();
+                try (var index = value(StoreIndex.<String>open(fixture.writer(), Map.of()))) {
+                    var snapshot = index.snapshot(tag);
+                    assertAll(
+                            () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                    StoreReferences.MAIN + ": lease refused on every attempt (" + ATTEMPTS + ")"),
+                                    result, "rejected after the last attempt"),
+                            () -> assertNull(tip(clone, tag), "no local tag of a commit the remote never accepted"),
+                            () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), snapshot.outcome(),
+                                    "the snapshot of the tag finds nothing"),
+                            () -> assertEquals(forked.main(), tip(clone, StoreReferences.MAIN),
+                                    "the local main is not moved"),
+                            () -> assertNull(tip(remote.repository(), tag), "no tag on the remote"));
+                }
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-6: a lost lease of main retries from the fetch and releases onto the new tip")
         void lostLeaseRetries(@Remote LocalRemote remote) {
             var key = document();
@@ -960,7 +1004,7 @@ class ReleaseTest {
                 var commit = ObjectId.fromString(release.commitId());
                 assertAll(
                         () -> assertEquals(StoreReferences.releaseTag(key, 1), release.tag(),
-                                "still v1: the unpushed local tag was pruned by the next fetch"),
+                                "still v1: the unpushed local tag was deleted after the lost lease"),
                         () -> assertEquals(2, fixture.operations().fetches().size(), "a second attempt"),
                         () -> assertEquals(List.of(moved[0], forked.working()), parents(remote.repository(), commit),
                                 "on the new tip"),
@@ -1101,6 +1145,42 @@ class ReleaseTest {
                         () -> assertEquals(start, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                         () -> assertNull(tip(fixture.writer().storeClone().repository(), StoreReferences.releaseTag(key, 1)),
                                 "no local tag"),
+                        () -> assertNothingLeaks(result.detail(), List.of(link, author.pseudonym())));
+            }
+        }
+
+        /**
+         * The first release of a document while {@code main} is absent keeps the tree of the working branch as it is,
+         * so a gitlink anywhere in that tree, here one nested below a directory, would be published to {@code main}.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a first release onto an absent main whose working branch holds a gitlink is MALFORMED")
+        void gitlinkOntoAbsentMainIsMalformed(@Remote LocalRemote remote) {
+            var key = document();
+            var target = StoreReferences.target(key);
+            var link = key.collection().name() + "/" + key.id() + "/" + word();
+            var working = files(key.collection().name() + "/" + key.id() + ".json", link);
+            var workingTip = commit(remote.repository(), target, working, Map.of(link, FileMode.GITLINK), word());
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var result = fixture.release(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, DocumentRelease.GITLINK), result,
+                                "malformed, a defined outcome"),
+                        () -> assertEquals("entry: a gitlink path cannot be released", result.detail(),
+                                "the specified detail"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main is pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                                "no tag on the remote"),
+                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
+                                StoreReferences.releaseTag(key, 1)), "no local tag"),
+                        () -> assertNull(tip(fixture.writer().storeClone().repository(), StoreReferences.MAIN),
+                                "no local main"),
+                        () -> assertEquals(workingTip, tip(remote.repository(), target),
+                                "the working branch is unchanged"),
                         () -> assertNothingLeaks(result.detail(), List.of(link, author.pseudonym())));
             }
         }
@@ -1252,6 +1332,80 @@ class ReleaseTest {
         }
     }
 
+    /** The outcomes of a remote that refuses the lease of every one of a number of pushes. */
+    private static GitOutcome[] refusals(int pushes) {
+        var outcomes = new GitOutcome[pushes];
+        Arrays.fill(outcomes, GitOutcome.LEASE_REFUSED);
+        return outcomes;
+    }
+
+    @Nested
+    @DisplayName("Pause between lost leases of main (GDR-STORE-6)")
+    class LostLeasePause {
+
+        @Test
+        @DisplayName("GDR-STORE-6: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) {
+            var attempts = Generators.integers(2, 6).next();
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(List.of(), attempts))) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(attempts));
+
+                var result = fixture.release(author, key);
+
+                List<Integer> between = IntStream.range(1, attempts).boxed().toList();
+                assertAll(
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")"), result,
+                                "rejected after the last attempt"),
+                        () -> assertEquals(between, fixture.pause().calls(),
+                                "one pause between two attempts, none after the last"),
+                        () -> assertEquals(attempts, fixture.operations().pushes().size(),
+                                "one push of main per attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: an interrupted pause ends the release as REJECTED, the interrupt flag set again")
+        void interruptedPauseEndsTheRelease(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.interruptedAt(1);
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(), pause)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+
+                StoreResult<Release> result;
+                boolean flagged;
+                try {
+                    result = fixture.release(author, key);
+                } finally {
+                    flagged = Thread.interrupted();
+                }
+
+                var released = result;
+                var interrupted = flagged;
+                assertAll(
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                StoreReferences.MAIN + ": lease refused, retry interrupted"), released,
+                                "the retry ends"),
+                        () -> assertTrue(interrupted, "the interrupt flag is set again"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+            }
+        }
+    }
+
     @Nested
     @DisplayName("Release pinned to the saved commit (GDR-STORE-6)")
     class Pinned {
@@ -1361,8 +1515,54 @@ class ReleaseTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-6: the tag-only recovery of a pinned release is not refused after the branch moved")
+        @DisplayName("GDR-STORE-6: a release pinned to a later save completes the earlier tag, naming it; a retry releases the save")
         void tagOnlyRecoveryAfterTheBranchMoved(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var firstTag = StoreReferences.releaseTag(key, 1);
+            var secondTag = StoreReferences.releaseTag(key, 2);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(firstTag, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.release(author, key, forked.working());
+                var releaseA = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var savedB = moveBranch(remote.repository(), key, forked.working());
+
+                var completed = fixture.release(author, key, savedB);
+
+                var mainAfterCompletion = tip(remote.repository(), StoreReferences.MAIN);
+                var secondTagAfterCompletion = tip(remote.repository(), secondTag);
+                var localSecondTagAfterCompletion = tip(fixture.writer().storeClone().repository(), secondTag);
+                long mainPushesAfterCompletion = fixture.operations().pushes().stream()
+                        .filter(push -> StoreReferences.MAIN.equals(push.remoteRef())).count();
+
+                var releaseB = value(fixture.release(author, key, savedB));
+
+                var releaseBCommit = ObjectId.fromString(releaseB.commitId());
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "A incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Release(firstTag, releaseA.name(), 1, true)), completed,
+                                "OK naming A's release commit and v1, not the pin; the branch moved on since"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), firstTag), "v1 on A's release commit"),
+                        () -> assertEquals(releaseA, mainAfterCompletion, "main unchanged: no release commit for B"),
+                        () -> assertEquals(1, mainPushesAfterCompletion, "only A's release pushed main"),
+                        () -> assertNull(secondTagAfterCompletion, "no v2 on the remote after the completion"),
+                        () -> assertNull(localSecondTagAfterCompletion, "no local v2 after the completion"),
+                        () -> assertEquals(secondTag, releaseB.tag(), "the retry releases v2"),
+                        () -> assertEquals(2, releaseB.version(), "version 2"),
+                        () -> assertFalse(releaseB.branchMovedOn(), "the retry releases the saved commit"),
+                        () -> assertEquals(List.of(releaseA, savedB), parents(remote.repository(), releaseBCommit),
+                                "B's release commit merges the pinned save onto A's release"),
+                        () -> assertEquals(releaseBCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main on B's release commit"),
+                        () -> assertEquals(releaseBCommit, tip(remote.repository(), secondTag), "v2 on the remote"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a release pinned to the commit the earlier release merged completes its tag, unmoved")
+        void tagOnlyRecoveryPinnedToTheMergedCommit(@Remote LocalRemote remote) throws Exception {
             var key = document();
             var forked = fork(remote.repository(), key);
             var tag = StoreReferences.releaseTag(key, 1);
@@ -1371,17 +1571,17 @@ class ReleaseTest {
             try (var fixture = open(remote)) {
                 fixture.operations().failPushTo(tag, GitOutcome.UNREACHABLE);
                 var incomplete = fixture.release(author, key, forked.working());
-                var mainTip = requiredTip(remote.repository(), StoreReferences.MAIN);
-                moveBranch(remote.repository(), key, forked.working());
+                var releaseA = requiredTip(remote.repository(), StoreReferences.MAIN);
 
-                var repeated = fixture.release(author, key, forked.working());
+                var completed = fixture.release(author, key, forked.working());
 
                 assertAll(
-                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
-                        () -> assertEquals(StoreResult.ok(new Release(tag, mainTip.name(), 1, true)), repeated,
-                                "the tag on the merged release; the branch moved on since"),
-                        () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN), "no new merge"),
-                        () -> assertEquals(mainTip, tip(remote.repository(), tag), "the tag on the remote"));
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "A incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Release(tag, releaseA.name(), 1, false)), completed,
+                                "OK naming A's release commit; the branch did not move on"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), tag), "v1 on A's release commit"),
+                        () -> assertEquals(releaseA, tip(remote.repository(), StoreReferences.MAIN), "no new merge"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no v2"));
             }
         }
 

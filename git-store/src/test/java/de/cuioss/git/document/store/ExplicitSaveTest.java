@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -69,6 +71,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -279,9 +282,62 @@ class ExplicitSaveTest {
         return merged;
     }
 
-    /** The writer under test with its clone, its technical user, its clock and its transport double. */
+    /**
+     * Writes a gitlink a foreign tool wrote into a draft: the draft tree is rewritten with {@link TreeFormatter} to hold
+     * every entry of the draft commit and a gitlink ({@link FileMode#GITLINK}, mode {@code 160000}) whose id names a
+     * commit the clone does not hold, as a child of the draft commit, and the draft reference is moved to it. The
+     * entries are appended in name order, which for flat names is the order
+     * {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk} yields a gitlink
+     * as an entry, not as a subtree: checked against the JGit 7.8.0 sources, {@code TreeWalk.next} descends into an
+     * entry only when its mode is {@code FileMode.TREE}, so the save sees the gitlink among the added paths.
+     *
+     * @return the draft commit holding the gitlink
+     */
+    private static ObjectId addGitlink(Fixture fixture, String draftRef, ObjectId drafted, String gitlink)
+            throws IOException {
+        try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
+            var draftCommit = parse(clone, drafted);
+            Map<String, FileMode> modes = new TreeMap<>();
+            Map<String, ObjectId> ids = new TreeMap<>();
+            try (TreeWalk walk = new TreeWalk(clone)) {
+                walk.addTree(draftCommit.getTree());
+                while (walk.next()) {
+                    modes.put(walk.getPathString(), walk.getFileMode(0));
+                    ids.put(walk.getPathString(), walk.getObjectId(0));
+                }
+            }
+            modes.put(gitlink, FileMode.GITLINK);
+            // a gitlink names a commit of another repository, which the clone does not hold
+            ids.put(gitlink, new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT,
+                    text().getBytes(StandardCharsets.UTF_8)));
+            var tree = new TreeFormatter();
+            modes.forEach((name, mode) -> tree.append(name, mode, ids.get(name)));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(pseudonym(), "");
+            commit.setTreeId(inserter.insert(tree));
+            commit.setParentId(drafted);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var withGitlink = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = clone.updateRef(draftRef);
+            update.setNewObjectId(withGitlink);
+            update.setForceUpdate(true);
+            update.disableRefLog();
+            var written = update.update();
+            assertTrue(written == RefUpdate.Result.FAST_FORWARD || written == RefUpdate.Result.FORCED,
+                    () -> "the draft holding the gitlink is written: " + written);
+            return withGitlink;
+        }
+    }
+
+    /**
+     * The writer under test with its clone, its technical user, its clock, its transport double and its pause between
+     * lost leases, which never sleeps.
+     */
     private record Fixture(StoreWriter writer, Path gitDir, TechnicalUser user, Instant now,
-    ScriptedRepositoryOperations operations) implements AutoCloseable {
+    ScriptedRepositoryOperations operations, RecordingLeasePause pause) implements AutoCloseable {
 
         Repository openClone() throws IOException {
             return new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
@@ -318,13 +374,19 @@ class ExplicitSaveTest {
 
     private Fixture open(LocalRemote remote, StoreConfiguration configuration, TechnicalUser user,
             SigningKeySource source) {
+        return open(remote, configuration, user, source, RecordingLeasePause.recording());
+    }
+
+    /** Opens the writer through the package-private seam, with a pause between lost leases that never sleeps. */
+    private Fixture open(LocalRemote remote, StoreConfiguration configuration, TechnicalUser user,
+            SigningKeySource source, RecordingLeasePause pause) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var now = time();
         var operations = new ScriptedRepositoryOperations();
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), source,
-                operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, gitDir, user, now, operations);
+        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
+        return new Fixture(writer, gitDir, user, now, operations, pause);
     }
 
     /** A signing key source that cannot be reached for any call. */
@@ -348,6 +410,81 @@ class ExplicitSaveTest {
 
     private Fixture open(LocalRemote remote) {
         return open(remote, configuration(null, ATTEMPTS), user(null));
+    }
+
+    /** The outcomes of a remote that refuses the lease of every one of a number of pushes. */
+    private static GitOutcome[] refusals(int pushes) {
+        var outcomes = new GitOutcome[pushes];
+        Arrays.fill(outcomes, GitOutcome.LEASE_REFUSED);
+        return outcomes;
+    }
+
+    @Nested
+    @DisplayName("Pause between lost leases (GDR-STORE-3)")
+    class LostLeasePause {
+
+        @Test
+        @DisplayName("GDR-STORE-3: n refused attempts pause n-1 times, after the lost attempts 1..n-1, then REJECTED")
+        void pausesBetweenLostAttempts(@Remote LocalRemote remote) {
+            var attempts = Generators.integers(2, 6).next();
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote, configuration(null, attempts), user(null))) {
+                fixture.draft(author, key, puts(files(word() + "d")));
+                fixture.operations().failPushTo(target, refusals(attempts));
+
+                var result = fixture.save(author, key, Map.of());
+
+                List<Integer> between = IntStream.range(1, attempts).boxed().toList();
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                                target + ": lease refused on every attempt (" + attempts + ")"), result,
+                                "rejected after the last attempt"),
+                        () -> assertEquals(between, fixture.pause().calls(),
+                                "one pause between two attempts, none after the last"),
+                        () -> assertEquals(attempts, fixture.operations().pushes().size(), "one push per attempt"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: an interrupted pause ends the save as REJECTED, the interrupt flag set again")
+        void interruptedPauseEndsTheSave(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.interruptedAt(1);
+
+            try (var fixture = open(remote, configuration(null, ATTEMPTS), user(null), TestKeys.ed25519().source(),
+                    pause)) {
+                var draft = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                fixture.operations().failPushTo(target, refusals(ATTEMPTS));
+
+                SaveResult result;
+                boolean flagged;
+                try {
+                    result = fixture.save(author, key, Map.of());
+                } finally {
+                    flagged = Thread.interrupted();
+                }
+
+                var saved = result;
+                var interrupted = flagged;
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                                target + ": lease refused, retry interrupted"), saved, "the retry ends"),
+                        () -> assertTrue(interrupted, "the interrupt flag is set again"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draft, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
     }
 
     @Nested
@@ -391,6 +528,101 @@ class ExplicitSaveTest {
                         () -> assertEquals(FileMode.REGULAR_FILE, modes.get(regular), "the tip's file unchanged"),
                         () -> assertEquals(script, files.get(executable), "the content of the executable"),
                         () -> assertEquals(linkTarget, files.get(link), "the target of the link"));
+            }
+        }
+
+        /** A gitlink a foreign tool wrote into a draft that shares a merge base with the target ({@code addGitlink}). */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft holding a gitlink saves as MALFORMED, naming no path; nothing is pushed")
+        void gitlinkInDraftIsMalformed(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word() + "b"));
+            var gitlink = word() + "g";
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+            try (var fixture = open(remote)) {
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                var withGitlink = addGitlink(fixture, draftRef, drafted, gitlink);
+
+                var result = fixture.save(author, key, Map.of());
+
+                var draftTip = withGitlink;
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                        () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draftTip, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        /**
+         * A gitlink in a draft without a merge base: neither the target branch nor {@code main} exists, so every entry
+         * of the draft tree is a change, and the gitlink is among them.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft without merge base holding a gitlink saves as MALFORMED; nothing is pushed")
+        void gitlinkInDraftWithoutMergeBaseIsMalformed(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var gitlink = word() + "g";
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+            try (var fixture = open(remote)) {
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                var withGitlink = addGitlink(fixture, draftRef, drafted, gitlink);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                        () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertNull(tip(remote.repository(), target), "no target branch is created"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main is created"),
+                        () -> assertEquals(withGitlink, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a draft without merge base saves a symbolic link as a symbolic link")
+        void symbolicLinkInDraftWithoutMergeBaseIsSaved(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var regular = word() + "r";
+            var content = text() + "-r";
+            var link = word() + "l";
+            var linkTarget = word() + "-t";
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, List.of(
+                        new TreeEdit.Put(regular, content.getBytes(StandardCharsets.UTF_8)),
+                        new TreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8), TreeEdit.Mode.SYMLINK)));
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
+
+                var commit = ObjectId.fromString(saved.commitId());
+                Map<String, FileMode> modes = new TreeMap<>();
+                try (TreeWalk walk = new TreeWalk(remote.repository())) {
+                    walk.addTree(parse(remote.repository(), commit).getTree());
+                    walk.setRecursive(true);
+                    while (walk.next()) {
+                        modes.put(walk.getPathString(), walk.getFileMode(0));
+                    }
+                }
+                assertAll(
+                        () -> assertEquals(commit, tip(remote.repository(), target), "the target is created"),
+                        () -> assertEquals(0, parse(remote.repository(), commit).getParentCount(), "a root commit"),
+                        () -> assertEquals(Map.of(regular, FileMode.REGULAR_FILE, link, FileMode.SYMLINK), modes,
+                                "the regular file and the symbolic link, each with its mode"),
+                        () -> assertEquals(Map.of(regular, content, link, linkTarget),
+                                tree(remote.repository(), commit), "the content and the target of the link"));
             }
         }
 

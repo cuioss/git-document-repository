@@ -66,14 +66,19 @@ service interfaces `SigningKeySource`, `AnchorProvider` and `PersonDirectory` (a
 provider selection `StoreProviders` through `ServiceLoader`, the signing key source `FileSigningKeySource` (id `file`,
 an unencrypted OpenSSH Ed25519 key), and the `LogRecord` holder `GitStoreLogMessages`; and the
 write path: `StoreWriter` (`open` with the declared collections, a name declared twice refused as `MALFORMED`, and the
-active `SigningKeySource`; drafts, listing, explicit save with lease, retried only on a lost lease, and the
+active `SigningKeySource`; drafts, listing, explicit save with lease, retried only on a lost lease after a bounded
+pause between attempts (package-private `LeasePause`, never after the last attempt; an interrupted pause ends the save
+or release as `REJECTED`), and the
 optional per-attempt `SaveStep`, every save taking the `Attestation` of the application, whose `SaveStep.Attempt` view reports the
-`mode` of a path, a save keeping the file mode of every draft put,
+`mode` of a path (an abstract method of the interface, so an external implementor of `SaveStep.Attempt` must implement
+it), a save keeping the file mode of every draft put and refusing a draft that holds a gitlink among its changed paths
+as `MALFORMED`,
 `release` of a document with its tag taking the `Attestation` and returning `Release`, optionally pinned to the commit
 id a save returned (with `branchMovedOn` for a
 repair of an incomplete release; a tag the remote already holds at the release commit completes it, a gitlink path is
-`MALFORMED`, a numbered entry `main` changed since the previous release is `CONFLICT`, a failed push of `main` leaves no
-local tag), draft expiry with garbage collection (`REFUSED` when re-entered from a callback holding the shared lock), `fetch` and
+`MALFORMED`, a numbered entry `main` changed since the previous release is `CONFLICT`, a failed push of `main`, a lost
+lease included, deletes the attempt's local tag, best effort: a failed delete leaves it to the next pruning fetch), draft expiry with garbage collection (`REFUSED` when re-entered from a callback
+holding the shared lock, `MALFORMED` for a `now` whose cutoff lies outside the computable range), `fetch` and
 `fetchPeriodically` on the caller's executor returning a `FetchSchedule`, and `subscribe` of a per-branch `CommitListener`
 registered before its start is read) with
 `StoreReferences`, `DocumentCollection`, `DocumentKey`, `Ulid`, `Draft`, `SaveResult`, `TechnicalUser` and `Author`,
