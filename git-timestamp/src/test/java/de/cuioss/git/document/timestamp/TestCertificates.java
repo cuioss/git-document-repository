@@ -43,28 +43,72 @@ import javax.net.ssl.TrustManagerFactory;
 /**
  * Test-side certificates, made with the module's own DER writer at run time, so no test resource with a private key is
  * committed: a self-signed CA, an intermediate CA, a timestamping certificate (extended key usage
- * {@code id-kp-timeStamping}, critical, as RFC 3161, 2.3 requires), also with an Authority Information Access URI, or a
- * signer without it, and the TLS server certificate of the in-process test authority for
- * the loopback address, with the key store and the {@link SSLContext}s of server and client.
+ * {@code id-kp-timeStamping}, critical, as RFC 3161, 2.3 requires), also with an Authority Information Access URI, with
+ * the subject key identifier extension, with a non-critical extended key usage or a second purpose, or a signer without
+ * it, and the TLS server certificate of the in-process test authority for the loopback address, with the key store and
+ * the {@link SSLContext}s of server and client.
  * <p>
- * The keys are EC on the curve P-256, the signatures ECDSA with SHA-256.
+ * Two test PKIs exist side by side: the EC one, whose keys are on the curve P-256 and whose certificates are signed with
+ * ECDSA and SHA-256, and the RSA one ({@link #rsaCa(String)}, {@link #rsaSigner(Issued, String)}), whose keys are RSA
+ * of a given size and whose certificates are signed with {@code sha256WithRSAEncryption}. A certificate is always
+ * signed with the algorithm that fits the key of its issuer.
  */
 final class TestCertificates {
 
     /** The object identifier of {@code ecdsa-with-SHA256} (RFC 5758, 3.2). */
     static final String ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2";
 
-    /** The JCA name of the signature algorithm. */
+    /** The object identifier of {@code ecdsa-with-SHA384} (RFC 5758, 3.2). */
+    static final String ECDSA_WITH_SHA384 = "1.2.840.10045.4.3.3";
+
+    /** The object identifier of {@code ecdsa-with-SHA512} (RFC 5758, 3.2). */
+    static final String ECDSA_WITH_SHA512 = "1.2.840.10045.4.3.4";
+
+    /** The object identifier of {@code ecdsa-with-SHA1} (RFC 3279, 2.2.3). */
+    static final String ECDSA_WITH_SHA1 = "1.2.840.10045.4.1";
+
+    /** The object identifier of {@code rsaEncryption} (RFC 8017, A.1). */
+    static final String RSA_ENCRYPTION = "1.2.840.113549.1.1.1";
+
+    /** The object identifier of {@code md5WithRSAEncryption} (RFC 8017, A.2.4). */
+    static final String MD5_WITH_RSA = "1.2.840.113549.1.1.4";
+
+    /** The object identifier of {@code sha1WithRSAEncryption} (RFC 8017, A.2.4). */
+    static final String SHA1_WITH_RSA = "1.2.840.113549.1.1.5";
+
+    /** The object identifier of {@code sha256WithRSAEncryption} (RFC 8017, A.2.4). */
+    static final String SHA256_WITH_RSA = "1.2.840.113549.1.1.11";
+
+    /** The object identifier of {@code sha384WithRSAEncryption} (RFC 8017, A.2.4). */
+    static final String SHA384_WITH_RSA = "1.2.840.113549.1.1.12";
+
+    /** The object identifier of {@code sha512WithRSAEncryption} (RFC 8017, A.2.4). */
+    static final String SHA512_WITH_RSA = "1.2.840.113549.1.1.13";
+
+    /** The JCA name of the signature algorithm of the EC test PKI. */
     static final String SIGNATURE_ALGORITHM = "SHA256withECDSA";
+
+    /** The JCA name of the signature algorithm of the RSA test PKI. */
+    static final String RSA_SIGNATURE_ALGORITHM = "SHA256withRSA";
+
+    /** The size in bits of the RSA keys of the RSA test PKI. */
+    static final int RSA_KEY_SIZE = 2048;
 
     /** The object identifier of {@code id-kp-timeStamping} (RFC 5280, 4.2.1.12). */
     static final String ID_KP_TIME_STAMPING = "1.3.6.1.5.5.7.3.8";
 
-    private static final String ID_KP_SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
+    /** The object identifier of {@code id-kp-serverAuth} (RFC 5280, 4.2.1.12). */
+    static final String ID_KP_SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
+
     private static final String COMMON_NAME = "2.5.4.3";
     private static final String BASIC_CONSTRAINTS = "2.5.29.19";
     private static final String KEY_USAGE = "2.5.29.15";
     private static final String EXTENDED_KEY_USAGE = "2.5.29.37";
+    private static final String SUBJECT_KEY_IDENTIFIER = "2.5.29.14";
+    /** The key usage {@code digitalSignature} and {@code nonRepudiation}: one octet 1100 0000, six unused bits. */
+    private static final byte[] SIGNING_KEY_USAGE = {6, (byte) 0xC0};
+    /** The key usage {@code keyCertSign} and {@code cRLSign}: one octet 0000 0110, one unused bit. */
+    private static final byte[] CA_KEY_USAGE = {1, 0x06};
     private static final String SUBJECT_ALT_NAME = "2.5.29.17";
     private static final String AUTHORITY_INFO_ACCESS = "1.3.6.1.5.5.7.1.1";
     private static final String ID_AD_CA_ISSUERS = "1.3.6.1.5.5.7.48.2";
@@ -92,11 +136,23 @@ final class TestCertificates {
      * @return the CA
      */
     static Issued ca(String name) {
-        KeyPair keys = keyPair();
+        return ca(name, keyPair());
+    }
+
+    /**
+     * Creates a self-signed CA certificate of the RSA test PKI, with a key of {@value #RSA_KEY_SIZE} bits.
+     *
+     * @param name the common name
+     * @return the CA, signed with {@code sha256WithRSAEncryption}
+     */
+    static Issued rsaCa(String name) {
+        return ca(name, rsaKeyPair(RSA_KEY_SIZE));
+    }
+
+    private static Issued ca(String name, KeyPair keys) {
         byte[] extensions = Der.sequence(
                 extension(BASIC_CONSTRAINTS, true, Der.sequence(Der.bool(true))),
-                // keyCertSign (bit 5) and cRLSign (bit 6): one octet 0000 0110, one unused bit
-                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, new byte[]{1, 0x06})));
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, CA_KEY_USAGE)));
         return new Issued(keys, sign(name(name), name(name), keys, keys, extensions));
     }
 
@@ -125,7 +181,7 @@ final class TestCertificates {
         KeyPair keys = keyPair();
         byte[] extensions = Der.sequence(
                 extension(BASIC_CONSTRAINTS, true, Der.sequence(Der.bool(true))),
-                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, new byte[]{1, 0x06})));
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, CA_KEY_USAGE)));
         return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), extensions, notBefore, notAfter));
     }
 
@@ -138,8 +194,60 @@ final class TestCertificates {
      * @return the signer
      */
     static Issued signer(Issued issuer, String name, boolean timeStamping) {
-        // digitalSignature (bit 0) and nonRepudiation (bit 1): one octet 1100 0000, six unused bits
-        return signer(issuer, name, timeStamping, new byte[]{6, (byte) 0xC0});
+        return signer(issuer, name, timeStamping, SIGNING_KEY_USAGE);
+    }
+
+    /**
+     * Issues a timestamp signer certificate of the RSA test PKI, with a key of {@value #RSA_KEY_SIZE} bits and the
+     * critical extended key usage {@code id-kp-timeStamping}.
+     *
+     * @param issuer the issuing CA, usually one of {@link #rsaCa(String)}
+     * @param name   the common name
+     * @return the signer
+     */
+    static Issued rsaSigner(Issued issuer, String name) {
+        KeyPair keys = rsaKeyPair(RSA_KEY_SIZE);
+        return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))))));
+    }
+
+    /**
+     * Issues a timestamp signer certificate that carries the subject key identifier extension (RFC 5280, 4.2.1.2) and
+     * the critical extended key usage {@code id-kp-timeStamping}.
+     *
+     * @param issuer        the issuing CA
+     * @param name          the common name
+     * @param keyIdentifier the octets of the {@code KeyIdentifier}
+     * @return the signer
+     */
+    static Issued signerWithKeyIdentifier(Issued issuer, String name, byte[] keyIdentifier) {
+        KeyPair keys = keyPair();
+        return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
+                extension(SUBJECT_KEY_IDENTIFIER, false, Der.octetString(keyIdentifier)))));
+    }
+
+    /**
+     * Issues a signer certificate with a given extended key usage extension, such as one that is not critical or one
+     * that carries a purpose beside {@code id-kp-timeStamping}.
+     *
+     * @param issuer   the issuing CA
+     * @param name     the common name
+     * @param critical whether the extended key usage extension is critical
+     * @param purposes the dotted object identifiers of the purposes, in order
+     * @return the signer
+     */
+    static Issued signerWithExtendedKeyUsage(Issued issuer, String name, boolean critical, String... purposes) {
+        KeyPair keys = keyPair();
+        List<byte[]> encoded = new ArrayList<>();
+        for (String purpose : purposes) {
+            encoded.add(Der.oid(purpose));
+        }
+        return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, critical, Der.sequence(encoded.toArray(byte[][]::new))))));
     }
 
     /** The key usage {@code keyEncipherment} alone (bit 2): one octet 0010 0000, five unused bits. */
@@ -179,7 +287,7 @@ final class TestCertificates {
         KeyPair keys = keyPair();
         byte[] location = Der.tlv(Der.contextPrimitive(6), caIssuers.toString().getBytes(US_ASCII));
         byte[] extensions = Der.sequence(
-                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, new byte[]{6, (byte) 0xC0})),
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
                 extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
                 extension(AUTHORITY_INFO_ACCESS, false,
                         Der.sequence(Der.sequence(Der.oid(ID_AD_CA_ISSUERS), location))));
@@ -268,15 +376,28 @@ final class TestCertificates {
     }
 
     /**
-     * Signs data with ECDSA and SHA-256.
+     * Signs data with SHA-256 and the signature function of the key: ECDSA for an EC key, RSA PKCS #1 v1.5 for an RSA
+     * key.
      *
      * @param keys the signing key pair
      * @param data the data
-     * @return the DER signature
+     * @return the signature, DER for ECDSA
      */
     static byte[] signature(KeyPair keys, byte[] data) {
+        return signature(keys, isRsa(keys) ? RSA_SIGNATURE_ALGORITHM : SIGNATURE_ALGORITHM, data);
+    }
+
+    /**
+     * Signs data with a named signature algorithm.
+     *
+     * @param keys      the signing key pair
+     * @param algorithm the JCA name of the signature algorithm, such as {@code SHA384withRSA}
+     * @param data      the data
+     * @return the signature
+     */
+    static byte[] signature(KeyPair keys, String algorithm, byte[] data) {
         try {
-            Signature signer = Signature.getInstance(SIGNATURE_ALGORITHM);
+            Signature signer = Signature.getInstance(algorithm);
             signer.initSign(keys.getPrivate());
             signer.update(data);
             return signer.sign();
@@ -299,6 +420,32 @@ final class TestCertificates {
         return Der.sequence(Der.setOf(Der.sequence(Der.oid(COMMON_NAME), Der.utf8String(commonName))));
     }
 
+    /**
+     * Tells whether a key pair is RSA.
+     *
+     * @param keys the key pair
+     * @return whether its algorithm is RSA
+     */
+    static boolean isRsa(KeyPair keys) {
+        return "RSA".equals(keys.getPrivate().getAlgorithm());
+    }
+
+    /**
+     * Creates an RSA key pair.
+     *
+     * @param bits the size of the modulus in bits
+     * @return the key pair
+     */
+    static KeyPair rsaKeyPair(int bits) {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(bits, RANDOM);
+            return generator.generateKeyPair();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("no RSA key pair", e);
+        }
+    }
+
     private static byte[] extension(String oid, boolean critical, byte[] value) {
         return critical
                 ? Der.sequence(Der.oid(oid), Der.bool(true), Der.octetString(value))
@@ -314,7 +461,10 @@ final class TestCertificates {
 
     private static X509Certificate sign(byte[] issuer, byte[] subject, KeyPair subjectKeys, KeyPair issuerKeys,
             byte[] extensions, Instant notBefore, Instant notAfter) {
-        byte[] algorithm = Der.sequence(Der.oid(ECDSA_WITH_SHA256));
+        // RFC 5758, 3.2: ecdsa-with-SHA256 has absent parameters; RFC 4055, 5: sha256WithRSAEncryption has NULL
+        byte[] algorithm = isRsa(issuerKeys)
+                ? Der.sequence(Der.oid(SHA256_WITH_RSA), Der.nullValue())
+                : Der.sequence(Der.oid(ECDSA_WITH_SHA256));
         byte[] tbs = Der.sequence(
                 Der.explicit(0, Der.integer(2)),
                 Der.integer(BigInteger.valueOf(SERIALS.getAndIncrement())),

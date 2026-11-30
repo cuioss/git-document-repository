@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -65,9 +66,19 @@ class Rfc3161VerifyTest {
     private static final String COMMON_NAME = "2.5.4.3";
     private static final int PRINTABLE_STRING = 0x13;
     private static final long CHILD_TIMEOUT_SECONDS = 120;
+    /** The object identifier of SHA-1 (RFC 3279, 2.2.1). */
+    private static final String SHA_1 = "1.3.14.3.2.26";
+    /** The object identifier of MD5 (RFC 3279, 2.2.1). */
+    private static final String MD5 = "1.2.840.113549.2.5";
+    /** The object identifier of the content type {@code id-data} (RFC 5652, 4). */
+    private static final String ID_DATA = "1.2.840.113549.1.7.1";
+    /** The digests of RFC 5754, 2 by JCA name. */
+    private static final List<String> HASHES = List.of("SHA-256", "SHA-384", "SHA-512");
 
     private static TestCertificates.Issued ca;
     private static TestCertificates.Issued signer;
+    private static TestCertificates.Issued rsaCa;
+    private static TestCertificates.Issued rsaSigner;
     private static TestTimestampAuthority authority;
     private static HttpClient client;
 
@@ -79,6 +90,8 @@ class Rfc3161VerifyTest {
         ca = TestCertificates.ca("test ca");
         var tls = TestCertificates.tls(ca);
         signer = TestCertificates.signer(ca, "test tsa", true);
+        rsaCa = TestCertificates.rsaCa("test rsa ca");
+        rsaSigner = TestCertificates.rsaSigner(rsaCa, "test rsa tsa");
         authority = FIXTURES.add(new TestTimestampAuthority(tls, ca, signer), TestTimestampAuthority::close);
         var builder = TimestampTransport.clientBuilder().sslContext(TestCertificates.clientContext(ca));
         client = FIXTURES.add(builder.build(), HttpClient::close);
@@ -475,5 +488,311 @@ class Rfc3161VerifyTest {
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                 GitTimestampLogMessages.WARN.PROOF_REJECTED.resolveIdentifierString() + ": Rejected the timestamp proof"
                         + " of object " + subject.name() + ": " + StoreOutcome.IMPRINT_MISMATCH);
+    }
+
+    // ---------------------------------------------------------------- one test per verification rule
+
+    /**
+     * Verifies a token of the EC signer, which carries its certificate, whose signed attributes are the given ones.
+     */
+    private static StoreResult<Instant> verifyWithAttributes(ObjectId subject, byte[] tstInfo, List<byte[]> attributes)
+            throws IOException {
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signedAttributes(attributes)
+                .build();
+        return provider().verify(subject, token, new byte[0]);
+    }
+
+    private static byte[] messageDigestOf(byte[] tstInfo) {
+        return TestTimestampAuthority.messageDigestAttribute(TestTimestampAuthority.digest("SHA-256", tstInfo));
+    }
+
+    private static byte[] ess() {
+        return TestTimestampAuthority.signingCertificateV2(signer);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a messageDigest over other octets than the TSTInfo is SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectWrongMessageDigest() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] other = Generators.letterStrings(8, 32).next().getBytes(US_ASCII);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(TestTimestampAuthority.contentTypeAttribute(),
+                TestTimestampAuthority.messageDigestAttribute(TestTimestampAuthority.digest("SHA-256", other)),
+                ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: signed attributes without messageDigest are SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectMissingMessageDigest() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo,
+                List.of(TestTimestampAuthority.contentTypeAttribute(), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a contentType other than id-ct-TSTInfo is SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectWrongContentType() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(
+                TestTimestampAuthority.attribute(TestTimestampAuthority.CONTENT_TYPE, Der.oid(ID_DATA)),
+                messageDigestOf(tstInfo), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: signed attributes without contentType are SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectMissingContentType() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+
+        var result = verifyWithAttributes(subject, tstInfo, List.of(messageDigestOf(tstInfo), ess()));
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: contentType twice or with two values is SIGNATURE_INVALID (RFC 5652, 11.1)")
+    void shouldRejectContentTypeNotSingle() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] contentType = TestTimestampAuthority.contentTypeAttribute();
+        // the repeated attribute and the second value are both correct, so only the rule of a single value refuses them
+        byte[] twoValues = TestTimestampAuthority.attribute(TestTimestampAuthority.CONTENT_TYPE,
+                Der.oid(TimeStampRequests.ID_CT_TST_INFO), Der.oid(TimeStampRequests.ID_CT_TST_INFO));
+
+        var repeated = verifyWithAttributes(subject, tstInfo,
+                List.of(contentType, contentType, messageDigestOf(tstInfo), ess()));
+        var withTwoValues = verifyWithAttributes(subject, tstInfo, List.of(twoValues, messageDigestOf(tstInfo), ess()));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, repeated.detail(), "contentType twice"),
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, withTwoValues.detail(),
+                        "contentType with two values"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, withTwoValues.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: messageDigest twice or with two values is SIGNATURE_INVALID (RFC 5652, 11.2)")
+    void shouldRejectMessageDigestNotSingle() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] digest = TestTimestampAuthority.digest("SHA-256", tstInfo);
+        byte[] messageDigest = TestTimestampAuthority.messageDigestAttribute(digest);
+        byte[] twoValues = TestTimestampAuthority.attribute(TestTimestampAuthority.MESSAGE_DIGEST,
+                Der.octetString(digest), Der.octetString(digest));
+        byte[] contentType = TestTimestampAuthority.contentTypeAttribute();
+
+        var repeated = verifyWithAttributes(subject, tstInfo, List.of(contentType, messageDigest, messageDigest, ess()));
+        var withTwoValues = verifyWithAttributes(subject, tstInfo, List.of(contentType, twoValues, ess()));
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, repeated.detail(), "messageDigest twice"),
+                () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, withTwoValues.detail(),
+                        "messageDigest with two values"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, withTwoValues.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a SignerInfo without signed attributes is SIGNATURE_INVALID (RFC 5652, 5.3)")
+    void shouldRejectMissingSignedAttributes() throws Exception {
+        var subject = subject();
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .withoutSignedAttributes()
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a token of two signers is SIGNATURE_INVALID, even when both verify (RFC 3161, 2.4.2)")
+    void shouldRejectTwoSigners() throws Exception {
+        var subject = subject();
+        var second = TestCertificates.signer(ca, "second tsa", true);
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer, second)))
+                .alsoSignedBy(second)
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_ONE_SIGNER, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: SHA-1 or MD5 as digestAlgorithm is SIGNATURE_INVALID (RFC 5754, 2)")
+    void shouldRejectWeakDigestAlgorithm() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider();
+
+        for (String weak : List.of(SHA_1, MD5)) {
+            byte[] token = TestTimestampAuthority.builder(signer, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                    .digestAlgorithm(TestTimestampAuthority.algorithmIdentifier(weak))
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), () -> "outcome of " + weak);
+            assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, result.detail(), () -> "detail of " + weak);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: SHA-1 or MD5 signature algorithms are SIGNATURE_INVALID (RFC 5754, 3.2 and 3.3)")
+    void shouldRejectWeakSignatureAlgorithm() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] sha1WithRsa = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA1_WITH_RSA,
+                        Der.nullValue()), "SHA1withRSA")
+                .build();
+        byte[] md5WithRsa = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.MD5_WITH_RSA,
+                        Der.nullValue()), "MD5withRSA")
+                .build();
+        byte[] ecdsaWithSha1 = TestTimestampAuthority.builder(signer, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.ECDSA_WITH_SHA1),
+                        "SHA1withECDSA")
+                .build();
+
+        var sha1WithRsaResult = provider(rsaCa.certificate()).verify(subject, sha1WithRsa, new byte[0]);
+        var md5WithRsaResult = provider(rsaCa.certificate()).verify(subject, md5WithRsa, new byte[0]);
+        var ecdsaWithSha1Result = provider().verify(subject, ecdsaWithSha1, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, sha1WithRsaResult.detail(),
+                        "sha1WithRSAEncryption"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, md5WithRsaResult.detail(),
+                        "md5WithRSAEncryption"),
+                () -> assertEquals(TimeStampTokens.ALGORITHM_UNSUPPORTED, ecdsaWithSha1Result.detail(),
+                        "ecdsa-with-SHA1"),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, ecdsaWithSha1Result.outcome(), "outcome"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a signature algorithm whose hash is not the digest algorithm is SIGNATURE_INVALID")
+    void shouldRejectSignatureHashOtherThanDigest() throws Exception {
+        var subject = subject();
+        // the digest algorithm is SHA-256, the signature is a valid ECDSA with SHA-384 over the signed attributes
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.ECDSA_WITH_SHA384),
+                        "SHA384withECDSA")
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ALGORITHM_UNSUPPORTED, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an extended key usage that is not critical is SIGNATURE_INVALID (RFC 3161, 2.3)")
+    void shouldRejectNonCriticalExtendedKeyUsage() throws Exception {
+        var subject = subject();
+        var nonCritical = TestCertificates.signerWithExtendedKeyUsage(ca, "tsa non-critical", false,
+                TestCertificates.ID_KP_TIME_STAMPING);
+        byte[] token = TestTimestampAuthority.token(nonCritical, tstInfo(subject), true);
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_TIMESTAMPING, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an extended key usage with a second purpose is SIGNATURE_INVALID (RFC 3161, 2.3)")
+    void shouldRejectSecondExtendedKeyUsagePurpose() throws Exception {
+        var subject = subject();
+        var twoPurposes = TestCertificates.signerWithExtendedKeyUsage(ca, "tsa two purposes", true,
+                TestCertificates.ID_KP_TIME_STAMPING, TestCertificates.ID_KP_SERVER_AUTH);
+        byte[] token = TestTimestampAuthority.token(twoPurposes, tstInfo(subject), true);
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.NOT_TIMESTAMPING, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an RSA token verifies under rsaEncryption with SHA-256, SHA-384 and SHA-512 (RFC 5754, 3.2)")
+    void shouldVerifyRsaEncryptionTokens() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider(rsaCa.certificate());
+
+        for (String hash : HASHES) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                    .hash(hash)
+                    .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.RSA_ENCRYPTION,
+                            Der.nullValue()), hash.replace("-", "") + "withRSA")
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "rsaEncryption with " + hash + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an RSA token verifies under sha256-, sha384- and sha512WithRSAEncryption (RFC 5754, 3.2)")
+    void shouldVerifyShaWithRsaTokens() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var provider = provider(rsaCa.certificate());
+
+        for (String hash : HASHES) {
+            byte[] token = TestTimestampAuthority.builder(rsaSigner, tstInfo)
+                    .middle(List.of(TestTimestampAuthority.certificatesField(rsaSigner)))
+                    .hash(hash)
+                    .build();
+
+            var result = provider.verify(subject, token, new byte[0]);
+
+            assertTrue(result.isOk(), () -> "the signature algorithm of " + hash + ": " + result.detail());
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a sid by subject key identifier names the signer; another key identifier names none")
+    void shouldIdentifySignerBySubjectKeyIdentifier() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        var identifiers = GitGenerators.distinctTexts();
+        byte[] keyIdentifier = identifiers.next().getBytes(US_ASCII);
+        byte[] otherKeyIdentifier = identifiers.next().getBytes(US_ASCII);
+        var byKeyIdentifier = TestCertificates.signerWithKeyIdentifier(ca, "tsa by key identifier", keyIdentifier);
+        List<byte[]> middle = List.of(TestTimestampAuthority.certificatesField(byKeyIdentifier));
+        byte[] matching = TestTimestampAuthority.builder(byKeyIdentifier, tstInfo).middle(middle)
+                .sidKeyIdentifier(keyIdentifier).build();
+        byte[] other = TestTimestampAuthority.builder(byKeyIdentifier, tstInfo).middle(middle)
+                .sidKeyIdentifier(otherKeyIdentifier).build();
+        var provider = provider();
+
+        var matchingResult = provider.verify(subject, matching, new byte[0]);
+        var otherResult = provider.verify(subject, other, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(matchingResult.isOk(), () -> "the subject key identifier: " + matchingResult.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, otherResult.outcome(), "another key identifier"),
+                () -> assertEquals(TimeStampTokens.SIGNER_UNKNOWN, otherResult.detail(),
+                        "detail of another key identifier"));
     }
 }

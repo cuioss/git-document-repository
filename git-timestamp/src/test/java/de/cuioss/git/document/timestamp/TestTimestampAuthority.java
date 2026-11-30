@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -57,6 +58,10 @@ import org.jspecify.annotations.Nullable;
  * {@code signingCertificateV2} (RFC 5035) of the signer; the signer certificate is included when the request asks for
  * it. It records the {@code Authorization} header and the parsed request of every call, and can be scripted to answer
  * otherwise ({@link Answer}).
+ * <p>
+ * Every token is made by the {@link TokenBuilder} ({@link #builder(TestCertificates.Issued, byte[])}), whose overrides
+ * let a test break exactly one verification rule: the signed attributes, the digest and signature algorithms, the
+ * number of signers, the form of the {@code sid} and the signature function.
  */
 final class TestTimestampAuthority implements AutoCloseable {
 
@@ -389,12 +394,7 @@ final class TestTimestampAuthority implements AutoCloseable {
      * @return the DER of the attribute
      */
     static byte[] signingCertificate(TestCertificates.Issued named) {
-        byte[] sha1;
-        try {
-            sha1 = MessageDigest.getInstance("SHA-1").digest(encoded(named));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-1 is not available", e);
-        }
+        byte[] sha1 = digest("SHA-1", encoded(named));
         return Der.sequence(Der.oid(SIGNING_CERTIFICATE), Der.setOf(Der.sequence(Der.sequence(Der.sequence(
                 Der.octetString(sha1))))));
     }
@@ -410,7 +410,7 @@ final class TestTimestampAuthority implements AutoCloseable {
      * @return the DER of the {@code TimeStampToken}
      */
     static byte[] token(TestCertificates.Issued by, byte[] tstInfo, List<byte[]> essAttributes, List<byte[]> middle) {
-        return token(by, tstInfo, essAttributes, middle, by.certificate().getIssuerX500Principal().getEncoded());
+        return builder(by, tstInfo).essAttributes(essAttributes).middle(middle).build();
     }
 
     /**
@@ -424,35 +424,326 @@ final class TestTimestampAuthority implements AutoCloseable {
      * @return the DER of the {@code TimeStampToken}
      */
     static byte[] tokenWithSidIssuer(TestCertificates.Issued by, byte[] tstInfo, byte[] sidIssuer) {
-        return token(by, tstInfo, List.of(signingCertificateV2(by)), List.of(certificatesField(by)), sidIssuer);
+        return builder(by, tstInfo).middle(List.of(certificatesField(by))).sidIssuer(sidIssuer).build();
     }
 
-    private static byte[] token(TestCertificates.Issued by, byte[] tstInfo, List<byte[]> essAttributes,
-            List<byte[]> middle, byte[] sidIssuer) {
-        byte[] sha256 = Der.sequence(Der.oid(TimeStampRequests.SHA_256));
-        List<byte[]> attributeList = new ArrayList<>();
-        attributeList.add(Der.sequence(Der.oid(CONTENT_TYPE), Der.setOf(Der.oid(TimeStampRequests.ID_CT_TST_INFO))));
-        attributeList.add(Der.sequence(Der.oid(MESSAGE_DIGEST),
-                Der.setOf(Der.octetString(TimeStampRequests.sha256(tstInfo)))));
-        attributeList.addAll(essAttributes);
-        byte[][] attributes = attributeList.toArray(byte[][]::new);
-        // the signature covers the DER of the signed attributes as a SET OF, the explicit SET tag in place of the
-        // implicit [0] of the SignerInfo (RFC 5652, 5.4)
-        byte[] signature = TestCertificates.signature(by.keys(), Der.setOf(attributes));
-        byte[] signerInfo = Der.sequence(
-                Der.integer(1),
-                Der.sequence(sidIssuer, Der.integer(by.certificate().getSerialNumber())),
-                sha256,
-                Der.taggedSetOf(Der.contextConstructed(0), attributes),
-                Der.sequence(Der.oid(TestCertificates.ECDSA_WITH_SHA256)),
-                Der.octetString(signature));
-        byte[] encapsulated = Der.sequence(Der.oid(TimeStampRequests.ID_CT_TST_INFO),
-                Der.explicit(0, Der.octetString(tstInfo)));
-        List<byte[]> fields = new ArrayList<>(List.of(Der.integer(3), Der.setOf(sha256), encapsulated));
-        fields.addAll(middle);
-        fields.add(Der.setOf(signerInfo));
-        byte[] signedData = Der.sequence(fields.toArray(byte[][]::new));
-        return Der.sequence(Der.oid(TimeStampRequests.ID_SIGNED_DATA), Der.explicit(0, signedData));
+    /**
+     * Starts a token over a {@code TSTInfo} signed by a given signer. Without an override the builder makes the token
+     * every {@code token(...)} method of this class makes: one {@code SignerInfo} whose {@code sid} is the
+     * {@code IssuerAndSerialNumber} of the signer, the digest algorithm SHA-256 without parameters, the signed
+     * attributes {@code contentType}, {@code messageDigest} and the {@code signingCertificateV2} of the signer, and the
+     * signature function of the signer's key with SHA-256 ({@code ecdsa-with-SHA256} without parameters, or
+     * {@code sha256WithRSAEncryption} with NULL parameters); no field between the encapsulated content and the signer
+     * infos.
+     *
+     * @param by      the signer
+     * @param tstInfo the DER of the {@code TSTInfo}
+     * @return the builder
+     */
+    static TokenBuilder builder(TestCertificates.Issued by, byte[] tstInfo) {
+        return new TokenBuilder(by, tstInfo);
+    }
+
+    /**
+     * Encodes the signed attribute {@code contentType} (RFC 5652, 11.1) of the value {@code id-ct-TSTInfo}.
+     *
+     * @return the DER of the attribute
+     */
+    static byte[] contentTypeAttribute() {
+        return attribute(CONTENT_TYPE, Der.oid(TimeStampRequests.ID_CT_TST_INFO));
+    }
+
+    /**
+     * Encodes the signed attribute {@code messageDigest} (RFC 5652, 11.2) of a given digest.
+     *
+     * @param digest the octets of the digest
+     * @return the DER of the attribute
+     */
+    static byte[] messageDigestAttribute(byte[] digest) {
+        return attribute(MESSAGE_DIGEST, Der.octetString(digest));
+    }
+
+    /**
+     * Encodes an attribute (RFC 5652, 5.3): its type and the set of its values. The values are written as given, so a
+     * value may repeat.
+     *
+     * @param oid    the dotted object identifier of the attribute type
+     * @param values the encoded values
+     * @return the DER of the attribute
+     */
+    static byte[] attribute(String oid, byte[]... values) {
+        return Der.sequence(Der.oid(oid), Der.setOf(values));
+    }
+
+    /**
+     * Encodes an {@code AlgorithmIdentifier} (RFC 5280, 4.1.1.2).
+     *
+     * @param oid        the dotted object identifier of the algorithm
+     * @param parameters the encoded parameters, none for absent parameters
+     * @return the DER of the identifier
+     */
+    static byte[] algorithmIdentifier(String oid, byte[]... parameters) {
+        List<byte[]> parts = new ArrayList<>();
+        parts.add(Der.oid(oid));
+        parts.addAll(List.of(parameters));
+        return Der.sequence(parts.toArray(byte[][]::new));
+    }
+
+    /**
+     * Computes a digest.
+     *
+     * @param algorithm the JCA name of the digest, such as {@code SHA-384}
+     * @param data      the data
+     * @return the digest
+     */
+    static byte[] digest(String algorithm, byte[] data) {
+        try {
+            return MessageDigest.getInstance(algorithm).digest(data);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("digest not available: " + algorithm, e);
+        }
+    }
+
+    /**
+     * A builder of a {@code TimeStampToken} (RFC 3161, 2.4.2) whose every part a test may override, so a test can break
+     * exactly one rule of the verification.
+     */
+    static final class TokenBuilder {
+
+        /** The digest algorithms of RFC 5754, 2 by JCA name. */
+        private static final Map<String, String> DIGEST_OIDS = Map.of(
+                "SHA-256", TimeStampRequests.SHA_256,
+                "SHA-384", "2.16.840.1.101.3.4.2.2",
+                "SHA-512", "2.16.840.1.101.3.4.2.3");
+
+        private final TestCertificates.Issued by;
+        private final byte[] tstInfo;
+        private final List<TestCertificates.Issued> otherSigners = new ArrayList<>();
+        private String hash = "SHA-256";
+        private byte @Nullable [] digestAlgorithm;
+        private byte @Nullable [] signatureAlgorithm;
+        private @Nullable String signatureName;
+        private @Nullable List<byte[]> signedAttributes;
+        private boolean withSignedAttributes = true;
+        private @Nullable List<byte[]> essAttributes;
+        private List<byte[]> middle = List.of();
+        private byte @Nullable [] sidIssuer;
+        private byte @Nullable [] sidKeyIdentifier;
+
+        private TokenBuilder(TestCertificates.Issued by, byte[] tstInfo) {
+            this.by = Objects.requireNonNull(by, "by");
+            this.tstInfo = tstInfo.clone();
+        }
+
+        /**
+         * Sets the hash of the token: the digest of the {@code messageDigest} attribute, the default digest algorithm
+         * and the hash of the default signature function.
+         *
+         * @param jcaName {@code SHA-256}, {@code SHA-384} or {@code SHA-512}
+         * @return this builder
+         */
+        TokenBuilder hash(String jcaName) {
+            if (!DIGEST_OIDS.containsKey(jcaName)) {
+                throw new IllegalArgumentException("no digest of RFC 5754: " + jcaName);
+            }
+            this.hash = jcaName;
+            return this;
+        }
+
+        /**
+         * Overrides the {@code digestAlgorithm} of the {@code SignerInfo} and of the {@code SignedData}.
+         *
+         * @param identifier the DER of the {@code AlgorithmIdentifier}, with any parameters
+         * @return this builder
+         */
+        TokenBuilder digestAlgorithm(byte[] identifier) {
+            this.digestAlgorithm = identifier.clone();
+            return this;
+        }
+
+        /**
+         * Overrides the {@code signatureAlgorithm} of the {@code SignerInfo} and the function that signs.
+         *
+         * @param identifier the DER of the {@code AlgorithmIdentifier}, with any parameters
+         * @param jcaName    the JCA name of the signature function that produces the signature value
+         * @return this builder
+         */
+        TokenBuilder signatureAlgorithm(byte[] identifier, String jcaName) {
+            this.signatureAlgorithm = identifier.clone();
+            this.signatureName = jcaName;
+            return this;
+        }
+
+        /**
+         * Overrides the whole list of signed attributes, so an attribute may be dropped, repeated, given two values
+         * or falsified; the {@linkplain #essAttributes(List) signing certificate attributes} are then not added.
+         *
+         * @param attributes the encoded attributes, each complete
+         * @return this builder
+         */
+        TokenBuilder signedAttributes(List<byte[]> attributes) {
+            this.signedAttributes = List.copyOf(attributes);
+            return this;
+        }
+
+        /**
+         * Leaves out the signed attributes: the {@code SignerInfo} carries none, and its signature covers the
+         * {@code TSTInfo} itself.
+         *
+         * @return this builder
+         */
+        TokenBuilder withoutSignedAttributes() {
+            this.withSignedAttributes = false;
+            return this;
+        }
+
+        /**
+         * Sets the signing certificate attributes that follow {@code contentType} and {@code messageDigest}.
+         *
+         * @param attributes the encoded attributes, each complete
+         * @return this builder
+         */
+        TokenBuilder essAttributes(List<byte[]> attributes) {
+            this.essAttributes = List.copyOf(attributes);
+            return this;
+        }
+
+        /**
+         * Sets the fields between the encapsulated content and the signer infos, such as {@code certificates [0]}
+         * and {@code crls [1]}.
+         *
+         * @param fields the encoded fields, in order
+         * @return this builder
+         */
+        TokenBuilder middle(List<byte[]> fields) {
+            this.middle = List.copyOf(fields);
+            return this;
+        }
+
+        /**
+         * Writes the {@code sid} as {@code IssuerAndSerialNumber} with given octets as the issuer.
+         *
+         * @param issuer the octets of the issuer, which need not be a valid name
+         * @return this builder
+         */
+        TokenBuilder sidIssuer(byte[] issuer) {
+            this.sidIssuer = issuer.clone();
+            this.sidKeyIdentifier = null;
+            return this;
+        }
+
+        /**
+         * Writes the {@code sid} as {@code [0] SubjectKeyIdentifier} (RFC 5652, 5.3) and the version of the
+         * {@code SignerInfo} as 3.
+         *
+         * @param keyIdentifier the octets of the key identifier
+         * @return this builder
+         */
+        TokenBuilder sidKeyIdentifier(byte[] keyIdentifier) {
+            this.sidKeyIdentifier = keyIdentifier.clone();
+            this.sidIssuer = null;
+            return this;
+        }
+
+        /**
+         * Adds a further {@code SignerInfo} of another signer, made with the same options and the
+         * {@code signingCertificateV2} of that signer.
+         *
+         * @param other the further signer
+         * @return this builder
+         */
+        TokenBuilder alsoSignedBy(TestCertificates.Issued other) {
+            otherSigners.add(other);
+            return this;
+        }
+
+        /**
+         * Builds the token.
+         *
+         * @return the DER of the {@code TimeStampToken}
+         */
+        byte[] build() {
+            byte[] digestIdentifier = digestAlgorithm != null
+                    ? digestAlgorithm
+                    : algorithmIdentifier(DIGEST_OIDS.get(hash));
+            List<byte[]> signerInfos = new ArrayList<>();
+            signerInfos.add(signerInfo(by, digestIdentifier));
+            for (TestCertificates.Issued other : otherSigners) {
+                signerInfos.add(signerInfo(other, digestIdentifier));
+            }
+            byte[] encapsulated = Der.sequence(Der.oid(TimeStampRequests.ID_CT_TST_INFO),
+                    Der.explicit(0, Der.octetString(tstInfo)));
+            List<byte[]> fields = new ArrayList<>(List.of(Der.integer(3), Der.setOf(digestIdentifier), encapsulated));
+            fields.addAll(middle);
+            fields.add(Der.setOf(signerInfos.toArray(byte[][]::new)));
+            byte[] signedData = Der.sequence(fields.toArray(byte[][]::new));
+            return Der.sequence(Der.oid(TimeStampRequests.ID_SIGNED_DATA), Der.explicit(0, signedData));
+        }
+
+        private byte[] signerInfo(TestCertificates.Issued signer, byte[] digestIdentifier) {
+            boolean rsa = TestCertificates.isRsa(signer.keys());
+            String function = signatureName != null ? signatureName
+                    : hash.replace("-", "") + (rsa ? "withRSA" : "withECDSA");
+            byte[] signatureIdentifier = signatureAlgorithm != null ? signatureAlgorithm : defaultSignature(rsa);
+            List<byte[]> fields = new ArrayList<>();
+            fields.add(Der.integer(sidKeyIdentifier != null ? 3 : 1));
+            fields.add(sid(signer));
+            fields.add(digestIdentifier);
+            if (withSignedAttributes) {
+                byte[][] attributes = attributes(signer).toArray(byte[][]::new);
+                fields.add(Der.taggedSetOf(Der.contextConstructed(0), attributes));
+                fields.add(signatureIdentifier);
+                // the signature covers the DER of the signed attributes as a SET OF, the explicit SET tag in place of
+                // the implicit [0] of the SignerInfo (RFC 5652, 5.4)
+                fields.add(Der.octetString(TestCertificates.signature(signer.keys(), function, Der.setOf(attributes))));
+            } else {
+                // RFC 5652, 5.4: without signed attributes the signature covers the content octets of eContent
+                fields.add(signatureIdentifier);
+                fields.add(Der.octetString(TestCertificates.signature(signer.keys(), function, tstInfo)));
+            }
+            return Der.sequence(fields.toArray(byte[][]::new));
+        }
+
+        private List<byte[]> attributes(TestCertificates.Issued signer) {
+            if (signedAttributes != null) {
+                return signedAttributes;
+            }
+            List<byte[]> attributes = new ArrayList<>();
+            attributes.add(contentTypeAttribute());
+            attributes.add(messageDigestAttribute(digest(hash, tstInfo)));
+            attributes.addAll(essAttributes != null && signer == by
+                    ? essAttributes
+                    : List.of(signingCertificateV2(signer)));
+            return attributes;
+        }
+
+        private byte[] sid(TestCertificates.Issued signer) {
+            if (sidKeyIdentifier != null) {
+                return Der.tlv(Der.contextPrimitive(0), sidKeyIdentifier);
+            }
+            byte[] issuer = sidIssuer != null && signer == by
+                    ? sidIssuer
+                    : signer.certificate().getIssuerX500Principal().getEncoded();
+            return Der.sequence(issuer, Der.integer(signer.certificate().getSerialNumber()));
+        }
+
+        private byte[] defaultSignature(boolean rsa) {
+            String suffix = hash.substring(hash.indexOf('-') + 1);
+            if (rsa) {
+                String oid = switch (suffix) {
+                    case "384" -> TestCertificates.SHA384_WITH_RSA;
+                    case "512" -> TestCertificates.SHA512_WITH_RSA;
+                    default -> TestCertificates.SHA256_WITH_RSA;
+                };
+                return algorithmIdentifier(oid, Der.nullValue());
+            }
+            String oid = switch (suffix) {
+                case "384" -> TestCertificates.ECDSA_WITH_SHA384;
+                case "512" -> TestCertificates.ECDSA_WITH_SHA512;
+                default -> TestCertificates.ECDSA_WITH_SHA256;
+            };
+            return algorithmIdentifier(oid);
+        }
     }
 
     /**
