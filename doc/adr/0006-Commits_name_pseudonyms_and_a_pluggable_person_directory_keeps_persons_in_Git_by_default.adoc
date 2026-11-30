@@ -12,6 +12,8 @@
 // supersedes:
 // end-adr-metadata
 
+The person key of this decision, the issuer and `sub` of the identity provider, is amended by xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]: it is now `authority` and `subject`.
+
 == Status
 
 Accepted
