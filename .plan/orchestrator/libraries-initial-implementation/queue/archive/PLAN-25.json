@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-25",
+  "slug": "git-store-pinned-release",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-25-git-store-pinned-release",
+  "pr": "90",
+  "landing": "landings/PLAN-25.md",
+  "seq": 25
+}

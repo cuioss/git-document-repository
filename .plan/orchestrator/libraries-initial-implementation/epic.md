@@ -151,7 +151,8 @@ Out of scope: `doc/app/` (CISOs-Friend), which gets its own orchestrator epic, a
   the operator during review. It merged under an operator-recorded authorization over a review gap (Sourcery refused on size). Its analysis found one
   major defect (a failed release cannot be retried through the transition API), five minor ones and the two spec/surface gaps; routing is in
   Decisions.
-- PLAN-25 — `git-store` container plan (staged 2026-11-24 on the operator's answer, WS-02): the pinned release on the tag-only recovery path (L3-2
+- PLAN-25 — **SHIPPED 2026-11-30, PR #90 (`2f6c4c6`)**, analysed in `landings/PLAN-25.md`: no blocker, no major; one minor layer-3 defect (`branchMovedOn` of the recovery path is computed from the tip, not the pin), the pinned release kept
+  as option A by the operator's decision at outline (no code change, locked in by tests and GDR-STORE-6). Historic text: `git-store` container plan (staged 2026-11-24 on the operator's answer, WS-02): the pinned release on the tag-only recovery path (L3-2
   of PLAN-13). **Held back from `next` until the operator releases it**; strictly sequential after PLAN-22 on `git-store/`; later `git-store`
   leftovers fold into it until it is launched. Re-grounded on 2026-11-25 at `c22700a` after PLAN-22 shipped: deliverable 1 is the pinned release on the
   tag-only recovery path (now carrying `branchMovedOn`), deliverable 2 the leftovers of PLAN-22's analysis; the former deliverable 2 (the unbounded read of a
@@ -347,6 +348,12 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   which each re-reads at its outline. The `archive-plan` sweep moved the 21 shipped pairs and the WS-05 charter to the archive directories (`archive-plan --restore` moves one back); `compact` verified both invariants and no section
   of `epic.md` was relocated. **Emit:** the operator chose PLAN-25, PLAN-29 and PLAN-24 and accepted the two shared files (`AGENTS.md`, `general.adoc`) between each pair; PLAN-15 and PLAN-16 follow, PLAN-27 after PLAN-29;
   `auto_emit` is `false`, so nothing is recorded `launched` until the operator says so.
+- 2026-11-30 — **The operator's word "all 3 are running"**: PLAN-25, PLAN-29 and PLAN-24 were recorded `running` (straight to `running`, `launched` skipped); their specs are frozen.
+- 2026-11-30 — **Landing PLAN-25 (PR #90, `2f6c4c6`) analysed and reconciled** (the operator's word "analyze, land and emit"; `landings/PLAN-25.md`): the inbox held ten messages (nine candidate lessons, one complete landing).
+  **Lessons:** all nine are plan-marshall tooling lessons, filed into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` as messages 142 to 150 (`lessons-moved.md` § "Drain of 2026-11-30 (PLAN-25)"); none concerns a module of
+  this repository, so the local lessons store gets none. **Landing:** one read-only level-3 leaf, the orchestrator re-reading the points marked in the report; no blocker, no major; the one layer-3 defect (minor) and the
+  other findings are in Open Defects and need the operator's word to be staged, none was folded (PLAN-29 and PLAN-24 are running and frozen, neither is a `git-store` plan). The review-gate numbers were re-read (0 threads;
+  3 findings against the landing's 2, `undecidable`: every record predates the merge), the Sonar read is `undecidable`. The row is `shipped` and stamped.
 
 ## Open Defects
 
@@ -508,6 +515,18 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   spec's standing constraint (re-read); `Rfc3161AnchoringTest` was edited and is not in the narrative. Candidates by content: PLAN-29 (`git-forms`) for L3-1 to L3-3 and the fixtures, PLAN-25 (`git-store`) for L3-4, L3-5 and L3-7.
 - **PLAN-28's fourth in-code Sonar suppression** (2026-11-30): the merged code carries four (`TransitionRunner` 217 `S1181` and 220 `S2583`, `IdentityTrailers` 162 `S1181` and 166 `S2583`); the operator selected three
   keys (`AaIr_HQ23m9LShut72fd`, `AaIr_HQ23m9LShut72fb`, `AaIr_HR53m9LShut72fk`); the fourth has no recorded selection. Needs the operator's word (same class as the open item on the PLAN-14, PLAN-17 and PLAN-22 suppressions).
+- **PLAN-25's layer-3, layer-2 and layer-1 findings** (2026-11-30, `landings/PLAN-25.md`; no blocker, no major, **awaiting the operator's word to stage**; no staged plan is a `git-store` plan, PLAN-29 and PLAN-24 are running and frozen):
+  L3-1 (minor defect, re-read) `DocumentRelease` 308-310 with `movedOn` 726-735: the tag-only recovery computes `branchMovedOn` from the fetched tip, not the pin, so a pinned release of B whose earlier incomplete release already
+  holds B, with a later save C on the branch, returns `branchMovedOn=true`; `git-forms` `TransitionSave` 159 then reports `SAVED_NOT_RELEASED` for a released state, and the next retry pinned to B ends `CONFLICT`
+  (`checkedAndWritten` 332); L3-2 the lease pause holds the shared maintenance lock (and the draft lock) up to 94.26 s, which may queue every other writer behind a pending `expireDrafts` (not shown by reading); L3-3 `close`
+  does not stop a sleeping retry (not shown by reading); L3-4 the new JGit claims name 7.8.0 while the build resolves 7.8.1 (`pom.xml` 46, whose comment at 42 also says 7.8.0). Layer 2: L2-1 GDR-STORE-6 *Rejected*
+  (`git-store.adoc` 595) says "the clone holds no tag" without the best-effort caveat of 556-563; L2-2 the Javadoc of `StoreClone.close` and `StoreWriter.close` does not say that close waits for no save, release, draft write or
+  expiry (2(j) is done in the specification only); L2-3 2(h) answered "open"; L2-4 the `StoreConfiguration` Javadoc (266-270) says the expiry "never throws"; L2-5 no test for a gitlink on the changed-since-applied path.
+  Layer 1: the Done-when "a test that fails at `c22700a`" cannot hold for deliverable 1 (option A is a decision), and premise 2(j) was partly stale. The four advisory notes the landing left open (a Javadoc
+  overstating coverage in `DebugRecordReferencesTest`, the missing interrupted-pause `REJECTED` row in the GDR-STORE-3 save table, the hard-coded 94.26 s bound in the `StoreWriter` Javadoc, the copied CI pin in GDR-STORE-14)
+  belong with these. The five `.plan/project-architecture` files committed by the finalize refresh are explained by no deliverable (the empty-`skills_by_profile` watch).
+- **PLAN-25's landing**: complete (`landing-check`); the three review numbers were re-read: 0 threads (matches), 3 body findings against the landing's 2 (`undecidable`: every record predates the merge), handled not re-verified; the
+  Sonar read of PR 90 is `undecidable` (`head_revision_unavailable`). Open question 2(h): whether the reusable build workflow can set `GIT_STORE_REQUIRE_CROSS_CHECKS` (the owner's `.github/`).
 - **Incomplete landings PLAN-26 and PLAN-28** (2026-11-30): `landing-check` reports `complete: false`, PLAN-26 missing `unresolved_review_threads`, `review_body_findings_total` and `review_body_findings_handled` (`unknown`: no
   finalize step records them), PLAN-28 missing `effort` (the harness reported none). The three review numbers were re-read from the provider (PLAN-26: 0 threads, 17 body findings; PLAN-28: 0 threads, 3 findings against the
   landing's 2, `undecidable` since all three records predate the merge); the handled counts are not re-verified. The Sonar read on both merged PRs is `undecidable` (`head_revision_unavailable`).
