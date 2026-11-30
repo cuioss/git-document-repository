@@ -438,7 +438,10 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} with the full names of the deleted draft references, sorted, possibly none;
      *         {@link StoreOutcome#REFUSED} with the detail
      *         {@code maintenance: re-entered from a callback that holds the shared lock} for a call from a thread that
-     *         holds the shared side of the maintenance lock; or the passed-on
+     *         holds the shared side of the maintenance lock; {@link StoreOutcome#MALFORMED} with the detail
+     *         {@code now: out of range for drafts.expiry} when {@code now} or {@code now} minus {@code drafts.expiry}
+     *         lies outside the range of {@link java.time.OffsetDateTime}, such as {@link Instant#MAX}, with no draft
+     *         deleted and no garbage collected; or the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
      *         {@code gc.pid}, or {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a failed read, delete or
      *         garbage collection

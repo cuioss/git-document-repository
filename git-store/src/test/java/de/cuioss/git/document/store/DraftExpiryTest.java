@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -434,6 +435,50 @@ class DraftExpiryTest {
                             () -> assertEquals(commitId, Objects.requireNonNull(draft, "the draft is kept")
                                     .getObjectId().name(), "the draft is unchanged"));
                 }
+            }
+        }
+
+        /**
+         * A {@code now} the cutoff cannot be computed for: {@link Instant#MAX} lies beyond the range of
+         * {@link java.time.OffsetDateTime}, and the earliest instant of that range, {@code LocalDateTime.MIN} in UTC,
+         * converts but underflows once {@code drafts.expiry} is subtracted. Both would delete every draft if the cutoff
+         * were computed; both end as {@code MALFORMED} naming the argument, with the draft kept, and an ordinary
+         * {@code now} afterwards runs as before.
+         */
+        @Test
+        @DisplayName("GDR-STORE-7: a now outside the computable range is MALFORMED, nothing deleted; an ordinary now runs")
+        void outOfRangeNowIsMalformed(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, content(), time());
+            var expiry = expiry();
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var gitDir = temp.resolve(word() + ".git");
+            var draftAt = time();
+            var author = Author.of(pseudonym());
+            var key = key(Kind.MAIN);
+            var underflowing = LocalDateTime.MIN.toInstant(ZoneOffset.UTC);
+
+            try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
+                var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), content())), word()));
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+                var beyond = assertDoesNotThrow(() -> writer.expireDrafts(Instant.MAX), "Instant.MAX throws nothing");
+                var below = assertDoesNotThrow(() -> writer.expireDrafts(underflowing), "the underflow throws nothing");
+
+                ObjectId keptTip;
+                try (Repository clone = openRepository(gitDir)) {
+                    keptTip = Objects.requireNonNull(clone.exactRef(draftRef), "the draft is kept").getObjectId();
+                }
+                var ordinary = writer.expireDrafts(draftAt);
+                var malformed = StoreResult.<List<String>>of(StoreOutcome.MALFORMED,
+                        "now: out of range for drafts.expiry");
+                assertAll(
+                        () -> assertEquals(malformed, beyond, "Instant.MAX is malformed, naming the argument"),
+                        () -> assertEquals(malformed, below, "an underflowing cutoff is malformed"),
+                        () -> assertEquals(commitId, keptTip.name(), "the draft is unchanged"),
+                        () -> assertEquals(StoreResult.ok(List.<String>of()), ordinary,
+                                "an ordinary now runs, the draft younger than drafts.expiry"),
+                        () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
+                                GitStoreLogMessages.INFO.DRAFTS_EXPIRED.resolveIdentifierString()));
             }
         }
 

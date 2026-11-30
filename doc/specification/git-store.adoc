@@ -656,7 +656,12 @@ changed meanwhile ends that delete in `CONFLICT` and is kept. The result is `OK`
 draft references, sorted, possibly none, and the run is logged as `GIT_STORE-4` with their number. A call from a thread
 that holds the shared side of the maintenance lock, a `SaveStep` or another callback re-entering the writer, is
 `REFUSED` with the detail `maintenance: re-entered from a callback that holds the shared lock`, nothing deleted
-(<<GDR-STORE-3>>). The deletes run
+(<<GDR-STORE-3>>). The cutoff is computed inside the exclusive section, so a refused call never reaches it. A `now`
+that lies, or whose cutoff `now` minus `drafts.expiry` lies, outside the range of `OffsetDateTime` (such as
+`Instant.MAX`, or an instant close to `Instant.MIN`) is `MALFORMED` with the detail
+`now: out of range for drafts.expiry`, which names the argument, never its value; no draft is deleted and no garbage
+is collected, instead of the `DateTimeException` or `ArithmeticException` of the conversion escaping the public call
+(xref:general.adoc#GDR-GEN-3[GDR-GEN-3]). The deletes run
 under the exclusive side of the clone's maintenance lock (<<GDR-STORE-3>>), so no draft write or save of the process
 runs meanwhile: a draft write that found its draft present cannot lose it before its compare-and-swap. Every
 `refs/applied/` reference (<<GDR-STORE-3>>) whose draft no longer exists is deleted the same way, so it keeps no
