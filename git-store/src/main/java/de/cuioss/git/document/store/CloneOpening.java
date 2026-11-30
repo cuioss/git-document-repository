@@ -155,7 +155,8 @@ final class CloneOpening {
             repository = new FileRepositoryBuilder().setGitDir(gitDirectory.toFile()).setFS(new RefusingFS())
                     .setMustExist(true).build();
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(), e));
+            return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
+                    storeRepository.alias(), e));
         }
         if (!transportsTo(repository, storeRepository.remote())) {
             repository.close();
@@ -179,7 +180,7 @@ final class CloneOpening {
                         operations, user, committing, attempts, events),
                 closed);
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
-                        new DraftReferences(repository, updater, identities, clock, attempts),
+                        new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
                         new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events),
                         new DocumentRelease(bareClone, operations, user, committing, attempts, pause, events),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),

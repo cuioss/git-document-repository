@@ -423,7 +423,7 @@ final class ExplicitSave {
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("The save onto %s lost its lease, attempt %s of %s", request.target(), attempt, attempts);
+            LOGGER.debug("A save in %s lost its lease, attempt %s of %s", clone.alias(), attempt, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
             if (attempt < attempts && !pause.pause(attempt)) {
                 return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
@@ -499,7 +499,7 @@ final class ExplicitSave {
      * {@link VirtualMachineError}) with the passed-on {@link GitOutcome#FAILED}, naming its class by
      * {@link Class#getName()} only and attaching no throwable to a log record.
      */
-    private static Stepped step(Request request, SaveStep step, AttemptView view) {
+    private Stepped step(Request request, SaveStep step, AttemptView view) {
         SaveStep.Outcome outcome;
         try {
             outcome = Objects.requireNonNull(step.apply(view), "the step returned no outcome");
@@ -511,7 +511,7 @@ final class ExplicitSave {
         catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
             StoreEvents.rethrowIfFatal(e);
             String type = e.getClass().getName();
-            LOGGER.debug("The save step of the save onto %s threw %s", request.target(), type);
+            LOGGER.debug("The save step of a save in %s threw %s", clone.alias(), type);
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type));
         }
         return switch (outcome) {
@@ -551,8 +551,8 @@ final class ExplicitSave {
     }
 
     /** The failure of an I/O error: the target and the class of the error, never its message. */
-    private static SaveResult failed(Request request, IOException e) {
-        LOGGER.debug("I/O failure of the save onto %s: %s", request.target(), e.getClass().getSimpleName());
+    private SaveResult failed(Request request, IOException e) {
+        LOGGER.debug("I/O failure of a save in %s: %s", clone.alias(), e.getClass().getSimpleName());
         return notSaved(GitOutcome.FAILED, request.target() + ": " + e.getClass().getSimpleName());
     }
 
@@ -601,7 +601,7 @@ final class ExplicitSave {
             moveLocal(request.target(), base.localExpected(), ObjectId.fromString(commit));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
-            LOGGER.debug("The local branch %s was not moved after the accepted save: %s", request.target(), type);
+            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), type);
             LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
         }
         settle(request.draft(), draft);
@@ -828,7 +828,7 @@ final class ExplicitSave {
         update.disableRefLog();
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
-            LOGGER.debug("The local branch %s was not moved after the accepted save: %s", target, result);
+            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), result);
         }
     }
 

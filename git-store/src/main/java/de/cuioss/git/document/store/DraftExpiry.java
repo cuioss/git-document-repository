@@ -214,7 +214,7 @@ final class DraftExpiry {
             }
             return StoreResult.ok(List.of());
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(StoreReferences.APPLIED, e));
+            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.APPLIED, e));
         }
     }
 
@@ -235,7 +235,7 @@ final class DraftExpiry {
             }
             return StoreResult.ok(List.copyOf(deleted));
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(StoreReferences.DRAFTS, e));
+            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.DRAFTS, e));
         }
     }
 
@@ -267,7 +267,7 @@ final class DraftExpiry {
             return GitResult.ok(true);
         }
         if (result.outcome() == GitOutcome.CONFLICT) {
-            LOGGER.debug("The draft %s changed meanwhile and is kept", ref.getName());
+            LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
             return GitResult.ok(false);
         }
         return GitResult.of(result.outcome(), Objects.requireNonNull(result.detail()));

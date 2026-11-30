@@ -264,8 +264,8 @@ final class DocumentRelease {
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("The release of %s lost its lease on %s, its local tag deleted, attempt %s of %s",
-                    request.source(), StoreReferences.MAIN, attempt, attempts);
+            LOGGER.debug("A release in %s lost its lease on %s, its local tag deleted, attempt %s of %s",
+                    clone.alias(), StoreReferences.MAIN, attempt, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
             if (attempt < attempts && !pause.pause(attempt)) {
                 return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_INTERRUPTED);
@@ -304,7 +304,7 @@ final class DocumentRelease {
             @Nullable ObjectId merged = main == null ? null
                     : mergedRelease(repository, main, versions.previous(), message, request.key(), source);
             if (merged != null) {
-                LOGGER.debug("The release %s is on %s without its tag; pushing the tag only", tag,
+                LOGGER.debug("A release in %s is on %s without its tag; pushing the tag only", clone.alias(),
                         StoreReferences.MAIN);
                 return Optional.of(tagAndPush(request, merged, tag, version,
                         movedOn(repository, merged, request.key(), source)));
@@ -313,7 +313,7 @@ final class DocumentRelease {
                     new Attempt(main, source, versions.previous(), version, tag, message), lazySigning);
         } catch (IOException e) {
             String type = e.getClass().getName();
-            LOGGER.debug("I/O failure of the release of %s: %s", request.source(), type);
+            LOGGER.debug("I/O failure of a release in %s: %s", clone.alias(), type);
             return Optional.of(passedOn(GitOutcome.FAILED, request.source() + ": " + type));
         }
     }
@@ -329,7 +329,7 @@ final class DocumentRelease {
             CommitSignatures.Lazy lazySigning) throws IOException {
         @Nullable ObjectId pinned = request.pinned();
         if (pinned != null && !pinned.equals(state.source())) {
-            LOGGER.debug("The pinned release of %s is refused: the branch moved", request.source());
+            LOGGER.debug("A pinned release in %s is refused: the branch moved", clone.alias());
             return Optional.of(passedOn(GitOutcome.CONFLICT,
                     request.source() + ": no longer points to the saved commit"));
         }
@@ -410,10 +410,11 @@ final class DocumentRelease {
         }
         boolean refused = pushed.outcome() == GitOutcome.LEASE_REFUSED || pushed.outcome() == GitOutcome.REJECTED;
         if (refused && remoteTagAt(request, tag, commit)) {
-            LOGGER.debug("The release tag %s was refused because the remote holds it at the released commit", tag);
+            LOGGER.debug("A release tag in %s was refused because the remote holds it at the released commit",
+                    clone.alias());
             return StoreResult.ok(new Release(tag, commit.name(), version, branchMovedOn));
         }
-        LOGGER.debug("The push of the release tag %s failed: %s", tag, pushed.outcome());
+        LOGGER.debug("The push of a release tag in %s failed: %s", clone.alias(), pushed.outcome());
         LOGGER.warn(GitStoreLogMessages.WARN.RELEASE_INCOMPLETE, clone.alias(), tag, commit.name());
         return StoreResult.of(StoreOutcome.INCOMPLETE, tag + ": not pushed (" + pushed.outcome().name() + ")");
     }
@@ -427,14 +428,14 @@ final class DocumentRelease {
         var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .refSpecs(List.of("+" + tag + ":" + tag)).credentials(user.credentials()).prune(false).build());
         if (!fetched.isOk()) {
-            LOGGER.debug("The refused release tag %s was not fetched: %s", tag, fetched.outcome());
+            LOGGER.debug("A refused release tag in %s was not fetched: %s", clone.alias(), fetched.outcome());
             return false;
         }
         StoreEvents.fetched(fetched.value(), request.updates());
         try {
             return commit.equals(tip(clone.repository(), tag));
         } catch (IOException e) {
-            LOGGER.debug("The fetched release tag %s was not read: %s", tag, e.getClass().getName());
+            LOGGER.debug("A fetched release tag in %s was not read: %s", clone.alias(), e.getClass().getName());
             return false;
         }
     }
@@ -785,14 +786,14 @@ final class DocumentRelease {
     }
 
     /** Writes the local tag by an update that expects it absent, without a reflog; whether it was created. */
-    private static boolean createTag(Repository repository, String tag, ObjectId commit) throws IOException {
+    private boolean createTag(Repository repository, String tag, ObjectId commit) throws IOException {
         RefUpdate update = repository.updateRef(tag);
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW) {
-            LOGGER.debug("The local release tag %s was not created: %s", tag, result);
+            LOGGER.debug("A local release tag in %s was not created: %s", clone.alias(), result);
             return false;
         }
         return true;
@@ -803,7 +804,7 @@ final class DocumentRelease {
      * without a reflog. A failed delete changes nothing the remote holds; the next fetch prunes the tag the remote
      * lacks.
      */
-    private static void deleteTag(Repository repository, String tag, ObjectId commit) {
+    private void deleteTag(Repository repository, String tag, ObjectId commit) {
         try {
             RefUpdate update = repository.updateRef(tag);
             update.setExpectedOldObjectId(commit);
@@ -811,10 +812,10 @@ final class DocumentRelease {
             update.disableRefLog();
             RefUpdate.Result result = update.delete();
             if (result != RefUpdate.Result.FORCED) {
-                LOGGER.debug("The local release tag %s was not deleted: %s", tag, result);
+                LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), result);
             }
         } catch (IOException e) {
-            LOGGER.debug("The local release tag %s was not deleted: %s", tag, e.getClass().getName());
+            LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), e.getClass().getName());
         }
     }
 
