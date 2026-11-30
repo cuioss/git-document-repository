@@ -123,6 +123,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every put of the draft keeps the mode the draft holds the path in: an executable file stays executable and a
  * symbolic link stays one ({@link TreeEdit.Mode}); the step's view reports that mode ({@link SaveStep.Attempt#mode}).
+ * A gitlink among the added or modified paths of the draft (mode {@code 160000}, a submodule entry a foreign tool
+ * wrote) ends the save, after the conflict check and before any blob of the draft is read, as
+ * {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, nothing written or pushed and the draft kept:
+ * {@link TreeEdit.Mode} carries no gitlink, as for the release ({@link DocumentRelease#GITLINK}).
  * <p>
  * The save is a cooperative compare-and-swap against the remote: a lease refusal, which {@code git-core} also reports
  * for a push that lost a race on the remote reference after the advertisement, starts the next attempt from the fetch,
@@ -166,6 +170,9 @@ final class ExplicitSave {
 
     /** The detail of a save whose message carries the subject of a release of its document. */
     static final String RELEASE_SUBJECT = "message: release subject";
+
+    /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
+    static final String GITLINK = "draft: a gitlink path cannot be saved";
 
     /** The detail of a save whose per-attempt step refused, after the target. */
     private static final String STEP_REFUSED = ": step: refused";
@@ -341,8 +348,9 @@ final class ExplicitSave {
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
-     *         id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release subject as the
-     *         message (of the document, and onto {@code main} of any document),
+     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a release subject as the
+     *         message (of the document, and onto {@code main} of any document) or a draft that holds a gitlink among
+     *         its changed paths (detail {@value #GITLINK}),
      *         {@link StoreOutcome#REFUSED} for a refusal
      *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, {@link GitOutcome#FAILED} for a step
@@ -459,7 +467,11 @@ final class ExplicitSave {
                 if (!conflicts.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(conflicts));
                 }
-                List<TreeEdit> edits = edits(repository, changed, draftCommit.getTree());
+                var edited = edits(repository, changed, draftCommit.getTree());
+                if (!edited.isOk()) {
+                    return Optional.of(SaveResult.NotSaved.of(edited));
+                }
+                List<TreeEdit> edits = Objects.requireNonNull(edited.value());
                 @Nullable SaveStep step = request.step();
                 if (step == null) {
                     return apply(request, drafted, base, edits);
@@ -768,10 +780,21 @@ final class ExplicitSave {
     /**
      * The edits of the save: the content of every added or modified path of the draft with the mode the draft holds it
      * in, so an executable file or a symbolic link stays one ({@link DocumentRelease#mode}), and a delete of every
-     * other.
+     * other. A gitlink among the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote
+     * into the draft) names a commit of another repository, not a blob, and {@link TreeEdit.Mode} carries no gitlink: it
+     * ends the save as {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, which names the class of the
+     * path, never the path, before any blob of the draft is read.
+     *
+     * @return {@link StoreOutcome#OK} with the edits, or {@link StoreOutcome#MALFORMED} with {@value #GITLINK}
      */
-    private static List<TreeEdit> edits(Repository repository, List<PathChange> changed, RevTree draftTree)
-            throws IOException {
+    private static StoreResult<List<TreeEdit>> edits(Repository repository, List<PathChange> changed,
+            RevTree draftTree) throws IOException {
+        for (PathChange change : changed) {
+            if (change.type() != ChangeType.DELETED
+                    && FileMode.GITLINK.equals(draftMode(repository, change, draftTree))) {
+                return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
+            }
+        }
         List<TreeEdit> edits = new ArrayList<>(changed.size());
         for (PathChange change : changed) {
             if (change.type() == ChangeType.DELETED) {
@@ -779,13 +802,19 @@ final class ExplicitSave {
             } else {
                 try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
                     TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
-                    ObjectId blob = entry.getObjectId(0);
-                    byte[] content = readBlob(repository, blob);
+                    byte[] content = readBlob(repository, entry.getObjectId(0));
                     edits.add(new TreeEdit.Put(change.path(), content, DocumentRelease.mode(entry.getRawMode(0))));
                 }
             }
         }
-        return edits;
+        return StoreResult.ok(edits);
+    }
+
+    /** The raw mode of an added or modified path in the draft tree, read from the tree entry without its object. */
+    private static int draftMode(Repository repository, PathChange change, RevTree draftTree) throws IOException {
+        try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
+            return Objects.requireNonNull(found, "a changed path exists on the draft").getRawMode(0);
+        }
     }
 
     /**

@@ -274,8 +274,10 @@ public final class StoreWriter implements AutoCloseable {
      *         example {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
-     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value) or a release
-     *         subject as the message, {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
+     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a release
+     *         subject as the message or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
+     *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
+     *         kept), {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
      *         (detail {@code attestation: <class name of the throwable>}), for a
      *         signing key source that refuses or a key of another type than Ed25519,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,

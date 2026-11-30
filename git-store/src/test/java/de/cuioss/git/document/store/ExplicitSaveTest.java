@@ -71,6 +71,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -477,6 +478,76 @@ class ExplicitSaveTest {
                         () -> assertEquals(FileMode.REGULAR_FILE, modes.get(regular), "the tip's file unchanged"),
                         () -> assertEquals(script, files.get(executable), "the content of the executable"),
                         () -> assertEquals(linkTarget, files.get(link), "the target of the link"));
+            }
+        }
+
+        /**
+         * A gitlink a foreign tool wrote into a draft: the draft tree is rewritten with {@link TreeFormatter} to hold
+         * every entry of the draft and a gitlink ({@link FileMode#GITLINK}, mode {@code 160000}) whose id names a
+         * commit the clone does not hold. The entries are appended in name order, which for these flat names is the
+         * order {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk}
+         * yields a gitlink as an entry, not as a subtree: checked against the JGit 7.8.0 sources,
+         * {@code TreeWalk.next} descends into an entry only when its mode is {@code FileMode.TREE}, so the save sees
+         * the gitlink among the added paths.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft holding a gitlink saves as MALFORMED, naming no path; nothing is pushed")
+        void gitlinkInDraftIsMalformed(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word() + "b"));
+            var gitlink = word() + "g";
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+            try (var fixture = open(remote)) {
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                ObjectId withGitlink;
+                try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
+                    var draftCommit = parse(clone, drafted);
+                    Map<String, FileMode> modes = new TreeMap<>();
+                    Map<String, ObjectId> ids = new TreeMap<>();
+                    try (TreeWalk walk = new TreeWalk(clone)) {
+                        walk.addTree(draftCommit.getTree());
+                        while (walk.next()) {
+                            modes.put(walk.getPathString(), walk.getFileMode(0));
+                            ids.put(walk.getPathString(), walk.getObjectId(0));
+                        }
+                    }
+                    modes.put(gitlink, FileMode.GITLINK);
+                    // a gitlink names a commit of another repository, which the clone does not hold
+                    ids.put(gitlink, new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT,
+                            text().getBytes(StandardCharsets.UTF_8)));
+                    var tree = new TreeFormatter();
+                    modes.forEach((name, mode) -> tree.append(name, mode, ids.get(name)));
+                    var commit = new CommitBuilder();
+                    var ident = new PersonIdent(pseudonym(), "");
+                    commit.setTreeId(inserter.insert(tree));
+                    commit.setParentId(drafted);
+                    commit.setAuthor(ident);
+                    commit.setCommitter(ident);
+                    commit.setMessage(word());
+                    withGitlink = inserter.insert(commit);
+                    inserter.flush();
+                    RefUpdate update = clone.updateRef(draftRef);
+                    update.setNewObjectId(withGitlink);
+                    update.setForceUpdate(true);
+                    update.disableRefLog();
+                    var written = update.update();
+                    assertTrue(written == RefUpdate.Result.FAST_FORWARD || written == RefUpdate.Result.FORCED,
+                            () -> "the draft holding the gitlink is written: " + written);
+                }
+
+                var result = fixture.save(author, key, Map.of());
+
+                var draftTip = withGitlink;
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                        () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draftTip, fixture.localTip(draftRef), "the draft is kept"));
             }
         }
 

@@ -364,6 +364,7 @@ changed.
 |a changed path conflicts (<<GDR-STORE-4>>) |`Conflicting`, passed-on `CONFLICT` |one
 |a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), an invalid pseudonym, an
 expected blob id that is no full object id, a release subject as the message |`MALFORMED` |none
+|a gitlink among the changed paths of the draft |`MALFORMED` |one
 |the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED` |none
 |the step or the signing key source refuses |`REFUSED` |one
 |the signing key source cannot be reached |`UNAVAILABLE` |one
@@ -373,6 +374,13 @@ expected blob id that is no full object id, a release subject as the message |`M
 |the remote refuses the push permanently |passed-on `REJECTED` |one
 |the remote cannot be reached, the credentials are invalid |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |one
 |===
+
+A draft whose added or modified paths include a gitlink (mode `160000`, a submodule entry a foreign tool wrote into
+the draft tree) ends the save, after the conflict check and before any blob of the draft is read, as `NotSaved` with
+`MALFORMED` and the detail `draft: a gitlink path cannot be saved`, which names the class of the path, never the path;
+nothing is written or pushed and the draft is kept. A gitlink names a commit of another repository, not a blob, and
+`TreeEdit.Mode` of xref:git-core.adoc#GDR-CORE-4[GDR-CORE-4] has no gitlink member, so the save refuses it as the
+release does (<<GDR-STORE-6>>), instead of failing on the read of an object the clone does not hold.
 
 A save without a draft is the passed-on `NOT_FOUND`. A draft without changes is `Saved` with the tip of its existing target branch, with no commit and no push;
 when the target branch does not exist, the save is `NotSaved` with the passed-on `NOT_FOUND` and the detail
