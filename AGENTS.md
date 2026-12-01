@@ -155,8 +155,9 @@ every stage, the open stages and predecessors, and the `IndexContributor` that k
 stage), the operations `DocumentTransitions.complete` and `reopen` (saves that keep the state, `complete` refused with
 `STAGES_OPEN` while a predecessor is open and with `MANDATORY_FIELDS_MISSING` while a mandatory field of its part is
 missing; a completed part and its fragments read-only until reopened), and the gate of the transition out of the first
-state and of every release (`STAGES_OPEN` while an applicable stage is open, `required` checked only for the document
-part and the applicable stages),
+state and of every release (`STAGES_OPEN` while an applicable stage is open, `required` not checked for the parts of the
+stages that do not apply, so it is checked for the document part, the parts of the applicable stages and every split
+part owned by no stage),
 `IdentityVerifier` (the application's verification of the user, GDR-FORMS-7, called once per perform of a transition
 whose workflow key `verify-identity` is set, by default every `release`, and once per `complete` or `reopen` whose stage
 declares it, with a `VerificationRequest` (naming the stage of a stage operation) before anything is written; its `VerificationResult` `VERIFIED` runs the transition, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`,

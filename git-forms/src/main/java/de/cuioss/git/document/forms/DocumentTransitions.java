@@ -240,12 +240,14 @@ public final class DocumentTransitions {
      * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
      * results of {@link #perform}. The caller's edits of other files and the part with {@value Stages#COMPLETION} are
      * written as a draft and saved through {@link StoreWriter#save} with the step of the save, which on every attempt
-     * writes the part of the tip with {@value Stages#COMPLETION} added and refuses: a state on the tip that is no
+     * writes the part as the author's draft holds it, with its edits (the part of the tip when the draft holds none),
+     * with {@value Stages#COMPLETION} added and refuses: a state on the tip that is no
      * longer the current state the call read, a stage that does not apply or is already completed, as
      * {@link FormsOutcome#TRANSITION_REFUSED} ({@value TransitionOutcomes#STAGE_DOES_NOT_APPLY},
      * {@value TransitionOutcomes#STAGE_ALREADY_COMPLETED}); a stage with an open predecessor as
      * {@link FormsOutcome#STAGES_OPEN} naming the open predecessors ({@code stages: open: <name>}); a part that lacks
-     * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING}, its JSON Pointers all starting with the part;
+     * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING} (the part written, the draft's edits included),
+     * its JSON Pointers all starting with the part;
      * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
      * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
      * as by every save. The operation is never released.
@@ -276,7 +278,8 @@ public final class DocumentTransitions {
      * <p>
      * The current state, the lookup of the stage, the identity verification when the stage declares
      * {@code reopen.verify-identity} (the self-loop named {@code reopen}) and the save are those of {@link #complete}.
-     * On every attempt the step writes the part of the tip without {@value Stages#COMPLETION} and refuses a part that
+     * On every attempt the step writes the part as the author's draft holds it (the part of the tip when the draft
+     * holds none) without {@value Stages#COMPLETION} and refuses a part that
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
      * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never

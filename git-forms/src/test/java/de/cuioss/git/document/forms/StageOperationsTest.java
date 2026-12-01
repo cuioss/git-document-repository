@@ -62,7 +62,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The operations {@code complete} and {@code reopen} of a stage and the per-attempt stage checks of every save
  * (GDR-FORMS-5, GDR-FORMS-2, GDR-NFR-3) against a {@code git-testing} local remote: {@code complete} writes
- * {@code completion: {at, by}} with the pseudonym into the part in one save commit and is refused while a predecessor is
+ * {@code completion: {at, by}} with the pseudonym into the part, as the author's draft holds it, in one save commit
+ * ({@code reopen} keeps the draft's part as well) and is refused while a predecessor is
  * open ({@code STAGES_OPEN}), for a stage that does not apply, is completed or is unknown, and while a mandatory field of
  * the part is missing (pointers of the part only); a predecessor that does not apply counts as done; {@code reopen}
  * removes {@code completion}; a completed part and its fragment are read-only until reopened; {@code completion} cannot
@@ -243,6 +244,11 @@ class StageOperationsTest {
         return fixture.perform(AUTHOR, ATTESTATION, key, "store", List.of(edit));
     }
 
+    /** Writes an edit as the author's draft with the intermediate-save {@code edit}. */
+    private static Result edit(Fixture fixture, DocumentKey key, TreeEdit edit) {
+        return fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(edit));
+    }
+
     private static Result.Performed performed(Result result) {
         return assertInstanceOf(Result.Performed.class, result,
                 () -> "performed: " + result.outcome() + " " + result.detail());
@@ -370,6 +376,60 @@ class StageOperationsTest {
                     () -> assertEquals(Map.of("relevant", true), partOnRemote(remote, key, "triage"),
                             "completion removed, the part kept"),
                     () -> assertEquals(seeded, parent(remote.repository(), saved), "one save commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete keeps the draft's edits of the part and adds completion")
+    void completeKeepsDraftEditsOfPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", false), null, null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", true)))));
+
+            performed(complete(fixture, key, "triage"));
+
+            var triage = partOnRemote(remote, key, "triage");
+            Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
+            assertAll(
+                    () -> assertEquals(true, triage.get("relevant"), "the draft's edit of the part saved"),
+                    () -> assertEquals(AUTHOR.pseudonym(), completion.get("by"), "by is the pseudonym"),
+                    () -> assertTrue(completion.containsKey("at"), "at written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: reopen keeps the draft's edits of the part and removes completion")
+    void reopenKeepsDraftEditsOfPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false)))));
+
+            performed(reopen(fixture, key, "triage"));
+
+            assertEquals(Map.of("relevant", false), partOnRemote(remote, key, "triage"),
+                    "the draft's edit of the part saved, completion removed");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-2: complete checks the mandatory fields of the part the draft holds")
+    void completeChecksMandatoryFieldsOfDraftPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "x")))));
+
+            performed(complete(fixture, key, "assessment"));
+
+            var assessment = partOnRemote(remote, key, "assessment");
+            assertAll(
+                    () -> assertEquals("x", assessment.get("finding"), "the field the draft supplied saved"),
+                    () -> assertTrue(assessment.containsKey(Stages.COMPLETION), "assessment completed"));
         }
     }
 

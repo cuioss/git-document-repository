@@ -49,8 +49,8 @@ import org.jspecify.annotations.Nullable;
  * the data model refuse the attempt as the passed-on {@link StoreOutcome#MALFORMED} ({@link DocumentLayout#join}), so
  * the save ends with that result and never with a failure of the step. For a kind whose workflow declares stages
  * (GDR-FORMS-5) the step applies the {@link StageChecks} of the save against the tip of every attempt before the data
- * are validated: a {@code complete} or {@code reopen} writes the part of its stage from the tip's part with
- * {@value Stages#COMPLETION} added or removed, refused when the stage does not apply, is (not) completed, has an open
+ * are validated: a {@code complete} or {@code reopen} writes the part of its stage as the attempt holds it, with the
+ * draft's edits (the tip's part when the attempt holds none), with {@value Stages#COMPLETION} added or removed, refused when the stage does not apply, is (not) completed, has an open
  * predecessor ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
  * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
  * When the transition leaves the initial state or releases, an open applicable stage refuses it with
@@ -187,7 +187,7 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Continues an attempt of a document of a kind with stages (GDR-FORMS-5): reads the data of the tip, writes the part
-     * of the stage of a {@code complete} or {@code reopen} from the part of the tip, and checks the attempt against the
+     * of the stage of a {@code complete} or {@code reopen} as the attempt holds it, and checks the attempt against the
      * tip with the stage checks before the data are validated.
      */
     private Outcome staged(Attempt attempt, StageChecks checks, byte[] content) {
@@ -196,7 +196,7 @@ final class TransitionStep implements SaveStep {
             return refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null);
         }
         Map<String, @Nullable Object> tipData = Objects.requireNonNull(tip.value());
-        FormsResult<Optional<TreeEdit.Put>> operated = checks.operate(tipData);
+        FormsResult<Optional<TreeEdit.Put>> operated = checks.operate(tipData, attempt);
         if (!operated.isOk()) {
             return refuse(operated.outcome(), Objects.requireNonNull(operated.detail()), null);
         }

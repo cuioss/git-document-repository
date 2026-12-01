@@ -953,10 +953,15 @@ joined with its parts, and:
 * for `complete`, refuses a stage that does not apply or is completed with `TRANSITION_REFUSED`
   (`stage: does not apply`, `stage: already completed`), a stage with an open predecessor with `STAGES_OPEN` naming the
   open predecessors (`stages: open: triage`), and a stage whose part lacks a mandatory field with
-  `MANDATORY_FIELDS_MISSING`, whose JSON Pointers all start with the part (`/assessment/...`); otherwise it writes the
-  part of the tip with `completion` added, `at` the instant of the call and `by` the pseudonym of the author;
-* for `reopen`, refuses a stage whose part holds no `completion` with `TRANSITION_REFUSED` (`stage: not completed`);
-  otherwise it writes the part of the tip without `completion`.
+  `MANDATORY_FIELDS_MISSING`, whose JSON Pointers all start with the part (`/assessment/...`), checked on the part it
+  writes; otherwise it writes the part with `completion` added, `at` the instant of the call and `by` the pseudonym of
+  the author;
+* for `reopen`, refuses a stage whose part on the tip holds no `completion` with `TRANSITION_REFUSED`
+  (`stage: not completed`); otherwise it writes the part without `completion`.
+
+The part written is the part as the author's draft holds it, so the edits of the part made by earlier intermediate
+saves, or by a new document never saved, are kept and saved with the operation, the draft being deleted afterwards as
+after every save; only when the attempt holds no file of the part is the part of the tip taken.
 
 Then it validates, checks the links and regenerates the output as every save does. A re-applied attempt on a new tip
 evaluates the predecessors, the `when` and `completion` again on that tip, so a concurrent save between two attempts is

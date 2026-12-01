@@ -28,6 +28,8 @@ import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.forms.TransitionCall.Operation;
 import de.cuioss.git.document.forms.TransitionCall.StageOperation;
 import de.cuioss.git.document.store.SaveStep;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,7 +39,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The statuses are derived from the data of the tip joined with its parts ({@link #tipData}); a tip without the file of
  * the document has no data and every stage of it is open or does not apply. For a {@code complete} or {@code reopen}
- * ({@link #operate}) the part of the stage is written from the part of the tip: with {@value Stages#COMPLETION} added
+ * ({@link #operate}) the part of the stage is written as the attempt holds it, with the edits of the author's draft, and
+ * from the part of the tip only when the attempt holds no part file: with {@value Stages#COMPLETION} added
  * for {@code complete}, refused with {@link FormsOutcome#TRANSITION_REFUSED} when the stage does not apply or is already
  * completed and with {@link FormsOutcome#STAGES_OPEN} naming the open predecessors; without it for {@code reopen},
  * refused with {@link FormsOutcome#TRANSITION_REFUSED} when the part holds none. A {@code complete} is further refused
@@ -100,21 +103,27 @@ final class StageChecks {
     }
 
     /**
-     * Writes the part of the stage of a {@code complete} or {@code reopen} from the part of the tip.
+     * Writes the part of the stage of a {@code complete} or {@code reopen}: the part as the attempt holds it, that is
+     * with the edits of the author's draft, else, when the attempt holds no part file, the part of the tip. The status,
+     * the predecessors and, for {@code reopen}, the completion are read from the tip.
      *
      * @param tipData the data of the tip, joined with its parts
+     * @param attempt the attempt, whose part file carries the draft's edits of the part
      * @return {@link FormsOutcome#OK} with the edit of the part file, empty when the save is no stage operation;
      *         {@link FormsOutcome#TRANSITION_REFUSED} for a stage that does not apply, is already completed or, for
      *         {@code reopen}, is not completed; {@link FormsOutcome#STAGES_OPEN} naming the open predecessors of a
-     *         {@code complete}
+     *         {@code complete}; the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a part
+     *         file of the attempt that cannot be decoded
      */
-    FormsResult<Optional<TreeEdit.Put>> operate(Map<String, @Nullable Object> tipData) {
+    FormsResult<Optional<TreeEdit.Put>> operate(Map<String, @Nullable Object> tipData, SaveStep.Attempt attempt) {
         StageOperation active = operation;
         if (active == null) {
             return FormsResult.ok(Optional.empty());
         }
         Stage stage = active.stage();
-        Map<String, @Nullable Object> part = partOf(tipData, stage.part());
+        String path = Objects.requireNonNull(kit.layout().part(unit, stage.part()).value(),
+                "the part of a stage is a split part");
+        YamlDocumentCodec partCodec = kit.codec().part(stage.part());
         if (active.operation() == Operation.COMPLETE) {
             StageStatus status = Stages.status(stage, tipData);
             if (status == StageStatus.NOT_APPLICABLE) {
@@ -127,16 +136,26 @@ final class StageChecks {
             if (!open.isEmpty()) {
                 return FormsResult.of(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open));
             }
+        } else if (!partOf(tipData, stage.part()).containsKey(Stages.COMPLETION)) {
+            return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_NOT_COMPLETED);
+        }
+        Map<String, @Nullable Object> part;
+        Optional<byte[]> held = attempt.content(path);
+        if (held.isPresent()) {
+            StoreResult<Map<String, @Nullable Object>> decoded = partCodec.decode(held.get());
+            if (!decoded.isOk()) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, path + ": " + decoded.detail()));
+            }
+            part = new LinkedHashMap<>(Objects.requireNonNull(decoded.value()));
+        } else {
+            part = partOf(tipData, stage.part());
+        }
+        if (active.operation() == Operation.COMPLETE) {
             part.put(Stages.COMPLETION, new LinkedHashMap<>(completion));
         } else {
-            if (!part.containsKey(Stages.COMPLETION)) {
-                return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_NOT_COMPLETED);
-            }
             part.remove(Stages.COMPLETION);
         }
-        String path = Objects.requireNonNull(kit.layout().part(unit, stage.part()).value(),
-                "the part of a stage is a split part");
-        return FormsResult.ok(Optional.of(new TreeEdit.Put(path, kit.codec().part(stage.part()).encode(part))));
+        return FormsResult.ok(Optional.of(new TreeEdit.Put(path, partCodec.encode(part))));
     }
 
     /**

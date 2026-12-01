@@ -122,8 +122,8 @@ final class DraftStaging {
     /**
      * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5): the part as the draft of the
      * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
-     * change; a caller's edit of the part is replaced, because the step writes the part from the part of the tip on
-     * every attempt.
+     * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
+     * this staged part, with the draft's edits, on every attempt, adding or removing {@value Stages#COMPLETION} again.
      *
      * @param call      the stage operation
      * @param operation the operation and its stage
