@@ -301,7 +301,9 @@ runs on every write against the tree that write reads, so in a compare-and-swap 
 against the tree the attempt read. The normalization makes the composed and the decomposed spelling of one name, such
 as `é.txt` as one code point and as `e` with a combining accent, one path: both are distinct names to Git, but HFS+
 stores names decomposed, so a tree holding both cannot be checked out on it. The edit itself keeps the path as the
-caller spelled it.
+caller spelled it. The comparison is NFC-normalised and folds case per code point, simply, as a code point mapped to
+upper case and back to lower case; it is not a full Unicode case folding, so a spelling that needs the full folding,
+such as `ß` against `ss`, is not detected.
 
 With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before it is inserted through

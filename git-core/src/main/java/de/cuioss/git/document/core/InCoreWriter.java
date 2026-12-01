@@ -79,7 +79,8 @@ import org.jspecify.annotations.Nullable;
  * Windows, such as {@code aux.txt}, {@code trailing.} or {@code a:b}, which another writer left in the tree, can be
  * deleted. {@link TreeEdit} has no rename, so no other edit creates a name.
  * <p>
- * The paths are compared after Unicode normalization (form NFC) and without case: two edits with equal paths are
+ * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
+ * no full Unicode case folding: two edits with equal paths are
  * refused, and so are two edits of which one is a directory of the other's path, except a delete of a directory of a
  * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.0 {@code DirCacheEditor} applies
  * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
@@ -274,8 +275,9 @@ public final class InCoreWriter {
      * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
      * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
      * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
-     * the path in normalization form NFC, then in lower case per code point, so the NFC and the NFD spelling of one
-     * name collide as they do on HFS+, which stores names decomposed; the edit keeps its own path. The comparison with
+     * the path in normalization form NFD, folded per code point, in form NFC ({@link #comparisonKey(String)}), so the
+     * NFC and the NFD spelling of one name collide as they do on HFS+, which stores names decomposed; the edit keeps
+     * its own path. The comparison with
      * the first parent's tree follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<TreeEdit> edits) {
@@ -360,20 +362,27 @@ public final class InCoreWriter {
     }
 
     /**
-     * The key two edit paths are compared by: normalization form NFC, then each code point mapped to upper case and
-     * back to lower case with {@link Character#toUpperCase(int)} and {@link Character#toLowerCase(int)}.
+     * The key two edit paths are compared by, in three steps: the path in normalization form NFD, so a composed letter
+     * and its decomposed spelling reach the same code points before case is considered; each code point mapped to
+     * upper case and back to lower case with {@link Character#toUpperCase(int)} and
+     * {@link Character#toLowerCase(int)}; and the result in normalization form NFC, so the key is the same for every
+     * spelling that folds alike. Normalizing before the fold matters: in NFC the capital {@code I} with a combining dot
+     * above composes to U+0130 and the small {@code i} with it stays two code points, so they would get different keys.
+     * <p>
      * {@code String.toLowerCase} is not used: it applies context-sensitive mappings, such as the Final_Sigma rule that
      * lower-cases a capital sigma at the end of a word to the final small sigma, so {@code ΑΣ} and {@code ασ}, which
      * differ only in case, would get different keys and both be written. The round trip through upper case also
-     * gives the final small sigma {@code ς} and the small sigma {@code σ} one key, as the upper-case table of a
-     * case-insensitive file system does.
+     * gives the final small sigma {@code ς} and the small sigma {@code σ} one key.
+     * <p>
+     * This is a simple fold per code point, not a full Unicode case folding: a spelling that needs the full case
+     * folding, one that folds a code point to several (such as the sharp s {@code ß} and {@code ss}), is not detected.
      */
     private static String comparisonKey(String path) {
-        String normalized = Normalizer.normalize(path, Normalizer.Form.NFC);
-        StringBuilder key = new StringBuilder(normalized.length());
-        normalized.codePoints().forEach(
-                codePoint -> key.appendCodePoint(Character.toLowerCase(Character.toUpperCase(codePoint))));
-        return key.toString();
+        String decomposed = Normalizer.normalize(path, Normalizer.Form.NFD);
+        StringBuilder folded = new StringBuilder(decomposed.length());
+        decomposed.codePoints().forEach(
+                codePoint -> folded.appendCodePoint(Character.toLowerCase(Character.toUpperCase(codePoint))));
+        return Normalizer.normalize(folded, Normalizer.Form.NFC);
     }
 
     /**

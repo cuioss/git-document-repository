@@ -787,6 +787,41 @@ class InCoreWriterTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-4: a capital I with a combining dot above and the small i with it are a duplicate")
+        void dotAboveInTwoCases(@InMemory Repository repository) {
+            // I and i followed by U+0307 COMBINING DOT ABOVE: NFC composes the capital pair to U+0130 only, so a key
+            // that normalizes to NFC before it folds case gives the two names different keys
+            var upper = "İ";
+            var lower = "i̇";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoCases = List.of(
+                    List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
+                    List.of(put(upper, content), put(lower, "lower-" + content)),
+                    // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE is the composed form of the capital pair
+                    List.of(put("İ", content), put(lower, "lower-" + content)));
+
+            assertAll(twoCases.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: U+0130 and the plain small i are two distinct names and both are written")
+        void dottedCapitalIAndPlainSmallIAreDistinct(@InMemory Repository repository) throws Exception {
+            // U+0130 decomposes to I and U+0307, so its key keeps the combining dot and differs from the key of i
+            var dotted = "İ.txt";
+            var plain = "i.txt";
+            var first = "first-" + content();
+            var second = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(dotted, first), put(plain, second)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(dotted, first, plain, second), files(repository, commit),
+                    "both paths are written: the dotted capital I is no case variant of the plain small i");
+        }
+
+        @Test
         @DisplayName("GDR-CORE-4: two puts below one directory ending in a Greek capital sigma are written")
         void finalSigmaInOneSpelling(@InMemory Repository repository) throws Exception {
             var directory = "ΑΣ";
