@@ -45,8 +45,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be
  * called inside the save step of the store, as {@link CatalogResolver} requires. Before {@code attach} every read is
- * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. No detail and no log names an id or a value of
- * an entry (GDR-NFR-3).
+ * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. No detail names an id or a value of an entry,
+ * and no log names a value of an entry (GDR-NFR-3): an entry file whose name is no id is logged by a fixed text and never
+ * by its name, and a refused entry file whose name is an id is logged with its path, which holds that id.
  *
  * @since 0.1
  */

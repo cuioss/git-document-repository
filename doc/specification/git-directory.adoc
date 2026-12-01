@@ -107,9 +107,17 @@ The layout of the files is the module's own, since the data layout of `git-forms
   schema of its catalog, `required` included.
 * A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
   rule, a duplicate id or an entry that violates its schema included, makes its catalog unreadable: a resolution in
-  it returns `MALFORMED`, and the file is logged with its path and the rule, never a value (`GIT_DIRECTORY-101`); when
-  the file name of an entry is no id, the path is replaced by the directory and a fixed text, because such a name may
-  be a person's name or e-mail address, as <<GDR-DIR-2>> states for the person entries.
+  it returns `MALFORMED`, and the file is logged with its path and the rule, never a value of the entry
+  (`GIT_DIRECTORY-101`); when the file name of an entry is no id, the path is replaced by the directory and a fixed
+  text, because such a name may be a person's name or e-mail address, as <<GDR-DIR-2>> states for the person entries.
+* The file name of an entry file is its id, so the path of a refused entry file whose name is an id holds that id and
+  reaches the log; the fixed text cannot cover it, because the module cannot tell an id that is a person's name
+  (`anna-meier`, which matches the form of an id) from any other. GDR-DIR-1 therefore requires of whoever assigns an
+  id that it must not choose a person's name or an e-mail address for it; the form of an id excludes
+  `@` and `.`, so an address as written is no id and is replaced by the fixed text, and a person's name in the form of
+  an id is the case left. This is the requirement of this specification: the concept
+  (xref:../concepts/directory-and-catalogs.adoc#_layout[Directory and Catalogs, Layout]) states that the catalogs hold
+  no personal data, but not how an id is chosen.
 * The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because
   the schema validation evaluates `multipleOf` through `BigDecimal.remainder`, whose cost grows with the exponent and
   which fails for an exponent near the range of an `int`: a number written with more than 100 characters, which keeps

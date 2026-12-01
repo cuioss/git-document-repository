@@ -25,6 +25,8 @@ import de.cuioss.tools.logging.LogRecordModel;
  * <p>
  * No message carries anything GDR-NFR-3 forbids: a message names a repository alias, a commit id, a number, a
  * repository-relative path, a rule or a class name, never a name, a subject, an e-mail address or a configured value.
+ * The path of a refused catalog entry file named like an id holds that id, since an entry file is named by its id;
+ * GDR-DIR-1 therefore requires that no id is a person's name or e-mail address.
  *
  * @since 0.1
  */

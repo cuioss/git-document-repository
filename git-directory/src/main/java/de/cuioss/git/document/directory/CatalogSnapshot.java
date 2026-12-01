@@ -56,8 +56,9 @@ import org.jspecify.annotations.Nullable;
  * with {@link SchemaValidator} of {@code git-forms}, the keyword {@code required} included; the id of an entry file must
  * be its file name. A missing file or directory is an empty catalog. A file that breaks a rule, a duplicate id or an
  * entry that violates its schema included, makes its catalog unreadable and is logged as {@code GIT_DIRECTORY-101} with
- * the path and the rule, never a value; for an entry file whose name is no id the path is replaced by the directory and
- * {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail address.
+ * the path and the rule, never a value of the entry; the file name of an entry file is its id, so the path of a refused
+ * entry file whose name is an id holds that id. For an entry file whose name is no id the path is replaced by the
+ * directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail address.
  */
 final class CatalogSnapshot {
 
