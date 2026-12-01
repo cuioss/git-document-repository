@@ -36,11 +36,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -78,6 +85,10 @@ class GitPersonDirectoryTest {
     private static final String ROLE = "role:security-champion";
     /** A file name that is no pseudonym and, like a person's name, must reach no log (GDR-NFR-3). */
     private static final String NOT_A_PSEUDONYM_FILE = "jane.doe@example.org";
+    /** How long a concurrent read may take before the test fails. */
+    private static final long TIMEOUT_SECONDS = 60;
+    /** How long a read of a small tip is given before it counts as blocked. */
+    private static final long BRIEF_WAIT_MILLIS = 2_000;
 
     @TempDir
     Path temp;
@@ -661,6 +672,68 @@ class GitPersonDirectoryTest {
                                     + " the person directory, marking the directory stale"),
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
                             "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    // the window between a failed read and its stale mark is reached through the package-private seam
+    // from(tree, newPseudonym, afterSubscribe, clock, afterFailedRead); the newer read runs on another thread, as the
+    // read after a save does beside the read of a delivered commit
+    @DisplayName("GDR-DIR-2: a failed read never leaves stale a newer index another read published while it was pending")
+    void shouldNotLeaveNewerIndexStale(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        AtomicReference<Runnable> afterFailedRead = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                }, Clock.systemUTC(), () -> afterFailedRead.getAndSet(() -> {
+                }).run()));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+            AtomicReference<Future<?>> newer = new AtomicReference<>();
+            afterFailedRead.set(() -> {
+                // a newer commit of main whose read succeeds, read on another thread while the failed read is pending
+                newer.set(executor.submit(() -> {
+                    commitOnMain(opened.repository(), files);
+                    persons.refresh();
+                    return null;
+                }));
+                awaitBriefly(newer.get());
+            });
+
+            persons.refresh();
+            newer.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertAll(
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the newer read is served, the directory is not stale"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)), "the entry"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Waits a short while for a task, as long as a read of a small tip takes; a task that is still blocked then waits
+     * for the caller, which is the case the test pins.
+     */
+    private static void awaitBriefly(Future<?> task) {
+        try {
+            task.get(BRIEF_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // the task waits for the read that is pending
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

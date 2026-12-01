@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 
@@ -98,6 +99,12 @@ final class PersonSave {
          * {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading leaves out.
          */
         ENTRY_TOO_LARGE,
+
+        /**
+         * A new entry file would bring the entry files on the tip above {@value PersonIndex#MAX_ENTRY_FILES}, which the
+         * reading refuses whole, so that the directory would stop reading.
+         */
+        TOO_MANY_ENTRIES,
 
         /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
         ERASURES_NOT_A_SEQUENCE,
@@ -237,33 +244,61 @@ final class PersonSave {
                 return new Failed(local);
             }
             if (changesNothing(Objects.requireNonNull(local.value()), edits)) {
-                StoreResult<?> fetched = writer.fetch();
-                if (!fetched.isOk()) {
-                    return new Failed(fetched);
+                Unchanged unchanged = onFetchedTip(writer, clone, edits, index, check);
+                Result ended = unchanged.result();
+                if (ended != null) {
+                    return ended;
                 }
-                StoreResult<MainTip> read = MainTip.read(clone);
-                if (!read.isOk()) {
-                    return new Failed(read);
-                }
-                MainTip tip = Objects.requireNonNull(read.value());
-                String commitId = tip.commitId();
-                if (commitId != null && changesNothing(tip, edits)) {
-                    Decision decision = check.decide(TipView.of(tip, index));
-                    if (decision instanceof Refuse(Reason reason, String holder)) {
-                        return new Refused(reason, holder);
-                    }
-                    List<TreeEdit> checked = ((Proceed) decision).edits();
-                    if (changesNothing(tip, checked)) {
-                        return new Saved(commitId, false);
-                    }
-                    draftEdits = merged(edits, checked);
-                }
+                draftEdits = unchanged.edits();
             }
         } catch (IOException | UncheckedIOException e) {
             return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     MainTip.MAIN + ": " + e.getClass().getSimpleName())));
         }
         return saveDraft(writer, author, pseudonym, attestation, draftEdits, message, index, check);
+    }
+
+    /**
+     * Handles edits that change nothing on the tip of the clone: fetches, and when the edits still change nothing on
+     * the fetched tip, runs the check on that tip.
+     *
+     * @return the result that ends the save, or none with the edits of the draft: those given, or those merged with
+     *         the edits the check added
+     * @throws IOException if a blob cannot be read
+     */
+    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, List<TreeEdit> edits,
+            @Nullable PersonIndex index, Check check) throws IOException {
+        StoreResult<?> fetched = writer.fetch();
+        if (!fetched.isOk()) {
+            return new Unchanged(new Failed(fetched), edits);
+        }
+        StoreResult<MainTip> read = MainTip.read(clone);
+        if (!read.isOk()) {
+            return new Unchanged(new Failed(read), edits);
+        }
+        MainTip tip = Objects.requireNonNull(read.value());
+        String commitId = tip.commitId();
+        if (commitId == null || !changesNothing(tip, edits)) {
+            return new Unchanged(null, edits);
+        }
+        Decision decision = check.decide(TipView.of(tip, index));
+        if (decision instanceof Refuse(Reason reason, String holder)) {
+            return new Unchanged(new Refused(reason, holder), edits);
+        }
+        List<TreeEdit> checked = ((Proceed) decision).edits();
+        if (changesNothing(tip, checked)) {
+            return new Unchanged(new Saved(commitId, false), edits);
+        }
+        return new Unchanged(null, merged(edits, checked));
+    }
+
+    /**
+     * What {@link #onFetchedTip} decides about edits that change nothing on the tip of the clone.
+     *
+     * @param result the result that ends the save, or {@code null} when the draft is to be saved
+     * @param edits  the edits of the draft
+     */
+    private record Unchanged(@Nullable Result result, List<TreeEdit> edits) {
     }
 
     /** Saves the draft of the edits, its step checking the tip of every attempt. */
@@ -282,7 +317,7 @@ final class PersonSave {
             // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
             case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
-                    && step.refusal != null -> new Refused(step.refusal.reason(), step.refusal.holder());
+                    && step.refusal() instanceof Refuse(Reason reason, String holder) -> new Refused(reason, holder);
             default -> new Failed(saved.toResult());
         };
     }
@@ -294,9 +329,10 @@ final class PersonSave {
     private static boolean changesNothing(MainTip tip, List<TreeEdit> edits) throws IOException {
         for (TreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
-                case TreeEdit.Put put -> tip.has(put.path())
-                        && tip.content(put.path()).map(content -> Arrays.equals(content, put.content())).orElse(false);
-                case TreeEdit.Delete delete -> !tip.has(delete.path());
+                // the mode is not compared: an unchanged content keeps the file
+                case TreeEdit.Put(String path, byte[] content, TreeEdit.Mode mode) -> tip.has(path)
+                        && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
+                case TreeEdit.Delete(String path) -> !tip.has(path);
             };
             if (!unchanged) {
                 return false;
@@ -331,7 +367,7 @@ final class PersonSave {
 
         private final Check check;
         private final @Nullable PersonIndex index;
-        private volatile @Nullable Refuse refusal;
+        private final AtomicReference<@Nullable Refuse> refusal = new AtomicReference<>();
         private volatile boolean applied;
 
         Step(Check check, @Nullable PersonIndex index) {
@@ -344,11 +380,17 @@ final class PersonSave {
             applied = true;
             Decision decision = check.decide(TipView.of(attempt, index));
             if (decision instanceof Refuse refuse) {
-                refusal = refuse;
+                refusal.set(refuse);
                 return new Refusal();
             }
-            refusal = null;
+            refusal.set(null);
             return new Edits(((Proceed) decision).edits());
+        }
+
+        /** The refusal of the last attempt, or {@code null} when it went ahead or none ran. */
+        @Nullable
+        Refuse refusal() {
+            return refusal.get();
         }
     }
 
@@ -452,6 +494,16 @@ final class PersonSave {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * Returns the number of entry files on the tip, the files the reading counts against
+         * {@value PersonIndex#MAX_ENTRY_FILES}.
+         *
+         * @return the number of files {@code <name>.yaml} directly below {@value PersonIndex#PERSONS}
+         */
+        int entryFileCount() {
+            return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
         }
 
         private static String blobId(byte[] content) {

@@ -106,8 +106,8 @@ public final class GitDirectoryLogMessages {
                 .build();
 
         /**
-         * A re-read failed and the directory is marked stale, so every read answers unavailable until the next commit
-         * of {@code main} whose read succeeds: the alias, what was read and the class name or rule of the failure.
+         * A re-read failed and the directory is marked stale, so every read answers unavailable until the next
+         * successful read of {@code main}: the alias, what was read and the class name or rule of the failure.
          */
         public static final LogRecord LOAD_FAILED = LogRecordModel.builder()
                 .template("Could not read in repository %s the %s, marking the directory stale: %s")

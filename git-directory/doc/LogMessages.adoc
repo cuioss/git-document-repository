@@ -66,7 +66,8 @@ person's name or e-mail address.
 |Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or
 `person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is
 marked stale: every read answers `UNAVAILABLE` with the detail `directory: stale, the last read of main failed` and no
-data of the previous state is served, until the next commit of `main` whose read succeeds.
+data of the previous state is served, until the next successful read of `main`, which for the person directory can be
+the read after a save of the same instance.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
 first in path order holds the subject hash, and the second entry stays resolvable by its pseudonym.

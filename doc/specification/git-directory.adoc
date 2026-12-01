@@ -81,8 +81,9 @@ specification does not check the other servers. Each read is published whole as 
 commit of `main` that fails, an unchecked failure included, marks the catalogs or the person directory stale and is
 logged (`GIT_DIRECTORY-102`): while stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
 with the fixed detail `directory: stale, the last read of main failed`, and no data of the previous value is served;
-the previous value is kept only so that the next read can reuse what it parsed, and the next commit of `main` whose
-read succeeds clears the mark. An attach whose first read fails subscribes nothing and leaves no published state, the
+the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
+clears the mark, for the person directory the read after a save of the same instance included. A read and its stale
+mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails subscribes nothing and leaves no published state, the
 value a commit of `main` published in the meantime included, so every read returns `UNAVAILABLE` again and a later
 attach on the same instance may succeed. Closing the subscription the attach returns ends the reads and removes the
 published value, so every read returns `UNAVAILABLE` with the detail `directory: not attached` again, and the instance
@@ -212,7 +213,8 @@ non-blank strings `team` and `role`, kept verbatim, and `since` an ISO 8601 cale
 entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`), the path replaced
 by a fixed text when the file name is no pseudonym, because such a name may be a person's name or e-mail address; of two entries
 holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`), and the second still resolves by its
-pseudonym. A tip with more than 10000 entry files is a failed read (see <<wiring>>). For an authority and a subject
+pseudonym. A tip with more than 10000 entry files is a failed read (see <<wiring>>), so a write that would add an entry
+file to a tip holding 10000 already is refused (<<GDR-DIR-3>>, <<GDR-DIR-7>>). For an authority and a subject
 without a bound entry, `pseudonym` returns a new pseudonym held in memory only, the same one for every call with that
 pair until an entry holds its subject hash; at most 10000 pseudonyms are held at once, one more is `REFUSED`, and
 `drop` releases the pseudonym of a pair.
@@ -256,7 +258,11 @@ under the pseudonym held in memory; `bind` writes the subject hash, the name, th
 the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
 added stay; a file that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
 form. An entry file that would be larger than the 1 MiB the reading reads, the kept lines included, is `MALFORMED` and
-nothing is written. Both save through the attached writer onto `main` with a save step
+nothing is written. When the index published before the save of `create` holds the subject hash, also one published
+after the pseudonym was held, nothing is written and `create` returns the pseudonym of the entry that holds it, never
+the held one. The new entry file of `create` is `REFUSED` with a detail naming the bound only when the tip of an attempt
+holds 10000 entry files already, nothing written, because every read of the directory would fail with one more; `bind`
+edits an existing file and adds none. Both save through the attached writer onto `main` with a save step
 (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
 instance at a time; after a save the published index is read again, so the next resolution returns the entry, and the
 save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). A blank or unwritable name or membership is
@@ -345,7 +351,9 @@ login that nothing links to the erased one.
 `since` today, and `save(administrator, attestation, entry)` changes the name and the memberships of an unbound entry,
 keeping its pseudonym, `since` and every other line of the file as written; both commit on `main`, authored by the
 administrator. A blank name, no membership or a blank membership is `MALFORMED`, as is an entry file that would be
-larger than the 1 MiB the reading reads, the kept lines included. The save step of `save` checks on every attempt that the entry exists and is still
+larger than the 1 MiB the reading reads, the kept lines included. The save step of `saveUnbound` refuses the new
+entry file as `REFUSED`, with a detail naming the bound only and nothing written, when the tip of the attempt holds
+10000 entry files already (<<GDR-DIR-2>>); `save` edits an existing file and adds none. The save step of `save` checks on every attempt that the entry exists and is still
 unbound: a bound entry is `REFUSED`, its edit is not offered. An administrator whose pseudonym names an unbound entry is
 `REFUSED` by every administrative write, `confirm` and `erase` included, since that pseudonym authors no save before
 its binding.

@@ -33,11 +33,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
 
@@ -271,6 +276,106 @@ class FirstLoginTest {
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
                     () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    // the window between the held lookup of create and its check of the published index is reached through the clock,
+    // which create reads in that window and which the test passes to from(tree, newPseudonym, afterSubscribe, clock)
+    @DisplayName("GDR-DIR-3: an entry bound while create runs wins: create answers its pseudonym, never the held one, and writes nothing")
+    void shouldAnswerEntryBoundDuringCreate(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        String bound = new Pseudonyms().next();
+        AtomicReference<Runnable> meanwhile = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                }, new HookedClock(meanwhile)));
+        AtomicReference<ObjectId> boundCommit = new AtomicReference<>();
+
+        try (var opened = attached(remote, alias, persons)) {
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            meanwhile.set(() -> {
+                try {
+                    boundCommit.set(commitOnMain(remote.repository(), Map.of(path(bound),
+                            bound(hash(subject), word()))));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                value(opened.writer().fetch());
+            });
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(bound, value(created), "the pseudonym of the entry holding the subject hash"),
+                    () -> assertNotEquals(held, bound, "a pseudonym was held before"),
+                    () -> assertEquals(boundCommit.get(), mainCommit(remote.repository()).getId(), "nothing written"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(held).outcome(),
+                            "no entry under the held pseudonym"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a new entry beyond the most entry files the reading takes is REFUSED; a bind of an existing entry is not")
+    void shouldRefuseCreateBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        Map<String, String> files = new HashMap<>();
+        String chosen = pseudonyms.next();
+        files.put(path(chosen), unbound(word()));
+        while (files.size() < PersonIndex.MAX_ENTRY_FILES) {
+            files.put(path(pseudonyms.next()), unbound(word()));
+        }
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var refused = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var notCreated = mainCommit(remote.repository()).getId();
+            var stillReads = recorded(persons.login(AUTHORITY, subject));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, word(), word(), MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the new entry is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_ENTRIES_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(tip, notCreated, "nothing pushed"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, stillReads.outcome(),
+                            "the directory still reads"),
+                    () -> assertEquals(chosen, value(bound), "the edit of an existing entry stays allowed"),
+                    () -> assertEquals(PersonIndex.MAX_ENTRY_FILES, entryFiles(remote.repository()).size(),
+                            "no entry file is added"));
+        }
+    }
+
+    /** A clock fixed at {@link #TODAY} that runs a hook, once, whenever it is read. */
+    private static final class HookedClock extends Clock {
+
+        private final AtomicReference<Runnable> hook;
+
+        HookedClock(AtomicReference<Runnable> hook) {
+            this.hook = hook;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            hook.getAndSet(() -> {
+            }).run();
+            return TODAY.atStartOfDay().toInstant(ZoneOffset.UTC);
         }
     }
 

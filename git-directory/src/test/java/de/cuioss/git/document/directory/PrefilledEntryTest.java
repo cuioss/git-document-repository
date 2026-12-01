@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -188,6 +189,43 @@ class PrefilledEntryTest {
                     () -> assertEquals(GitPersonDirectory.NO_MEMBERSHIP, withoutMembership.detail(), "the detail"),
                     () -> assertEquals(GitPersonDirectory.BLANK_NAME, blankName.detail(), "a blank name"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: a prefilled entry beyond the most entry files the reading takes is REFUSED; a change of an existing entry is not")
+    void shouldRefuseEntryBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        Map<String, String> files = new HashMap<>();
+        String existing = pseudonyms.next();
+        String entry = "name: " + word() + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE
+                + "\nsince: 2026-11-17\n";
+        files.put(path(existing), entry);
+        while (files.size() < PersonIndex.MAX_ENTRY_FILES) {
+            files.put(path(pseudonyms.next()), entry);
+        }
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var refused = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            var notSaved = mainCommit(remote.repository()).getId();
+            var changed = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(existing, word(), CHANGED)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the new entry is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_ENTRIES_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(tip, notSaved, "nothing pushed"),
+                    () -> assertEquals(CHANGED, value(changed).memberships(),
+                            "the change of an existing entry stays allowed"),
+                    () -> assertEquals(CHANGED, value(persons.entry(existing)).memberships(),
+                            "and the directory reads it"));
             assertNotDisclosed(remote.repository(), name);
         }
     }
