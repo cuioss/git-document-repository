@@ -26,7 +26,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
 
 
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -275,7 +274,7 @@ public final class InCoreWriter {
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
      * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
-     * they share included, under two spellings are refused ({@link #checkPutSpellings(List)}). The comparison key is
+     * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
      * the path in normalization form NFC, then in lower case, so the NFC and the NFD spelling of one name collide as
      * they do on HFS+, which stores names decomposed; the edit keeps its own path. The comparison with the first
      * parent's tree follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
@@ -305,26 +304,25 @@ public final class InCoreWriter {
                 }
             }
         }
-        return checkPutSpellings(edits);
+        return checkSpellings(new HashMap<>(), edits);
     }
 
     /**
-     * Compares the puts among themselves by spelling: every directory of a {@link TreeEdit.Put}'s path, and the path
-     * itself, must be spelled the same in every put that reaches its comparison key, so two puts below one directory
-     * spelled two ways ({@code Docs/x} and {@code docs/y}) are refused as {@code edits: duplicate path}, also when a
-     * delete of a directory admits both ({@code a} deleted with {@code a/Docs/x} and {@code a/docs/y}). Two puts below
-     * one directory in the same spelling stay valid. A delete's spelling is not compared, since a delete creates no
-     * name.
+     * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the names already known per
+     * comparison key: a name whose key is known under another spelling is refused as {@code edits: duplicate path}.
+     * The puts add their own names, so two puts below one directory spelled two ways ({@code Docs/x} and
+     * {@code docs/y}) are refused, also when a delete of a directory admits both ({@code a} deleted with
+     * {@code a/Docs/x} and {@code a/docs/y}); two puts below one directory in the same spelling stay valid. A delete's
+     * spelling is not compared, since a delete creates no name.
      */
-    private static Optional<String> checkPutSpellings(List<TreeEdit> edits) {
-        Map<String, String> spellingByKey = new HashMap<>();
+    private static Optional<String> checkSpellings(Map<String, Set<String>> spellingsByKey, List<TreeEdit> edits) {
         for (TreeEdit edit : edits) {
             if (edit instanceof TreeEdit.Put put) {
-                List<String> names = new ArrayList<>();
-                forEachPrefix(put.path(), names::add);
-                for (String name : names) {
-                    String spelling = spellingByKey.putIfAbsent(comparisonKey(name), name);
-                    if (spelling != null && !spelling.equals(name)) {
+                for (String name : prefixes(put.path())) {
+                    Set<String> spellings = spellingsByKey.computeIfAbsent(comparisonKey(name),
+                            key -> new HashSet<>());
+                    spellings.add(name);
+                    if (spellings.size() > 1) {
                         return Optional.of(EDITS + ": duplicate path");
                     }
                 }
@@ -345,30 +343,21 @@ public final class InCoreWriter {
         }
         Map<String, Set<String>> spellingsByKey = new HashMap<>();
         for (int index = 0; index < tree.getEntryCount(); index++) {
-            forEachPrefix(tree.getEntry(index).getPathString(),
-                    name -> spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name));
-        }
-        for (TreeEdit edit : edits) {
-            if (edit instanceof TreeEdit.Put put) {
-                List<String> names = new ArrayList<>();
-                forEachPrefix(put.path(), names::add);
-                for (String name : names) {
-                    Set<String> spellings = spellingsByKey.getOrDefault(comparisonKey(name), Set.of());
-                    if (spellings.stream().anyMatch(spelling -> !spelling.equals(name))) {
-                        return Optional.of(EDITS + ": duplicate path");
-                    }
-                }
+            for (String name : prefixes(tree.getEntry(index).getPathString())) {
+                spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name);
             }
         }
-        return Optional.empty();
+        return checkSpellings(spellingsByKey, edits);
     }
 
-    /** Hands every directory of the path, from the outermost, and then the path itself to the consumer. */
-    private static void forEachPrefix(String path, Consumer<String> consumer) {
+    /** Every directory of the path, from the outermost, and then the path itself. */
+    private static List<String> prefixes(String path) {
+        List<String> names = new ArrayList<>();
         for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-            consumer.accept(path.substring(0, slash));
+            names.add(path.substring(0, slash));
         }
-        consumer.accept(path);
+        names.add(path);
+        return names;
     }
 
     /** The key two edit paths are compared by: normalization form NFC, then lower case. */
