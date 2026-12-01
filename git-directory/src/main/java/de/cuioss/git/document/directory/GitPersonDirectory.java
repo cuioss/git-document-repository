@@ -249,7 +249,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
-     *         {@code authority: contains a line feed}; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
+     *         surrogate; {@link StoreOutcome#UNAVAILABLE} with the detail
      *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}
      * @throws NullPointerException if an argument is {@code null}
      */

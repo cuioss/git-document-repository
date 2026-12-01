@@ -16,7 +16,10 @@
 /**
  * The directory of the store: the closed outcome list {@link de.cuioss.git.document.directory.DirectoryOutcome} with
  * the result {@link de.cuioss.git.document.directory.DirectoryResult} and the log messages of {@code git-directory}
- * ({@link de.cuioss.git.document.directory.GitDirectoryLogMessages}).
+ * ({@link de.cuioss.git.document.directory.GitDirectoryLogMessages}). It holds the catalogs of GDR-DIR-1 with the
+ * resolution of a reference {@code <catalog>:<id>} ({@link de.cuioss.git.document.directory.Catalogs} and
+ * {@link de.cuioss.git.document.directory.CatalogEntry}), and the read side of the person directory
+ * ({@link de.cuioss.git.document.directory.GitPersonDirectory}, GDR-DIR-2 and GDR-DIR-4).
  */
 @NullMarked
 package de.cuioss.git.document.directory;

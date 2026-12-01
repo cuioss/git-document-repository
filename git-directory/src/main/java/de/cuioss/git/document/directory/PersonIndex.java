@@ -46,7 +46,8 @@ import org.jspecify.annotations.Nullable;
  * sequence of mappings with the non-blank strings {@code team} and {@code role}, kept verbatim) and {@code since} (an
  * ISO 8601 calendar date); further keys are ignored, since the operator may extend the schema. An entry that breaks a
  * rule, whose file name is no pseudonym or whose file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is left
- * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule; of two entries with one subject hash the first
+ * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule, or with {@value #UNNAMED_ENTRY} in place of
+ * the path of a file whose name is no pseudonym, since that name may be a person's; of two entries with one subject hash the first
  * in path order holds it, logged as {@code GIT_DIRECTORY-103}, and the second stays resolvable by its pseudonym.
  * <p>
  * {@value #ERASURES} is read only: a sequence of mappings with {@code pseudonym}, {@code date} (an ISO 8601 calendar
@@ -60,6 +61,9 @@ final class PersonIndex {
 
     /** The list of the erased pseudonyms. */
     static final String ERASURES = "erasures.yaml";
+
+    /** What the log names for an entry file whose name is no pseudonym, in place of its path. */
+    static final String UNNAMED_ENTRY = PERSONS + "(file name is no pseudonym)";
 
     private static final CuiLogger LOGGER = new CuiLogger(PersonIndex.class);
 
@@ -114,14 +118,17 @@ final class PersonIndex {
                 continue;
             }
             String pseudonym = path.substring(PERSONS.length(), path.length() - YAML.length());
+            boolean named = Pseudonyms.isValid(pseudonym);
             Entry entry;
             try {
-                if (!Pseudonyms.isValid(pseudonym)) {
+                if (!named) {
                     throw new Refused("the file name: not a pseudonym");
                 }
                 entry = entry(yaml(tip, path), pseudonym);
             } catch (Refused refused) {
-                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, refused.getMessage());
+                // a file name that is no pseudonym may be a person's name or e-mail address (GDR-NFR-3)
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, named ? path : UNNAMED_ENTRY,
+                        refused.getMessage());
                 continue;
             }
             members.put(pseudonym, entry.member());

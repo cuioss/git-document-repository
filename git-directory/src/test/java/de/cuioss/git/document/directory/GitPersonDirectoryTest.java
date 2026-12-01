@@ -75,6 +75,8 @@ class GitPersonDirectoryTest {
     private static final String AUTHORITY = "https://idp.example";
     private static final String TEAM = "team:payments";
     private static final String ROLE = "role:security-champion";
+    /** A file name that is no pseudonym and, like a person's name, must reach no log (GDR-NFR-3). */
+    private static final String NOT_A_PSEUDONYM_FILE = "jane.doe@example.org";
 
     @TempDir
     Path temp;
@@ -157,6 +159,30 @@ class GitPersonDirectoryTest {
                     () -> assertNotEquals(first, other, "another pair, another pseudonym"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(first).outcome(),
                             "no entry is written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: an authority or subject with an unpaired surrogate is MALFORMED, never one pseudonym with its look-alike")
+    void shouldRefuseUnpairedSurrogate(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String subject = word();
+
+            var surrogateSubject = persons.pseudonym(AUTHORITY, subject + "\uD800");
+            var surrogateAuthority = persons.pseudonym(AUTHORITY + "\uDC00", subject);
+            var lookAlike = persons.pseudonym(AUTHORITY, subject + "?");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, surrogateSubject.outcome(), "the subject"),
+                    () -> assertEquals(SubjectHash.SUBJECT_WITH_UNPAIRED_SURROGATE, surrogateSubject.detail(),
+                            "the detail of the subject"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, surrogateAuthority.outcome(), "the authority"),
+                    () -> assertEquals(StoreOutcome.OK, lookAlike.outcome(), "the look-alike is a person of its own"));
         }
     }
 
@@ -286,7 +312,7 @@ class GitPersonDirectoryTest {
         files.put(path(noName), "memberships: []\nsince: 2026-11-17\n");
         files.put(path(halfBound), "subject-hash: " + hash(word()) + "\n" + unbound(word()));
         files.put(path(badDate), "name: " + word() + "\nmemberships: []\nsince: yesterday\n");
-        files.put(PersonIndex.PERSONS + "not-a-pseudonym.yaml", unbound(word()));
+        files.put(PersonIndex.PERSONS + NOT_A_PSEUDONYM_FILE + ".yaml", unbound(word()));
         commitOnMain(remote.repository(), files);
         var alias = word();
         var persons = directoryOf(directory(alias));
@@ -305,7 +331,8 @@ class GitPersonDirectoryTest {
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + path(noName)),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + "not-a-pseudonym.yaml"));
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.UNNAMED_ENTRY),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, NOT_A_PSEUDONYM_FILE));
         }
     }
 

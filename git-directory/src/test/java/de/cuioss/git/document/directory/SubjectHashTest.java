@@ -80,6 +80,51 @@ class SubjectHashTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-2: a subject with an unpaired surrogate is refused, not hashed like a question mark")
+    void shouldRefuseSubjectWithUnpairedSurrogate() {
+        TypedGenerator<String> texts = GitGenerators.distinctTexts();
+        String authority = texts.next();
+        String prefix = texts.next();
+
+        var high = SubjectHash.of(authority, prefix + "\uD800");
+        var low = SubjectHash.of(authority, prefix + "\uDC00" + "x");
+        var question = SubjectHash.of(authority, prefix + "?");
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, high.outcome(), "unpaired high surrogate"),
+                () -> assertEquals(SubjectHash.SUBJECT_WITH_UNPAIRED_SURROGATE, high.detail(), "the detail"),
+                () -> assertEquals(StoreOutcome.MALFORMED, low.outcome(), "unpaired low surrogate"),
+                () -> assertFalse(String.valueOf(high.detail()).contains(DistinctTextGenerator.MARKER),
+                        "no value in the detail"),
+                () -> assertTrue(question.isOk(), "the question mark itself is a valid subject"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: an authority with an unpaired surrogate is refused, without the value in the detail")
+    void shouldRefuseAuthorityWithUnpairedSurrogate() {
+        TypedGenerator<String> texts = GitGenerators.distinctTexts();
+        String authority = texts.next() + "\uDC00";
+
+        var result = SubjectHash.of(authority, texts.next());
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "the outcome"),
+                () -> assertEquals(SubjectHash.AUTHORITY_WITH_UNPAIRED_SURROGATE, result.detail(), "the detail"),
+                () -> assertFalse(String.valueOf(result.detail()).contains(DistinctTextGenerator.MARKER),
+                        "no value in the detail"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a valid surrogate pair still hashes")
+    void shouldHashValidSurrogatePair() throws NoSuchAlgorithmException {
+        TypedGenerator<String> texts = GitGenerators.distinctTexts();
+        String authority = texts.next() + "😀";
+        String subject = texts.next() + "😀";
+
+        assertEquals(expected(authority, subject), value(SubjectHash.of(authority, subject)), "the hash");
+    }
+
+    @Test
     @DisplayName("GDR-DIR-2: a subject with a line feed is accepted")
     void shouldAcceptSubjectWithLineFeed() throws NoSuchAlgorithmException {
         TypedGenerator<String> texts = GitGenerators.distinctTexts();

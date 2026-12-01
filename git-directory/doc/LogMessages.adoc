@@ -38,7 +38,8 @@ Debug and trace messages carry no identifier and are not listed.
 |ID |Component |Message |Description
 |GIT_DIRECTORY-100 |GIT_DIRECTORY |Skipped the entry %s: %s
 |Logged when an entry of the person directory was left out of a read because it is malformed: its repository-relative
-path and the rule it violates, never a value of the entry.
+path and the rule it violates, never a value of the entry. For a file whose name is no pseudonym, which may be a
+person's name or e-mail address, the path is replaced by `persons/(file name is no pseudonym)`.
 |GIT_DIRECTORY-101 |GIT_DIRECTORY |Refused in repository %s the file %s: %s
 |Logged when a file was refused as a whole, a catalog file that makes its catalog unreadable or an `erasures.yaml` that
 is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
@@ -48,7 +49,7 @@ file.
 the class name of the failure; the previous state stays in use.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
-first in path order is used, the second left out.
+first in path order holds the subject hash, and the second entry stays resolvable by its pseudonym.
 |===
 
 == ERROR Level (200-299)

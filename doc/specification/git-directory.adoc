@@ -116,7 +116,9 @@ The layout of the files is the module's own, since the data layout of `git-forms
   unbound entry (<<GDR-DIR-7>>) holds the same without subject hash and `confirmed`.
 * The subject hash must be the SHA-256 over the UTF-8 bytes of the authority, a line feed and the subject, in
   lowercase hex; the module must refuse an authority that contains a line feed, so that the first line feed
-  separates the two and distinct pairs never give the same input; the subject may contain one. The entry must hold
+  separates the two and distinct pairs never give the same input; the subject may contain one. The module must
+  likewise refuse an authority or a subject that contains an unpaired surrogate, which UTF-8 encoding would replace
+  with `?` and so give a different pair the same input; the refusal is `MALFORMED` and its detail names no value. The entry must hold
   neither authority nor subject, and the subject must never be written to a repository. The key of a person is the pair
   of authority and subject of
   xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
@@ -131,7 +133,8 @@ The read side reads every file `persons/<pseudonym>.yaml` directly below `person
 `subject-hash` (64 lowercase hex digits) and `confirmed` (an ISO 8601 calendar date) present together for a bound
 entry and absent together for an unbound one, `name` a non-blank string, `memberships` a sequence of mappings with the
 non-blank strings `team` and `role`, kept verbatim, and `since` an ISO 8601 calendar date; further keys are ignored. An
-entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`); of two entries
+entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`), the path replaced
+by a fixed text when the file name is no pseudonym, because such a name may be a person's name or e-mail address; of two entries
 holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`), and the second still resolves by its
 pseudonym. For an authority and a subject without a bound entry, `pseudonym` returns a new pseudonym held in memory
 only, the same one for every call with that pair until an entry holds its subject hash.
