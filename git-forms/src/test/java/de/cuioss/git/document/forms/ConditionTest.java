@@ -351,9 +351,11 @@ class ConditionTest {
             for (int index = 0; index < 256; index++) {
                 tooManyValues.add("x");
             }
+            List<Condition> tooDeep = List.of(sixteen);
+            List<String> notScalar = List.of("x");
 
             assertAll(
-                    () -> assertThrows(IllegalArgumentException.class, () -> new Condition.All(List.of(sixteen)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> new Condition.All(tooDeep),
                             "17 levels"),
                     () -> assertThrows(IllegalArgumentException.class, () -> new Condition.Any(tooMany), "257 nodes"),
                     () -> assertThrows(IllegalArgumentException.class, () -> new Condition.In("/a", tooManyValues),
@@ -363,7 +365,7 @@ class ConditionTest {
                     () -> assertThrows(IllegalArgumentException.class, () -> new Condition.Equals("a", "x"),
                             "no pointer"),
                     () -> assertThrows(IllegalArgumentException.class,
-                            () -> new Condition.Equals("/a", List.of("x")), "no scalar"));
+                            () -> new Condition.Equals("/a", notScalar), "no scalar"));
         }
     }
 }

@@ -172,6 +172,7 @@ class WorkflowStagesTest {
         var fine = workflow("stages: [{ name: a, part: assessment, narrative: [assessment-notes] }]");
         var numbered = new Kind("entry", "register", "items", "schemas/staged.schema.json", null,
                 "workflows/stages.yaml", new Numbering("R-", 3));
+        var stagedSchema = schema();
 
         assertAll(
                 () -> assertEquals("stages[0].part: not a split object property of the schema",
@@ -185,7 +186,7 @@ class WorkflowStagesTest {
                         "a fragment the template does not insert"),
                 () -> assertEquals("stages: a numbered kind has no stages",
                         assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions.Definition(numbered,
-                                schema(), fine, null)).getMessage(), "a numbered kind"),
+                                stagedSchema, fine, null)).getMessage(), "a numbered kind"),
                 () -> assertEquals(fine, definition(fine).workflow(), "a fragment inserted inside a section"));
     }
 
