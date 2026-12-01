@@ -769,6 +769,41 @@ class InCoreWriterTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-4: names that differ only in case at a final Greek capital sigma are a duplicate")
+        void finalSigmaInTwoCases(@InMemory Repository repository) {
+            // GREEK CAPITAL LETTER ALPHA and SIGMA against the small letters: String.toLowerCase applies the
+            // context-sensitive Final_Sigma rule to the capital sigma at the end of a name only
+            var upper = "ΑΣ";
+            var lower = "ασ";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoCases = List.of(
+                    List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
+                    List.of(put(upper, content), put(lower, "lower-" + content)),
+                    // the final small sigma is a third spelling of the same name on a case-insensitive file system
+                    List.of(put(upper, content), put("ας", "final-" + content)));
+
+            assertAll(twoCases.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory ending in a Greek capital sigma are written")
+        void finalSigmaInOneSpelling(@InMemory Repository repository) throws Exception {
+            var directory = "ΑΣ";
+            var first = directory + "/x";
+            var second = directory + "/y";
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "both puts are written below the one directory");
+        }
+
+        @Test
         @DisplayName("GDR-CORE-4: a path that is a directory of another edit's path is refused, nothing is written")
         void overlappingPaths(@InMemory Repository repository) {
             var directory = TestCommits.name();
