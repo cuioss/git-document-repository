@@ -18,6 +18,7 @@ package de.cuioss.git.document.forms;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -109,8 +110,8 @@ class WorkflowTest {
         @Test
         @DisplayName("GDR-FORMS-5: the default workflow keeps its two deadlines, unevaluated")
         void deadlines() {
-            assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14))),
-                            new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)))),
+            assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14)), null),
+                            new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)), null)),
                     Workflow.defaultWorkflow().deadlines(), "the deadlines");
         }
 
@@ -161,8 +162,8 @@ class WorkflowTest {
                     () -> assertEquals(open, workflow.initialState(), "the initial state"),
                     () -> assertEquals(FormsResult.ok(new Transition(close, open, closed, Mechanism.RELEASE, true)),
                             workflow.transition(close, open), "the transition"),
-                    () -> assertEquals(List.of(new Deadline(open, new Deadline.Within(Duration.ofHours(12))),
-                                    new Deadline(closed, new Deadline.DateField(field))), workflow.deadlines(),
+                    () -> assertEquals(List.of(new Deadline(open, new Deadline.Within(Duration.ofHours(12)), null),
+                                    new Deadline(closed, new Deadline.DateField(field), null)), workflow.deadlines(),
                             "a duration with a time part and a date field"),
                     () -> assertEquals(List.of(), withoutDeadlines.deadlines(), "no deadlines"),
                     () -> assertEquals(List.of(), withoutDeadlines.transitions(), "no transitions"));
@@ -181,9 +182,35 @@ class WorkflowTest {
                       - { state: %1$s, review-interval: P30D }
                     """.formatted(state));
 
-            assertEquals(List.of(new Deadline(state, new Deadline.Within(Duration.ofHours(36))),
-                            new Deadline(state, new Deadline.ReviewInterval(Period.ofDays(30)))), workflow.deadlines(),
-                    "both durations");
+            assertEquals(List.of(new Deadline(state, new Deadline.Within(Duration.ofHours(36)), null),
+                            new Deadline(state, new Deadline.ReviewInterval(Period.ofDays(30)), null)),
+                    workflow.deadlines(), "both durations");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: the condition when of a deadline is read in every form, and its absence is null")
+        void deadlineWhen() {
+            var state = name();
+            var value = name();
+
+            var workflow = workflow("""
+                    states: [%1$s]
+                    transitions: []
+                    deadlines:
+                      - { state: %1$s, within: P1D, when: { field: /triage/relevant, equals: true } }
+                      - state: %1$s
+                        within: P2D
+                        when: { any: [ { field: /severity, in: [high, low] }, { all: [ { field: /a~1b, equals: %2$s } ] } ] }
+                      - { state: %1$s, within: P3D }
+                    """.formatted(state, value));
+
+            assertAll(
+                    () -> assertEquals(new Condition.Equals("/triage/relevant", true),
+                            workflow.deadlines().get(0).when(), "a field condition"),
+                    () -> assertEquals(new Condition.Any(List.of(new Condition.In("/severity", List.of("high", "low")),
+                                    new Condition.All(List.of(new Condition.Equals("/a~1b", value))))),
+                            workflow.deadlines().get(1).when(), "any and all with in"),
+                    () -> assertNull(workflow.deadlines().get(2).when(), "no when"));
         }
 
         static Stream<Arguments> refused() {
@@ -247,7 +274,16 @@ class WorkflowTest {
                             + ", review-interval: P1W2147483647D }]",
                             "deadlines[0].review-interval: not a positive ISO 8601 duration"),
                     Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + a + ", field: \"\" }]",
-                            "deadlines[0].field: not a non-blank string"));
+                            "deadlines[0].field: not a non-blank string"),
+                    Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + a + ", within: P1D, when: " + b
+                            + " }]", "deadlines[0].when: not a mapping"),
+                    Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + a + ", within: P1D, when: "
+                            + "{ field: " + b + ", equals: 1 } }]", "deadlines[0].when.field: not a JSON Pointer"),
+                    Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + a + ", within: P1D, when: "
+                            + "{ any: [ { field: /x, equals: [" + b + "] } ] } }]",
+                            "deadlines[0].when.any[0].equals: not a scalar"),
+                    Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + a + ", within: P1D, when: "
+                            + "{ all: [] } }]", "deadlines[0].when.all: an empty list"));
         }
 
         @ParameterizedTest(name = "{1}")

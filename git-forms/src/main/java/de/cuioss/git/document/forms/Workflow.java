@@ -41,7 +41,8 @@ import org.jspecify.annotations.Nullable;
  * The workflow file holds the keys {@code states} (a list of state names, the first being the initial state),
  * {@code transitions} (a list of transitions with the keys {@code name}, {@code from}, {@code to}, {@code mechanism}
  * and the optional boolean {@code verify-identity}) and the optional {@code deadlines} (a list of entries with the key
- * {@code state} and exactly one of {@code within}, {@code review-interval} and {@code field}). The mechanisms are
+ * {@code state}, exactly one of {@code within}, {@code review-interval} and {@code field}, and the optional condition
+ * {@code when} of the condition language, {@link Condition}). The mechanisms are
  * {@code intermediate-save}, {@code save} and {@code release}; without {@code verify-identity} a transition on
  * {@code release} requires identity verification and every other does not. The deadlines are evaluated by
  * {@link Deadlines} (GDR-FORMS-6), computed from the index and the history of the state and never stored.
@@ -54,8 +55,8 @@ import org.jspecify.annotations.Nullable;
  * state, a transition whose {@code from} or {@code to} names no state, a duplicate transition name, an unknown
  * mechanism, a {@code verify-identity} that is not a boolean, a transition on {@code intermediate-save} that declares
  * {@code verify-identity: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline
- * without or with more than one rule, a duration that is not a positive ISO 8601 duration, and a {@code field} that is
- * blank.
+ * without or with more than one rule, a duration that is not a positive ISO 8601 duration, a {@code field} that is
+ * blank, and a {@code when} the condition language refuses (malformed, or beyond a bound of {@link Condition}).
  * The detail names the file, the key path, positions counted from 0, and the rule
  * ({@code workflows/approval.yaml: transitions[1].mechanism: unknown mechanism}), or the line and column of the text,
  * never a configured value (GDR-NFR-3). A workflow is immutable and may serve every thread.
@@ -79,10 +80,12 @@ public final class Workflow {
     private static final String WITHIN = "within";
     private static final String REVIEW_INTERVAL = "review-interval";
     private static final String FIELD = "field";
+    private static final String WHEN = "when";
 
     private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, TRANSITIONS, DEADLINES);
     private static final Set<String> TRANSITION_KEYS = Set.of(NAME, FROM, TO, MECHANISM, VERIFY_IDENTITY);
-    private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD);
+    private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD, WHEN);
+    private static final List<String> DEADLINE_RULES = List.of(WITHIN, REVIEW_INTERVAL, FIELD);
 
     /** The path the default workflow is read under. */
     private static final String DEFAULT_PATH = "default workflow";
@@ -227,8 +230,7 @@ public final class Workflow {
     private static Deadline deadline(@Nullable Object entry, String path, List<String> states) {
         Map<String, @Nullable Object> keys = mapping(entry, path, DEADLINE_KEYS);
         String state = state(keys, STATE, path, states);
-        List<String> rules = DEADLINE_KEYS.stream().filter(key -> !STATE.equals(key) && keys.containsKey(key))
-                .toList();
+        List<String> rules = DEADLINE_RULES.stream().filter(keys::containsKey).toList();
         if (rules.size() != 1) {
             throw new Malformed(path + ": not exactly one of within, review-interval and field");
         }
@@ -237,7 +239,16 @@ public final class Workflow {
             case REVIEW_INTERVAL -> new Deadline.ReviewInterval(duration(keys, REVIEW_INTERVAL, path));
             default -> new Deadline.DateField(string(keys, FIELD, path));
         };
-        return new Deadline(state, rule);
+        return new Deadline(state, rule, keys.containsKey(WHEN) ? condition(keys.get(WHEN), path + "." + WHEN) : null);
+    }
+
+    /** A condition of the condition language (GDR-FORMS-6), or the refusal naming its key path and rule. */
+    private static Condition condition(@Nullable Object value, String path) {
+        FormsResult<Condition> read = ConditionReader.read(value, path);
+        if (!read.isOk()) {
+            throw new Malformed(Objects.requireNonNull(read.detail()));
+        }
+        return Objects.requireNonNull(read.value());
     }
 
     /**

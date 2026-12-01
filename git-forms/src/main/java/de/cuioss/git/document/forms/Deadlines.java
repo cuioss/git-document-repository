@@ -56,11 +56,12 @@ import org.jspecify.annotations.Nullable;
  * before an instant, computed from the in-memory index of {@code git-store} and never stored.
  * <p>
  * The application registers {@link #contributor()} for the collection of the kind when it opens its
- * {@link StoreIndex}; the contributor keeps of every document or entry only its state and the values of the top-level
- * fields the {@code field} rules of the workflow name, never other data. {@link #due(StoreIndex, Repository, Instant)}
+ * {@link StoreIndex}; the contributor keeps of every document or entry only its state, the values of the top-level
+ * fields the {@code field} rules of the workflow name and the positions of the deadlines whose {@code when} does not
+ * hold for the document joined with its parts, never other data. {@link #due(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
- * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}) by
- * the rules of {@link Deadline}. The instant a document entered its current state is the commit time of the oldest
+ * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
+ * without those whose condition does not hold, by the rules of {@link Deadline}. The instant a document entered its current state is the commit time of the oldest
  * commit of the trailing run of commits that changed its file and whose file holds that state, read with
  * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the
  * source; a save that keeps the state continues the run, and a state left and entered again starts a new one. It is
@@ -85,6 +86,8 @@ public final class Deadlines {
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final Set<String> fields;
+    /** Whether a deadline of the workflow declares {@code when}, so the contributor joins the parts and evaluates it. */
+    private final boolean conditional;
     private final RepositoryReader reader = new RepositoryReader();
 
     /**
@@ -112,13 +115,16 @@ public final class Deadlines {
             }
         }
         this.fields = Set.copyOf(dateFields);
+        this.conditional = definition.workflow().deadlines().stream().anyMatch(deadline -> deadline.when() != null);
     }
 
     /**
      * The contributor to register for the collection of the kind: it decodes the file of the document or entry and
-     * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. A
-     * document without its file is left out; a file that cannot be decoded, or whose {@code state} is no string, is
-     * kept as {@link Entry#unreadable()}, so that {@link #due} reports it.
+     * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. When a
+     * deadline of the workflow declares {@code when}, it also joins the document with its parts and keeps the positions
+     * of the deadlines whose condition does not hold for those data (GDR-FORMS-6). A document without its file is left
+     * out; a file or a part that cannot be decoded, or whose {@code state} is no string, is kept as
+     * {@link Entry#unreadable()}, so that {@link #due} reports it.
      *
      * @return the contributor
      */
@@ -149,8 +155,54 @@ public final class Deadlines {
                     kept.put(field, value);
                 }
             }
-            return new Entry(current, kept);
+            if (!conditional) {
+                return new Entry(current, kept, Set.of());
+            }
+            Optional<Map<String, @Nullable Object>> joined = joined(key, data, document.files());
+            if (joined.isEmpty()) {
+                return Entry.unreadable();
+            }
+            return new Entry(current, kept, notHolding(joined.get()));
         };
+    }
+
+    /**
+     * The data of a document joined with its parts, or the data of an entry as they are; empty when a part cannot be
+     * decoded or the join is refused.
+     */
+    private Optional<Map<String, @Nullable Object>> joined(DocumentKey key, Map<String, @Nullable Object> data,
+            Map<String, byte[]> files) {
+        if (definition.kind().isNumbered()) {
+            return Optional.of(data);
+        }
+        Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
+        for (String property : definition.schema().splitProperties()) {
+            String path = Objects.requireNonNull(layout.part(key.id(), property).value(),
+                    "a key holds a valid name segment");
+            byte[] content = files.get(path);
+            if (content != null) {
+                StoreResult<Map<String, @Nullable Object>> part = codec.part(property).decode(content);
+                if (!part.isOk()) {
+                    return Optional.empty();
+                }
+                parts.put(property, Objects.requireNonNull(part.value()));
+            }
+        }
+        FormsResult<Map<String, @Nullable Object>> joined = layout.join(data, parts);
+        return joined.isOk() ? Optional.of(Objects.requireNonNull(joined.value())) : Optional.empty();
+    }
+
+    /** The positions in the workflow of the deadlines whose {@code when} does not hold for the data. */
+    private Set<Integer> notHolding(Map<String, @Nullable Object> data) {
+        Set<Integer> positions = new LinkedHashSet<>();
+        List<Deadline> deadlines = definition.workflow().deadlines();
+        for (int position = 0; position < deadlines.size(); position++) {
+            Condition when = deadlines.get(position).when();
+            if (when != null && !when.holds(data)) {
+                positions.add(position);
+            }
+        }
+        return positions;
     }
 
     /**
@@ -214,7 +266,14 @@ public final class Deadlines {
         if (state == null) {
             return malformed(key, "the file cannot be read");
         }
-        List<Deadline> deadlines = definition.workflow().deadlines(state);
+        List<Deadline> declared = definition.workflow().deadlines();
+        List<Deadline> deadlines = new ArrayList<>();
+        for (int position = 0; position < declared.size(); position++) {
+            Deadline deadline = declared.get(position);
+            if (deadline.state().equals(state) && !entry.notHolding().contains(position)) {
+                deadlines.add(deadline);
+            }
+        }
         if (deadlines.isEmpty()) {
             return FormsResult.ok(List.of());
         }
@@ -405,43 +464,50 @@ public final class Deadlines {
     }
 
     /**
-     * The value the index keeps for a document or entry of the kind: its state and the values of the fields the
-     * {@code field} rules of the workflow name, nothing else.
+     * The value the index keeps for a document or entry of the kind: its state, the values of the fields the
+     * {@code field} rules of the workflow name and the positions of the deadlines whose {@code when} does not hold,
+     * nothing else.
      *
-     * @param state  the current state, or {@code null} when the file cannot be decoded or its {@code state} is no string
-     * @param fields the string value of every field a {@code field} rule names that the document holds as a string
+     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code state} is no
+     *                   string
+     * @param fields     the string value of every field a {@code field} rule names that the document holds as a string
+     * @param notHolding the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
+     *                   does not hold for the document, which give it no deadline (GDR-FORMS-6)
      * @since 0.1
      */
-    public record Entry(@Nullable String state, Map<String, String> fields) {
+    public record Entry(@Nullable String state, Map<String, String> fields, Set<Integer> notHolding) {
 
         /**
-         * Copies the fields.
+         * Copies the fields and the positions.
          *
-         * @param state  the state
-         * @param fields the fields
-         * @throws NullPointerException if {@code fields}, a name or a value is {@code null}
+         * @param state      the state
+         * @param fields     the fields
+         * @param notHolding the positions of the deadlines whose condition does not hold
+         * @throws NullPointerException if {@code fields}, a name, a value, {@code notHolding} or a position is
+         *                              {@code null}
          */
         public Entry {
             fields = Map.copyOf(Objects.requireNonNull(fields, "fields"));
+            notHolding = Set.copyOf(Objects.requireNonNull(notHolding, "notHolding"));
         }
 
         /**
-         * The entry of a document whose file cannot be read.
+         * The entry of a document whose file or a part of it cannot be read.
          *
-         * @return the entry, without state and fields
+         * @return the entry, without state, fields and positions
          */
         public static Entry unreadable() {
-            return new Entry(null, Map.of());
+            return new Entry(null, Map.of(), Set.of());
         }
 
         /**
-         * Renders the state and the names of the fields only, never a value (GDR-NFR-3).
+         * Renders the state, the names of the fields and the positions only, never a value (GDR-NFR-3).
          *
          * @return the rendering
          */
         @Override
         public String toString() {
-            return "Entry[state=" + state + ", fields=" + fields.keySet() + "]";
+            return "Entry[state=" + state + ", fields=" + fields.keySet() + ", notHolding=" + notHolding + "]";
         }
     }
 
