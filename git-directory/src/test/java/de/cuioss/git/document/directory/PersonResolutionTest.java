@@ -151,10 +151,107 @@ class PersonResolutionTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-4: a malformed erasures.yaml is logged and read as empty")
-    void shouldReadMalformedErasuresAsEmpty(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-DIR-4: a malformed item of erasures.yaml is left out alone and logged with its position")
+    void shouldSkipMalformedErasureItem(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: yesterday\n  memberships: []\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),
+                            "the pseudonym of the malformed item is unknown"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES + ": [0].date"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a malformed item and a duplicate pseudonym of erasures.yaml are skipped, every other item stays a former member")
+    void shouldKeepOtherErasureItemsWhenOneIsMalformedOrDuplicate(@Remote LocalRemote remote) throws Exception {
+        String second = "p-00000000000000000000000005";
+        String third = "p-00000000000000000000000006";
+        var files = files();
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: 2026-11-17\n  memberships: []\n"
+                + "- pseudonym: " + second + "\n  date: yesterday\n  memberships: []\n"
+                + "- pseudonym: " + ERASED + "\n  date: 2026-11-18\n  memberships:\n"
+                + "    - team: " + PAYMENTS + "\n      role: " + CHAMPION + "\n"
+                + "- pseudonym: " + third + "\n  date: 2026-11-19\n  memberships: []\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(new PersonEntry.FormerMember(ERASED, Set.of()), value(persons.entry(ERASED)),
+                            "the first item of a duplicate pseudonym holds it"),
+                    () -> assertEquals(new PersonEntry.FormerMember(third, Set.of()), value(persons.entry(third)),
+                            "an item after the skipped ones stays a former member"),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(second).detail(),
+                            "the malformed item is left out"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES + ": [1].date"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES
+                                    + ": [2].pseudonym: duplicate pseudonym"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a pseudonym with an entry and an item of erasures.yaml resolves to the member")
+    void shouldPreferMemberOverErasureItem(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + UNBOUND + "\n  date: 2026-11-17\n  memberships: []\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertEquals(Set.of(new Membership(PAYMENTS, CHAMPION)),
+                    ((PersonEntry.Member) value(persons.entry(UNBOUND))).memberships(), "the member wins");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4 and GDR-NFR-3: a person entry whose name is a number is left out alone, naming no value")
+    void shouldSkipEntryWithNumberAsName(@Remote LocalRemote remote) throws Exception {
+        String numbered = "p-00000000000000000000000007";
+        var files = files();
+        files.put(PersonIndex.PERSONS + numbered + ".yaml", "name: 4242\n" + memberships(PAYMENTS, CHAMPION)
+                + "since: 2026-11-17\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(numbered).detail(),
+                            "the entry is left out"),
+                    () -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "the others are read"),
+                    () -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+                            "the holders without the entry left out"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + numbered + ".yaml: name"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "4242"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: an erasures.yaml that is no sequence is logged and read as empty")
+    void shouldReadErasuresWithoutSequenceAsEmpty(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(PersonIndex.ERASURES, "pseudonym: " + ERASED + "\n");
         var alias = word();
         var persons = configured(remote, files, alias);
 

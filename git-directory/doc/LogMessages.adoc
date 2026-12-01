@@ -39,9 +39,11 @@ new commit of `main`: the repository alias, the full commit id, the number of en
 |===
 |ID |Component |Message |Description
 |GIT_DIRECTORY-100 |GIT_DIRECTORY |Skipped the entry %s: %s
-|Logged when an entry of the person directory was left out of a read because it is malformed: its repository-relative
-path and the rule it violates, never a value of the entry. For a file whose name is no pseudonym, which may be a
-person's name or e-mail address, the path is replaced by `persons/(file name is no pseudonym)`.
+|Logged when an entry was left out of a read because it is malformed: an entry of the person directory, an item of
+`erasures.yaml`, or a catalog entry whose `id` or `name` is a number, a boolean or `null`. It names the
+repository-relative path and the rule it violates, with the position of the item for a file of several, never a value
+of the entry. For a file whose name is no pseudonym, which may be a person's name or e-mail address, the path is
+replaced by `persons/(file name is no pseudonym)`.
 |GIT_DIRECTORY-101 |GIT_DIRECTORY |Refused in repository %s the file %s: %s
 |Logged when a file was refused as a whole, a catalog file that makes its catalog unreadable or an `erasures.yaml` that
 is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
@@ -50,9 +52,11 @@ the path is replaced by `<directory>/(file name is no id)`. The file name of an 
 id, and the path holds it; an id that is also a person's name would reach the log, so
 xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] requires of whoever assigns ids that no id is a
 person's name or e-mail address.
-|GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, keeping the previous state: %s
-|Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or `person directory`) and
-the class name of the failure; the previous state stays in use.
+|GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, marking the directory stale: %s
+|Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or
+`person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is
+marked stale: every read answers `UNAVAILABLE` with the detail `directory: stale, the last read of main failed` and no
+data of the previous state is served, until the next commit of `main` whose read succeeds.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
 first in path order holds the subject hash, and the second entry stays resolvable by its pseudonym.

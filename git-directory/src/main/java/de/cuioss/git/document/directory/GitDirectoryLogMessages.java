@@ -77,8 +77,10 @@ public final class GitDirectoryLogMessages {
     public static final class WARN {
 
         /**
-         * An entry was left out of a read: its repository-relative path, or the fixed text
-         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates.
+         * An entry was left out of a read, a person entry, an item of {@code erasures.yaml} or a catalog entry whose
+         * {@code id} or {@code name} is no string: its repository-relative path, or the fixed text
+         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates,
+         * with the position of the item for a file of several.
          */
         public static final LogRecord ENTRY_SKIPPED = LogRecordModel.builder()
                 .template("Skipped the entry %s: %s")
@@ -94,10 +96,11 @@ public final class GitDirectoryLogMessages {
                 .build();
 
         /**
-         * A read failed and the previous state is kept: the alias, what was read and the class name of the failure.
+         * A re-read failed and the directory is marked stale, so every read answers unavailable until the next commit
+         * of {@code main} whose read succeeds: the alias, what was read and the class name or rule of the failure.
          */
         public static final LogRecord LOAD_FAILED = LogRecordModel.builder()
-                .template("Could not read in repository %s the %s, keeping the previous state: %s")
+                .template("Could not read in repository %s the %s, marking the directory stale: %s")
                 .prefix(PREFIX)
                 .identifier(102)
                 .build();

@@ -549,4 +549,146 @@ class GitPersonDirectoryTest {
                         "unattached"),
                 () -> assertFalse(unconfigured.toString().isBlank(), "a rendering"));
     }
+
+    @Test
+    // a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: after a failed refresh every read is UNAVAILABLE and stale until a commit reads again")
+    void shouldBeStaleAfterFailedRefresh(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+
+            persons.refresh();
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            var holders = persons.holders(TEAM, ROLE);
+            commitOnMain(opened.repository(), files);
+            persons.refresh();
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym while stale"),
+                    () -> assertEquals(GitPersonDirectory.STALE, pseudonym.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(),
+                            "no entry of the previous index is served"),
+                    () -> assertEquals(GitPersonDirectory.STALE, entry.detail(), "the detail of entry"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, holders.outcome(), "holders while stale"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-102: Could not read in repository " + alias
+                                    + " the person directory, marking the directory stale"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a pseudonym beyond the ceiling of those held in memory is REFUSED, drop frees one")
+    void shouldBoundPseudonymsHeldInMemory(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String first = "subject-0";
+            for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY; index++) {
+                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+            }
+
+            var beyond = persons.pseudonym(AUTHORITY, word());
+            var heldAgain = persons.pseudonym(AUTHORITY, first);
+            var dropped = persons.drop(AUTHORITY, first);
+            var afterDrop = persons.pseudonym(AUTHORITY, word());
+            var droppedAgain = persons.drop(AUTHORITY, first);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, beyond.outcome(), "one more is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, beyond.detail(), "the detail"),
+                    () -> assertTrue(heldAgain.isOk(), "a pseudonym held already is still answered"),
+                    () -> assertTrue(value(dropped), "drop releases the held pseudonym"),
+                    () -> assertTrue(afterDrop.isOk(), () -> "a new one is held after the drop: " + afterDrop.detail()),
+                    () -> assertFalse(value(droppedAgain), "nothing is held for the pair any more"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: closing the subscription detaches the provider, and a new attach succeeds")
+    void shouldAttachAgainAfterClose(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(bound), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var subscription = value(persons.attach(opened.writer(), opened.repository()));
+
+            subscription.close();
+            var detached = persons.entry(bound);
+            var again = persons.attach(opened.writer(), opened.repository());
+            subscription.close();
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, detached.outcome(), "unattached after the close"),
+                    () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, detached.detail(), "the detail"),
+                    () -> assertTrue(again.isOk(), () -> "a new attach succeeds: " + again.detail()),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)),
+                            "closing the old subscription again leaves the new attachment"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tip with more entry files than the ceiling is a failed read")
+    void shouldFailReadAboveEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = new TreeMap<>();
+        String content = unbound(word());
+        for (int index = 0; index <= PersonIndex.MAX_ENTRY_FILES; index++) {
+            files.put(PersonIndex.PERSONS + "entry-" + index + ".yaml", content);
+        }
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var failed = persons.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), failed.outcome(),
+                            "the read fails"),
+                    () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, failed.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(),
+                            "nothing is published"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a commit that leaves an entry file unchanged reuses its parsed entry")
+    void shouldReuseUnchangedEntries(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String kept = pseudonyms.next();
+        String added = pseudonyms.next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(kept), unbound(word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var before = value(persons.entry(kept));
+            files.put(path(added), unbound(word()));
+            commitOnMain(remote.repository(), files);
+
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(added)), "the new entry"),
+                    () -> assertSame(before, value(persons.entry(kept)), "the unchanged entry is reused"));
+        }
+    }
 }

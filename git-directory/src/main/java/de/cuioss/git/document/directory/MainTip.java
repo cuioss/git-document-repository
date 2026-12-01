@@ -114,6 +114,18 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
     }
 
     /**
+     * Returns the blob id of a file of the tip, which a later read compares to reuse what it parsed of an unchanged
+     * file; no object is read.
+     *
+     * @param path the repository-relative path
+     * @return the full blob id, or {@code null} when the tip holds no regular or executable file at {@code path}
+     */
+    @Nullable
+    String blobId(String path) {
+        return files.get(path);
+    }
+
+    /**
      * Tells whether the tip holds a file at a path.
      *
      * @param path the repository-relative path

@@ -50,9 +50,17 @@ import org.jspecify.annotations.Nullable;
  * to the writer of the persons' repository ({@code directory.persons.repository}, default {@code directory.repository})
  * and the JGit repository of its bare clone. The provider reads the entries {@code persons/<pseudonym>.yaml} and
  * {@code erasures.yaml} of the tip of {@code main} at the attach and again whenever the store delivers a new commit of
- * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index, and a read that
- * fails keeps the previous index ({@code GIT_DIRECTORY-102}). The instance {@link java.util.ServiceLoader} creates through
- * the public no-argument constructor is unconfigured and cannot be attached.
+ * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index and reuses what the
+ * previous index parsed of every unchanged file. A read that fails, a tip with more than
+ * {@value PersonIndex#MAX_ENTRY_FILES} entry files included, marks the directory stale and is logged
+ * ({@code GIT_DIRECTORY-102}): while stale every read answers {@link StoreOutcome#UNAVAILABLE} with the detail
+ * {@value #STALE} and no data of the previous index is served; the previous index is kept only for the reuse by the next
+ * read, and the next commit of {@code main} whose read succeeds clears the mark. Closing the subscription {@code attach}
+ * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
+ * through the public no-argument constructor is unconfigured and cannot be attached.
+ * <p>
+ * At most {@value #MAX_HELD_IN_MEMORY} pseudonyms are held in memory for pairs without a bound entry;
+ * {@link #drop(String, String)} releases one.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The
  * write operations {@code save}, {@code saveUnbound}, {@code unbound}, {@code bind} and {@code erase} answer
@@ -68,6 +76,15 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The detail of a read before {@link #attach(StoreWriter, Repository)}. */
     public static final String NOT_ATTACHED = Catalogs.NOT_ATTACHED;
+
+    /** The detail of a read after the last read of {@code main} failed. */
+    public static final String STALE = Catalogs.STALE;
+
+    /** The most pseudonyms held in memory at once. */
+    static final int MAX_HELD_IN_MEMORY = 10_000;
+
+    /** The detail of a pseudonym that would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
+    static final String TOO_MANY_HELD = "pseudonym: too many held in memory";
 
     /** The detail of an attach of the unconfigured instance. */
     static final String NOT_CONFIGURED = "directory: not configured";
@@ -100,8 +117,11 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The pseudonyms held in memory for pairs without a bound entry, by subject hash. */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
 
-    /** The published index, holding {@code null} until attached; a read is published whole. */
-    private final AtomicReference<@Nullable PersonIndex> index = new AtomicReference<>();
+    /** The published state, holding {@code null} until attached; a read is published whole. */
+    private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
+
+    /** The subscription of the current attachment; {@code null} until attached. */
+    private @Nullable Attachment attachment;
 
     /**
      * Runs in {@link #attach(StoreWriter, Repository)} between the subscription and the first read; nothing outside a
@@ -186,6 +206,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * publishes the entries, and subscribes to {@code main} so that every new commit of {@code main} the store delivers
      * after a fetch, save or release reads them again. A move of {@code main} that delivers no commit, a rewind or a
      * deletion, does not refresh, so the published entries stay until the next commit of {@code main}.
+     * <p>
+     * Closing the returned subscription ends the reads, removes the published entries, so that every read is
+     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. The
+     * provider does not check that {@code clone} is the writer's own clone: {@code git-store} offers no accessor for it,
+     * so passing the writer's clone is the caller's obligation.
      *
      * @param writer the writer of the repository {@code directory.persons.repository} names
      * @param clone  the JGit repository of the writer's bare clone
@@ -216,12 +241,15 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             this.clone = clone;
         }
-        CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
+        var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
+        synchronized (this) {
+            this.attachment = subscription;
+        }
         StoreResult<PersonIndex> first = firstRead();
         if (!first.isOk()) {
             // a commit of main between the subscription and the failed first read may have published an index: a
             // failed attachment leaves no published state
-            rollBack(subscription);
+            subscription.close();
             return DirectoryResult.passOn(first);
         }
         return DirectoryResult.ok(subscription);
@@ -240,12 +268,12 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
     }
 
-    /** Closes the subscription of a failed attachment and resets the clone and the published index. */
-    private void rollBack(CommitListener.Subscription subscription) {
-        subscription.close();
-        synchronized (this) {
-            this.clone = null;
-            this.index.set(null);
+    /** Resets the clone and the published state when an attachment is still the current one. */
+    private synchronized void detach(Attachment ended) {
+        if (attachment == ended) {
+            attachment = null;
+            clone = null;
+            state.set(null);
         }
     }
 
@@ -255,24 +283,41 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Reads the entries again after a commit of {@code main}; a failure, an unchecked one included, keeps the previous
-     * index and is logged.
+     * Reads the entries again after a commit of {@code main}; a failure, an unchecked one included, marks the directory
+     * stale and is logged. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
      */
-    private void refresh() {
+    void refresh() {
         StoreResult<PersonIndex> read;
         try {
             read = load();
         } catch (RuntimeException e) {
             read = unexpected(e);
         }
-        if (!read.isOk()) {
+        if (!read.isOk() && markStale()) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
         }
     }
 
     /**
-     * Reads the tip of {@code main} and publishes the entries when the tip differs from the published one; the reads of
-     * one instance never overlap. A pseudonym held in memory for a subject hash that an entry now holds is dropped.
+     * Marks the published index stale, keeping it for the reuse by the next read.
+     *
+     * @return whether the provider is attached and was marked; a detached instance marks nothing
+     */
+    private synchronized boolean markStale() {
+        if (clone == null) {
+            return false;
+        }
+        Published current = state.get();
+        if (current != null) {
+            state.set(new Published(current.index(), true));
+        }
+        return true;
+    }
+
+    /**
+     * Reads the tip of {@code main} and publishes the entries when the tip differs from the published one or the
+     * directory is stale; the reads of one instance never overlap. A pseudonym held in memory for a subject hash that an
+     * entry now holds is dropped.
      */
     private synchronized StoreResult<PersonIndex> load() {
         Repository repository = clone;
@@ -284,21 +329,51 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
         }
         MainTip read = Objects.requireNonNull(tip.value());
-        PersonIndex current = index.get();
-        if (current != null && Objects.equals(current.commitId(), read.commitId())) {
-            return StoreResult.ok(current);
+        Published current = state.get();
+        PersonIndex previous = current == null ? null : current.index();
+        if (current != null && !current.stale() && Objects.equals(current.index().commitId(), read.commitId())) {
+            return StoreResult.ok(current.index());
         }
-        PersonIndex loaded;
+        StoreResult<PersonIndex> indexed;
         try {
-            loaded = PersonIndex.read(read, personsRepository());
+            indexed = PersonIndex.read(read, personsRepository(), previous);
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        index.set(loaded);
+        if (!indexed.isOk()) {
+            return indexed;
+        }
+        PersonIndex loaded = Objects.requireNonNull(indexed.value());
+        state.set(new Published(loaded, false));
         heldInMemory.keySet().removeIf(loaded::holdsSubjectHash);
         LOGGER.info(GitDirectoryLogMessages.INFO.PERSONS_LOADED, personsRepository(), loaded.commitId(),
                 loaded.entryCount(), loaded.erasedCount());
         return StoreResult.ok(loaded);
+    }
+
+    /**
+     * The result of a read of a published state that serves no data: before the attach, or while stale.
+     *
+     * @param current the state the read took
+     * @return {@link StoreOutcome#UNAVAILABLE} with {@value #NOT_ATTACHED} or {@value #STALE}, or {@code null} when the
+     *         state serves its index
+     */
+    private static <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
+        if (current == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        return current.stale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+    }
+
+    /**
+     * Returns the published index, stale or not; the seam of a test that checks the reuse of an entry.
+     *
+     * @return the index, or {@code null} before the attach
+     */
+    @Nullable
+    PersonIndex index() {
+        Published current = state.get();
+        return current == null ? null : current.index();
     }
 
     /** The alias of the persons' repository; only called on a configured instance. */
@@ -321,46 +396,93 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
-     *         surrogate; {@link StoreOutcome#UNAVAILABLE} with the detail
-     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}
+     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym
+     *         would be held beyond {@value #MAX_HELD_IN_MEMORY}; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail
+     *         {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
     public StoreResult<String> pseudonym(String authority, String subject) {
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(subject, "subject");
-        PersonIndex current = index.get();
-        if (current == null) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        Published current = state.get();
+        StoreResult<String> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
         }
         StoreResult<String> hash = SubjectHash.of(authority, subject);
         if (!hash.isOk()) {
             return hash;
         }
         String subjectHash = Objects.requireNonNull(hash.value());
-        Optional<String> bound = current.pseudonymOf(subjectHash);
+        Optional<String> bound = Objects.requireNonNull(current).index().pseudonymOf(subjectHash);
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        String held = heldInMemory.get(subjectHash);
+        String held = held(subjectHash);
         if (held == null) {
-            String created = newPseudonym.get();
-            String raced = heldInMemory.putIfAbsent(subjectHash, created);
-            held = raced == null ? created : raced;
+            return StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD);
         }
         // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
         // bound entry always wins and the held pseudonym it replaces is dropped
-        // a failed attach running meanwhile resets the index: the instance then answers as an unattached one
-        PersonIndex latest = index.get();
-        if (latest == null) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        // a failed attach or a failed read running meanwhile: the instance then answers as an unattached or stale one
+        Published latest = state.get();
+        StoreResult<String> unavailableMeanwhile = unavailable(latest);
+        if (unavailableMeanwhile != null) {
+            return unavailableMeanwhile;
         }
-        Optional<String> boundMeanwhile = latest.pseudonymOf(subjectHash);
+        Optional<String> boundMeanwhile = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
         if (boundMeanwhile.isPresent()) {
             heldInMemory.remove(subjectHash, held);
             return StoreResult.ok(boundMeanwhile.get());
         }
         return StoreResult.ok(held);
+    }
+
+    /**
+     * Returns the pseudonym held in memory for a subject hash, holding a new one when there is none and the ceiling
+     * allows it.
+     *
+     * @return the held pseudonym, or {@code null} when a new one would exceed {@value #MAX_HELD_IN_MEMORY}
+     */
+    private @Nullable String held(String subjectHash) {
+        String held = heldInMemory.get(subjectHash);
+        if (held != null) {
+            return held;
+        }
+        synchronized (heldInMemory) {
+            held = heldInMemory.get(subjectHash);
+            if (held == null) {
+                if (heldInMemory.size() >= MAX_HELD_IN_MEMORY) {
+                    return null;
+                }
+                held = newPseudonym.get();
+                heldInMemory.put(subjectHash, held);
+            }
+            return held;
+        }
+    }
+
+    /**
+     * Releases the pseudonym held in memory for an authority and a subject, for example when the application ends the
+     * first login of the pair without an entry; a later {@link #pseudonym(String, String)} of the pair holds a new one.
+     * A bound entry is not touched.
+     *
+     * @param authority the authority the subject belongs to, without a line feed
+     * @param subject   the subject within that authority
+     * @return {@link StoreOutcome#OK} with whether a held pseudonym was released; {@link StoreOutcome#MALFORMED} as
+     *         {@link #pseudonym(String, String)} answers it
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<Boolean> drop(String authority, String subject) {
+        Objects.requireNonNull(authority, "authority");
+        Objects.requireNonNull(subject, "subject");
+        StoreResult<String> hash = SubjectHash.of(authority, subject);
+        if (!hash.isOk()) {
+            return new StoreResult<>(hash.outcome(), null, hash.detail());
+        }
+        return StoreResult.ok(heldInMemory.remove(Objects.requireNonNull(hash.value())) != null);
     }
 
     /**
@@ -371,20 +493,21 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link StoreOutcome#OK} with the entry; {@link StoreOutcome#MALFORMED} with the detail
      *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
     @Override
     public StoreResult<PersonEntry> entry(String pseudonym) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        PersonIndex current = index.get();
-        if (current == null) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        Published current = state.get();
+        StoreResult<PersonEntry> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
         }
         if (!Pseudonyms.isValid(pseudonym)) {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM);
         }
-        Optional<PersonEntry> entry = current.entry(pseudonym);
+        Optional<PersonEntry> entry = Objects.requireNonNull(current).index().entry(pseudonym);
         if (entry.isEmpty()) {
             return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
         }
@@ -398,21 +521,23 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param role the role, as the entries record it
      * @return {@link StoreOutcome#OK} with the pseudonyms in ascending order, possibly empty;
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP}; {@link StoreOutcome#UNAVAILABLE}
-     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}
+     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the
+     *         detail {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
     public StoreResult<List<String>> holders(String team, String role) {
         Objects.requireNonNull(team, "team");
         Objects.requireNonNull(role, "role");
-        PersonIndex current = index.get();
-        if (current == null) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        Published current = state.get();
+        StoreResult<List<String>> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
         }
         if (team.isBlank() || role.isBlank()) {
             return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
         }
-        return StoreResult.ok(current.holders(new Membership(team, role)));
+        return StoreResult.ok(Objects.requireNonNull(current).index().holders(new Membership(team, role)));
     }
 
     /**
@@ -498,7 +623,29 @@ public final class GitPersonDirectory implements PersonDirectory {
     @Override
     public String toString() {
         DirectoryConfiguration section = configuration;
+        Published current = state.get();
         return "GitPersonDirectory[id=" + PROVIDER_ID + ", repository="
-                + (section == null ? "unconfigured" : section.personsRepository()) + ", index=" + index.get() + "]";
+                + (section == null ? "unconfigured" : section.personsRepository()) + ", index="
+                + (current == null ? null : current.index()) + ", stale=" + (current != null && current.stale()) + "]";
+    }
+
+    /** A published index and whether the last read failed since. */
+    private record Published(PersonIndex index, boolean stale) {
+    }
+
+    /** The subscription of one attachment: closing it closes the store's subscription and detaches the provider. */
+    private final class Attachment implements CommitListener.Subscription {
+
+        private final CommitListener.Subscription subscription;
+
+        Attachment(CommitListener.Subscription subscription) {
+            this.subscription = subscription;
+        }
+
+        @Override
+        public void close() {
+            subscription.close();
+            detach(this);
+        }
     }
 }

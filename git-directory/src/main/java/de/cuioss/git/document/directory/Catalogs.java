@@ -40,8 +40,11 @@ import org.jspecify.annotations.Nullable;
  * {@link #attach(StoreWriter, Repository)} binds them to the writer of the directory's repository and the JGit
  * repository of its bare clone: it reads the tip of {@code main} once and subscribes a {@link CommitListener} to
  * {@code main} that reads the catalogs again whenever the store delivers a new commit of {@code main}. Each read is
- * published whole as an immutable snapshot; a read that fails keeps the previous snapshot and is logged
- * ({@code GIT_DIRECTORY-102}).
+ * published whole as an immutable snapshot and reuses every catalog of the previous snapshot whose files are unchanged.
+ * A read that fails marks the catalogs stale and is logged ({@code GIT_DIRECTORY-102}): while stale every read answers
+ * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} and no data of the previous snapshot is served; the
+ * previous snapshot is kept only for the reuse by the next read, and the next commit of {@code main} whose read succeeds
+ * clears the mark. Closing the subscription {@code attach} returns detaches the catalogs, so they can be attached again.
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be
  * called inside the save step of the store, as {@link CatalogResolver} requires. Before {@code attach} every read is
@@ -56,6 +59,9 @@ public final class Catalogs implements CatalogResolver {
     /** The detail of a read before {@link #attach(StoreWriter, Repository)}. */
     public static final String NOT_ATTACHED = "directory: not attached";
 
+    /** The detail of a read after the last read of {@code main} failed. */
+    public static final String STALE = "directory: stale, the last read of main failed";
+
     private static final CuiLogger LOGGER = new CuiLogger(Catalogs.class);
 
     /** What a failed read is logged as. */
@@ -63,11 +69,14 @@ public final class Catalogs implements CatalogResolver {
 
     private final DirectoryConfiguration configuration;
 
-    /** The published snapshot, holding {@code null} until attached; a read is published whole. */
-    private final AtomicReference<@Nullable CatalogSnapshot> snapshot = new AtomicReference<>();
+    /** The published state, holding {@code null} until attached; a read is published whole. */
+    private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
 
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
+
+    /** The subscription of the current attachment; {@code null} until attached. */
+    private @Nullable Attachment attachment;
 
     /**
      * Runs in {@link #attach(StoreWriter, Repository)} between the subscription and the first read; nothing outside a
@@ -121,6 +130,9 @@ public final class Catalogs implements CatalogResolver {
      * publishes the catalogs, and subscribes to {@code main} so that every new commit of {@code main} the store delivers
      * after a fetch, save or release reads them again. A move of {@code main} that delivers no commit, a rewind or a
      * deletion, does not refresh, so the published catalogs stay until the next commit of {@code main}.
+     * <p>
+     * Closing the returned subscription ends the reads, removes the published catalogs, so that every read is
+     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach.
      *
      * @param writer the writer of the repository {@code directory.repository} names
      * @param clone  the JGit repository of the writer's bare clone
@@ -146,12 +158,15 @@ public final class Catalogs implements CatalogResolver {
             }
             this.clone = clone;
         }
-        CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
+        var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
+        synchronized (this) {
+            this.attachment = subscription;
+        }
         StoreResult<CatalogSnapshot> first = firstRead();
         if (!first.isOk()) {
             // a commit of main between the subscription and the failed first read may have published a snapshot: a
             // failed attachment leaves no published state, and a read answers as an unattached instance does
-            rollBack(subscription);
+            subscription.close();
             return DirectoryResult.passOn(first);
         }
         return DirectoryResult.ok(subscription);
@@ -170,12 +185,12 @@ public final class Catalogs implements CatalogResolver {
         }
     }
 
-    /** Closes the subscription of a failed attachment and resets the clone and the published snapshot. */
-    private void rollBack(CommitListener.Subscription subscription) {
-        subscription.close();
-        synchronized (this) {
-            this.clone = null;
-            this.snapshot.set(null);
+    /** Resets the clone and the published state when an attachment is still the current one. */
+    private synchronized void detach(Attachment ended) {
+        if (attachment == ended) {
+            attachment = null;
+            clone = null;
+            state.set(null);
         }
     }
 
@@ -185,24 +200,40 @@ public final class Catalogs implements CatalogResolver {
     }
 
     /**
-     * Reads the catalogs again after a commit of {@code main}; a failure, an unchecked one included, keeps the previous
-     * snapshot and is logged.
+     * Reads the catalogs again after a commit of {@code main}; a failure, an unchecked one included, marks the catalogs
+     * stale and is logged. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
      */
-    private void refresh() {
+    void refresh() {
         StoreResult<CatalogSnapshot> read;
         try {
             read = load();
         } catch (RuntimeException e) {
             read = unexpected(e);
         }
-        if (!read.isOk()) {
+        if (!read.isOk() && markStale()) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, read.detail());
         }
     }
 
     /**
-     * Reads the tip of {@code main} and publishes the catalogs when the tip differs from the published one; the reads of
-     * one instance never overlap.
+     * Marks the published snapshot stale, keeping it for the reuse by the next read.
+     *
+     * @return whether the catalogs are attached and were marked; a detached instance marks nothing
+     */
+    private synchronized boolean markStale() {
+        if (clone == null) {
+            return false;
+        }
+        Published current = state.get();
+        if (current != null) {
+            state.set(new Published(current.snapshot(), true));
+        }
+        return true;
+    }
+
+    /**
+     * Reads the tip of {@code main} and publishes the catalogs when the tip differs from the published one or the
+     * catalogs are stale; the reads of one instance never overlap.
      */
     private synchronized StoreResult<CatalogSnapshot> load() {
         Repository repository = clone;
@@ -214,20 +245,46 @@ public final class Catalogs implements CatalogResolver {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
         }
         MainTip read = Objects.requireNonNull(tip.value());
-        CatalogSnapshot current = snapshot.get();
-        if (current != null && Objects.equals(current.commitId(), read.commitId())) {
-            return StoreResult.ok(current);
+        Published current = state.get();
+        CatalogSnapshot previous = current == null ? null : current.snapshot();
+        if (current != null && !current.stale() && Objects.equals(current.snapshot().commitId(), read.commitId())) {
+            return StoreResult.ok(current.snapshot());
         }
         CatalogSnapshot loaded;
         try {
-            loaded = CatalogSnapshot.read(read, configuration, configuration.repository());
+            loaded = CatalogSnapshot.read(read, configuration, configuration.repository(), previous);
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        snapshot.set(loaded);
+        state.set(new Published(loaded, false));
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);
+    }
+
+    /**
+     * The result of a read of a published state that serves no data: before the attach, or while stale.
+     *
+     * @param current the state the read took
+     * @return {@link StoreOutcome#UNAVAILABLE} with {@value #NOT_ATTACHED} or {@value #STALE}, or {@code null} when the
+     *         state serves its snapshot
+     */
+    private static <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
+        if (current == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        return current.stale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+    }
+
+    /**
+     * Returns the published snapshot, stale or not; the seam of a test that checks the reuse of a catalog.
+     *
+     * @return the snapshot, or {@code null} before the attach
+     */
+    @Nullable
+    CatalogSnapshot snapshot() {
+        Published current = state.get();
+        return current == null ? null : current.snapshot();
     }
 
     /**
@@ -238,18 +295,19 @@ public final class Catalogs implements CatalogResolver {
      * @return {@link StoreOutcome#OK} with {@code true} for an entry, a retired one included, and {@code false} for an
      *         unknown catalog or entry; {@link StoreOutcome#MALFORMED} for a catalog whose files are unreadable;
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
     public StoreResult<Boolean> resolve(String catalog, String id) {
         Objects.requireNonNull(catalog, "catalog");
         Objects.requireNonNull(id, "id");
-        CatalogSnapshot current = snapshot.get();
-        if (current == null) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        Published current = state.get();
+        StoreResult<Boolean> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
         }
-        return current.resolve(catalog, id);
+        return Objects.requireNonNull(current).snapshot().resolve(catalog, id);
     }
 
     /**
@@ -260,16 +318,18 @@ public final class Catalogs implements CatalogResolver {
      *         catalog or entry; the passed-on {@link StoreOutcome#MALFORMED} for a reference outside
      *         {@code <catalog>:<id>} or a catalog whose files are unreadable; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}; no detail names the reference
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read; no
+     *         detail names the reference
      * @throws NullPointerException if {@code reference} is {@code null}
      */
     public DirectoryResult<CatalogEntry> entry(String reference) {
         Objects.requireNonNull(reference, "reference");
-        CatalogSnapshot current = snapshot.get();
-        if (current == null) {
-            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
+        Published current = state.get();
+        StoreResult<CatalogEntry> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return DirectoryResult.passOn(unavailable);
         }
-        return current.entry(reference);
+        return Objects.requireNonNull(current).snapshot().entry(reference);
     }
 
     /**
@@ -279,6 +339,29 @@ public final class Catalogs implements CatalogResolver {
      */
     @Override
     public String toString() {
-        return "Catalogs[repository=" + configuration.repository() + ", snapshot=" + snapshot.get() + "]";
+        Published current = state.get();
+        return "Catalogs[repository=" + configuration.repository() + ", snapshot="
+                + (current == null ? null : current.snapshot()) + ", stale=" + (current != null && current.stale())
+                + "]";
+    }
+
+    /** A published snapshot and whether the last read failed since. */
+    private record Published(CatalogSnapshot snapshot, boolean stale) {
+    }
+
+    /** The subscription of one attachment: closing it closes the store's subscription and detaches the catalogs. */
+    private final class Attachment implements CommitListener.Subscription {
+
+        private final CommitListener.Subscription subscription;
+
+        Attachment(CommitListener.Subscription subscription) {
+            this.subscription = subscription;
+        }
+
+        @Override
+        public void close() {
+            subscription.close();
+            detach(this);
+        }
     }
 }
