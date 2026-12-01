@@ -50,16 +50,7 @@ final class Pseudonyms {
 
     /** Creates the generator over a new {@link SecureRandom}. */
     Pseudonyms() {
-        this(new SecureRandom());
-    }
-
-    /**
-     * Creates the generator over a given source.
-     *
-     * @param random the source of the random bits
-     */
-    Pseudonyms(SecureRandom random) {
-        this.random = Objects.requireNonNull(random, "random");
+        this.random = new SecureRandom();
     }
 
     /**
