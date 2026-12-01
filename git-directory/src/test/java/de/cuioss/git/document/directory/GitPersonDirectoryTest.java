@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.module.ModuleDescriptor;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -183,6 +185,46 @@ class GitPersonDirectoryTest {
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
                             "the bound entry replaces the pseudonym held in memory"),
                     () -> assertNotEquals(held, bound, "a new pseudonym was held before"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: an entry bound while pseudonym() runs wins over the pseudonym held meanwhile")
+    void shouldPreferEntryBoundDuringPseudonym(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        String bound = new Pseudonyms().next();
+        String created = new Pseudonyms().next();
+        // runs inside pseudonym(), after the first read of the index and before the held lookup is decided
+        AtomicReference<Runnable> bindMeanwhile = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
+            bindMeanwhile.getAndSet(() -> {
+            }).run();
+            return created;
+        }));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            bindMeanwhile.set(() -> {
+                try {
+                    commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                value(opened.writer().fetch());
+            });
+
+            String answered = value(persons.pseudonym(AUTHORITY, subject));
+            String again = value(persons.pseudonym(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)),
+                            "the entry was bound during the call"),
+                    () -> assertEquals(bound, answered, "the bound entry wins, not the held pseudonym"),
+                    () -> assertNotEquals(created, answered, "the pseudonym created meanwhile is not returned"),
+                    () -> assertEquals(bound, again, "and stays the answer"));
         }
     }
 

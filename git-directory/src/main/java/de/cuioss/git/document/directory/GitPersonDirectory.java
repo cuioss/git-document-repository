@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -89,7 +90,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     private final @Nullable DirectoryConfiguration configuration;
 
-    private final Pseudonyms pseudonyms = new Pseudonyms();
+    /** The source of a new pseudonym held in memory. */
+    private final Supplier<String> newPseudonym;
 
     /** The pseudonyms held in memory for pairs without a bound entry, by subject hash. */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
@@ -107,10 +109,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public GitPersonDirectory() {
         this.configuration = null;
+        this.newPseudonym = new Pseudonyms()::next;
     }
 
-    private GitPersonDirectory(DirectoryConfiguration configuration) {
+    private GitPersonDirectory(DirectoryConfiguration configuration, Supplier<String> newPseudonym) {
         this.configuration = configuration;
+        this.newPseudonym = newPseudonym;
     }
 
     /**
@@ -123,11 +127,23 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @throws NullPointerException if {@code tree} is {@code null}
      */
     public static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree) {
+        return from(tree, new Pseudonyms()::next);
+    }
+
+    /**
+     * Builds the provider from the configuration, unattached, with the source of its new pseudonyms.
+     *
+     * @param tree         the root of the configuration
+     * @param newPseudonym the source of a new pseudonym held in memory
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym) {
+        Objects.requireNonNull(newPseudonym, "newPseudonym");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
-        return DirectoryResult.ok(new GitPersonDirectory(Objects.requireNonNull(configuration.value())));
+        return DirectoryResult.ok(new GitPersonDirectory(Objects.requireNonNull(configuration.value()), newPseudonym));
     }
 
     /**
@@ -227,7 +243,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else a
      * new pseudonym held in memory only, the same one for every call with the pair until an entry holds its subject
-     * hash.
+     * hash. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose entry the
+     * index read after the held lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -253,7 +270,20 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        return StoreResult.ok(heldInMemory.computeIfAbsent(subjectHash, key -> pseudonyms.next()));
+        String held = heldInMemory.get(subjectHash);
+        if (held == null) {
+            String created = newPseudonym.get();
+            String raced = heldInMemory.putIfAbsent(subjectHash, created);
+            held = raced == null ? created : raced;
+        }
+        // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
+        // bound entry always wins and the held pseudonym it replaces is dropped
+        Optional<String> boundMeanwhile = Objects.requireNonNull(index).pseudonymOf(subjectHash);
+        if (boundMeanwhile.isPresent()) {
+            heldInMemory.remove(subjectHash, held);
+            return StoreResult.ok(boundMeanwhile.get());
+        }
+        return StoreResult.ok(held);
     }
 
     /**
