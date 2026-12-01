@@ -65,7 +65,8 @@ import org.snakeyaml.engine.v2.scanner.StreamReader;
  * The reader refuses, as {@link StoreOutcome#MALFORMED}, everything outside the JSON data model and every bound: content
  * that is not UTF-8, more than {@value #MAX_FILE_BYTES} bytes, an anchor, an alias, an explicit tag, a key that is not a
  * string, a duplicate key, an infinite number or not-a-number, a number written with more than
- * {@value #MAX_NUMBER_LENGTH} characters, a number whose exponent lies beyond the range of an {@code int}, more than
+ * {@value #MAX_NUMBER_LENGTH} characters (so never more than the 1000 significant digits {@code git-forms} allows), a
+ * number whose adjusted exponent exceeds {@value #MAX_EXPONENT} in magnitude (the bound of {@code git-forms}), more than
  * {@value #MAX_DEPTH} nested mappings and sequences, more than one document, a document without a value, a root that
  * is a scalar, and text that is not well-formed YAML. A detail names
  * the position (line and column, counted from 1) and the problem, never the content (GDR-NFR-3). The reader holds no
@@ -87,7 +88,20 @@ final class DirectoryYaml {
 
     private static final String UNKNOWN_POSITION = "unknown position";
 
-    /** The problem of a number the reader cannot represent, an exponent beyond the range of an {@code int}. */
+    /**
+     * The largest magnitude of the adjusted exponent of a float, the exponent of its first significant digit; the bound
+     * of the {@code YamlReader} of {@code git-forms} ({@code MAX_EXPONENT}), so that the schema validation of a number
+     * cannot fail or stall. It keeps {@code 1e-400} readable.
+     */
+    static final int MAX_EXPONENT = 1000;
+
+    /**
+     * The magnitude beyond which the exponent text is no longer accumulated: no fraction a text of at most
+     * {@link #MAX_NUMBER_LENGTH} characters can hold brings an exponent beyond it back within {@link #MAX_EXPONENT}.
+     */
+    private static final long EXPONENT_CEILING = (long) MAX_NUMBER_LENGTH + MAX_EXPONENT;
+
+    /** The problem of a number the reader cannot represent, one whose exponent exceeds {@link #MAX_EXPONENT}. */
     static final String NUMBER_OUT_OF_RANGE = "a number the reader cannot represent";
 
     private static final LoadSettings SETTINGS = LoadSettings.builder().setUseMarks(true)
@@ -242,27 +256,69 @@ final class DirectoryYaml {
     }
 
     /**
-     * Converts a float of the core schema; an infinity and not-a-number are refused, and so is a number
-     * {@link BigDecimal} cannot represent, an exponent beyond the range of an {@code int} for example, at the position
-     * of the scalar and never with the text.
+     * Converts a float of the core schema; an infinity and not-a-number are refused, and so is a number whose adjusted
+     * exponent exceeds {@value #MAX_EXPONENT} in magnitude ({@link #exceedsExponentBound(String)}), at the position of
+     * the scalar and never with the text, before the text is parsed.
      */
     private static BigDecimal decimal(String text, ScalarEvent event) {
         String lower = text.toLowerCase(Locale.ROOT);
         if (lower.contains("inf") || lower.contains("nan")) {
             throw new Refusal(event, "a number outside the JSON data model");
         }
-        BigDecimal value;
+        if (exceedsExponentBound(text)) {
+            throw new Refusal(event, NUMBER_OUT_OF_RANGE);
+        }
         try {
-            value = new BigDecimal(text);
+            return new BigDecimal(text);
         } catch (NumberFormatException e) {
             throw new Refusal(event, NUMBER_OUT_OF_RANGE);
         }
-        // an exponent just beyond the int range, 1e2147483648 for example, still parses, to a scale that cannot be
-        // negated, so that arithmetic on the value fails later; it is refused as well
-        if (value.scale() == Integer.MIN_VALUE) {
-            throw new Refusal(event, NUMBER_OUT_OF_RANGE);
+    }
+
+    /**
+     * Tells whether the adjusted exponent of a finite float, that of its first significant digit as {@link BigDecimal}
+     * counts it, exceeds {@value #MAX_EXPONENT} in magnitude; computed from the text without parsing it. This is the rule
+     * of {@code floatBound} of the package-private {@code YamlReader} of {@code git-forms} (checked against
+     * {@code git-forms/src/main/java/de/cuioss/git/document/forms/YamlReader.java}), which bounds the number because the
+     * schema validator evaluates {@code multipleOf} through {@link BigDecimal#remainder(BigDecimal)}, whose cost grows
+     * with the difference of the exponents and which fails for an exponent near the range of an {@code int}. The digit
+     * bound of that reader, 1000 significant digits, is implied by {@value #MAX_NUMBER_LENGTH} characters at most.
+     */
+    private static boolean exceedsExponentBound(String text) {
+        int marker = text.toLowerCase(Locale.ROOT).indexOf('e');
+        String mantissa = marker < 0 ? text : text.substring(0, marker);
+        int point = mantissa.indexOf('.');
+        int fractionDigits = point < 0 ? 0 : mantissa.length() - point - 1;
+        String digitText = point < 0 ? mantissa : mantissa.substring(0, point) + mantissa.substring(point + 1);
+        long exponent = marker < 0 ? 0 : boundedExponent(text.substring(marker + 1));
+        long adjusted = exponent - fractionDigits + Math.max(significantDigits(digitText), 1) - 1;
+        return Math.abs(adjusted) > MAX_EXPONENT;
+    }
+
+    /** The number of digits of a digit string after its sign and its leading zeros. */
+    private static int significantDigits(String digits) {
+        int start = 0;
+        if (start < digits.length() && (digits.charAt(start) == '+' || digits.charAt(start) == '-')) {
+            start++;
         }
-        return value;
+        while (start < digits.length() && digits.charAt(start) == '0') {
+            start++;
+        }
+        return digits.length() - start;
+    }
+
+    /**
+     * The value of the exponent of a float, accumulated so that it cannot overflow: once its magnitude passes any value
+     * a text of at most {@value #MAX_NUMBER_LENGTH} characters could bring back into the bound, it stays there.
+     */
+    private static long boundedExponent(String exponent) {
+        boolean negative = exponent.startsWith("-");
+        int start = negative || exponent.startsWith("+") ? 1 : 0;
+        long value = 0;
+        for (int index = start; index < exponent.length() && value <= EXPONENT_CEILING; index++) {
+            value = value * 10 + (exponent.charAt(index) - '0');
+        }
+        return negative ? -value : value;
     }
 
     /** Renders the position of a mark, counted from 1. */

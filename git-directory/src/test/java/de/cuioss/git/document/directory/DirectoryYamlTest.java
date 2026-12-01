@@ -144,9 +144,14 @@ class DirectoryYamlTest {
                 () -> assertEquals("larger than 1048576 bytes", tooLarge.detail(), "the bound"));
     }
 
-    /** The numbers whose exponent lies beyond the range of an {@code int}. */
+    /** The numbers whose adjusted exponent exceeds 1000 in magnitude, with the exponent text the detail must not name. */
     static Stream<Arguments> hugeExponents() {
         return Stream.of(
+                Arguments.of("1e1001", "1001"),
+                Arguments.of("1e-1001", "1001"),
+                Arguments.of("10e1000", "1000"),
+                Arguments.of("0.0001e-997", "997"),
+                Arguments.of("1e2147483647", "2147483647"),
                 Arguments.of("1e2147483648", "2147483648"),
                 Arguments.of("1e-2147483649", "2147483649"),
                 Arguments.of("1.5e2147483649", "2147483649"),
@@ -155,7 +160,7 @@ class DirectoryYamlTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("hugeExponents")
-    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the int range is MALFORMED with its position, never its text")
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number whose exponent exceeds 1000 is MALFORMED with its position, never its text")
     void shouldRefuseHugeExponent(String number, String exponent) {
         var result = DirectoryYaml.read(("- id: a\n  size: " + number + "\n").getBytes(UTF_8));
 
@@ -167,13 +172,17 @@ class DirectoryYamlTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-1: the numbers at the bounds of the reader are still read")
+    @DisplayName("GDR-DIR-1: the numbers at the bounds of the reader are still read, the first beyond them is refused")
     void shouldReadNumbersAtBounds() {
-        var root = value(DirectoryYaml.read("- 1e2147483647\n- 0x7fffffffffffffff\n- 0o17\n- 99999999999999999999\n"
-                .getBytes(UTF_8)));
+        var root = value(DirectoryYaml.read(("- 1e1000\n- 1e-1000\n- 1.5e1000\n- 0.001e1003\n- 0x7fffffffffffffff\n"
+                + "- 0o17\n- 99999999999999999999\n").getBytes(UTF_8)));
 
-        assertEquals(List.of(new BigDecimal("1e2147483647"), Long.MAX_VALUE, 15L,
-                new BigInteger("99999999999999999999")), root, "the accepted numbers and their types");
+        assertAll(
+                () -> assertEquals(List.of(new BigDecimal("1e1000"), new BigDecimal("1e-1000"),
+                        new BigDecimal("1.5e1000"), new BigDecimal("0.001e1003"), Long.MAX_VALUE, 15L,
+                        new BigInteger("99999999999999999999")), root, "the accepted numbers and their types"),
+                () -> assertEquals(StoreOutcome.MALFORMED, refusal("- 1e1001\n"), "the first exponent beyond"),
+                () -> assertEquals(StoreOutcome.MALFORMED, refusal("- 1e-1001\n"), "the first negative exponent beyond"));
     }
 
     @Test

@@ -23,6 +23,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -304,6 +306,44 @@ class GitPersonDirectoryTest {
                     () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.outcome()),
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
                             "and reads the entries again"));
+        }
+    }
+
+    @Test
+    // the unchecked failure of the first read is forced through the package-private seam from(tree, newPseudonym,
+    // afterSubscribe), which runs between the subscription and the first read
+    @DisplayName("GDR-DIR-2: an unchecked failure of the first read of attach is a failed result, rolled back, never thrown")
+    void shouldRollBackAfterUncheckedFailureOfFirstRead(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        var alias = word();
+        var planted = word();
+        AtomicBoolean fail = new AtomicBoolean(true);
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                    if (fail.getAndSet(false)) {
+                        throw new IllegalStateException(planted);
+                    }
+                }));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var failed = assertDoesNotThrow(() -> persons.attach(opened.writer(), opened.repository()),
+                    "the unchecked failure does not escape");
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            var again = persons.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertFalse(failed.isOk(), "the attach fails"),
+                    () -> assertTrue(String.valueOf(failed.detail()).contains("IllegalStateException"),
+                            () -> "the class name of the failure: " + failed.detail()),
+                    () -> assertFalse(String.valueOf(failed.detail()).contains(planted), "never its text"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym as unattached"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "entry as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "and reads the entries"));
         }
     }
 

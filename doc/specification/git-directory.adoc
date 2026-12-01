@@ -96,10 +96,18 @@ The layout of the files is the module's own, since the data layout of `git-forms
 * A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
   rule, a duplicate id or an entry that violates its schema included, makes its catalog unreadable: a resolution in
   it returns `MALFORMED`, and the file is logged with its path and the rule, never a value (`GIT_DIRECTORY-101`).
-* The module must refuse a numeric scalar of a catalog or erasure file whose exponent or scale is out of the
-  representable range, `1e2147483648` for example, as a malformed value with its position (line and column), never with
-  the value (`NUMBER_OUT_OF_RANGE`); one such number marks only its own catalog unreadable, and a catalog without one
-  stays readable.
+* The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because
+  the schema validation evaluates `multipleOf` through `BigDecimal.remainder`, whose cost grows with the exponent and
+  which fails for an exponent near the range of an `int`: a number written with more than 100 characters, which keeps
+  it below the 1000 significant digits `git-forms` allows, and a number whose adjusted exponent (that of its first
+  significant digit) exceeds 1000 in magnitude, `1e1001` or `1e2147483647` for example, are refused as a malformed
+  value with its position (line and column), never with the value (`NUMBER_OUT_OF_RANGE` for the exponent); `1e1000`
+  and `1e-1000` are read. One such number marks only its own catalog unreadable, and a catalog without one stays
+  readable, as does every catalog when the schema validation fails with an unchecked exception for another reason: it
+  marks only the catalog being read unreadable (`GIT_DIRECTORY-101`, no exception text). An unchecked failure of the
+  first read of an attach is a failed attach result that leaves nothing subscribed and nothing published, so that a
+  later attach is possible, and one of a read after a commit of `main` keeps the previous state and is logged
+  (`GIT_DIRECTORY-102`).
 
 [source,yaml]
 ----

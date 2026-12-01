@@ -461,7 +461,10 @@ final class CatalogSnapshot {
             try {
                 validation = VALIDATOR.validate(schema, entry);
                 required = VALIDATOR.required(schema, entry);
-            } catch (IllegalArgumentException e) {
+            } catch (RuntimeException e) {
+                // defence in depth: a failure of the validator, an IllegalArgumentException for a value outside its
+                // data model or an ArithmeticException of a number it cannot compute with, refuses only this catalog;
+                // the exception is not carried, since its text could hold a value
                 throw new Refused(at + ": outside the data model of the schema validation");
             }
             if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {

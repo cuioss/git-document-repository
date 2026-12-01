@@ -193,8 +193,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail
      *         {@code directory.persons.repository: another repository} for a writer of another alias; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@code directory: already attached} for a second call; or the
-     *         passed-on outcome of the first read, for example {@link GitOutcome#FAILED} naming the exception class;
-     *         nothing is subscribed then
+     *         passed-on outcome of the first read, for example {@link GitOutcome#FAILED} naming the exception class, an
+     *         unchecked failure of the first read included; nothing is subscribed then, no index stays published and
+     *         a later attach is possible
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
@@ -215,24 +216,54 @@ public final class GitPersonDirectory implements PersonDirectory {
             this.clone = clone;
         }
         CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
-        afterSubscribe.run();
-        StoreResult<PersonIndex> first = load();
+        StoreResult<PersonIndex> first = firstRead();
         if (!first.isOk()) {
-            subscription.close();
             // a commit of main between the subscription and the failed first read may have published an index: a
             // failed attachment leaves no published state
-            synchronized (this) {
-                this.clone = null;
-                this.index.set(null);
-            }
+            rollBack(subscription);
             return DirectoryResult.passOn(first);
         }
         return DirectoryResult.ok(subscription);
     }
 
-    /** Reads the entries again after a commit of {@code main}; a failure keeps the previous index. */
+    /**
+     * Runs what a test put between the subscription and the first read, then the first read; an unchecked failure is
+     * the failed result of the read, so that {@link #attach(StoreWriter, Repository)} rolls back and never throws.
+     */
+    private StoreResult<PersonIndex> firstRead() {
+        try {
+            afterSubscribe.run();
+            return load();
+        } catch (RuntimeException e) {
+            return unexpected(e);
+        }
+    }
+
+    /** Closes the subscription of a failed attachment and resets the clone and the published index. */
+    private void rollBack(CommitListener.Subscription subscription) {
+        subscription.close();
+        synchronized (this) {
+            this.clone = null;
+            this.index.set(null);
+        }
+    }
+
+    /** The failed result of an unchecked failure of a read: the class name of the failure, never its text. */
+    private static StoreResult<PersonIndex> unexpected(RuntimeException failure) {
+        return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + failure.getClass().getSimpleName()));
+    }
+
+    /**
+     * Reads the entries again after a commit of {@code main}; a failure, an unchecked one included, keeps the previous
+     * index and is logged.
+     */
     private void refresh() {
-        StoreResult<PersonIndex> read = load();
+        StoreResult<PersonIndex> read;
+        try {
+            read = load();
+        } catch (RuntimeException e) {
+            read = unexpected(e);
+        }
         if (!read.isOk()) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
         }

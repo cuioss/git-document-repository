@@ -23,6 +23,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -38,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -440,7 +442,7 @@ class CatalogsTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the int range makes its catalog unreadable, naming no value")
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the bound of 1000 makes its catalog unreadable, naming no value")
     void shouldRefuseNumberWithHugeExponent(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483648\n");
@@ -468,6 +470,106 @@ class CatalogsTest {
                             "line 4, column 9"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
+        }
+    }
+
+    /** A schema of the catalog {@code system} whose number field is checked with {@code multipleOf}. */
+    private static final String MULTIPLE_OF_SCHEMA = """
+            {"type": "object",
+             "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"},
+                            "size": {"type": "number", "multipleOf": 0.5}},
+             "required": ["id", "name", "owner"]}
+            """;
+
+    @Test
+    @DisplayName("GDR-DIR-1: attach on a tip whose catalog holds a number beyond the bound neither throws nor spoils the others")
+    void shouldAttachOnTipWithNumberBeyondBound(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+        files.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483647\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            var attached = assertDoesNotThrow(() -> catalogs.attach(opened.writer(), opened.repository()),
+                    "the number does not escape the first read");
+
+            var system = catalogs.resolve("system", "billing");
+
+            assertAll(
+                    () -> assertTrue(attached.isOk(), () -> "the attach succeeds: " + attached.detail()),
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "only its catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, system.detail(), "the detail names no value"),
+                    () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "the other application catalog"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a refresh with a number beyond the bound marks only its catalog unreadable and replaces the snapshot of the others")
+    void shouldRefreshOtherCatalogsWhenNumberExceedsBound(@Remote LocalRemote remote) throws Exception {
+        var initial = files();
+        initial.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+        commitOnMain(remote.repository(), initial);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var changed = files();
+            changed.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+            changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            changed.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483647\n");
+            commitOnMain(remote.repository(), changed);
+
+            value(opened.writer().fetch());
+
+            var system = catalogs.resolve("system", "billing");
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "only its catalog is unreadable"),
+                    () -> assertTrue(resolves(catalogs, "role", "architect"), "the new read replaced the snapshot"),
+                    () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "the other application catalog"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+        }
+    }
+
+    @Test
+    // the unchecked failure of the first read is forced through the package-private seam from(tree, afterSubscribe),
+    // which runs between the subscription and the first read
+    @DisplayName("GDR-DIR-1: an unchecked failure of the first read of attach is a failed result, rolled back, never thrown")
+    void shouldRollBackAfterUncheckedFailureOfFirstRead(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var planted = word();
+        AtomicBoolean fail = new AtomicBoolean(true);
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
+            if (fail.getAndSet(false)) {
+                throw new IllegalStateException(planted);
+            }
+        }));
+
+        try (var opened = opened(remote, alias)) {
+            var failed = assertDoesNotThrow(() -> catalogs.attach(opened.writer(), opened.repository()),
+                    "the unchecked failure does not escape");
+            var resolved = catalogs.resolve("role", "auditor");
+            var entry = catalogs.entry("role:auditor");
+            var again = catalogs.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertFalse(failed.isOk(), "the attach fails"),
+                    () -> assertTrue(String.valueOf(failed.detail()).contains("IllegalStateException"),
+                            () -> "the class name of the failure: " + failed.detail()),
+                    () -> assertFalse(String.valueOf(failed.detail()).contains(planted), "never its text"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
+                            "entry as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "and reads the catalogs"));
         }
     }
 

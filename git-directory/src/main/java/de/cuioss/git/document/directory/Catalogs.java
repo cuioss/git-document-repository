@@ -126,8 +126,9 @@ public final class Catalogs implements CatalogResolver {
      *         {@link StoreOutcome#MALFORMED} with the detail {@code directory.repository: another repository} for a
      *         writer of another alias; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@code directory: already attached} for a second call; or the passed-on outcome of the first read, for
-     *         example {@link GitOutcome#FAILED} naming the exception class; nothing is subscribed then, no snapshot
-     *         stays published and every read is {@link StoreOutcome#UNAVAILABLE} again
+     *         example {@link GitOutcome#FAILED} naming the exception class, an unchecked failure of the first read
+     *         included; nothing is subscribed then, no snapshot stays published, every read is
+     *         {@link StoreOutcome#UNAVAILABLE} again and a later attach is possible
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
@@ -144,24 +145,54 @@ public final class Catalogs implements CatalogResolver {
             this.clone = clone;
         }
         CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
-        afterSubscribe.run();
-        StoreResult<CatalogSnapshot> first = load();
+        StoreResult<CatalogSnapshot> first = firstRead();
         if (!first.isOk()) {
-            subscription.close();
             // a commit of main between the subscription and the failed first read may have published a snapshot: a
             // failed attachment leaves no published state, and a read answers as an unattached instance does
-            synchronized (this) {
-                this.clone = null;
-                this.snapshot.set(null);
-            }
+            rollBack(subscription);
             return DirectoryResult.passOn(first);
         }
         return DirectoryResult.ok(subscription);
     }
 
-    /** Reads the catalogs again after a commit of {@code main}; a failure keeps the previous snapshot. */
+    /**
+     * Runs what a test put between the subscription and the first read, then the first read; an unchecked failure is
+     * the failed result of the read, so that {@link #attach(StoreWriter, Repository)} rolls back and never throws.
+     */
+    private StoreResult<CatalogSnapshot> firstRead() {
+        try {
+            afterSubscribe.run();
+            return load();
+        } catch (RuntimeException e) {
+            return unexpected(e);
+        }
+    }
+
+    /** Closes the subscription of a failed attachment and resets the clone and the published snapshot. */
+    private void rollBack(CommitListener.Subscription subscription) {
+        subscription.close();
+        synchronized (this) {
+            this.clone = null;
+            this.snapshot.set(null);
+        }
+    }
+
+    /** The failed result of an unchecked failure of a read: the class name of the failure, never its text. */
+    private static StoreResult<CatalogSnapshot> unexpected(RuntimeException failure) {
+        return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + failure.getClass().getSimpleName()));
+    }
+
+    /**
+     * Reads the catalogs again after a commit of {@code main}; a failure, an unchecked one included, keeps the previous
+     * snapshot and is logged.
+     */
     private void refresh() {
-        StoreResult<CatalogSnapshot> read = load();
+        StoreResult<CatalogSnapshot> read;
+        try {
+            read = load();
+        } catch (RuntimeException e) {
+            read = unexpected(e);
+        }
         if (!read.isOk()) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, read.detail());
         }
