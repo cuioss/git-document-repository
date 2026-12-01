@@ -21,10 +21,10 @@
       }
     },
     "git-directory": {
-      "description": "",
+      "description": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the read side of the person directory git (GDR-DIR-2: subject hash, pseudonyms, person entries, former members). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the tip of main moves. Its write operations answer REFUSED until PLAN-16.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "71eca57de0c56d91a6147fa5f3469e341360cf3be29280c0cf10c1d3011e6416"
+        "tree_sha": "db46bf25b330681d2150eed13d6db39d839a23eac597dea382b19cb6533bc193"
       }
     },
     "git-document-repository": {
