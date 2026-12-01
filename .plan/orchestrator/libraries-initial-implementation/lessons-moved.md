@@ -306,3 +306,31 @@ Ten candidate lessons of `plan-15-directory-catalogs-persons`; all concern plan-
 | `plan-15-...-009.md` | folded (recurrence) | `libraries-initial-implementation-134.md` amended, revision 1 (`[DISPATCH]` lines) |
 | `plan-15-...-010.md` | promoted (new) | `libraries-initial-implementation-167.md` (hand-backs counted as operator turns) |
 | `plan-15-...-011.md` | landing | reconciled, `landings/PLAN-15.md` |
+
+## Drain of 2026-12-01 (PLAN-27): 19 candidate lessons, one finding of PLAN-16
+
+Nineteen candidate lessons of `plan-27-forms-stages`, one finding of `plan-16-directory-login-lifecycle` and the landing. Standing rule 2: five were filed as new messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (numbers 168 to 172), eight as recurrences by `inbox amend` with the original body kept (129, 130, 133, 140, 145, 149, 151 twice, 166); standing rule for this repository's modules: four went into the local lessons store (component `git-forms`); one is folded into an open item of this epic.
+
+| Message | Disposition | Where |
+|---|---|---|
+| `plan-27-...-001.md` | folded (recurrence) | `libraries-initial-implementation-145.md` amended, revision 1 (a specification states a guarantee the code only attempts: the stage restore) |
+| `plan-27-...-002.md` | promoted (local) | `2026-12-01-18-001` (a gate stated as "every X" needs one test per entry path) |
+| `plan-27-...-003.md` | promoted (new) | `libraries-initial-implementation-168.md` (fix-round commit messages overclaim) |
+| `plan-27-...-004.md` | promoted (new) | `libraries-initial-implementation-169.md` (an outline cites an open question it does not carry) |
+| `plan-27-...-005.md` | folded | `epic.md` open item: empty `skills_by_profile` of `git-forms`, `git-store`, `git-timestamp` (the operator accepted both findings in the run) |
+| `plan-27-...-006.md` | promoted (new) | `libraries-initial-implementation-170.md` (implementation tasks that own documents trip the test/impl mapping validator) |
+| `plan-27-...-007.md` | promoted (local) | `2026-12-01-18-002` (key a protection rule on the stored fact, not a derived status) |
+| `plan-27-...-008.md` | promoted (local) | `2026-12-01-18-003` (classify values through the `DataNode` predicate) |
+| `plan-27-...-009.md` | promoted (local) | `2026-12-01-18-004` (check every restatement of a rule against the full partition) |
+| `plan-27-...-010.md` | folded (recurrence) | `libraries-initial-implementation-129.md` amended, revision 1 (`architecture search` flags) |
+| `plan-27-...-011.md` | folded (recurrence) | `libraries-initial-implementation-130.md` amended, revision 1 (`manage-findings` verbs) |
+| `plan-27-...-012.md` | folded (recurrence) | `libraries-initial-implementation-151.md` amended, revision 1 (`manage-status read --field`) |
+| `plan-27-...-013.md` | promoted (new) | `libraries-initial-implementation-171.md` (the pipeline's own rebase leaves six steps ungated) |
+| `plan-27-...-014.md` | promoted (new) | `libraries-initial-implementation-172.md` (the conflict gate forbade the merge queue the ruleset requires) |
+| `plan-27-...-015.md` | folded (recurrence) | `libraries-initial-implementation-133.md` amended, revision 1 (Sonar rules first run in CI) |
+| `plan-27-...-016.md` | folded (recurrence) and confirms a Watch | `libraries-initial-implementation-166.md` amended, revision 1; `epic.md` Watches: `-Ppre-commit` may rewrite files no plan changed (third plan) |
+| `plan-27-...-017.md` | folded (recurrence) | `libraries-initial-implementation-149.md` amended, revision 4 (re-fire cost and the whole-tree gate per task) |
+| `plan-27-...-018.md` | folded (recurrence) | `libraries-initial-implementation-151.md` amended, revision 2 (`qgate query`, `inbox detect --source-id`, a multi-path flag) |
+| `plan-27-...-019.md` | folded (recurrence) | `libraries-initial-implementation-140.md` amended, revision 1 (no build row in the change-ledger, dispatch rows) |
+| `plan-27-...-020.md` | landing | reconciled, `landings/PLAN-27.md` |
+| `plan-16-...-001.md` | observed (finding) | `epic.md` Open Defects: `git-store` has no accessor for the bare clone of a `StoreWriter` |
