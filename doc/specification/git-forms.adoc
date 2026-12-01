@@ -216,9 +216,10 @@ successful load is logged as `GIT_FORMS-1` (`git-forms/doc/LogMessages.adoc`).
 * A transition that leaves the workflow's first state, and every transition with the mechanism `release`, must also
   check `required` and be refused with the outcome mandatory fields missing, naming the JSON Pointers of the missing
   fields.
-* For a workflow that declares stages (<<GDR-FORMS-5>>), that check must cover only the document part and the parts
-  of the applicable stages, and such a transition must be refused with the outcome stages open, naming the open
-  applicable stages, while an applicable stage is open.
+* For a workflow that declares stages (<<GDR-FORMS-5>>), that check must cover the document part, the parts of the
+  applicable stages and every split part that belongs to no stage, leaving out only the parts of the stages that do not
+  apply, and such a transition must be refused with the outcome stages open, naming the open applicable stages, while
+  an applicable stage is open.
 * The schema file must be plain JSON Schema, usable unchanged by a validator outside the library that supports its
   dialect; link targets (<<GDR-FORMS-8>>) only the library checks.
 

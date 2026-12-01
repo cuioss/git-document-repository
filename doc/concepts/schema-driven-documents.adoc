@@ -130,8 +130,9 @@ another, and some do not apply to a given document at all. A *stage* captures on
   time; the part and its fragments are then read-only until reopened, also while the stage's condition does not hold.
   `reopen` removes the record, and the part can be edited again. Both are saves; editing itself is never gated.
 * *The gate.* The transition out of the first state, such as submitting for review, and every release are refused
-  while an applicable stage is open, naming the open stages, and they check the mandatory fields only of the document
-  part and of the stages that apply.
+  while an applicable stage is open, naming the open stages, and they check the mandatory fields of the document part,
+  of the stages that apply and of every split part that belongs to no stage; only the parts of the stages that do not
+  apply are left out.
 
 The status of a stage, not applicable, open or completed, is derived from the data and offered to the in-memory index,
 never stored apart from the data. Stages exist only for a per-document kind, because only it has split parts.
