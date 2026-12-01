@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
@@ -57,16 +58,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.dircache.DirCache;
-import org.eclipse.jgit.dircache.DirCacheBuilder;
-import org.eclipse.jgit.dircache.DirCacheEntry;
-import org.eclipse.jgit.lib.CommitBuilder;
-import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.RefUpdate;
-import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -259,37 +251,6 @@ class GitPersonDirectoryTest {
                     () -> assertEquals(bound, answered, "the bound entry wins, not the held pseudonym"),
                     () -> assertNotEquals(created, answered, "the pseudonym created meanwhile is not returned"),
                     () -> assertEquals(bound, again, "and stays the answer"));
-        }
-    }
-
-    /**
-     * Writes a commit onto {@code main} of a repository whose one file names a blob the repository does not hold, so
-     * that reading the file fails.
-     */
-    private static void commitMissingBlobOnMain(Repository repository, String path) throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            DirCache tree = DirCache.newInCore();
-            DirCacheBuilder builder = tree.builder();
-            var entry = new DirCacheEntry(path);
-            entry.setFileMode(FileMode.REGULAR_FILE);
-            entry.setObjectId(ObjectId.fromString("0123456789abcdef0123456789abcdef01234567"));
-            builder.add(entry);
-            builder.finish();
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "");
-            commit.setTreeId(tree.writeTree(inserter));
-            commit.setParentId(repository.exactRef(MainTip.MAIN).getObjectId());
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            RefUpdate update = repository.updateRef(MainTip.MAIN);
-            update.setNewObjectId(id);
-            update.setForceUpdate(true);
-            var result = update.update();
-            assertTrue(result == RefUpdate.Result.FORCED || result == RefUpdate.Result.FAST_FORWARD,
-                    () -> "the unreadable tip is written: " + result);
         }
     }
 

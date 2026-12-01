@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
@@ -30,12 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -465,6 +468,57 @@ class CatalogsTest {
                             "line 4, column 9"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
+        }
+    }
+
+    @Test
+    // the window between the subscription and the first read of attach cannot be reached through the public API, so
+    // the test uses the package-private seam from(tree, afterSubscribe), which changes no public contract
+    @DisplayName("GDR-DIR-1: a failed attach leaves no published snapshot, even one a commit of main published meanwhile")
+    void shouldLeaveNoSnapshotAfterFailedAttach(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        AtomicReference<Runnable> afterSubscribe = new AtomicReference<>(() -> {
+        });
+        AtomicReference<StoreResult<Boolean>> publishedMeanwhile = new AtomicReference<>();
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID),
+                () -> afterSubscribe.getAndSet(() -> {
+                }).run()));
+
+        try (var opened = opened(remote, alias)) {
+            afterSubscribe.set(() -> {
+                try {
+                    // a commit of main the subscription reads and publishes before the first read of attach
+                    var changed = files();
+                    changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+                    commitOnMain(remote.repository(), changed);
+                    value(opened.writer().fetch());
+                    publishedMeanwhile.set(catalogs.resolve("role", "architect"));
+                    // then a tip of main the first read cannot read
+                    commitMissingBlobOnMain(opened.repository(), CatalogSnapshot.ROLES);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+
+            var failed = catalogs.attach(opened.writer(), opened.repository());
+            var resolved = catalogs.resolve("role", "architect");
+            var entry = catalogs.entry("role:architect");
+
+            commitOnMain(opened.repository(), files());
+            var again = catalogs.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertTrue(value(publishedMeanwhile.get()),
+                            "the commit of main was published before the first read failed"),
+                    () -> assertFalse(failed.isOk(), "the attach fails with the first read"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
+                            "entry as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.outcome()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "and reads the catalogs again"),
+                    () -> assertFalse(resolves(catalogs, "role", "architect"), "the repaired tip holds no architect"));
         }
     }
 

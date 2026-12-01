@@ -74,7 +74,10 @@ public final class GitDirectoryLogMessages {
      */
     public static final class WARN {
 
-        /** An entry was left out of a read: its repository-relative path and the rule it violates. */
+        /**
+         * An entry was left out of a read: its repository-relative path, or the fixed text
+         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates.
+         */
         public static final LogRecord ENTRY_SKIPPED = LogRecordModel.builder()
                 .template("Skipped the entry %s: %s")
                 .prefix(PREFIX)

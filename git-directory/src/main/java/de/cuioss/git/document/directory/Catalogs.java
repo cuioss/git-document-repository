@@ -68,8 +68,20 @@ public final class Catalogs implements CatalogResolver {
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
 
-    private Catalogs(DirectoryConfiguration configuration) {
+    /**
+     * Runs in {@link #attach(StoreWriter, Repository)} between the subscription and the first read; nothing outside a
+     * test, which uses it to move {@code main} in that window.
+     */
+    private final Runnable afterSubscribe;
+
+    private Catalogs(DirectoryConfiguration configuration, Runnable afterSubscribe) {
         this.configuration = configuration;
+        this.afterSubscribe = afterSubscribe;
+    }
+
+    /** The default of {@link #afterSubscribe}: nothing runs between the subscription and the first read. */
+    private static void nothingAfterSubscribe() {
+        // outside a test nothing runs in the window between the subscription and the first read
     }
 
     /**
@@ -82,11 +94,25 @@ public final class Catalogs implements CatalogResolver {
      * @throws NullPointerException if {@code tree} is {@code null}
      */
     public static DirectoryResult<Catalogs> from(Map<String, ?> tree) {
+        return from(tree, Catalogs::nothingAfterSubscribe);
+    }
+
+    /**
+     * Builds the catalogs from the configuration, unattached, with what runs in
+     * {@link #attach(StoreWriter, Repository)} between the subscription and the first read; the seam of a test that
+     * moves {@code main} in that window.
+     *
+     * @param tree           the root of the configuration
+     * @param afterSubscribe what runs after the subscription and before the first read of an attach
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<Catalogs> from(Map<String, ?> tree, Runnable afterSubscribe) {
+        Objects.requireNonNull(afterSubscribe, "afterSubscribe");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
-        return DirectoryResult.ok(new Catalogs(Objects.requireNonNull(configuration.value())));
+        return DirectoryResult.ok(new Catalogs(Objects.requireNonNull(configuration.value()), afterSubscribe));
     }
 
     /**
@@ -100,7 +126,8 @@ public final class Catalogs implements CatalogResolver {
      *         {@link StoreOutcome#MALFORMED} with the detail {@code directory.repository: another repository} for a
      *         writer of another alias; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@code directory: already attached} for a second call; or the passed-on outcome of the first read, for
-     *         example {@link GitOutcome#FAILED} naming the exception class; nothing is subscribed then
+     *         example {@link GitOutcome#FAILED} naming the exception class; nothing is subscribed then, no snapshot
+     *         stays published and every read is {@link StoreOutcome#UNAVAILABLE} again
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
@@ -117,11 +144,15 @@ public final class Catalogs implements CatalogResolver {
             this.clone = clone;
         }
         CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
+        afterSubscribe.run();
         StoreResult<CatalogSnapshot> first = load();
         if (!first.isOk()) {
             subscription.close();
+            // a commit of main between the subscription and the failed first read may have published a snapshot: a
+            // failed attachment leaves no published state, and a read answers as an unattached instance does
             synchronized (this) {
                 this.clone = null;
+                this.snapshot.set(null);
             }
             return DirectoryResult.passOn(first);
         }

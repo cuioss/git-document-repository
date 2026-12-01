@@ -203,6 +203,40 @@ final class DirectoryFixtures {
     }
 
     /**
+     * Writes a commit onto {@code main} of a repository whose one file names a blob the repository does not hold, so
+     * that reading the file fails.
+     *
+     * @param repository the repository whose {@code main} moves
+     * @param path       the repository-relative path of the file whose blob is missing
+     */
+    static void commitMissingBlobOnMain(Repository repository, String path) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache tree = DirCache.newInCore();
+            DirCacheBuilder builder = tree.builder();
+            var entry = new DirCacheEntry(path);
+            entry.setFileMode(FileMode.REGULAR_FILE);
+            entry.setObjectId(ObjectId.fromString("0123456789abcdef0123456789abcdef01234567"));
+            builder.add(entry);
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "");
+            commit.setTreeId(tree.writeTree(inserter));
+            commit.setParentId(repository.exactRef(MainTip.MAIN).getObjectId());
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(MainTip.MAIN);
+            update.setNewObjectId(id);
+            update.setForceUpdate(true);
+            var result = update.update();
+            assertTrue(result == RefUpdate.Result.FORCED || result == RefUpdate.Result.FAST_FORWARD,
+                    () -> "the unreadable tip is written: " + result);
+        }
+    }
+
+    /**
      * The opened writer of a repository and the JGit repository of its bare clone.
      *
      * @param writer     the writer
