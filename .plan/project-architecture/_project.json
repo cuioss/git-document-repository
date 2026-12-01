@@ -20,6 +20,13 @@
         "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
       }
     },
+    "git-directory": {
+      "description": "",
+      "generation": {
+        "by": "architecture",
+        "tree_sha": "71eca57de0c56d91a6147fa5f3469e341360cf3be29280c0cf10c1d3011e6416"
+      }
+    },
     "git-document-repository": {
       "description": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions git-core, git-worktrees and git-testing so they are released together.",
       "generation": {
