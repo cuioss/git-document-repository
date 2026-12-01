@@ -51,6 +51,10 @@ import org.jspecify.annotations.Nullable;
  * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/completion} with the message
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
  * checks read only the parts and fragments of the stages.
+ * <p>
+ * The gate of the transition out of the initial state and of every release (GDR-FORMS-2) is {@link #openStages}, the
+ * open applicable stages that refuse it with {@link FormsOutcome#STAGES_OPEN}, and {@link #applicableOnly}, the
+ * {@code required} check reduced to the document part and the parts of the applicable stages.
  */
 final class StageChecks {
 
@@ -175,10 +179,55 @@ final class StageChecks {
             return Optional.empty();
         }
         String pointer = pointer(active.stage().part());
-        List<String> ofPart = missing.pointers().stream()
-                .filter(missed -> missed.equals(pointer) || missed.startsWith(pointer + "/")).toList();
+        List<String> ofPart = missing.pointers().stream().filter(missed -> inPart(missed, pointer)).toList();
         return ofPart.isEmpty() ? Optional.empty()
                 : Optional.of(new ValidationResult.MandatoryFieldsMissing(ofPart));
+    }
+
+    /**
+     * The open applicable stages of data, which the transition out of the initial state and every release refuse with
+     * {@link FormsOutcome#STAGES_OPEN} (GDR-FORMS-2).
+     *
+     * @param values the data, joined with its parts
+     * @return the names of the open stages, in workflow order; empty when none is open
+     */
+    List<String> openStages(Map<String, @Nullable Object> values) {
+        List<String> open = new ArrayList<>();
+        for (Stage stage : kit.stages()) {
+            if (Stages.status(stage, values) == StageStatus.OPEN) {
+                open.add(stage.name());
+            }
+        }
+        return open;
+    }
+
+    /**
+     * Keeps of a {@code required} check only the JSON Pointers of the document part and of the parts of the applicable
+     * stages (GDR-FORMS-2): a pointer whose first segment is the part of a stage that does not apply is dropped, every
+     * other pointer, those of a split part that belongs to no stage included, is kept.
+     *
+     * @param required the result of the {@code required} check of the data
+     * @param values   the data, joined with its parts
+     * @return the result with the kept pointers; {@link ValidationResult.Valid} when none is kept
+     */
+    ValidationResult applicableOnly(ValidationResult required, Map<String, @Nullable Object> values) {
+        if (!(required instanceof ValidationResult.MandatoryFieldsMissing missing)) {
+            return required;
+        }
+        List<String> dropped = new ArrayList<>();
+        for (Stage stage : kit.stages()) {
+            if (Stages.status(stage, values) == StageStatus.NOT_APPLICABLE) {
+                dropped.add(pointer(stage.part()));
+            }
+        }
+        List<String> kept = missing.pointers().stream()
+                .filter(missed -> dropped.stream().noneMatch(part -> inPart(missed, part))).toList();
+        return kept.isEmpty() ? new ValidationResult.Valid() : new ValidationResult.MandatoryFieldsMissing(kept);
+    }
+
+    /** Whether a JSON Pointer lies in a part, given by the pointer of its property. */
+    private static boolean inPart(String pointer, String part) {
+        return pointer.equals(part) || pointer.startsWith(part + "/");
     }
 
     /** The open predecessors of a stage on the data: those of its {@code after} that are open, in workflow order. */

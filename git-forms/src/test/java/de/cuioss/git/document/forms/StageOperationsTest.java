@@ -108,21 +108,27 @@ class StageOperationsTest {
     @TempDir
     Path temp;
 
+    /** The states and transitions of the workflows, without stages; no transition requires identity verification. */
+    static final String TRANSITIONS = """
+            states: [draft, review, approved]
+            transitions:
+              - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { name: store,   from: draft,  to: draft,    mechanism: save }
+              - { name: submit,  from: draft,  to: review,   mechanism: save }
+              - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
+            """;
+
     /**
-     * The workflow: {@code store} saves without leaving the initial state, so it checks no {@code required}; triage
-     * always applies, assessment after triage when triage found the case relevant, response after assessment.
+     * The workflow: {@code store} saves without leaving the initial state, so it checks no {@code required};
+     * {@code submit} leaves it and {@code approve} releases; triage always applies, assessment after triage when
+     * triage found the case relevant, response after assessment.
      *
      * @param verifyTriage whether the {@code complete} of triage requires identity verification
      */
     static Workflow workflow(boolean verifyTriage) {
         String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { verify-identity: true } }\n"
                 : "  - { name: triage, part: triage }\n";
-        var parsed = Workflow.parse("workflows/stages.yaml", bytes("""
-                states: [draft, review]
-                transitions:
-                  - { name: edit,   from: draft, to: draft,  mechanism: intermediate-save }
-                  - { name: store,  from: draft, to: draft,  mechanism: save }
-                  - { name: submit, from: draft, to: review, mechanism: save }
+        var parsed = Workflow.parse("workflows/stages.yaml", bytes(TRANSITIONS + """
                 stages:
                 """ + triage + """
                   - name: assessment
@@ -141,9 +147,12 @@ class StageOperationsTest {
     }
 
     static DocumentTransitions.Definition definition(boolean verifyTriage) {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(),
-                workflow(verifyTriage), Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl",
-                        bytes(TEMPLATE)).value()));
+        return definition(workflow(verifyTriage));
+    }
+
+    static DocumentTransitions.Definition definition(Workflow workflow) {
+        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
+                Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl", bytes(TEMPLATE)).value()));
     }
 
     /** A part with {@code completion} written by {@link #OTHER}. */
@@ -165,10 +174,21 @@ class StageOperationsTest {
      */
     static ObjectId seed(LocalRemote remote, DocumentKey key, @Nullable Map<String, Object> triage,
             @Nullable Map<String, Object> assessment, @Nullable Map<String, Object> response) {
+        return seed(remote, key, "draft", triage, assessment, response);
+    }
+
+    /**
+     * Seeds {@code main} and a document in a state on its working branch with the given parts ({@code null} left out)
+     * and the fragment of the assessment.
+     *
+     * @return the commit of the working branch
+     */
+    static ObjectId seed(LocalRemote remote, DocumentKey key, String state, @Nullable Map<String, Object> triage,
+            @Nullable Map<String, Object> assessment, @Nullable Map<String, Object> response) {
         var main = seedMain(remote);
         Map<String, byte[]> files = new LinkedHashMap<>();
         files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
-                "draft"));
+                state));
         files.put(directory(key) + NOTES, bytes("Notes.\n"));
         if (triage != null) {
             files.put(directory(key) + "triage.yaml", part("triage", triage));

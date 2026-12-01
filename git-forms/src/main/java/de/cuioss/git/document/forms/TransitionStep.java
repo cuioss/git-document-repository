@@ -53,7 +53,11 @@ import org.jspecify.annotations.Nullable;
  * {@value Stages#COMPLETION} added or removed, refused when the stage does not apply, is (not) completed, has an open
  * predecessor ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
  * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
- * On success it returns the edit of the file
+ * When the transition leaves the initial state or releases, an open applicable stage refuses it with
+ * {@link FormsOutcome#STAGES_OPEN} naming the open stages, before {@code required}, which then keeps only the missing
+ * fields of the document part and of the parts of the applicable stages (GDR-FORMS-2); the checks of a saved commit,
+ * {@link #check(Attempt)} of an unchanged save and {@link #checkSaved(Attempt)} of a resumed release, apply the same
+ * gate. On success it returns the edit of the file
  * and, for a kind with a template, the output regenerated from exactly these data and the fragments of the attempt:
  * the output ({@value DocumentLayout#OUTPUT_FILE} of a document, {@code <collection>/<number>.adoc} of an entry) is the
  * one file of the layout that is never merged, so stale or foreign content at its path is replaced by every save. On a
@@ -353,7 +357,15 @@ final class TransitionStep implements SaveStep {
             return brokenLink.get();
         }
         if (checksRequired()) {
+            @Nullable StageChecks gate = stageChecks;
+            List<String> open = gate == null ? List.of() : gate.openStages(values);
+            if (!open.isEmpty()) {
+                return refuse(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open), null);
+            }
             ValidationResult required = validator.required(schema, values);
+            if (gate != null) {
+                required = gate.applicableOnly(required, values);
+            }
             if (!(required instanceof ValidationResult.Valid)) {
                 return refuse(required.outcome(), required.detail().orElseThrow(), required);
             }
