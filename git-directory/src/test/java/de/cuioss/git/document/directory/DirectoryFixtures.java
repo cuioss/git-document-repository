@@ -17,6 +17,7 @@ package de.cuioss.git.document.directory;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -37,6 +38,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -90,6 +95,9 @@ final class DirectoryFixtures {
 
     /** The id of the test person directory that knows nobody. */
     static final String EMPTY_DIRECTORY_ID = "test-directory";
+
+    /** How long {@link #awaitBriefly} gives a read of a small tip before it counts as blocked. */
+    static final long BRIEF_WAIT_MILLIS = 2_000;
 
     /** The SSH key type of Ed25519 (RFC 8709, 4). */
     private static final String KEY_TYPE = "ssh-ed25519";
@@ -254,7 +262,26 @@ final class DirectoryFixtures {
         update.setNewObjectId(commit);
         update.setForceUpdate(true);
         var result = update.update();
-        assertTrue(result == RefUpdate.Result.FORCED, () -> "main is rewound: " + result);
+        assertSame(RefUpdate.Result.FORCED, result, () -> "main is rewound: " + result);
+    }
+
+    /**
+     * Waits a short while for a task, {@value #BRIEF_WAIT_MILLIS} milliseconds, as long as a read of a small tip takes;
+     * a task that is still blocked then goes on waiting for the caller, which is the case a test of a pending read pins.
+     *
+     * @param task the task, a read on another thread
+     */
+    static void awaitBriefly(Future<?> task) {
+        try {
+            task.get(BRIEF_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // the task waits for the read that is pending
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -266,7 +293,7 @@ final class DirectoryFixtures {
         RefUpdate update = repository.updateRef(MainTip.MAIN);
         update.setForceUpdate(true);
         var result = update.delete();
-        assertTrue(result == RefUpdate.Result.FORCED, () -> "main is deleted: " + result);
+        assertSame(RefUpdate.Result.FORCED, result, () -> "main is deleted: " + result);
     }
 
     /**

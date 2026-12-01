@@ -192,13 +192,20 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         if (period.isZero() || period.getYears() < 0 || period.getMonths() < 0 || period.getDays() < 0) {
             throw new Malformed(CONFIRMATION_INTERVAL_MALFORMED);
         }
-        try {
-            // a period longer than the whole range of a date cannot be subtracted from any date
-            LocalDate.MAX.minus(period);
-        } catch (DateTimeException | ArithmeticException e) {
+        // a period longer than the whole range of a date cannot be subtracted from any date: the subtraction throws
+        if (!fitsRangeOfDates(period)) {
             throw new Malformed(CONFIRMATION_INTERVAL_OUT_OF_RANGE);
         }
         return period;
+    }
+
+    /** Tells whether a period can be subtracted from the latest date and stays within the range of a date. */
+    private static boolean fitsRangeOfDates(Period period) {
+        try {
+            return !LocalDate.MAX.minus(period).isBefore(LocalDate.MIN);
+        } catch (DateTimeException | ArithmeticException e) {
+            return false;
+        }
     }
 
     /** Checks the list of application catalogs. */

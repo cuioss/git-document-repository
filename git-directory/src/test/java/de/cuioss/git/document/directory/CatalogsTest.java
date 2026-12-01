@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.awaitBriefly;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
@@ -46,12 +47,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -141,8 +140,6 @@ class CatalogsTest {
     private static final long LONG_CHAIN_SECONDS = 20;
     /** How long a concurrent read may take before the test fails. */
     private static final long TIMEOUT_SECONDS = 60;
-    /** How long a read of a small tip is given before it counts as blocked. */
-    private static final long BRIEF_WAIT_MILLIS = 2_000;
 
     @TempDir
     Path temp;
@@ -1055,23 +1052,6 @@ class CatalogsTest {
             assertTrue(resolves(catalogs, "role", "auditor"), "the newer read is served, the catalogs are not stale");
         } finally {
             executor.shutdownNow();
-        }
-    }
-
-    /**
-     * Waits a short while for a task, as long as a read of a small tip takes; a task that is still blocked then waits
-     * for the caller, which is the case the test pins.
-     */
-    private static void awaitBriefly(Future<?> task) {
-        try {
-            task.get(BRIEF_WAIT_MILLIS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            // the task waits for the read that is pending
-        } catch (ExecutionException e) {
-            throw new IllegalStateException(e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
         }
     }
 
