@@ -39,7 +39,8 @@ import org.jspecify.annotations.Nullable;
  * state of the tip as a release does and only releases it ({@link #resumeRelease}). A stage operation, {@code complete}
  * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
  * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
- * save; it is never released. Every save and release passes the
+ * save; it is never released, and when its save saves nothing the author's draft is restored to what it held before
+ * the call ({@link DraftStaging#restore}). Every save and release passes the
  * store the attestation of
  * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
  */
@@ -98,18 +99,28 @@ final class TransitionSave {
         if (!base.isOk()) {
             return TransitionOutcomes.notPerformed(base);
         }
-        Result drafted = staging.draftWithState(call, draft);
-        if (drafted != null) {
-            return drafted;
+        DraftStaging.Drafted drafted = staging.draftWithState(call, draft);
+        @Nullable Result ended = drafted.ended();
+        if (ended != null) {
+            return ended;
         }
         var step = context.step(call, Objects.requireNonNull(base.value()));
         SaveResult saved = writer.save(call.author(), call.commitAttestation(), call.key(),
                 call.change().expectedBlobIds(), call.change().message(), step);
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
-            case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);
-            case SaveResult.NotSaved notSaved -> TransitionOutcomes.refused(step, notSaved);
+            case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
+            case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
         };
+    }
+
+    /**
+     * Ends a transition whose save saved nothing: a stage operation restores the author's draft first
+     * ({@link DraftStaging#restore}), so the part it staged leaves no change behind (GDR-FORMS-5).
+     */
+    private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
+        staging.restore(call, drafted);
+        return result;
     }
 
     /**

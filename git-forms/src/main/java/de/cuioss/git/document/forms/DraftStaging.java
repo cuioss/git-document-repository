@@ -40,6 +40,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class DraftStaging {
 
+    /** The message of the draft commit that restores the draft of a stage operation that was not performed. */
+    static final String RESTORE_MESSAGE = "Restore the draft of a stage operation that was not performed";
+
     private final StoreWriter writer;
     private final TransitionContext context;
 
@@ -80,43 +83,89 @@ final class DraftStaging {
 
     /**
      * Writes the caller's edits and the file of the document or entry with the state {@code to} as a draft, so the
-     * draft always has a change; the step makes the final content of that file on every attempt.
+     * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation
+     * the files the draft held at every written path are read before the write, so that {@link #restore} can put them
+     * back when the operation is not performed.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
-     * @return {@code null} when the draft was written, otherwise the result that ends the transition
+     * @return the written draft with its restoring edits, or the result that ends the transition, in which case nothing
+     *         was written
      */
-    @Nullable
-    Result draftWithState(TransitionCall call, String draftRef) {
+    Drafted draftWithState(TransitionCall call, String draftRef) {
         String documentPath = call.documentPath();
         EditSplit split = EditSplit.of(call.change().edits(), documentPath);
         Optional<byte[]> content;
         try {
             content = split.edited ? split.content : draftContent(draftRef, call.key(), documentPath);
         } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
+            return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
         List<TreeEdit> edits = new ArrayList<>(split.others);
         TransitionCall.@Nullable StageOperation operation = call.stageOperation();
         if (operation != null) {
             @Nullable Result staged = stagePart(call, operation, draftRef, edits);
             if (staged != null) {
-                return staged;
+                return Drafted.ended(staged);
             }
         }
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         if (content.isPresent()) {
             StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
             if (!decoded.isOk()) {
-                return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                        documentPath + ": " + decoded.detail());
+                return Drafted.ended(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                        documentPath + ": " + decoded.detail()));
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
         document.put(TransitionStep.STATE, call.transition().to());
         edits.add(new TreeEdit.Put(documentPath, context.codec().encode(document)));
+        List<TreeEdit> restore;
+        try {
+            restore = operation == null ? List.of() : restoring(draftRef, call.key(), edits);
+        } catch (ReadFailure e) {
+            return Drafted.ended(TransitionOutcomes.readFailed(e));
+        }
         StoreResult<String> drafted = writer.draft(call.author(), call.key(), edits, call.change().message());
-        return drafted.isOk() ? null : TransitionOutcomes.passOn(drafted);
+        return drafted.isOk() ? new Drafted(null, restore) : Drafted.ended(TransitionOutcomes.passOn(drafted));
+    }
+
+    /**
+     * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5): one more draft commit
+     * puts back, at every path the draft write of {@link #draftWithState} changed, the file the draft held before it,
+     * else the file of the branch of the key, and deletes a path that held none. So the staged part with
+     * {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call
+     * leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
+     * and a draft the call created holds no change. The draft's changes are those since the commit it started from, so
+     * the two commits leave none. The restore is best effort, as a further draft write it can fail like any other; the
+     * result of the operation is reported either way. A transition that is no stage operation restores nothing.
+     *
+     * @param call    the stage operation that was not performed
+     * @param drafted the draft its call wrote
+     */
+    void restore(TransitionCall call, Drafted drafted) {
+        if (!drafted.restore().isEmpty()) {
+            writer.draft(call.author(), call.key(), drafted.restore(), RESTORE_MESSAGE);
+        }
+    }
+
+    /**
+     * The edits that put back what the draft of the author, else the branch of the key, holds at the path of every edit:
+     * the file, or a deletion of a path that holds none; an edit that deletes a path holding none restores nothing.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private List<TreeEdit> restoring(String draftRef, DocumentKey key, List<TreeEdit> edits) {
+        List<TreeEdit> restore = new ArrayList<>(edits.size());
+        for (TreeEdit edit : edits) {
+            Optional<byte[]> held = draftContent(draftRef, key, edit.path());
+            if (held.isPresent()) {
+                restore.add(new TreeEdit.Put(edit.path(), held.get()));
+            } else if (!(edit instanceof TreeEdit.Delete)) {
+                restore.add(new TreeEdit.Delete(edit.path()));
+            }
+        }
+        return restore;
     }
 
     /**
@@ -124,6 +173,9 @@ final class DraftStaging {
      * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
      * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
      * this staged part, with the draft's edits, on every attempt, adding or removing {@value Stages#COMPLETION} again.
+     * The staged part stays in the draft only while the operation runs: an operation that is not performed, refused by
+     * its step or not saved, has the draft restored ({@link #restore}), so no staged {@value Stages#COMPLETION} is left
+     * for a later save to be refused for; a part that cannot be decoded ends the operation before anything is written.
      *
      * @param call      the stage operation
      * @param operation the operation and its stage
@@ -170,6 +222,31 @@ final class DraftStaging {
     private Optional<byte[]> draftContent(String draft, DocumentKey key, String path) {
         CloneReader clone = context.reader();
         return clone.read(clone.exists(draft) ? draft : context.branchOf(key), path);
+    }
+
+    /**
+     * The draft a save wrote, or the result that ended the transition before anything was written.
+     *
+     * @param ended   the result that ended the transition; {@code null} when the draft was written
+     * @param restore the edits that put back what the draft held before the write, for {@link #restore}; empty for a
+     *                transition that is no stage operation and when the transition ended
+     */
+    record Drafted(@Nullable Result ended, List<TreeEdit> restore) {
+
+        /**
+         * Copies the restoring edits.
+         *
+         * @param ended   the result that ended the transition, or {@code null}
+         * @param restore the restoring edits
+         */
+        Drafted {
+            restore = List.copyOf(restore);
+        }
+
+        /** The draft of a transition that ended before anything was written. */
+        static Drafted ended(Result result) {
+            return new Drafted(result, List.of());
+        }
     }
 
     /**

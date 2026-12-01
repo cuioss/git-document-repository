@@ -961,7 +961,17 @@ joined with its parts, and:
 
 The part written is the part as the author's draft holds it, so the edits of the part made by earlier intermediate
 saves, or by a new document never saved, are kept and saved with the operation, the draft being deleted afterwards as
-after every save; only when the attempt holds no file of the part is the part of the tip taken.
+after every save; only when the attempt holds no file of the part is the part of the tip taken. The part with
+`completion` added or removed stays in the draft only while the operation runs: an operation that is not performed,
+whether its step refuses an attempt (`STAGES_OPEN`, `MANDATORY_FIELDS_MISSING`, `TRANSITION_REFUSED`, `INVALID`, a
+passed-on `MALFORMED`) or its save saves nothing for another reason (a conflict, a lost lease, an outcome of the store
+or of Git passed on), leaves the author's draft as it was before the call: one further draft commit puts back the file
+the draft held at every path the operation wrote, else the file of the branch, so the part, its `completion` and the
+edits of the call leave no change in the draft, and a draft the call created holds none. That restore is best effort,
+a draft write like any other, and the result of the operation is reported either way. An operation that ends before
+its draft is written, such as one whose draft part cannot be decoded (the passed-on `MALFORMED` naming the part file),
+writes nothing. So a refused operation never leaves a `completion` behind for which the next save or stage operation
+of the author would be refused.
 
 Then it validates, checks the links and regenerates the output as every save does. A re-applied attempt on a new tip
 evaluates the predecessors, the `when` and `completion` again on that tip, so a concurrent save between two attempts is

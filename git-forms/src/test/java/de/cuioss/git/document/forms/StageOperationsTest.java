@@ -46,6 +46,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -527,6 +528,139 @@ class StageOperationsTest {
                     () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
                             "nothing completed"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a complete refused with STAGES_OPEN leaves the draft so the next operations succeed")
+    void refusedOperationLeavesDraftForNextOperations(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "assessment");
+            var triage = complete(fixture, key, "triage");
+            var assessment = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> performed(triage),
+                    () -> performed(assessment),
+                    () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                            "triage completed"),
+                    () -> assertEquals("x", partOnRemote(remote, key, "assessment").get("finding"),
+                            "the part of the tip kept"),
+                    () -> assertTrue(partOnRemote(remote, key, "assessment").containsKey(Stages.COMPLETION),
+                            "assessment completed after the refused attempt"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-2: a complete refused for a missing mandatory field leaves no completion in the draft")
+    void refusedForMissingFieldLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "assessment");
+            var inDraft = partInDraft(fixture, key, "assessment");
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "x"))));
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.MandatoryFieldsMissing(
+                            List.of("/assessment/finding"))), refused, "the missing field of the part"),
+                    () -> assertEquals(Map.of(), inDraft, "the draft holds the part of the tip, no completion"),
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
+                            "the ordinary save of the part, without completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a repeated complete of a completed stage leaves its completion in the draft untouched")
+    void repeatedCompleteLeavesCompletionUntouched(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "triage");
+            var inDraft = partInDraft(fixture, key, "triage");
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "y"))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: already completed"), refused, "its part holds completion"),
+                    () -> assertEquals(Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER),
+                            inDraft.get(Stages.COMPLETION), "the completion of the tip, at and by untouched"),
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "y"), partOnRemote(remote, key, "assessment"),
+                            "the ordinary save of another part"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete of a part the draft holds undecodable is MALFORMED, nothing written")
+    void undecodablePartInDraftIsMalformed(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var partPath = directory(key) + "triage.yaml";
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(partPath, bytes(UNDECODABLE))));
+
+            var result = complete(fixture, key, "triage");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            partPath + ": line 2, column 1: not well-formed YAML"), result,
+                            "the part of the draft cannot be decoded, the detail naming the part file"),
+                    () -> assertEquals(UNDECODABLE, draftFile(fixture, key, partPath), "the draft unchanged"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete on a tip with an undecodable part is MALFORMED and leaves no completion in the draft")
+    void undecodablePartOnTipIsMalformed(@Remote LocalRemote remote) {
+        var key = document();
+        var main = seedMain(remote);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+                "draft"));
+        files.put(directory(key) + NOTES, bytes("Notes.\n"));
+        files.put(directory(key) + "triage.yaml", part("triage", Map.of("relevant", true)));
+        files.put(directory(key) + "assessment.yaml", bytes(UNDECODABLE));
+        var seeded = commit(remote.repository(), StoreReferences.target(key), files, main);
+        try (var fixture = open(remote)) {
+
+            var result = complete(fixture, key, "triage");
+
+            assertAll(
+                    () -> assertInstanceOf(Result.NotPerformed.class, result, "not performed"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            "the tip read fails on the part"),
+                    () -> assertEquals(Map.of("relevant", true), partInDraft(fixture, key, "triage"),
+                            "no staged completion left in the draft"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    /** A YAML text that cannot be parsed: an unclosed flow sequence. */
+    private static final String UNDECODABLE = "relevant: [\n";
+
+    /** A file of the author's draft in the writer's clone, {@code null} when the draft holds none. */
+    private static @Nullable String draftFile(Fixture fixture, DocumentKey key, String path) {
+        return files(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))).get(path);
+    }
+
+    /** The part of a document in the author's draft in the writer's clone, empty when the draft holds none. */
+    private static Map<String, @Nullable Object> partInDraft(Fixture fixture, DocumentKey key, String property) {
+        @Nullable String content = draftFile(fixture, key, directory(key) + property + ".yaml");
+        return content == null ? Map.of()
+                : value(new YamlDocumentCodec(schema()).part(property).decode(bytes(content)));
     }
 
     /** A rival writer that removes the completion of triage on the remote, as its reopen would. */
