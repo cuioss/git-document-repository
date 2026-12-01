@@ -40,9 +40,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The canonical form of what the person directory {@code git} writes: a person entry {@code persons/<pseudonym>.yaml}
  * and an item of {@code erasures.yaml}, together with the update of the keys an operation owns in an existing entry
- * file, which keeps every other line, and the appending of an item to {@code erasures.yaml}. Every string is a double-quoted YAML scalar, escaped so that
- * {@link DirectoryYaml} reads back exactly the value written; the memberships are written in ascending order of team and
- * role, so one entry has one form. The keys are those {@link PersonIndex} reads: {@code subject-hash} and
+ * file, which keeps every other line, and the appending of an item to {@code erasures.yaml}. Every string is a
+ * double-quoted YAML scalar, escaped so that {@link DirectoryYaml} reads back exactly the value written; the
+ * memberships are written in ascending order of team and role, so one entry has one form. The keys are those {@link PersonIndex} reads: {@code subject-hash} and
  * {@code confirmed} for a bound entry only, then {@code name}, {@code memberships} and {@code since}.
  */
 final class PersonYaml {
@@ -79,12 +79,6 @@ final class PersonYaml {
         return text.toString().getBytes(UTF_8);
     }
 
-    /** Emits an entry in the canonical form of {@link #entry}. */
-    private static byte[] entry(PersonIndex.Entry entry) {
-        return entry(entry.subjectHash(), entry.confirmed(), entry.member().name(), entry.member().memberships(),
-                entry.since());
-    }
-
     /**
      * Writes the keys an operation owns into an existing entry file, keeping every other line as written: the block of
      * each owned key, its line and the lines below it, is replaced in place, and an owned key the file lacks is inserted
@@ -105,7 +99,8 @@ final class PersonYaml {
                 || readsBack(content, edited, entry, owned))) {
             return edited;
         }
-        return entry(entry);
+        return entry(entry.subjectHash(), entry.confirmed(), entry.member().name(), entry.member().memberships(),
+                entry.since());
     }
 
     /** The edited text, or {@code null} when the file cannot be edited line by line. */
@@ -181,13 +176,13 @@ final class PersonYaml {
         var trailing = new StringBuilder();
         for (String line : text.split("(?<=\n)")) {
             Matcher keyLine = TOP_LEVEL_KEY.matcher(line);
-            if (block != null && (isBelow(line) || isBlankOrComment(line))) {
-                if (isBlankOrComment(line)) {
-                    trailing.append(line);
-                } else {
-                    block.append(trailing).append(line);
-                    trailing.setLength(0);
-                }
+            if (block != null && isBlankOrComment(line)) {
+                trailing.append(line);
+                continue;
+            }
+            if (block != null && isBelow(line)) {
+                block.append(trailing).append(line);
+                trailing.setLength(0);
                 continue;
             }
             if (block != null) {

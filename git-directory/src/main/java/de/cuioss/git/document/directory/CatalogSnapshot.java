@@ -502,16 +502,16 @@ final class CatalogSnapshot {
          */
         private static void checkParents(String path, Map<String, CatalogEntry> teams, Map<String, Integer> positions,
                 Set<String> leftOut) {
-            for (CatalogEntry team : teams.values()) {
-                if (team.id().equals(parentId(team))) {
-                    throw new Refused(parentRule(team, positions) + ": the team itself");
-                }
-            }
             leaveOutUnderLeftOut(path, teams, positions, leftOut);
             for (CatalogEntry team : teams.values()) {
                 String parentId = parentId(team);
-                if (parentId != null && !teams.containsKey(parentId)) {
-                    throw new Refused(parentRule(team, positions) + ": no team of the catalog");
+                if (parentId != null) {
+                    if (parentId.equals(team.id())) {
+                        throw new Refused(parentRule(team, positions) + ": the team itself");
+                    }
+                    if (!teams.containsKey(parentId)) {
+                        throw new Refused(parentRule(team, positions) + ": no team of the catalog");
+                    }
                 }
             }
             for (CatalogEntry team : teams.values()) {

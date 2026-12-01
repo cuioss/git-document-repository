@@ -20,8 +20,6 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -170,16 +168,14 @@ public final class GitPersonDirectory implements PersonDirectory {
     private static final String PSEUDONYM_ARGUMENT = "pseudonym";
 
     /** The keys a bind writes into the unbound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> BIND_KEYS = Collections.unmodifiableSet(EnumSet.of(
-            PersonYaml.Key.SUBJECT_HASH, PersonYaml.Key.CONFIRMED, PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS));
+    private static final Set<PersonYaml.Key> BIND_KEYS = Set.of(
+            PersonYaml.Key.SUBJECT_HASH, PersonYaml.Key.CONFIRMED, PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS);
 
     /** The keys the administrator's change writes into an unbound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> SAVE_KEYS = Collections.unmodifiableSet(EnumSet.of(
-            PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS));
+    private static final Set<PersonYaml.Key> SAVE_KEYS = Set.of(PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS);
 
     /** The key a confirmation writes into a bound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> CONFIRM_KEYS = Collections.unmodifiableSet(EnumSet.of(
-            PersonYaml.Key.CONFIRMED));
+    private static final Set<PersonYaml.Key> CONFIRM_KEYS = Set.of(PersonYaml.Key.CONFIRMED);
 
     private final @Nullable DirectoryConfiguration configuration;
 
@@ -836,8 +832,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Completes a first login by binding a chosen unbound entry (GDR-DIR-3): writes the subject hash of the pair, the
      * entered name and memberships and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one commit,
      * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
-     * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}; the entry's pseudonym is the author and the {@code Actor} of the commit, and the
-     * pseudonym held in memory for the pair is dropped. The step checks the entry on the tip of every attempt: it must
+     * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}; the entry's
+     * pseudonym is the author and the {@code Actor} of the commit, and the pseudonym held in memory for the pair is
+     * dropped. The step checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
      *
      * @param pseudonym   the pseudonym of the chosen unbound entry
