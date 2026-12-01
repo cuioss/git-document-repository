@@ -1,0 +1,56 @@
+= Log Messages for git-directory
+:toc: left
+:toclevels: 2
+
+== Overview
+
+The log-message catalogue of `git-directory`
+(xref:../../doc/specification/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
+stable identifier of the form `GIT_DIRECTORY-<identifier>`, rendered by `LogRecord#resolveIdentifierString()` without
+leading zeros; the identifiers follow the CUI `LogRecord` ranges (INFO 1-99,
+WARN 100-199, ERROR 200-299). The messages are declared in
+`de.cuioss.git.document.directory.GitDirectoryLogMessages`.
+
+No message carries anything xref:../../doc/specification/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
+repository alias, a commit id, a number, a repository-relative path, a rule or a class name, never a person name, a
+subject, an e-mail address or a configured value.
+Debug and trace messages carry no identifier and are not listed.
+
+== INFO Level (1-99)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_DIRECTORY-1 |GIT_DIRECTORY |Loaded the catalogs of repository %s at commit %s: %s catalogs
+|Logged when the catalogs were read from the tip of `main` of the directory's repository
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]), at `attach` and after every fetch that moved
+`main`: the repository alias, the full commit id and the number of catalogs.
+|GIT_DIRECTORY-2 |GIT_DIRECTORY |Loaded the person directory of repository %s at commit %s: %s entries, %s erased pseudonyms
+|Logged when the person directory `git` was read from the tip of `main` of the persons' repository
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and after every fetch that moved
+`main`: the repository alias, the full commit id, the number of entries and the number of erased pseudonyms.
+|===
+
+== WARN Level (100-199)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_DIRECTORY-100 |GIT_DIRECTORY |Skipped the entry %s: %s
+|Logged when an entry of the person directory was left out of a read because it is malformed: its repository-relative
+path and the rule it violates, never a value of the entry.
+|GIT_DIRECTORY-101 |GIT_DIRECTORY |Refused in repository %s the file %s: %s
+|Logged when a file was refused as a whole, a catalog file that makes its catalog unreadable or an `erasures.yaml` that
+is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
+file.
+|GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, keeping the previous state: %s
+|Logged when a re-read after a fetch failed: the repository alias, what was read (`catalogs` or `person directory`) and
+the class name of the failure; the previous state stays in use.
+|GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
+|Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
+first in path order is used, the second left out.
+|===
+
+== ERROR Level (200-299)
+
+`git-directory` logs no message at level ERROR: an unexpected failure is returned as an outcome of the result.

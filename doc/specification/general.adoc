@@ -376,14 +376,19 @@ of the application returns that the identity is not verified (xref:git-forms.ado
 |`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
 |===
 
-The outcome list of `git-directory`:
+`DirectoryOutcome` (`git-directory`) is the outcome list of `git-directory`. Its result is `DirectoryResult`, of the
+same shape as `StoreResult` (outcome, value, detail), whose outcome is either a constant of `DirectoryOutcome` or a
+non-success outcome of a `StoreResult` passed on as its variant `PassedOn`; only `OK` of `DirectoryOutcome` is a
+success. The first column names the constant, and the table lists exactly the constants of `DirectoryOutcome`:
 
-[cols="1,2"]
+[cols="2,2,4"]
 |===
-|Outcome |Raised by
+|Constant |Outcome |Raised by
 
-|entry required |first login
-|not bindable |first login, a bind to an entry that is bound or matches none of the entered memberships
+|`OK` |success |every operation
+|`ENTRY_REQUIRED` |entry required |first login
+|`NOT_BINDABLE` |not bindable |first login, a bind to an entry that is bound or matches none of the entered
+memberships
 |===
 
 An unexpected I/O failure, an invalid configuration value an operation reads, and a stored tree JGit cannot take in
