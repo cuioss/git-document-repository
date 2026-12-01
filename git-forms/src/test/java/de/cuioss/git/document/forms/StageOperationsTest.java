@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.TreeEdit;
@@ -647,6 +648,80 @@ class StageOperationsTest {
                             "nothing saved"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete restores the earlier edits of a draft that existed before the call")
+    void refusedOperationRestoresEarlierDraftEdits(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "early")))));
+
+            var refused = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Map.of("finding", "early"), partInDraft(fixture, key, "assessment"),
+                            "the earlier edit of the draft restored, neither the part of the tip nor a completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a draft write of the author during the save of a refused complete is not overwritten")
+    void laterDraftWriteIsNotOverwritten(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var partPath = directory(key) + "assessment.yaml";
+        var newer = part("assessment", Map.of("finding", "newer"));
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key,
+                    List.of(new TreeEdit.Put(partPath, newer)), "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Map.of("finding", "newer"), partInDraft(fixture, key, "assessment"),
+                            "the later draft write of the author kept, not the content before the call"),
+                    () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
+                            "nothing completed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a complete that ends as Conflicting leaves no completion in the draft")
+    void conflictingOperationLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
+        var key = document();
+        var partPath = directory(key) + "triage.yaml";
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        try (var fixture = open(remote)) {
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
+                    new DocumentTransitions.Change(List.of(), Map.of(partPath, OTHER_BLOB), "Stage operation"));
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(partPath)), result,
+                            "the part differs on the tip from the blob the caller loaded"),
+                    () -> assertEquals(Map.of("relevant", true), partInDraft(fixture, key, "triage"),
+                            "the draft holds the part of the tip, no completion"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    /** A full blob id that no file of a fixture has. */
+    private static final String OTHER_BLOB = "1111111111111111111111111111111111111111";
 
     /** A YAML text that cannot be parsed: an unclosed flow sequence. */
     private static final String UNDECODABLE = "relevant: [\n";

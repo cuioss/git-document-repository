@@ -97,12 +97,17 @@ import org.jspecify.annotations.Nullable;
  * content, runs no step in the store. Its saved commit is then verified before anything is released: the checks of the
  * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
  * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one released.
- * The draft written before a save stays when the save does not succeed, as every draft of the user does.
+ * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
+ * does; the draft of a stage operation is restored instead, as described below.
  * <p>
  * For a workflow that declares stages (GDR-FORMS-5), {@link #complete} and {@link #reopen} write and remove
  * {@value Stages#COMPLETION} in the part of a stage by a save that keeps the state, and every save checks on every
  * attempt that the part and the fragments of a stage completed on the tip stay unchanged and that
- * {@value Stages#COMPLETION} is written by those two operations only.
+ * {@value Stages#COMPLETION} is written by those two operations only. When the save of such an operation saves nothing,
+ * one further draft commit puts back the files the author's draft held before the call at the paths the operation
+ * wrote, so the staged part leaves no change behind. That restore is best effort: a path that a later draft write of
+ * the author changed meanwhile is left as that write left it, a draft that no longer exists is not written again, a
+ * failed restore leaves the draft as it is, and the result of the operation is the same in every case.
  * <p>
  * A new entry of a numbered kind is drafted under the ULID key of {@link RunningNumbers#newKey(Kind)} and receives its
  * running number on its first {@code save} or {@code release} (GDR-FORMS-9): the step of every attempt reads the counter
@@ -250,7 +255,9 @@ public final class DocumentTransitions {
      * its JSON Pointers all starting with the part;
      * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
      * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
-     * as by every save. The operation is never released.
+     * as by every save. The operation is never released. When its save saves nothing, refused, conflicting or
+     * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
+     * operation wrote, except at a path a later draft write of the author changed meanwhile.
      *
      * @param author      the author: the owner of the draft, the author of the commit and, by its pseudonym, the
      *                    {@code by} of the completion
@@ -283,7 +290,8 @@ public final class DocumentTransitions {
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
      * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
-     * released.
+     * released. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort and
+     * never at a path a later draft write of the author changed.
      *
      * @param author      the author: the owner of the draft and the author of the commit
      * @param attestation what the caller attests about the author, as for {@link #perform}

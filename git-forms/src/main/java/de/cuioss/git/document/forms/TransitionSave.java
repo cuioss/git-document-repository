@@ -39,8 +39,8 @@ import org.jspecify.annotations.Nullable;
  * state of the tip as a release does and only releases it ({@link #resumeRelease}). A stage operation, {@code complete}
  * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
  * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
- * save; it is never released, and when its save saves nothing the author's draft is restored to what it held before
- * the call ({@link DraftStaging#restore}). Every save and release passes the
+ * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
+ * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). Every save and release passes the
  * store the attestation of
  * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
  */
@@ -116,7 +116,8 @@ final class TransitionSave {
 
     /**
      * Ends a transition whose save saved nothing: a stage operation restores the author's draft first
-     * ({@link DraftStaging#restore}), so the part it staged leaves no change behind (GDR-FORMS-5).
+     * ({@link DraftStaging#restore}), so the part it staged leaves no change behind, except at a path a later draft write
+     * of the author changed (GDR-FORMS-5). The restore is best effort: whatever it did, the result is that of the save.
      */
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
         staging.restore(call, drafted);
