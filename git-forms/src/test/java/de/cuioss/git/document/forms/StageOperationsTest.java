@@ -126,9 +126,19 @@ class StageOperationsTest {
      * @param verifyTriage whether the {@code complete} of triage requires identity verification
      */
     static Workflow workflow(boolean verifyTriage) {
+        return workflow(TRANSITIONS, verifyTriage);
+    }
+
+    /**
+     * The stages of {@link #workflow(boolean)} over other states and transitions.
+     *
+     * @param transitions  the states and transitions, in the form of {@link #TRANSITIONS}
+     * @param verifyTriage whether the {@code complete} of triage requires identity verification
+     */
+    static Workflow workflow(String transitions, boolean verifyTriage) {
         String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { verify-identity: true } }\n"
                 : "  - { name: triage, part: triage }\n";
-        var parsed = Workflow.parse("workflows/stages.yaml", bytes(TRANSITIONS + """
+        var parsed = Workflow.parse("workflows/stages.yaml", bytes(transitions + """
                 stages:
                 """ + triage + """
                   - name: assessment

@@ -17,8 +17,10 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
@@ -26,12 +28,15 @@ import static de.cuioss.git.document.forms.StageOperationsTest.AUTHOR;
 import static de.cuioss.git.document.forms.StageOperationsTest.completed;
 import static de.cuioss.git.document.forms.StageOperationsTest.seed;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +51,8 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,9 +60,10 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The stage gate of the transition out of the first state and of every release (GDR-FORMS-2, GDR-FORMS-5) against a
  * {@code git-testing} local remote: a stage that does not apply never blocks with its mandatory fields, an applicable
- * stage still open blocks with {@code STAGES_OPEN} naming it, a completed applicable stage whose part lacks a mandatory
- * field still blocks with {@code MANDATORY_FIELDS_MISSING}, and a workflow without stages checks {@code required} on the
- * whole document.
+ * stage still open blocks with {@code STAGES_OPEN} naming it, on the leave of the first state and on every release, a
+ * release from a later state, the verification of a save that ran no step and a resumed release included, with nothing
+ * saved or released, a completed applicable stage whose part lacks a mandatory field still blocks with
+ * {@code MANDATORY_FIELDS_MISSING}, and a workflow without stages checks {@code required} on the whole document.
  * <p>
  * The schema, the workflows, the outcomes and the details are literals, being the contract; the keys are generated
  * ULIDs.
@@ -63,6 +71,17 @@ import org.junit.jupiter.api.io.TempDir;
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions, the stage gate (GDR-FORMS-2, GDR-FORMS-5)")
 class StageGateTest {
+
+    /** The refusal of the gate while the stage {@code assessment} applies and is open. */
+    private static final Result STAGES_OPEN = new Result.NotPerformed(FormsOutcome.STAGES_OPEN,
+            "stages: open: assessment");
+
+    /**
+     * The transitions of {@link StageOperationsTest#TRANSITIONS} with a release of {@code approved} to
+     * {@code approved}, whose draft changes nothing on a document already in {@code approved}.
+     */
+    private static final String RERELEASE = StageOperationsTest.TRANSITIONS
+            + "  - { name: rerelease, from: approved, to: approved, mechanism: release, verify-identity: false }\n";
 
     @TempDir
     Path temp;
@@ -147,6 +166,86 @@ class StageGateTest {
             assertEquals(new Result.Refused(new ValidationResult.MandatoryFieldsMissing(
                     List.of("/assessment/finding"))), result, "the missing field of the applicable stage");
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a release with an applicable stage still open is refused with STAGES_OPEN")
+    void openStageBlocksRelease(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, "review", completed(Map.of("relevant", true)), Map.of("finding", "x"),
+                completed(Map.of("answer", "y")));
+        try (var fixture = open(remote)) {
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var result = perform(fixture, "approve", key);
+
+            assertAll(
+                    () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named on a release that does "
+                            + "not leave the first state"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"),
+                    () -> assertNothingReleased(remote, key, mainBefore));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: the verification of a save that ran no step applies the gate")
+    void openStageBlocksUnchangedSave(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, "approved", completed(Map.of("relevant", true)), Map.of("finding", "x"),
+                completed(Map.of("answer", "y")));
+        Map<String, @Nullable Object> drafted = new LinkedHashMap<>();
+        drafted.put("title", "A title");
+        drafted.put("owner", "owner");
+        drafted.put("state", "approved");
+        assertArrayEquals(DocumentTransitionsTest.data("A title", "owner", "approved"),
+                new YamlDocumentCodec(StageOperationsTest.schema()).encode(drafted),
+                "precondition: the draft of rerelease changes nothing, so the store runs no step");
+        try (var fixture = open(remote, StageOperationsTest.definition(
+                     StageOperationsTest.workflow(RERELEASE, false)))) {
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var result = perform(fixture, "rerelease", key);
+
+            assertAll(
+                    () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named by the verification"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"),
+                    () -> assertNothingReleased(remote, key, mainBefore));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a resumed release with an applicable stage still open is refused")
+    void openStageBlocksResumedRelease(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var inReview = seed(remote, key, "review", completed(Map.of("relevant", true)), Map.of("finding", "x"),
+                completed(Map.of("answer", "y")));
+        Map<String, byte[]> approved = new LinkedHashMap<>();
+        files(remote.repository(), target).forEach((path, content) -> approved.put(path, bytes(content)));
+        approved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+                "approved"));
+        var saved = commit(remote.repository(), target, approved, inReview);
+        try (var fixture = open(remote)) {
+            var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
+
+            var result = perform(fixture, "approve", key);
+
+            assertAll(
+                    () -> assertEquals(STAGES_OPEN, result,
+                            "the saved approved state entered from review is resumed and refused by the gate"),
+                    () -> assertEquals(saved, tip(remote.repository(), target), "nothing saved"),
+                    () -> assertNothingReleased(remote, key, mainBefore));
+        }
+    }
+
+    /** Asserts that {@code main} is unchanged and the document holds no release tag. */
+    private static void assertNothingReleased(LocalRemote remote, DocumentKey key, @Nullable ObjectId mainBefore) {
+        assertAll(
+                () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
+                        "nothing released onto main"),
+                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no release tag"));
     }
 
     @Test

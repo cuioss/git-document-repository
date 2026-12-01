@@ -1022,7 +1022,8 @@ A field condition holds when the pointer selects a value that equals the value o
 compare by their characters, booleans by value, and numbers by value whatever their notation, as `DataNode` compares
 them (<<GDR-FORMS-2>>): `10`, `1e1` and `10.0` are equal. `any` holds when one of its conditions holds, `all` when every
 one does. `Condition.holds(data)` evaluates a condition on data of the data model and never throws for such data; a
-value outside the data model is a programming error, refused as `DataNode` refuses it.
+selected value outside the data model, such as a `Double`, does not hold either and is no error: `holds` returns
+`false` for it.
 
 A condition is untrusted configuration and is bounded when it is read: at most 16 nested levels of `any` and `all`, at
 most 256 nodes, every condition and every value of `in` counting one, and a `field` of at most 1,024 characters.
