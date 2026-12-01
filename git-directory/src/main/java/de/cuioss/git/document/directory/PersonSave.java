@@ -1,0 +1,281 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+
+import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.DocumentCollection;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveResult;
+import de.cuioss.git.document.store.SaveStep;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.StoreWriter;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One save of a person entry onto {@code main} of the persons' repository over the attached writer: the draft of the
+ * entry's edits under the key {@code persons/<pseudonym>} of the collection {@value #COLLECTION} (kind
+ * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), authored by
+ * {@link Author#of(String) the pseudonym} without an address (GDR-NFR-3), then the save with a {@link SaveStep} that
+ * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
+ * <p>
+ * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
+ * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
+ * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. Whether the attached clone
+ * is the writer's own clone is not checked: {@code git-store} offers no accessor for it.
+ */
+final class PersonSave {
+
+    /** The name of the collection of the person entries. */
+    static final String COLLECTION = "persons";
+
+    /** The collection of the person entries, saved onto {@code main}. */
+    static final DocumentCollection PERSONS = new DocumentCollection(COLLECTION, DocumentCollection.Kind.MAIN);
+
+    private PersonSave() {
+    }
+
+    /** Why a step refused an attempt. */
+    enum Reason {
+
+        /** Another entry on the tip holds the subject hash. */
+        SUBJECT_HASH_BOUND,
+
+        /** The chosen entry is bound on the tip. */
+        ENTRY_BOUND,
+
+        /** The chosen entry holds none of the entered memberships. */
+        NO_MATCHING_MEMBERSHIP,
+
+        /** The chosen entry is missing on the tip. */
+        ENTRY_MISSING
+    }
+
+    /** What the check of a save decides about one attempt. */
+    sealed interface Decision permits Proceed, Refuse {
+    }
+
+    /**
+     * The attempt goes ahead with further edits of the tip.
+     *
+     * @param edits the edits added to the save commit, possibly none
+     */
+    record Proceed(List<TreeEdit> edits) implements Decision {
+
+        Proceed {
+            edits = List.copyOf(edits);
+        }
+    }
+
+    /**
+     * The attempt is refused.
+     *
+     * @param reason the reason
+     * @param holder the pseudonym of the entry holding the subject hash for {@link Reason#SUBJECT_HASH_BOUND}, else
+     *               {@code null}
+     */
+    record Refuse(Reason reason, @Nullable String holder) implements Decision {
+    }
+
+    /** The check of a save on one attempt, given the view of its tip. */
+    @FunctionalInterface
+    interface Check {
+
+        /**
+         * Decides about one attempt.
+         *
+         * @param tip the view of the tip of the attempt
+         * @return the decision
+         */
+        Decision decide(TipView tip);
+    }
+
+    /** The result of a save. */
+    sealed interface Result permits Saved, Refused, Failed {
+    }
+
+    /**
+     * The save is on the remote.
+     *
+     * @param commitId the full id of the commit {@code main} points at
+     */
+    record Saved(String commitId) implements Result {
+    }
+
+    /**
+     * The check refused the save; nothing was pushed.
+     *
+     * @param reason the reason
+     * @param holder the pseudonym of the entry holding the subject hash for {@link Reason#SUBJECT_HASH_BOUND}
+     */
+    record Refused(Reason reason, @Nullable String holder) implements Result {
+    }
+
+    /**
+     * The save failed or conflicted; nothing was pushed.
+     *
+     * @param result the non-success of the store
+     */
+    record Failed(StoreResult<?> result) implements Result {
+    }
+
+    /**
+     * Saves the edits of the entry of a pseudonym.
+     *
+     * @param writer      the attached writer of the persons' repository
+     * @param pseudonym   the pseudonym, author and {@code Actor} of the commit
+     * @param attestation what the application attests about the author
+     * @param edits       the edits of the draft, at least one
+     * @param message     the commit message, naming no value of the entry
+     * @param index       the published index, whose parsed entries the step reuses for unchanged files; may be
+     *                    {@code null}
+     * @param check       the check of every attempt
+     * @return the result
+     */
+    static Result save(StoreWriter writer, String pseudonym, Attestation attestation, List<TreeEdit> edits,
+            String message, @Nullable PersonIndex index, Check check) {
+        var key = new DocumentKey(PERSONS, pseudonym);
+        var author = Author.of(pseudonym);
+        StoreResult<String> drafted = writer.draft(author, key, edits, message);
+        if (!drafted.isOk()) {
+            return new Failed(drafted);
+        }
+        var step = new Step(check, index);
+        SaveResult saved = writer.save(author, attestation, key, Map.of(), message, step);
+        return switch (saved) {
+            case SaveResult.Saved(String commitId) -> new Saved(commitId);
+            case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
+                    && step.refusal != null -> new Refused(step.refusal.reason(), step.refusal.holder());
+            default -> new Failed(saved.toResult());
+        };
+    }
+
+    /**
+     * Returns the path of the entry file of a pseudonym.
+     *
+     * @param pseudonym the pseudonym
+     * @return {@code persons/<pseudonym>.yaml}
+     */
+    static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    /** The step of one save: runs the check on every attempt and records the refusal of the last one. */
+    private static final class Step implements SaveStep {
+
+        private final Check check;
+        private final @Nullable PersonIndex index;
+        private volatile @Nullable Refuse refusal;
+
+        Step(Check check, @Nullable PersonIndex index) {
+            this.check = check;
+            this.index = index;
+        }
+
+        @Override
+        public Outcome apply(Attempt attempt) {
+            Decision decision = check.decide(new TipView(attempt, index));
+            if (decision instanceof Refuse refuse) {
+                refusal = refuse;
+                return new Refusal();
+            }
+            refusal = null;
+            return new Edits(((Proceed) decision).edits());
+        }
+    }
+
+    /**
+     * The view of the person entries on the tip of one attempt: reuses what the published index parsed of a file whose
+     * blob id is unchanged and parses only the others.
+     */
+    static final class TipView {
+
+        private final SaveStep.Attempt attempt;
+        private final @Nullable PersonIndex index;
+
+        TipView(SaveStep.Attempt attempt, @Nullable PersonIndex index) {
+            this.attempt = attempt;
+            this.index = index;
+        }
+
+        /**
+         * Returns the content of a file on the tip.
+         *
+         * @param path the repository-relative path
+         * @return the content, or empty when the tip holds no file there
+         */
+        Optional<byte[]> content(String path) {
+            return attempt.tipContent(path);
+        }
+
+        /**
+         * Returns the entry of a pseudonym on the tip.
+         *
+         * @param pseudonym the pseudonym
+         * @return the entry, or empty when the tip holds none or one the reading leaves out
+         */
+        Optional<PersonIndex.Entry> entry(String pseudonym) {
+            String path = path(pseudonym);
+            Optional<byte[]> content = attempt.tipContent(path);
+            if (content.isEmpty()) {
+                return Optional.empty();
+            }
+            PersonIndex published = index;
+            if (published != null) {
+                Optional<PersonIndex.Entry> reused = published.parsedAt(path, blobId(content.get()));
+                if (reused.isPresent()) {
+                    return reused;
+                }
+            }
+            return PersonIndex.parse(content.get(), pseudonym);
+        }
+
+        /**
+         * Returns the pseudonym of the first entry in path order on the tip that holds a subject hash.
+         *
+         * @param subjectHash the subject hash
+         * @return the pseudonym, or empty when no entry on the tip holds it
+         */
+        Optional<String> holderOf(String subjectHash) {
+            for (String path : attempt.paths(COLLECTION)) {
+                if (!PersonIndex.isEntryFile(path)) {
+                    continue;
+                }
+                String pseudonym = path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length());
+                if (Pseudonyms.isValid(pseudonym)
+                        && entry(pseudonym).map(found -> subjectHash.equals(found.subjectHash())).orElse(false)) {
+                    return Optional.of(pseudonym);
+                }
+            }
+            return Optional.empty();
+        }
+
+        private static String blobId(byte[] content) {
+            try (var formatter = new ObjectInserter.Formatter()) {
+                return formatter.idFor(Constants.OBJ_BLOB, content).name();
+            }
+        }
+    }
+}

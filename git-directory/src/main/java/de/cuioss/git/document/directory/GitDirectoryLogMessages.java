@@ -65,6 +65,16 @@ public final class GitDirectoryLogMessages {
                 .identifier(2)
                 .build();
 
+        /**
+         * A write of the person directory {@code git} was saved onto {@code main}: the operation, the alias of the
+         * persons' repository, the pseudonym of the entry and the commit id; never a name, a subject or a subject hash.
+         */
+        public static final LogRecord PERSON_SAVED = LogRecordModel.builder()
+                .template("Saved by %s in repository %s the entry of %s at commit %s")
+                .prefix(PREFIX)
+                .identifier(3)
+                .build();
+
         private INFO() {
         }
     }

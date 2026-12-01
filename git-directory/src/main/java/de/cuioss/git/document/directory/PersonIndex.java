@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -99,7 +100,7 @@ final class PersonIndex {
 
     private final @Nullable String commitId;
     private final Map<String, String> pseudonymBySubjectHash;
-    private final Map<String, PersonEntry.Member> members;
+    private final Map<String, Entry> members;
     private final Map<String, PersonEntry.FormerMember> formerMembers;
     private final Map<Membership, List<String>> holders;
 
@@ -110,7 +111,7 @@ final class PersonIndex {
     private final @Nullable String erasuresBlobId;
 
     private PersonIndex(@Nullable String commitId, Map<String, String> pseudonymBySubjectHash,
-            Map<String, PersonEntry.Member> members, Map<String, PersonEntry.FormerMember> formerMembers,
+            Map<String, Entry> members, Map<String, PersonEntry.FormerMember> formerMembers,
             Map<String, Parsed> parsed, @Nullable String erasuresBlobId) {
         this.commitId = commitId;
         this.pseudonymBySubjectHash = Map.copyOf(pseudonymBySubjectHash);
@@ -119,9 +120,9 @@ final class PersonIndex {
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
-        for (PersonEntry.Member member : members.values()) {
-            for (Membership membership : member.memberships()) {
-                byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(member.pseudonym());
+        for (Entry entry : members.values()) {
+            for (Membership membership : entry.member().memberships()) {
+                byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(entry.member().pseudonym());
             }
         }
         Map<Membership, List<String>> sorted = new HashMap<>();
@@ -147,7 +148,7 @@ final class PersonIndex {
         }
         Map<String, String> bySubjectHash = new HashMap<>();
         Map<String, String> pathBySubjectHash = new HashMap<>();
-        Map<String, PersonEntry.Member> members = new HashMap<>();
+        Map<String, Entry> members = new HashMap<>();
         Map<String, Parsed> parsed = new HashMap<>();
         for (String path : paths) {
             String blobId = Objects.requireNonNull(tip.blobId(path));
@@ -157,7 +158,7 @@ final class PersonIndex {
             parsed.put(path, current);
             Entry entry = current.entry();
             if (entry != null) {
-                members.put(entry.member().pseudonym(), entry.member());
+                members.put(entry.member().pseudonym(), entry);
                 registerSubjectHash(entry, path, bySubjectHash, pathBySubjectHash);
             }
         }
@@ -267,29 +268,52 @@ final class PersonIndex {
             throw new Refused(ROOT + ": not both or neither of " + SUBJECT_HASH + " and " + CONFIRMED);
         }
         @Nullable String subjectHash = null;
+        @Nullable LocalDate confirmed = null;
         if (hasSubjectHash) {
             if (!(keys.get(SUBJECT_HASH) instanceof String hash) || !SubjectHash.FORM.matcher(hash).matches()) {
                 throw new Refused(SUBJECT_HASH + ": not 64 lowercase hex digits");
             }
             subjectHash = hash;
-            date(keys, CONFIRMED, ROOT);
+            confirmed = date(keys, CONFIRMED, ROOT);
         }
         if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
             throw new Refused(NAME + ": not a non-blank string");
         }
         Set<Membership> memberships = memberships(keys.get(MEMBERSHIPS), MEMBERSHIPS);
-        date(keys, SINCE, ROOT);
-        return new Entry(subjectHash, new PersonEntry.Member(pseudonym, name, memberships));
+        LocalDate since = date(keys, SINCE, ROOT);
+        return new Entry(subjectHash, confirmed, since, new PersonEntry.Member(pseudonym, name, memberships));
     }
 
-    /** Checks a required ISO 8601 calendar date. */
-    private static void date(Map<?, ?> keys, String key, String at) {
+    /**
+     * Parses the content of an entry file as the reading does, without logging; the check of a save step on a tip.
+     *
+     * @param content   the content of {@code persons/<pseudonym>.yaml}
+     * @param pseudonym the pseudonym the file is named by
+     * @return the entry, or empty for a file the reading would leave out
+     */
+    static Optional<Entry> parse(byte[] content, String pseudonym) {
+        if (content.length > DirectoryYaml.MAX_FILE_BYTES) {
+            return Optional.empty();
+        }
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (!read.isOk()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(entry(Objects.requireNonNull(read.value()), pseudonym));
+        } catch (Refused refused) {
+            return Optional.empty();
+        }
+    }
+
+    /** Checks a required ISO 8601 calendar date and returns it. */
+    private static LocalDate date(Map<?, ?> keys, String key, String at) {
         String keyPath = ROOT.equals(at) ? key : at + "." + key;
         if (!(keys.get(key) instanceof String text)) {
             throw new Refused(keyPath + ": not an ISO 8601 calendar date");
         }
         try {
-            LocalDate.parse(text);
+            return LocalDate.parse(text);
         } catch (DateTimeParseException e) {
             throw new Refused(keyPath + ": not an ISO 8601 calendar date");
         }
@@ -387,11 +411,60 @@ final class PersonIndex {
      * @return the entry, or empty when the pseudonym has neither
      */
     Optional<PersonEntry> entry(String pseudonym) {
-        PersonEntry.Member member = members.get(pseudonym);
+        Entry member = members.get(pseudonym);
         if (member != null) {
-            return Optional.of(member);
+            return Optional.of(member.member());
         }
         return Optional.ofNullable(formerMembers.get(pseudonym));
+    }
+
+    /**
+     * Returns the checked entry of a current member, with whether it is bound and its dates.
+     *
+     * @param pseudonym the pseudonym
+     * @return the entry, or empty when no current entry has the pseudonym; a former member has none
+     */
+    Optional<Entry> member(String pseudonym) {
+        return Optional.ofNullable(members.get(pseudonym));
+    }
+
+    /**
+     * Returns the unbound entries holding at least one of the memberships, the binding candidates of a first login.
+     *
+     * @param memberships the memberships
+     * @return the entries in ascending order of their pseudonyms, possibly none
+     */
+    List<PersonEntry.Member> unbound(Set<Membership> memberships) {
+        return members.values().stream()
+                .filter(entry -> !entry.bound())
+                .map(Entry::member)
+                .filter(member -> member.memberships().stream().anyMatch(memberships::contains))
+                .sorted(Comparator.comparing(PersonEntry.Member::pseudonym))
+                .toList();
+    }
+
+    /**
+     * Returns what this index parsed of an entry file, when its blob id is the given one; the reuse of a save step that
+     * reads the same file on a tip.
+     *
+     * @param path   the repository-relative path of the entry file
+     * @param blobId the full blob id of the file on the tip
+     * @return the parsed entry, or empty when this index read another blob or left the file out
+     */
+    Optional<Entry> parsedAt(String path, String blobId) {
+        Parsed before = parsed.get(path);
+        return before != null && before.blobId().equals(blobId) ? Optional.ofNullable(before.entry())
+                : Optional.empty();
+    }
+
+    /**
+     * Tells whether a path is an entry file the reading takes.
+     *
+     * @param path the repository-relative path
+     * @return whether it is a file {@code <name>.yaml} directly below {@value #PERSONS}
+     */
+    static boolean isEntryFile(String path) {
+        return isEntryPath(path);
     }
 
     /**
@@ -415,8 +488,25 @@ final class PersonIndex {
                 + "]";
     }
 
-    /** A checked entry with its subject hash, {@code null} for an unbound entry. */
-    private record Entry(@Nullable String subjectHash, PersonEntry.Member member) {
+    /**
+     * A checked entry.
+     *
+     * @param subjectHash the subject hash, {@code null} for an unbound entry
+     * @param confirmed   the date of the last confirmation, {@code null} for an unbound entry
+     * @param since       the date the entry was created
+     * @param member      the entry as the person directory returns it
+     */
+    record Entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, LocalDate since,
+            PersonEntry.Member member) {
+
+        /**
+         * Tells whether the entry is bound to a subject.
+         *
+         * @return whether it holds a subject hash
+         */
+        boolean bound() {
+            return subjectHash != null;
+        }
     }
 
     /** What a read made of one entry file: its blob id and its entry, {@code null} for a refused file. */

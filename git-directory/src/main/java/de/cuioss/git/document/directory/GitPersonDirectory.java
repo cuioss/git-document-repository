@@ -16,6 +16,8 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +30,8 @@ import java.util.function.Supplier;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -41,8 +45,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The person directory {@value #PROVIDER_ID} (GDR-DIR-2), the default provider of the {@link PersonDirectory} of
- * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4).
- * This version implements the read side; the write operations follow in PLAN-16 (GDR-DIR-3, GDR-DIR-6, GDR-DIR-7).
+ * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4),
+ * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)}, {@link #unbound(Set)},
+ * {@link #create} and {@link #bind(String, String, String, String, Set, Attestation)}. Every write is an attested method
+ * of this class that saves onto {@code main} of the persons' repository through the attached writer, authored by the
+ * pseudonym without an address, one write of the instance at a time; after a save the published index is read again,
+ * so the next resolution returns the entry.
  * <p>
  * An application builds the provider with {@link #from(Map)} from the section {@code directory} of the shared
  * configuration map, passes it to {@code StoreProviders.select} as a candidate, where
@@ -63,8 +71,10 @@ import org.jspecify.annotations.Nullable;
  * {@link #drop(String, String)} releases one.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The
- * write operations {@code save}, {@code saveUnbound}, {@code unbound}, {@code bind} and {@code erase} answer
- * {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16, and write nothing. No detail, log or
+ * writes of the interface without an attestation, {@code save}, {@code saveUnbound}, {@code bind} and {@code erase},
+ * answer {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods, and write nothing. A
+ * refused or failed save leaves the draft reference of the attempt in the clone until the draft expiry of the store
+ * removes it (GDR-STORE-7). No detail, log or
  * rendering names a name, an authority, a subject or a subject hash (GDR-NFR-3).
  *
  * @since 0.1
@@ -98,8 +108,18 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of a blank team or role. */
     static final String BLANK_MEMBERSHIP = "membership: a blank team or role";
 
-    /** The detail of a write operation, after the name of the operation. */
-    static final String WRITE_REFUSED = ": the write side of the person directory git follows in PLAN-16";
+    /** The detail of a write of the interface, after the name of the operation. */
+    static final String WRITE_REFUSED = ": needs an author and an attestation, use the attested methods of "
+            + "GitPersonDirectory";
+
+    /** The detail of a first login of a pair without a bound entry. */
+    static final String ENTRY_REQUIRED = "login: entry required";
+
+    /** The detail of a bind to an entry that is bound or holds none of the entered memberships. */
+    static final String NOT_BINDABLE_DETAIL = "pseudonym: not bindable";
+
+    /** The detail of a blank or unwritable name. */
+    static final String BLANK_NAME = "name: blank or not writable";
 
     private static final CuiLogger LOGGER = new CuiLogger(GitPersonDirectory.class);
 
@@ -132,6 +152,15 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The clone the directory reads; {@code null} until attached. */
     private @Nullable Repository clone;
 
+    /** The writer the directory writes through; {@code null} until attached. */
+    private @Nullable StoreWriter writer;
+
+    /** The clock that gives today, the date of a creation and of a confirmation. */
+    private final Clock clock;
+
+    /** Held by every write of the instance, so that one write runs at a time. */
+    private final Object writeLock = new Object();
+
     /**
      * Creates the unconfigured instance {@link java.util.ServiceLoader} needs: every read answers
      * {@link StoreOutcome#UNAVAILABLE} and {@link #attach(StoreWriter, Repository)} refuses it. Use {@link #from(Map)}
@@ -141,13 +170,15 @@ public final class GitPersonDirectory implements PersonDirectory {
         this.configuration = null;
         this.newPseudonym = new Pseudonyms()::next;
         this.afterSubscribe = GitPersonDirectory::nothingAfterSubscribe;
+        this.clock = Clock.systemUTC();
     }
 
     private GitPersonDirectory(DirectoryConfiguration configuration, Supplier<String> newPseudonym,
-            Runnable afterSubscribe) {
+            Runnable afterSubscribe, Clock clock) {
         this.configuration = configuration;
         this.newPseudonym = newPseudonym;
         this.afterSubscribe = afterSubscribe;
+        this.clock = clock;
     }
 
     /** The default of {@link #afterSubscribe}: nothing runs between the subscription and the first read. */
@@ -191,14 +222,30 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym,
             Runnable afterSubscribe) {
+        return from(tree, newPseudonym, afterSubscribe, Clock.systemUTC());
+    }
+
+    /**
+     * Builds the provider from the configuration, unattached, with every seam of a test: the source of its new
+     * pseudonyms, what runs between the subscription and the first read of an attach, and the clock that gives today.
+     *
+     * @param tree           the root of the configuration
+     * @param newPseudonym   the source of a new pseudonym held in memory
+     * @param afterSubscribe what runs after the subscription and before the first read of an attach
+     * @param clock          the clock whose date in UTC is today
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym,
+            Runnable afterSubscribe, Clock clock) {
         Objects.requireNonNull(newPseudonym, "newPseudonym");
         Objects.requireNonNull(afterSubscribe, "afterSubscribe");
+        Objects.requireNonNull(clock, "clock");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
         return DirectoryResult.ok(new GitPersonDirectory(Objects.requireNonNull(configuration.value()), newPseudonym,
-                afterSubscribe));
+                afterSubscribe, clock));
     }
 
     /**
@@ -240,6 +287,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, "directory: already attached"));
             }
             this.clone = clone;
+            this.writer = writer;
         }
         var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
         synchronized (this) {
@@ -273,6 +321,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (attachment == ended) {
             attachment = null;
             clone = null;
+            writer = null;
             state.set(null);
         }
     }
@@ -541,10 +590,12 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to save an entry: the write side follows in PLAN-16 (GDR-DIR-3).
+     * Refuses to save an entry without an author and an attestation; every write of the person directory {@code git}
+     * is an attested method of this class.
      *
      * @param entry the entry
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16; nothing is written
+     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
+     *         written
      * @throws NullPointerException if {@code entry} is {@code null}
      */
     @Override
@@ -554,11 +605,13 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to save an unbound entry: the write side follows in PLAN-16 (GDR-DIR-7).
+     * Refuses to save an unbound entry without an author and an attestation; every write of the person directory
+     * {@code git} is an attested method of this class.
      *
      * @param name        the name of the person
      * @param memberships the memberships
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16; nothing is written
+     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
+     *         written
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -569,25 +622,39 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to list the unbound entries: the binding candidates follow in PLAN-16 (GDR-DIR-3).
+     * Returns the binding candidates of a first login (GDR-DIR-3): the unbound entries holding at least one of the
+     * memberships, from the published index only.
      *
-     * @param memberships the memberships
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16
+     * @param memberships the memberships the user entered
+     * @return {@link StoreOutcome#OK} with the entries in ascending order of their pseudonyms, possibly none;
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP};
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if {@code memberships} is {@code null}
      */
     @Override
     public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
         Objects.requireNonNull(memberships, "memberships");
-        return refused("unbound");
+        Published current = state.get();
+        StoreResult<List<PersonEntry.Member>> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
+        }
+        if (hasBlank(memberships)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
+        }
+        return StoreResult.ok(Objects.requireNonNull(current).index().unbound(memberships));
     }
 
     /**
-     * Refuses to bind an entry: the write side follows in PLAN-16 (GDR-DIR-3).
+     * Refuses to bind an entry without an author and an attestation; use
+     * {@link #bind(String, String, String, String, Set, Attestation)}.
      *
      * @param pseudonym the pseudonym of the unbound entry
      * @param authority the authority the subject belongs to
      * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16; nothing is written
+     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
+     *         written
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -599,10 +666,12 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to erase a person: the write side follows in PLAN-16 (GDR-DIR-6).
+     * Refuses to erase a person without an author and an attestation; every write of the person directory
+     * {@code git} is an attested method of this class.
      *
      * @param pseudonym the pseudonym
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and PLAN-16; nothing is written
+     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
+     *         written
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
     @Override
@@ -613,6 +682,253 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     private static <V> StoreResult<V> refused(String operation) {
         return StoreResult.of(StoreOutcome.REFUSED, operation + WRITE_REFUSED);
+    }
+
+    /**
+     * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
+     * the report that an entry is required. A user without an entry gets the pseudonym to create under from
+     * {@link #pseudonym(String, String)}, the binding candidates from {@link #unbound(Set)}, and completes the first
+     * login with {@link #create} or {@link #bind(String, String, String, String, Set, Attestation)}; the application
+     * keeps its own prefill.
+     *
+     * @param authority the authority the subject belongs to, without a line feed
+     * @param subject   the subject within that authority
+     * @return {@link DirectoryOutcome#OK} with the pseudonym; {@link DirectoryOutcome#ENTRY_REQUIRED} with the detail
+     *         {@value #ENTRY_REQUIRED}; the passed-on {@link StoreOutcome#MALFORMED} as
+     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
+     *         attach or while stale
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> login(String authority, String subject) {
+        Objects.requireNonNull(authority, "authority");
+        Objects.requireNonNull(subject, "subject");
+        Published current = state.get();
+        StoreResult<String> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return DirectoryResult.passOn(unavailable);
+        }
+        StoreResult<String> hash = SubjectHash.of(authority, subject);
+        if (!hash.isOk()) {
+            return DirectoryResult.passOn(hash);
+        }
+        return Objects.requireNonNull(current).index().pseudonymOf(Objects.requireNonNull(hash.value()))
+                .map(DirectoryResult::ok)
+                .orElseGet(() -> DirectoryResult.of(DirectoryOutcome.ENTRY_REQUIRED, ENTRY_REQUIRED));
+    }
+
+    /**
+     * Completes a first login by a new bound entry (GDR-DIR-3): saves {@code persons/<pseudonym>.yaml} onto
+     * {@code main} with the subject hash of the pair, the entered name and memberships, and {@code since} and
+     * {@code confirmed} today, under the pseudonym held in memory for the pair, which is the author and the
+     * {@code Actor} of the commit. When an entry holds the subject hash already, before the save or on the tip of an
+     * attempt, nothing is written and its pseudonym is returned.
+     *
+     * @param authority   the authority the subject belongs to, without a line feed
+     * @param subject     the subject within that authority
+     * @param name        the name the user entered, non-blank
+     * @param memberships the memberships the user entered
+     * @param attestation what the application attests about the user
+     * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
+     *         with the detail {@value #BLANK_NAME} or {@value #BLANK_MEMBERSHIP}, or as
+     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #TOO_MANY_HELD}; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or while stale;
+     *         or the passed-on outcome of a save that failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> create(String authority, String subject, String name, Set<Membership> memberships,
+            Attestation attestation) {
+        Objects.requireNonNull(authority, "authority");
+        Objects.requireNonNull(subject, "subject");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(memberships, "memberships");
+        Objects.requireNonNull(attestation, "attestation");
+        synchronized (writeLock) {
+            StoreResult<String> refusal = checkEntered(name, memberships);
+            if (refusal != null) {
+                return DirectoryResult.passOn(refusal);
+            }
+            StoreResult<String> hash = SubjectHash.of(authority, subject);
+            if (!hash.isOk()) {
+                return DirectoryResult.passOn(hash);
+            }
+            String subjectHash = Objects.requireNonNull(hash.value());
+            StoreResult<String> held = pseudonym(authority, subject);
+            if (!held.isOk()) {
+                return DirectoryResult.passOn(held);
+            }
+            String pseudonym = Objects.requireNonNull(held.value());
+            PersonIndex current = index();
+            if (current != null && current.holdsSubjectHash(subjectHash)) {
+                return DirectoryResult.ok(pseudonym);
+            }
+            LocalDate today = LocalDate.now(clock);
+            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, today);
+            List<TreeEdit> edits = List.of(new TreeEdit.Put(PersonSave.path(pseudonym), content));
+            return written("create", subjectHash, pseudonym, edits, attestation, tip -> {
+                Optional<String> holder = tip.holderOf(subjectHash);
+                if (holder.isPresent()) {
+                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, holder.get());
+                }
+                if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
+                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+                }
+                return new PersonSave.Proceed(List.of());
+            });
+        }
+    }
+
+    /**
+     * Completes a first login by binding a chosen unbound entry (GDR-DIR-3): writes the subject hash of the pair, the
+     * entered name and memberships and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one commit,
+     * keeping its {@code since}; the entry's pseudonym is the author and the {@code Actor} of the commit, and the
+     * pseudonym held in memory for the pair is dropped. The step checks the entry on the tip of every attempt: it must
+     * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
+     *
+     * @param pseudonym   the pseudonym of the chosen unbound entry
+     * @param authority   the authority the subject belongs to, without a line feed
+     * @param subject     the subject within that authority
+     * @param name        the name the user entered, non-blank
+     * @param memberships the memberships the user entered
+     * @param attestation what the application attests about the user
+     * @return {@link DirectoryOutcome#OK} with the pseudonym the pair is bound to: the chosen one, or that of the entry
+     *         that held the subject hash already, in which case nothing is written;
+     *         {@link DirectoryOutcome#NOT_BINDABLE} with the detail {@value #NOT_BINDABLE_DETAIL} for an entry that is
+     *         bound or holds none of the memberships; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#MALFORMED} with the detail
+     *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME} or {@value #BLANK_MEMBERSHIP}, or as
+     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
+     *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> bind(String pseudonym, String authority, String subject, String name,
+            Set<Membership> memberships, Attestation attestation) {
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(authority, "authority");
+        Objects.requireNonNull(subject, "subject");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(memberships, "memberships");
+        Objects.requireNonNull(attestation, "attestation");
+        synchronized (writeLock) {
+            Published current = state.get();
+            StoreResult<String> unavailable = unavailable(current);
+            if (unavailable != null) {
+                return DirectoryResult.passOn(unavailable);
+            }
+            if (!Pseudonyms.isValid(pseudonym)) {
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
+            }
+            StoreResult<String> refusal = checkEntered(name, memberships);
+            if (refusal != null) {
+                return DirectoryResult.passOn(refusal);
+            }
+            StoreResult<String> hash = SubjectHash.of(authority, subject);
+            if (!hash.isOk()) {
+                return DirectoryResult.passOn(hash);
+            }
+            String subjectHash = Objects.requireNonNull(hash.value());
+            PersonIndex published = Objects.requireNonNull(current).index();
+            Optional<String> holder = published.pseudonymOf(subjectHash);
+            if (holder.isPresent()) {
+                return DirectoryResult.ok(holder.get());
+            }
+            Optional<PersonIndex.Entry> chosen = published.member(pseudonym);
+            if (chosen.isEmpty()) {
+                return DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
+            }
+            PersonSave.Reason reason = bindRefusal(chosen.get(), memberships);
+            if (reason != null) {
+                return DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
+            }
+            LocalDate today = LocalDate.now(clock);
+            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, chosen.get().since());
+            String path = PersonSave.path(pseudonym);
+            List<TreeEdit> edits = List.of(new TreeEdit.Put(path, content));
+            return written("bind", subjectHash, pseudonym, edits, attestation, tip -> {
+                Optional<String> bound = tip.holderOf(subjectHash);
+                if (bound.isPresent()) {
+                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+                }
+                Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+                if (onTip.isEmpty()) {
+                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+                }
+                PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
+                if (refused != null) {
+                    return new PersonSave.Refuse(refused, null);
+                }
+                return new PersonSave.Proceed(List.of(new TreeEdit.Put(path,
+                        PersonYaml.entry(subjectHash, today, name, memberships, onTip.get().since()))));
+            });
+        }
+    }
+
+    /** The reason an entry cannot be bound with the entered memberships, or {@code null} when it can. */
+    private static PersonSave.@Nullable Reason bindRefusal(PersonIndex.Entry entry, Set<Membership> memberships) {
+        if (entry.bound()) {
+            return PersonSave.Reason.ENTRY_BOUND;
+        }
+        boolean matching = entry.member().memberships().stream().anyMatch(memberships::contains);
+        return matching ? null : PersonSave.Reason.NO_MATCHING_MEMBERSHIP;
+    }
+
+    /** Checks the entered name and memberships; the refusal names the rule only, never a value. */
+    private static @Nullable StoreResult<String> checkEntered(String name, Set<Membership> memberships) {
+        if (name.isBlank() || PersonYaml.hasUnpairedSurrogate(name)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, BLANK_NAME);
+        }
+        if (hasBlank(memberships)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
+        }
+        return null;
+    }
+
+    /** Tells whether a membership has a blank or unwritable team or role. */
+    private static boolean hasBlank(Set<Membership> memberships) {
+        return memberships.stream().anyMatch(membership -> membership.team().isBlank() || membership.role().isBlank()
+                || PersonYaml.hasUnpairedSurrogate(membership.team())
+                || PersonYaml.hasUnpairedSurrogate(membership.role()));
+    }
+
+    /**
+     * Saves the edits of an entry through the attached writer and maps the result: after a save the published index
+     * is read again, so the next resolution returns the entry, and the pseudonym held for the subject hash is dropped.
+     */
+    private DirectoryResult<String> written(String operation, String subjectHash, String pseudonym,
+            List<TreeEdit> edits, Attestation attestation, PersonSave.Check check) {
+        StoreWriter target;
+        synchronized (this) {
+            target = writer;
+        }
+        if (target == null) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
+        }
+        PersonSave.Result result = PersonSave.save(target, pseudonym, attestation, edits,
+                operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
+        return switch (result) {
+            case PersonSave.Saved(String commitId) -> {
+                refresh();
+                heldInMemory.remove(subjectHash);
+                LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
+                        commitId);
+                yield DirectoryResult.ok(pseudonym);
+            }
+            case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
+            case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+        };
+    }
+
+    /** Maps the reason of a refused save to the result of the operation. */
+    private DirectoryResult<String> refusedSave(PersonSave.Reason reason, @Nullable String holder) {
+        return switch (reason) {
+            case SUBJECT_HASH_BOUND -> {
+                refresh();
+                yield DirectoryResult.ok(Objects.requireNonNull(holder, "holder"));
+            }
+            case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
+                DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
+            case ENTRY_MISSING -> DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND,
+                    NO_ENTRY)));
+        };
     }
 
     /**

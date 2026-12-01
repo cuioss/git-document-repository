@@ -31,6 +31,11 @@ new commit of `main`: the repository alias, the full commit id and the number of
 |Logged when the person directory `git` was read from the tip of `main` of the persons' repository
 (xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and whenever the store delivers a
 new commit of `main`: the repository alias, the full commit id, the number of entries and the number of erased pseudonyms.
+|GIT_DIRECTORY-3 |GIT_DIRECTORY |Saved by %s in repository %s the entry of %s at commit %s
+|Logged when a write of the person directory `git` was saved onto `main` of the persons' repository
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]): the operation (for example `create` or
+`bind`), the repository alias, the pseudonym of the entry and the full commit id; never a name, a subject or a subject
+hash.
 |===
 
 == WARN Level (100-199)

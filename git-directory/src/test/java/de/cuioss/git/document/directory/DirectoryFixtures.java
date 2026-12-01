@@ -34,12 +34,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -51,6 +53,7 @@ import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.TechnicalUser;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.test.generator.Generators;
 import org.eclipse.jgit.dircache.DirCache;
@@ -65,15 +68,19 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Test helper of {@code git-directory}, not a test class: the shared configuration map of the store and the directory,
  * a commit of given files onto {@code main} of a {@code git-testing} local remote, and a {@link StoreWriter} opened over
  * that remote with a test signing key source and the providers {@link StoreProviders#select} chose, together with the
- * JGit repository of the writer's bare clone. The test doubles of {@code git-store} are not published, so the signing
+ * JGit repository of the writer's bare clone, the writer of the persons' repository with its collection declared, an
+ * attestation, and the reading of the tip of {@code main}. The test doubles of {@code git-store} are not published, so the signing
  * key source and the person directory that knows nobody are repeated here.
  */
 final class DirectoryFixtures {
@@ -274,6 +281,71 @@ final class DirectoryFixtures {
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
         Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
         return new Opened(writer, clone);
+    }
+
+    /**
+     * Opens the writer of the persons' repository over a local remote: the collection {@value PersonSave#COLLECTION}
+     * of kind {@code MAIN} declared, the given person directory the only candidate. A second call over the same remote
+     * opens a second clone of it, as a second instance of the application does.
+     *
+     * @param remote  the local remote
+     * @param alias   the alias of the persons' repository
+     * @param tree    the shared configuration map, whose {@code directory.persons.provider} is {@code git}
+     * @param temp    a temporary directory for the bare clone
+     * @param persons the person directory to select
+     * @return the writer and the repository of its clone
+     */
+    static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
+            PersonDirectory persons) throws IOException {
+        StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+        StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
+                List.of(persons)));
+        var storeRepository = new StoreRepository(alias, remote.uri().toString(), word(), null);
+        var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+        Path gitDir = temp.resolve(alias + "-" + word() + ".git");
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
+                List.of(PersonSave.PERSONS), providers, new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                Clock.systemUTC()));
+        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+        return new Opened(writer, clone);
+    }
+
+    /**
+     * An attestation of one trailer whose key and value are generated words, so that it names no person.
+     *
+     * @return the attestation
+     */
+    static Attestation attestation() {
+        return value(Attestation.of(new Trailer("Login-" + word(), word())));
+    }
+
+    /**
+     * Reads the commit {@code main} points at in a repository.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @return the commit
+     */
+    static RevCommit mainCommit(Repository repository) throws IOException {
+        try (var walk = new RevWalk(repository)) {
+            return walk.parseCommit(repository.exactRef(MainTip.MAIN).getObjectId());
+        }
+    }
+
+    /**
+     * Reads a file of the tip of {@code main} of a repository.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param path       the repository-relative path
+     * @return the content in UTF-8, or empty when the tip holds no file there
+     */
+    static Optional<String> fileOnMain(Repository repository, String path) throws IOException {
+        RevCommit commit = mainCommit(repository);
+        try (var walk = TreeWalk.forPath(repository, path, commit.getTree())) {
+            if (walk == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new String(repository.open(walk.getObjectId(0)).getBytes(), UTF_8));
+        }
     }
 
     /**

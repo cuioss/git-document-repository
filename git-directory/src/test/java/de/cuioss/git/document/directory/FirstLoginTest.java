@@ -1,0 +1,448 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.LogRecord;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-3: the first login of a user against the person directory {@code git}, through a real {@code StoreWriter} of
+ * the persons' repository over a {@code git-testing} local remote: the login of a pair with a bound entry, the report
+ * that an entry is required, the creation of a new bound entry and the binding of an unbound one, the refusal of an
+ * entry that cannot be bound, the author and the {@code Actor} of every commit, concurrent first logins and binds of two
+ * instances over two clones of one remote, and an interrupted first login. No detail, log or commit names the name,
+ * the subject or the subject hash (GDR-NFR-3).
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
+@DisplayName("First login: GDR-DIR-3")
+class FirstLoginTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final String TEAM = "team:payments";
+    private static final String ROLE = "role:security-champion";
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+    private static final String SINCE = "2026-11-17";
+    /** How long a concurrent operation may take before the test fails. */
+    private static final long TIMEOUT_SECONDS = 60;
+
+    @TempDir
+    Path temp;
+
+    /** Every detail the code produced. */
+    private final List<String> details = new ArrayList<>();
+
+    private static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    private static String hash(String subject) {
+        return value(SubjectHash.of(AUTHORITY, subject));
+    }
+
+    /** The content of an unbound entry holding the membership of the test. */
+    private static String unbound(String name) {
+        return "name: " + name + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: " + SINCE
+                + "\n";
+    }
+
+    /** The content of a bound entry holding the membership of the test. */
+    private static String bound(String subjectHash, String name) {
+        return "subject-hash: " + subjectHash + "\nconfirmed: 2026-11-18\n" + unbound(name);
+    }
+
+    /** The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}. */
+    private static GitPersonDirectory directoryOf(String alias) {
+        return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
+    }
+
+    /** Opens a clone of the persons' repository and attaches the directory to it. */
+    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons)
+            throws IOException {
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons);
+        value(persons.attach(opened.writer(), opened.repository()));
+        return opened;
+    }
+
+    /** Records the detail of a result for the check of GDR-NFR-3 and returns the result. */
+    private <V> DirectoryResult<V> recorded(DirectoryResult<V> result) {
+        details.add(String.valueOf(result.detail()));
+        return result;
+    }
+
+    /** The paths of the entry files on the tip of {@code main} of a repository. */
+    private static List<String> entryFiles(Repository repository) throws IOException {
+        List<String> paths = new ArrayList<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(mainCommit(repository).getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                if (PersonIndex.isEntryFile(walk.getPathString())) {
+                    paths.add(walk.getPathString());
+                }
+            }
+        }
+        return paths;
+    }
+
+    /** Every text the logs captured: the messages, their parameters and the messages of their causes. */
+    private static List<String> logTexts() {
+        List<String> texts = new ArrayList<>();
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+            for (Throwable thrown = logRecord.getThrown(); thrown != null; thrown = thrown.getCause()) {
+                texts.add(String.valueOf(thrown.getMessage()));
+            }
+        }
+        return texts;
+    }
+
+    /** Asserts that no recorded detail, no log text and no commit message names one of the secrets. */
+    private void assertNotDisclosed(Repository remote, String... secrets) throws IOException {
+        List<String> texts = new ArrayList<>(details);
+        texts.addAll(logTexts());
+        texts.add(mainCommit(remote).getFullMessage());
+        for (String secret : secrets) {
+            for (String text : texts) {
+                assertFalse(text.contains(secret), () -> "a name, subject or subject hash in: " + text);
+            }
+        }
+    }
+
+    /** Runs two calls at once and returns their results in the order of the calls. */
+    private static <V> List<V> concurrently(Callable<V> first, Callable<V> second) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CountDownLatch(1);
+            Future<V> one = executor.submit(() -> {
+                start.await();
+                return first.call();
+            });
+            Future<V> two = executor.submit(() -> {
+                start.await();
+                return second.call();
+            });
+            start.countDown();
+            return List.of(one.get(TIMEOUT_SECONDS, TimeUnit.SECONDS), two.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: the login of a pair with a bound entry is OK with the pseudonym of the entry")
+    void shouldLoginBoundPair(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(pseudonym), bound(hash(subject), word())));
+        var alias = word();
+        var persons = directoryOf(alias);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var login = recorded(persons.login(AUTHORITY, subject));
+
+            assertEquals(pseudonym, value(login), "the pseudonym of the bound entry");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: the login of an unknown pair is ENTRY_REQUIRED with the fixed detail and no prefill")
+    void shouldRequireEntryForUnknownPair(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var login = recorded(persons.login(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "an entry is required"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_REQUIRED, login.detail(), "the fixed detail"),
+                    () -> assertNull(login.value(), "no prefill"));
+            assertNotDisclosed(remote.repository(), subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: create saves a bound entry under the held pseudonym, its author and Actor, and takes effect at once")
+    void shouldCreateBoundEntry(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var entry = persons.entry(held);
+            var login = recorded(persons.login(AUTHORITY, subject));
+            RevCommit commit = mainCommit(remote.repository());
+            String file = fileOnMain(remote.repository(), path(held)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(held, value(created), "the held pseudonym"),
+                    () -> assertEquals(new PersonEntry.Member(held, name, MEMBERSHIPS), value(entry),
+                            "the next entry returns it"),
+                    () -> assertEquals(held, value(login), "the next login is OK"),
+                    () -> assertEquals(held, commit.getAuthorIdent().getName(), "the author is the pseudonym"),
+                    () -> assertEquals("", commit.getAuthorIdent().getEmailAddress(), "without an address"),
+                    () -> assertEquals(List.of(held), commit.getFooterLines("Actor"), "the Actor"),
+                    () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
+                    () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: bind writes the subject hash and confirmed into the unbound entry, keeping its pseudonym and since")
+    void shouldBindUnboundEntry(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            var candidates = value(persons.unbound(MEMBERSHIPS));
+
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var entry = persons.entry(chosen);
+            var login = recorded(persons.login(AUTHORITY, subject));
+            var heldAfter = value(persons.pseudonym(AUTHORITY, subject));
+            RevCommit commit = mainCommit(remote.repository());
+            String file = fileOnMain(remote.repository(), path(chosen)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(List.of(chosen), candidates.stream().map(PersonEntry.Member::pseudonym)
+                            .toList(), "the unbound entry is a candidate"),
+                    () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
+                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(entry),
+                            "the next entry returns it with the entered name"),
+                    () -> assertEquals(chosen, value(login), "the next login is OK"),
+                    () -> assertEquals(chosen, heldAfter, "the pair resolves to the bound entry"),
+                    () -> assertNotEquals(held, chosen, "a pseudonym was held before"),
+                    () -> assertEquals(chosen, commit.getAuthorIdent().getName(), "the author is the bound pseudonym"),
+                    () -> assertEquals("", commit.getAuthorIdent().getEmailAddress(), "without an address"),
+                    () -> assertEquals(List.of(chosen), commit.getFooterLines("Actor"), "the Actor"),
+                    () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
+                    () -> assertTrue(file.contains("since: \"" + SINCE + "\""), "since is kept"),
+                    () -> assertTrue(value(persons.unbound(MEMBERSHIPS)).isEmpty(), "no candidate is left"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: bind to a bound entry or to one without a matching membership is NOT_BINDABLE and writes nothing")
+    void shouldRefuseUnbindableEntry(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String boundEntry = pseudonyms.next();
+        String otherTeam = pseudonyms.next();
+        String otherSubject = word();
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(boundEntry), bound(hash(otherSubject), word()),
+                path(otherTeam), "name: " + word() + "\nmemberships:\n  - team: team:other\n    role: " + ROLE
+                        + "\nsince: " + SINCE + "\n"));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var toBound = recorded(persons.bind(boundEntry, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var toOtherTeam = recorded(persons.bind(otherTeam, AUTHORITY, subject, name, MEMBERSHIPS,
+                    attestation()));
+            var missing = recorded(persons.bind(pseudonyms.next(), AUTHORITY, subject, name, MEMBERSHIPS,
+                    attestation()));
+
+            assertAll(
+                    () -> assertEquals(DirectoryOutcome.NOT_BINDABLE, toBound.outcome(), "a bound entry"),
+                    () -> assertEquals(GitPersonDirectory.NOT_BINDABLE_DETAIL, toBound.detail(), "the detail"),
+                    () -> assertEquals(DirectoryOutcome.NOT_BINDABLE, toOtherTeam.outcome(),
+                            "an entry without a matching membership"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            missing.outcome(), "a missing entry"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, subject).outcome(),
+                            "the pair stays without an entry"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject), hash(otherSubject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: concurrent first logins of one identity on two instances yield exactly one entry, to which both resolve")
+    void shouldCreateOneEntryForConcurrentFirstLogins(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var first = directoryOf(alias);
+        var second = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var one = attached(remote, alias, first); var two = attached(remote, alias, second)) {
+            var firstAttestation = attestation();
+            var secondAttestation = attestation();
+            List<DirectoryResult<String>> created = concurrently(
+                    () -> first.create(AUTHORITY, subject, name, MEMBERSHIPS, firstAttestation),
+                    () -> second.create(AUTHORITY, subject, name, MEMBERSHIPS, secondAttestation));
+            created.forEach(this::recorded);
+            String winner = value(created.get(0));
+            List<String> files = entryFiles(remote.repository());
+
+            assertAll(
+                    () -> assertEquals(winner, value(created.get(1)), "both resolve to one pseudonym"),
+                    () -> assertEquals(List.of(path(winner)), files, "exactly one entry"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(first.entry(winner)),
+                            "the first instance resolves it"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(second.entry(winner)),
+                            "the second instance resolves it"),
+                    () -> assertEquals(winner, value(first.login(AUTHORITY, subject)), "the first logs in"),
+                    () -> assertEquals(winner, value(second.login(AUTHORITY, subject)), "the second logs in"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: concurrent binds of one entry on two instances yield one bound entry and one NOT_BINDABLE")
+    void shouldBindOnceForConcurrentBinds(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
+        var alias = word();
+        var first = directoryOf(alias);
+        var second = directoryOf(alias);
+        String firstSubject = word();
+        String secondSubject = word();
+
+        try (var one = attached(remote, alias, first); var two = attached(remote, alias, second)) {
+            var firstAttestation = attestation();
+            var secondAttestation = attestation();
+            String firstName = word();
+            String secondName = word();
+            List<DirectoryResult<String>> bound = concurrently(
+                    () -> first.bind(chosen, AUTHORITY, firstSubject, firstName, MEMBERSHIPS, firstAttestation),
+                    () -> second.bind(chosen, AUTHORITY, secondSubject, secondName, MEMBERSHIPS, secondAttestation));
+            bound.forEach(this::recorded);
+            long succeeded = bound.stream().filter(DirectoryResult::isOk).count();
+            @Nullable DirectoryResult<String> refused = bound.stream().filter(result -> !result.isOk()).findFirst()
+                    .orElse(null);
+            String winningSubject = bound.get(0).isOk() ? firstSubject : secondSubject;
+            String file = fileOnMain(remote.repository(), path(chosen)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(1, succeeded, () -> "exactly one bind succeeds: " + bound),
+                    () -> assertEquals(DirectoryOutcome.NOT_BINDABLE, refused == null ? null : refused.outcome(),
+                            "the other is not bindable"),
+                    () -> assertEquals(chosen, bound.stream().filter(DirectoryResult::isOk).findFirst()
+                            .map(DirectoryResult::value).orElse(null), "bound to the chosen entry"),
+                    () -> assertTrue(file.contains("subject-hash: \"" + hash(winningSubject) + "\""),
+                            "the entry holds the subject hash of the successful bind"),
+                    () -> assertEquals(List.of(path(chosen)), entryFiles(remote.repository()), "no other entry"));
+            assertNotDisclosed(remote.repository(), firstSubject, secondSubject, hash(firstSubject),
+                    hash(secondSubject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: an interrupted first login leaves no commit, and after drop the pair gets a new pseudonym")
+    void shouldLeaveNothingForInterruptedFirstLogin(@Remote LocalRemote remote) throws Exception {
+        ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var login = recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+
+            boolean dropped = value(persons.drop(AUTHORITY, subject));
+            String next = value(persons.pseudonym(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "an entry is required"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit on the remote"),
+                    () -> assertTrue(dropped, "the held pseudonym is dropped"),
+                    () -> assertNotEquals(held, next, "a new pseudonym after the drop"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(held).outcome(),
+                            "no entry under the held pseudonym"));
+            assertNotDisclosed(remote.repository(), subject, hash(subject));
+        }
+    }
+}
