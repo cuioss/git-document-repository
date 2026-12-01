@@ -50,8 +50,9 @@ against the configured trusted certificates, on its own DER/CMS reader and write
 `cui-http` 3.2 for the transport. Optional; depends on `git-store` only.
 
 |`git-directory`
-|Catalogs of roles, teams and application entries, the read side of the default person directory `git`, and the
-resolution of catalog references and pseudonyms. Optional; depends on `git-forms` only.
+|Catalogs of roles, teams and application entries, the default person directory `git` with first login, periodic
+confirmation, erasure and prefilled entries, and the resolution of catalog references and pseudonyms. Optional;
+depends on `git-forms` only.
 |===
 
 `git-core` holds the repository part taken over from its first client: hardening, remote policy, identity, results,
@@ -74,9 +75,11 @@ for a release or checkpoint commit from the configured authority and verifies a 
 reader and writer on the JDK; its one further dependency is `cui-http` 3.2, whose HTTPS client, shared across the JVM,
 carries the requests to the authority. `git-directory` holds the directory of the store: the catalogs of roles, teams
 and application entries, read from the directory's repository and used by `git-forms` to check catalog links, and the
-read side of the default person directory `git`, which resolves an authority and a subject to a pseudonym, a pseudonym
-to its entry or former member, and a role in a team to the pseudonyms holding it; both read the tip of `main` and read
-it again whenever the store delivers a new commit of `main`. Its write operations (first login, confirmation, erasure, prefilled entries) follow.
+default person directory `git`, which resolves an authority and a subject to a pseudonym, a pseudonym to its entry or
+former member, and a role in a team to the pseudonyms holding it; both read the tip of `main` and read it again
+whenever the store delivers a new commit of `main`. Its write operations save onto `main` of the persons' repository,
+each with the author and the attestation of the application: the first login, which creates a bound entry or binds a
+prefilled one, the prefilled entries an administrator maintains, the periodic confirmation and the erasure.
 
 The build guards the layering and the consumer closure of `git-core`: a module that declares a dependency on another module outside the module graph fails
 the build, and so does a compile or runtime artifact outside the closure a consumer of `git-core` alone receives or a
