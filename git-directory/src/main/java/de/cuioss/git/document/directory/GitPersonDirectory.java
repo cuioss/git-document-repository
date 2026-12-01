@@ -857,10 +857,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             Optional<PersonIndex.Entry> chosen = published.member(pseudonym);
             if (chosen.isEmpty()) {
-                return DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
+                return prefillRefused(PersonSave.Reason.ENTRY_MISSING);
             }
-            PersonSave.Reason reason = bindRefusal(chosen.get(), memberships);
-            if (reason != null) {
+            if (bindRefusal(chosen.get(), memberships) != null) {
                 return DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             }
             LocalDate today = LocalDate.now(clock);
@@ -1125,12 +1124,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!found.isOk()) {
                 return DirectoryResult.passOn(found);
             }
-            if (!Objects.requireNonNull(found.value()).bound()) {
+            PersonIndex.Entry before = Objects.requireNonNull(found.value());
+            if (!before.bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
             }
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            PersonIndex.Entry before = Objects.requireNonNull(found.value());
             byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member().name(),
                     before.member().memberships(), before.since());
             PersonSave.Result result = saved("confirm", author, pseudonym, List.of(new TreeEdit.Put(path, content)),
@@ -1278,9 +1277,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING -> DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND,
-                    NO_ENTRY)));
-            case ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ERASURES_NOT_A_SEQUENCE -> prefillRefused(reason);
+            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ERASURES_NOT_A_SEQUENCE ->
+                prefillRefused(reason);
         };
     }
 

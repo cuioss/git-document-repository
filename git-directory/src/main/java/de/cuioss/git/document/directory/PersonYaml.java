@@ -100,12 +100,7 @@ final class PersonYaml {
      */
     static byte[] confirmed(byte[] content, PersonIndex.Entry entry, LocalDate today) {
         String text = new String(content, UTF_8);
-        Matcher lines = CONFIRMED_LINE.matcher(text);
-        int count = 0;
-        while (lines.find()) {
-            count++;
-        }
-        if (count == 1) {
+        if (CONFIRMED_LINE.matcher(text).results().count() == 1) {
             return CONFIRMED_LINE.matcher(text)
                     .replaceFirst(Matcher.quoteReplacement("confirmed: " + quoted(today.toString())))
                     .getBytes(UTF_8);

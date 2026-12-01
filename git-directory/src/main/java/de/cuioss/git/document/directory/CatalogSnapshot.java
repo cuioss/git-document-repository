@@ -349,11 +349,16 @@ final class CatalogSnapshot {
             String prefix = directory + "/";
             Map<String, String> files = new LinkedHashMap<>();
             tip.files().forEach((path, blobId) -> {
-                if (path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0 && path.endsWith(YAML)) {
+                if (isEntryFile(prefix, path)) {
                     files.put(path, blobId);
                 }
             });
             return files;
+        }
+
+        /** Tells whether a path is a file {@code <name>.yaml} directly below a directory prefix ending in a slash. */
+        private static boolean isEntryFile(String prefix, String path) {
+            return path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0 && path.endsWith(YAML);
         }
 
         /** Reads a catalog from a list file; a missing file is an empty catalog. */
@@ -426,10 +431,7 @@ final class CatalogSnapshot {
         private void directory(String catalog, String directory, Set<String> paths, FormSchema schema)
                 throws IOException {
             String prefix = directory + "/";
-            List<String> entryFiles = paths.stream()
-                    .filter(path -> path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0
-                            && path.endsWith(YAML))
-                    .toList();
+            List<String> entryFiles = paths.stream().filter(path -> isEntryFile(prefix, path)).toList();
             if (entryFiles.size() > MAX_ENTRY_FILES) {
                 refuse(catalog, directory, "more than " + MAX_ENTRY_FILES + " entry files");
                 return;
