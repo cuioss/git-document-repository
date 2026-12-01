@@ -33,17 +33,25 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -126,6 +134,15 @@ class CatalogsTest {
             name: ISO 27001
             version: '2022'
             """;
+
+    /** The number of teams of a long chain of parents, a few thousand within the bound of a file. */
+    private static final int LONG_CHAIN = 5_000;
+    /** How long the read of a long chain may take, generous for a slow host; a quadratic check takes far longer. */
+    private static final long LONG_CHAIN_SECONDS = 20;
+    /** How long a concurrent read may take before the test fails. */
+    private static final long TIMEOUT_SECONDS = 60;
+    /** How long a read of a small tip is given before it counts as blocked. */
+    private static final long BRIEF_WAIT_MILLIS = 2_000;
 
     @TempDir
     Path temp;
@@ -778,8 +795,14 @@ class CatalogsTest {
     @Test
     @DisplayName("GDR-DIR-1: a parent cycle of two teams makes the team catalog MALFORMED")
     void shouldRefuseParentCycleOfTwoTeams(@Remote LocalRemote remote) throws Exception {
-        var team = teamWith(remote, "- id: alpha\n  name: Alpha\n  parent: team:beta\n"
-                + "- id: beta\n  name: Beta\n  parent: team:alpha\n");
+        var team = teamWith(remote, """
+                - id: alpha
+                  name: Alpha
+                  parent: team:beta
+                - id: beta
+                  name: Beta
+                  parent: team:alpha
+                """);
 
         assertAll(
                 () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
@@ -793,13 +816,29 @@ class CatalogsTest {
     @Test
     @DisplayName("GDR-DIR-1: a parent cycle of three teams makes the team catalog MALFORMED")
     void shouldRefuseParentCycleOfThreeTeams(@Remote LocalRemote remote) throws Exception {
-        var team = teamWith(remote, "- id: alpha\n  name: Alpha\n  parent: team:payments-api\n"
-                + "- id: beta\n  name: Beta\n  parent: team:alpha\n"
-                + "- id: gamma\n  name: Gamma\n  parent: team:beta\n"
-                + "- id: delta\n  name: Delta\n  parent: team:gamma\n"
-                + "- id: omega\n  name: Omega\n  parent: team:omicron\n"
-                + "- id: omicron\n  name: Omicron\n  parent: team:pi\n"
-                + "- id: pi\n  name: Pi\n  parent: team:omega\n");
+        var team = teamWith(remote, """
+                - id: alpha
+                  name: Alpha
+                  parent: team:payments-api
+                - id: beta
+                  name: Beta
+                  parent: team:alpha
+                - id: gamma
+                  name: Gamma
+                  parent: team:beta
+                - id: delta
+                  name: Delta
+                  parent: team:gamma
+                - id: omega
+                  name: Omega
+                  parent: team:omicron
+                - id: omicron
+                  name: Omicron
+                  parent: team:pi
+                - id: pi
+                  name: Pi
+                  parent: team:omega
+                """);
 
         assertAll(
                 () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
@@ -810,10 +849,91 @@ class CatalogsTest {
     @Test
     @DisplayName("GDR-DIR-1: a chain of parents without a cycle stays readable")
     void shouldAcceptChainOfParents(@Remote LocalRemote remote) throws Exception {
-        var team = teamWith(remote, "- id: alpha\n  name: Alpha\n  parent: team:payments-api\n"
-                + "- id: beta\n  name: Beta\n  parent: team:alpha\n");
+        var team = teamWith(remote, """
+                - id: alpha
+                  name: Alpha
+                  parent: team:payments-api
+                - id: beta
+                  name: Beta
+                  parent: team:alpha
+                """);
 
         assertTrue(value(team), "the team catalog is readable");
+    }
+
+    /** Reads the snapshot of a repository whose team catalog holds the given teams, through the reader directly. */
+    private static CatalogSnapshot snapshotWithTeams(LocalRemote remote, String alias, String teams)
+            throws IOException {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, teams);
+        commitOnMain(remote.repository(), files);
+        var configuration = value(DirectoryConfiguration.from(tree(section(alias),
+                DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+        return CatalogSnapshot.read(value(MainTip.read(remote.repository())), configuration, alias, null);
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a long valid chain of parents is checked in time linear in the teams and stays readable")
+    void shouldAcceptLongChainOfParents(@Remote LocalRemote remote) throws Exception {
+        var teams = new StringBuilder("- id: t0\n  name: Root\n");
+        for (int index = 1; index < LONG_CHAIN; index++) {
+            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:t").append(index - 1)
+                    .append('\n');
+        }
+
+        var snapshot = assertTimeoutPreemptively(Duration.ofSeconds(LONG_CHAIN_SECONDS),
+                () -> snapshotWithTeams(remote, word(), teams.toString()), "the chain is checked in time");
+
+        assertAll(
+                () -> assertTrue(value(snapshot.resolve("team", "t" + (LONG_CHAIN - 1))), "the deepest team"),
+                () -> assertEquals(LONG_CHAIN, Objects.requireNonNull(snapshot.entries("team")).size(),
+                        "every team is served"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a long chain below a left-out root, deepest first, is left out in time linear in the teams")
+    void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) throws Exception {
+        var teams = new StringBuilder("- id: payments\n  name: Payments\n");
+        for (int index = LONG_CHAIN - 1; index >= 1; index--) {
+            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:")
+                    .append(index == 1 ? "7" : "t" + (index - 1)).append('\n');
+        }
+        teams.append("- id: 7\n  name: Numbered\n");
+
+        var snapshot = assertTimeoutPreemptively(Duration.ofSeconds(LONG_CHAIN_SECONDS),
+                () -> snapshotWithTeams(remote, word(), teams.toString()), "the chain is left out in time");
+
+        assertAll(
+                () -> assertTrue(value(snapshot.resolve("team", "payments")), "the catalog stays readable"),
+                () -> assertFalse(value(snapshot.resolve("team", "t1")), "the child of the left-out root"),
+                () -> assertFalse(value(snapshot.resolve("team", "t" + (LONG_CHAIN - 1))), "the deepest team"),
+                () -> assertEquals(1, Objects.requireNonNull(snapshot.entries("team")).size(), "only payments"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[1].parent: a team left out of the catalog"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[" + (LONG_CHAIN - 1) + "].parent: a team left out of the catalog"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team kept with an id wins over an entry left out with the same id: its children stay")
+    void shouldKeepChildrenOfRetainedParentWithIdOfLeftOutEntry(@Remote LocalRemote remote) throws Exception {
+        var snapshot = snapshotWithTeams(remote, word(), TEAMS + """
+                - id: 7
+                  name: Numbered
+                - id: '7'
+                  name: Seven
+                - id: kid
+                  name: Kid
+                  parent: team:7
+                """);
+
+        assertAll(
+                () -> assertTrue(value(snapshot.resolve("team", "7")), "the kept team"),
+                () -> assertTrue(value(snapshot.resolve("team", "kid")), "its child stays"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[2].id: not a string"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "a team left out of the catalog"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
     }
 
     @Test
@@ -897,6 +1017,61 @@ class CatalogsTest {
                             "GIT_DIRECTORY-102: Could not read in repository " + alias
                                     + " the catalogs, marking the directory stale"),
                     () -> assertTrue(resolves(catalogs, "role", "auditor"), "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    // the window between a failed read and its stale mark is reached through the package-private seam
+    // from(tree, afterSubscribe, afterFailedRead); the newer read runs on another thread, as the first read of an attach
+    // does beside the read of a delivered commit
+    @DisplayName("GDR-DIR-1: a failed read never leaves stale a newer snapshot another read published while it was pending")
+    void shouldNotLeaveNewerSnapshotStale(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        AtomicReference<Runnable> afterFailedRead = new AtomicReference<>(() -> {
+        });
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
+        }, () -> afterFailedRead.getAndSet(() -> {
+        }).run()));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), CatalogSnapshot.ROLES);
+            AtomicReference<Future<?>> newer = new AtomicReference<>();
+            afterFailedRead.set(() -> {
+                // a newer commit of main whose read succeeds, read on another thread while the failed read is pending
+                newer.set(executor.submit(() -> {
+                    commitOnMain(opened.repository(), files());
+                    catalogs.refresh();
+                    return null;
+                }));
+                awaitBriefly(newer.get());
+            });
+
+            catalogs.refresh();
+            newer.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertTrue(resolves(catalogs, "role", "auditor"), "the newer read is served, the catalogs are not stale");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Waits a short while for a task, as long as a read of a small tip takes; a task that is still blocked then waits
+     * for the caller, which is the case the test pins.
+     */
+    private static void awaitBriefly(Future<?> task) {
+        try {
+            task.get(BRIEF_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // the task waits for the read that is pending
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

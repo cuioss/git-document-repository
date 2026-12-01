@@ -16,7 +16,10 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -380,12 +383,8 @@ final class CatalogSnapshot {
                 Set<String> leftOut = new HashSet<>();
                 for (int index = 0; index < items.size(); index++) {
                     String at = "[" + index + "]";
-                    CatalogEntry entry;
-                    try {
-                        entry = checkedEntry(items.get(index), catalog, shape, schema, at, validation);
-                    } catch (Skipped skipped) {
-                        LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
-                        leftOut.add(skipped.id());
+                    CatalogEntry entry = listedEntry(path, items.get(index), catalog, shape, schema, at, leftOut);
+                    if (entry == null) {
                         continue;
                     }
                     if (entries.putIfAbsent(entry.id(), entry) != null) {
@@ -399,6 +398,21 @@ final class CatalogSnapshot {
                 readable.put(catalog, Collections.unmodifiableMap(entries));
             } catch (Refused refused) {
                 refuse(catalog, path, refused.getMessage());
+            }
+        }
+
+        /**
+         * Checks one item of a list file: the entry, or {@code null} for an entry left out alone, which is logged and
+         * whose id joins the left-out ids; a refusal of the file propagates.
+         */
+        private @Nullable CatalogEntry listedEntry(String path, @Nullable Object item, String catalog, Shape shape,
+                @Nullable FormSchema schema, String at, Set<String> leftOut) {
+            try {
+                return checkedEntry(item, catalog, shape, schema, at, validation);
+            } catch (Skipped skipped) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
+                leftOut.add(skipped.id());
+                return null;
             }
         }
 
@@ -515,48 +529,73 @@ final class CatalogSnapshot {
                     }
                 }
             }
+            Set<String> inCycles = inCycles(teams);
             for (CatalogEntry team : teams.values()) {
-                if (inCycle(team, teams)) {
+                if (inCycles.contains(team.id())) {
                     throw new Refused(parentRule(team, positions) + ": a cycle of teams");
                 }
             }
         }
 
         /**
-         * Leaves out every team whose parent is an entry left out of the catalog, and then every team whose parent was
-         * left out so, until no team is left out further; each is logged with the path and its position, never a value.
+         * Leaves out every team whose parent is an entry left out of the catalog, and then every team below a team left
+         * out so; each is logged with the path and its position, never a value. A team kept with an id wins over a
+         * left-out entry with the same id, so its children stay. Every team is visited once, through an index of the
+         * children by the id of their parent.
          */
         private static void leaveOutUnderLeftOut(String path, Map<String, CatalogEntry> teams,
                 Map<String, Integer> positions, Set<String> leftOut) {
-            boolean changed = true;
-            while (changed) {
-                changed = false;
-                var iterator = teams.values().iterator();
-                while (iterator.hasNext()) {
-                    CatalogEntry team = iterator.next();
-                    String parentId = parentId(team);
-                    if (parentId != null && !teams.containsKey(parentId) && leftOut.contains(parentId)) {
-                        LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
-                                parentRule(team, positions) + ": a team left out of the catalog");
-                        iterator.remove();
-                        leftOut.add(team.id());
-                        changed = true;
-                    }
+            if (leftOut.isEmpty()) {
+                return;
+            }
+            Map<String, List<CatalogEntry>> children = new HashMap<>();
+            Deque<CatalogEntry> below = new ArrayDeque<>();
+            for (CatalogEntry team : teams.values()) {
+                String parentId = parentId(team);
+                if (parentId == null) {
+                    continue;
                 }
+                children.computeIfAbsent(parentId, key -> new ArrayList<>()).add(team);
+                if (!teams.containsKey(parentId) && leftOut.contains(parentId)) {
+                    below.add(team);
+                }
+            }
+            while (!below.isEmpty()) {
+                CatalogEntry team = below.poll();
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
+                        parentRule(team, positions) + ": a team left out of the catalog");
+                teams.remove(team.id());
+                leftOut.add(team.id());
+                below.addAll(children.getOrDefault(team.id(), List.of()));
             }
         }
 
-        /** Tells whether the chain of parents of a team returns to it; every parent is a team of the catalog. */
-        private static boolean inCycle(CatalogEntry start, Map<String, CatalogEntry> teams) {
-            Set<String> seen = new HashSet<>();
-            String current = parentId(start);
-            while (current != null && seen.add(current)) {
-                if (current.equals(start.id())) {
-                    return true;
+        /**
+         * Returns the ids of the teams whose chain of parents returns to them; every parent is a team of the catalog.
+         * Every team is walked once: a walk ends at a team without a parent, at a team an earlier walk finished, or at a
+         * team of its own walk, which closes a cycle of the teams from there on.
+         */
+        private static Set<String> inCycles(Map<String, CatalogEntry> teams) {
+            Set<String> inCycles = new HashSet<>();
+            Set<String> finished = new HashSet<>();
+            for (String start : teams.keySet()) {
+                Map<String, Integer> walk = new LinkedHashMap<>();
+                String current = start;
+                while (current != null && !finished.contains(current) && !walk.containsKey(current)) {
+                    walk.put(current, walk.size());
+                    current = parentId(Objects.requireNonNull(teams.get(current)));
                 }
-                current = parentId(Objects.requireNonNull(teams.get(current)));
+                if (current != null && walk.containsKey(current)) {
+                    int first = walk.get(current);
+                    walk.forEach((id, step) -> {
+                        if (step >= first) {
+                            inCycles.add(id);
+                        }
+                    });
+                }
+                finished.addAll(walk.keySet());
             }
-            return false;
+            return inCycles;
         }
 
         /** Returns the id of the parent team of a team, or {@code null} for a team without a parent. */

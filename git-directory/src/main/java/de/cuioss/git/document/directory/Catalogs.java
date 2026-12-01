@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * published whole as an immutable snapshot and reuses every catalog of the previous snapshot whose files are unchanged.
  * A read that fails marks the catalogs stale and is logged ({@code GIT_DIRECTORY-102}): while stale every read answers
  * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} and no data of the previous snapshot is served; the
- * previous snapshot is kept only for the reuse by the next read, and the next commit of {@code main} whose read succeeds
- * clears the mark. Closing the subscription {@code attach} returns detaches the catalogs, so they can be attached again.
+ * previous snapshot is kept only for the reuse by the next read, and the next successful read of {@code main} clears
+ * the mark. Closing the subscription {@code attach} returns detaches the catalogs, so they can be attached again.
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be
  * called inside the save step of the store, as {@link CatalogResolver} requires. Before {@code attach} every read is
@@ -84,14 +84,21 @@ public final class Catalogs implements CatalogResolver {
      */
     private final Runnable afterSubscribe;
 
-    private Catalogs(DirectoryConfiguration configuration, Runnable afterSubscribe) {
+    /**
+     * Runs in {@link #refresh()} between a failed read and the stale mark; nothing outside a test, which uses it to
+     * publish a newer read in that window.
+     */
+    private final Runnable afterFailedRead;
+
+    private Catalogs(DirectoryConfiguration configuration, Runnable afterSubscribe, Runnable afterFailedRead) {
         this.configuration = configuration;
         this.afterSubscribe = afterSubscribe;
+        this.afterFailedRead = afterFailedRead;
     }
 
-    /** The default of {@link #afterSubscribe}: nothing runs between the subscription and the first read. */
-    private static void nothingAfterSubscribe() {
-        // outside a test nothing runs in the window between the subscription and the first read
+    /** The default of {@link #afterSubscribe} and {@link #afterFailedRead}: nothing runs in the window. */
+    private static void nothingInWindow() {
+        // outside a test nothing runs between the subscription and the first read, or a failed read and its stale mark
     }
 
     /**
@@ -104,7 +111,7 @@ public final class Catalogs implements CatalogResolver {
      * @throws NullPointerException if {@code tree} is {@code null}
      */
     public static DirectoryResult<Catalogs> from(Map<String, ?> tree) {
-        return from(tree, Catalogs::nothingAfterSubscribe);
+        return from(tree, Catalogs::nothingInWindow);
     }
 
     /**
@@ -117,12 +124,28 @@ public final class Catalogs implements CatalogResolver {
      * @return as {@link #from(Map)}
      */
     static DirectoryResult<Catalogs> from(Map<String, ?> tree, Runnable afterSubscribe) {
+        return from(tree, afterSubscribe, Catalogs::nothingInWindow);
+    }
+
+    /**
+     * Builds the catalogs from the configuration, unattached, with what runs between the subscription and the first
+     * read of an attach and what runs in {@link #refresh()} between a failed read and the stale mark; the seam of a test
+     * that publishes a newer read in that window.
+     *
+     * @param tree            the root of the configuration
+     * @param afterSubscribe  what runs after the subscription and before the first read of an attach
+     * @param afterFailedRead what runs after a failed read of a refresh and before the stale mark
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<Catalogs> from(Map<String, ?> tree, Runnable afterSubscribe, Runnable afterFailedRead) {
         Objects.requireNonNull(afterSubscribe, "afterSubscribe");
+        Objects.requireNonNull(afterFailedRead, "afterFailedRead");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
-        return DirectoryResult.ok(new Catalogs(Objects.requireNonNull(configuration.value()), afterSubscribe));
+        return DirectoryResult.ok(new Catalogs(Objects.requireNonNull(configuration.value()), afterSubscribe,
+                afterFailedRead));
     }
 
     /**
@@ -185,15 +208,6 @@ public final class Catalogs implements CatalogResolver {
         }
     }
 
-    /** Resets the clone and the published state when an attachment is still the current one. */
-    private synchronized void detach(Attachment ended) {
-        if (attachment == ended) {
-            attachment = null;
-            clone = null;
-            state.set(null);
-        }
-    }
-
     /** The failed result of an unchecked failure of a read: the class name of the failure, never its text. */
     private static StoreResult<CatalogSnapshot> unexpected(RuntimeException failure) {
         return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + failure.getClass().getSimpleName()));
@@ -201,16 +215,22 @@ public final class Catalogs implements CatalogResolver {
 
     /**
      * Reads the catalogs again after a commit of {@code main}; a failure, an unchecked one included, marks the catalogs
-     * stale and is logged. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
+     * stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so no other
+     * read publishes between them and a failed read never marks a newer snapshot stale. Package-private as the seam of a
+     * test that reads a tip of the clone no fetch delivers.
      */
-    void refresh() {
+    synchronized void refresh() {
         StoreResult<CatalogSnapshot> read;
         try {
             read = load();
         } catch (RuntimeException e) {
             read = unexpected(e);
         }
-        if (!read.isOk() && markStale()) {
+        if (read.isOk()) {
+            return;
+        }
+        afterFailedRead.run();
+        if (markStale()) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, read.detail());
         }
     }
@@ -361,7 +381,18 @@ public final class Catalogs implements CatalogResolver {
         @Override
         public void close() {
             subscription.close();
-            detach(this);
+            detach();
+        }
+
+        /** Resets the clone and the published state when this attachment is still the current one. */
+        private void detach() {
+            synchronized (Catalogs.this) {
+                if (attachment == this) {
+                    attachment = null;
+                    clone = null;
+                    state.set(null);
+                }
+            }
         }
     }
 }
