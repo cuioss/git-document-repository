@@ -185,6 +185,7 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   release after a narrative-only revision, the allocated key of a release-first numbered entry), the minors L3-4, L3-5, L3-7 to L3-9, the four points reading could not settle (L3-3, L3-10 to
   L3-12), the test gaps L2-1 to L2-7 and the GDR-FORMS-6 wording; four deliverables, below six. **Held back from `next` until the operator releases it**; runs after PLAN-28 and before
   PLAN-27 (PLAN-27's Depends-on names it); declares `git-forms/` and `git-forms.adoc` (and, as hypotheses, `general.adoc` and `AGENTS.md`). Later `git-forms` leftovers fold into it until it is launched.
+  **SHIPPED 2026-12-01 (PR #92, `100cbde`, `landings/PLAN-29.md`)**: the two majors, the minors L3-4, L3-5, L3-7 to L3-9, the four points and the test gaps landed; PLAN-27 is unblocked.
 - PLAN-17 — Emitted on 2026-11-24 beside PLAN-13 (PLAN-11 shipped, so its dependency is met); the operator accepted the 4 to 5 shared files with
   PLAN-13 (`AGENTS.md`, `doc/README.adoc`, `general.adoc`, `pom.xml`, `module-structure.adoc` against the live plan) and the two shared with
   PLAN-22 (`AGENTS.md`, `general.adoc`). Opens with the owner decision on the RFC 3161 library.
@@ -354,6 +355,12 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   this repository, so the local lessons store gets none. **Landing:** one read-only level-3 leaf, the orchestrator re-reading the points marked in the report; no blocker, no major; the one layer-3 defect (minor) and the
   other findings are in Open Defects and need the operator's word to be staged, none was folded (PLAN-29 and PLAN-24 are running and frozen, neither is a `git-store` plan). The review-gate numbers were re-read (0 threads;
   3 findings against the landing's 2, `undecidable`: every record predates the merge), the Sonar read is `undecidable`. The row is `shipped` and stamped.
+- 2026-12-01 — **Landing PLAN-29 (PR #92, `100cbde`) analysed and reconciled** (the operator's word "analyze, land and emit"; `landings/PLAN-29.md`): the inbox held seventeen messages (sixteen candidate lessons, one landing,
+  `landing-check` `complete: false`). **Lessons:** eight concern this repository's `git-forms` and are three local lessons (`2026-12-01-09-001` the repository-identity key, `-002` the resume path and the failed read, `-003` the
+  test probes); eight are plan-marshall tooling lessons, three new (messages 151 invented flags and verbs, 152 the `no_overlap` baseline drift, 153 `--step-id` on `record-dispatch-boundary`) and four recurrences folded by `inbox amend`
+  into 142, 147, 148 and 149 (`lessons-moved.md` § "Drain of 2026-12-01 (PLAN-29)"; the next number is 154). **Landing:** one read-only level-3 leaf, the orchestrator re-reading the points marked in the report; no blocker, no
+  major; the layer-3 minors, the layer-2 test weaknesses and the Done-when evidence gap are in Open Defects and need the operator's word to be staged; PLAN-27 does not fit them by content, so none was folded. The review-gate numbers
+  were re-read (0 threads, 8 body findings against the landing's `unknown`, handled not re-verified; every record predates the merge), the Sonar read was not repeated (undecidable on a merged pull request). The row is `shipped` and stamped.
 
 ## Open Defects
 
@@ -500,6 +507,8 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   L3-12. The layer-2 test gaps are L2-1 to L2-7 and the unexplained files L2-8. Routed on the operator's word "stage plan-14 defects" (2026-11-28) into the new `git-forms`
   container plan **PLAN-29** (four deliverables: the two majors, the five minors, the four points reading could not settle, the test gaps and the GDR-FORMS-6 wording), not
   into PLAN-27, whose fold was declined once; PLAN-29 runs before PLAN-27.
+  **Resolved by PLAN-29's landing (2026-12-01, PR #92, `landings/PLAN-29.md`)**: L3-1, L3-2, L3-4, L3-7 to L3-9 fixed with tests, L3-5 decided and documented (the whole listing ends), L3-3, L3-11 and L3-12 settled by a
+  measurement or a test, L2-1 to L2-7 and the GDR-FORMS-6 wording closed (two of the new tests are weak, see the PLAN-29 entry below). L3-6 went with `StepUpPolicy` (PLAN-28). **Still open from this entry:** L3-10 (see below).
 - **PLAN-26's layer-3 and layer-2 findings** (2026-11-30, `landings/PLAN-26.md`; all minor, none fixed inline, **awaiting the operator's word to stage**; no staged plan is a `git-timestamp` plan): L3-1
   `Rfc3161AnchorProvider.from` (137) builds the transport eagerly and `SharedHttpClient.defaultContext` (117-124) throws `IllegalStateException` when the JVM default `SSLContext` cannot initialise, so `from` throws
   although it is documented to return a result (re-read); L3-2 `Rfc3161VerifyTest` 1227 asserts a JDK behaviour (observed on OpenJDK 25.0.3 only) with no `assumeTrue` guard (re-read); layer 2: `ProductionTransportTest`
@@ -513,6 +522,8 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   and U+202A to U+202E are not refused (re-read); L3-7 a caller message with a `---` line hides the trailers from `git interpret-trailers` (pre-existing). Layer 2: the evidence trailer has no test on a stale-output
   rewrite save or a resumed release; the fixture `Auth-Method: mfa` (`DocumentTransitionsTest` 125, `IdentityVerificationTest` 442-446, `TransitionSecretsTest` 105) names a method of authentication against the
   spec's standing constraint (re-read); `Rfc3161AnchoringTest` was edited and is not in the narrative. Candidates by content: PLAN-29 (`git-forms`) for L3-1 to L3-3 and the fixtures, PLAN-25 (`git-store`) for L3-4, L3-5 and L3-7.
+  **Update 2026-12-01:** PLAN-29 shipped without folding any of them (it was running and frozen); its landing resolved L3-3 (`TransitionRunner.resume` verifies before it fetches, re-read). L3-1, L3-2, L3-6, the fixtures and the `git-store`
+  items L3-4, L3-5, L3-7 stay open and have no staged plan by content (PLAN-27 adds stages), so they wait for the operator's word.
 - **PLAN-28's fourth in-code Sonar suppression** (2026-11-30): the merged code carries four (`TransitionRunner` 217 `S1181` and 220 `S2583`, `IdentityTrailers` 162 `S1181` and 166 `S2583`); the operator selected three
   keys (`AaIr_HQ23m9LShut72fd`, `AaIr_HQ23m9LShut72fb`, `AaIr_HR53m9LShut72fk`); the fourth has no recorded selection. Needs the operator's word (same class as the open item on the PLAN-14, PLAN-17 and PLAN-22 suppressions).
 - **PLAN-25's layer-3, layer-2 and layer-1 findings** (2026-11-30, `landings/PLAN-25.md`; no blocker, no major, **awaiting the operator's word to stage**; no staged plan is a `git-store` plan, PLAN-29 and PLAN-24 are running and frozen):
@@ -530,6 +541,21 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
 - **Incomplete landings PLAN-26 and PLAN-28** (2026-11-30): `landing-check` reports `complete: false`, PLAN-26 missing `unresolved_review_threads`, `review_body_findings_total` and `review_body_findings_handled` (`unknown`: no
   finalize step records them), PLAN-28 missing `effort` (the harness reported none). The three review numbers were re-read from the provider (PLAN-26: 0 threads, 17 body findings; PLAN-28: 0 threads, 3 findings against the
   landing's 2, `undecidable` since all three records predate the merge); the handled counts are not re-verified. The Sonar read on both merged PRs is `undecidable` (`head_revision_unavailable`).
+- **PLAN-29's landing** (2026-12-01): `landing-check` reports `complete: false`, missing `effort`, `review_body_findings_total` and `review_body_findings_handled` (`unknown`: no finalize step records them). Re-read: 0 threads
+  (matches), 8 body findings against `unknown`, handled not re-verified; the Sonar `0` was not re-read (undecidable on a merged pull request). The squash commit carries CodeRabbit's summary, the PR body quotes 2584 tests (2623
+  ran) and a dropped architecture commit; the `create-pr` step record still says `#91`.
+- **PLAN-29's layer-3, layer-2 and layer-1 findings** (2026-12-01, `landings/PLAN-29.md`; no blocker, no major, **awaiting the operator's word to stage**; no staged plan fits: PLAN-27 adds stages, PLAN-24 and PLAN-15 are running and frozen):
+  **L3-10 / L3-1 (the owner's decision)** `SchemaValidator.validate` overflows the stack at data depth 128 under a chain of 127 in-place references inside `dev.harrel:json-schema` 1.9.1, and `StoreEvents.rethrowIfFatal`
+  222-231 rethrows a `VirtualMachineError`, so `writer.save` propagates an `Error` where the project rule says results (re-read the rethrow; the lane pinned the defect with `NestingDepthTest.validateDepthTimesChainOverflows` 345 and did
+  not fix it): bound depth x chain at parse, validate on a larger stack, or change the library; **L3-2** `RepositoryReader.history` 257-289 (`git-core`) visits the whole ancestry without a tree filter, per due document and per resumed
+  release (re-read; timing not shown); **L3-3** the numbered-entry resume cannot release a cycle byte-identical to the highest version, `git-store` `DocumentRelease` should record the released source commit (a `git-store` item, with the
+  PLAN-25 leftovers); **L3-4** `KindConfiguration.normalisedRemote` 328 does not conflate a relative with an absolute path, `//` or `..` segments, a symlink, a host alias or `https` with `ssh`, and `git-forms.adoc` 158 says "however each
+  spells the remote" (re-read); **L3-5** a new `@SuppressWarnings("unchecked")` at `SchemaValidatorPreparationTest` 116 against `git-forms.adoc` 63 "holds no `@SuppressWarnings`, its tests included" (re-read; the sentence was already false
+  for `main`); L3-6 one undecodable document ends the listing (decided; the Javadoc says "the owner's decision", the specification "the operator's", no record in the repository); L3-7 merge topology and a rewritten tip untested. Layer 2:
+  L2-1 the lane's `deliverables_met=4` is overstated on two Done-when criteria (failing at the base shown by reading only, no mutation named; re-read the squash message; the same shape as PLAN-25 L1-2); L2-3 a release of version 1 whose tag
+  is missing is not shown to be covered; L2-4 `DeadlinesTest.historyWalkCost` measures a replica of the paging loop (re-read 570-580); L2-5 the retired-entry assertion of `TypedLinkCheckTest` 322 asks the fixture's own map (re-read);
+  L2-6 `NotPerformed` gained a component (a consumer note for Audit-Notary); L2-7 `System.out` in three tests may draw a Sonar S106. The two Sonar-relevant leftovers belong with the open suppression item.
+  **PLAN-28's L3-3 is resolved** by this landing (`TransitionRunner.resume`, re-read).
 
 ## Watches
 
