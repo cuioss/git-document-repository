@@ -912,11 +912,15 @@ the start point classified and the target claimed.
   instead of failing the operation, and a prunable working tree registered or named through a symbolic link is found
   by its real path. Only a missing segment moves the resolution to the ancestor: a `NoSuchFileException`, a
   `NotDirectoryException`, or a plain `FileSystemException` while an ancestor of the path exists and is no directory.
-  The JDK raises a plain `FileSystemException` for both `ENOTDIR` and `ELOOP` (`sun.nio.fs.UnixException.translateToIOException`,
-  checked in the sources of JDK 25.0.3), so the decision reads the file system, following symbolic links, and never the
-  reason text. A segment that cannot be resolved for another reason, a directory without access
+  JDK 25.0.3 raises a plain `FileSystemException` for both `ENOTDIR` and `ELOOP`
+  (`sun.nio.fs.UnixException.translateToIOException`, checked in the sources of JDK 25.0.3); JDK 27 reports `ELOOP` as
+  `FileSystemLoopException`, a subclass of `FileSystemException` (observed in CI run 46521514973, not checked in the
+  sources of JDK 27). The decision is unchanged by the subclass: only the plain class moves the resolution to the
+  ancestor, and every subclass is rethrown. So the decision reads the file system, following symbolic links, and never
+  the reason text. A segment that cannot be resolved for another reason, a directory without access
   (`AccessDeniedException`) or a symbolic-link loop, ends `worktreeRemove`, the target guard of `worktreeAdd` and the
-  `commit` that unstages linked roots (<<GDR-CORE-13>>) `FAILED` with the exception class. `worktreeRemove` and the
+  `commit` that unstages linked roots (<<GDR-CORE-13>>) `FAILED` with the exception class (for a loop
+  `FileSystemException` on JDK 25.0.3, `FileSystemLoopException` on JDK 27). `worktreeRemove` and the
   target guard of `worktreeAdd` change nothing. `commit` has already staged the index when the unstaging of the linked
   roots resolves a path, so a `commit` that fails this way leaves the index staged and creates no commit; owner decision of 2026-11-30: such a path is a failure the caller must see, not a path refused by the guard
   (`PATH_REFUSED`), and not a missing path to resolve past.

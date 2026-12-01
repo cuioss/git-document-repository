@@ -1129,6 +1129,12 @@ class JGitWorktreeOperationsTest {
     @DisplayName("path segments that cannot be resolved")
     class UnresolvableSegments {
 
+        /**
+         * The exception class a symbolic-link loop (ELOOP) is reported as: a plain {@code FileSystemException} on
+         * JDK 25.0.3, the subclass {@code FileSystemLoopException} on JDK 27 (observed in CI run 46521514973).
+         */
+        private static final List<String> LOOP_CLASSES = List.of("FileSystemException", "FileSystemLoopException");
+
         /** Whether the default file system has POSIX permissions and symbolic links, as these tests need. */
         private static boolean posix() {
             return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
@@ -1154,7 +1160,9 @@ class JGitWorktreeOperationsTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure, not a missing path"),
-                    () -> assertEquals("FileSystemException", result.detail(), "the detail is the exception class"),
+                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
+                            "the detail is the exception class, FileSystemException (JDK 25.0.3) or"
+                                    + " FileSystemLoopException (JDK 27), but was " + result.detail()),
                     () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
                     () -> assertTrue(Files.isDirectory(worktree.path()), "the linked working tree is kept"),
                     () -> assertEquals(2, listed(main).size(), "the linked working tree stays registered"));
@@ -1173,8 +1181,10 @@ class JGitWorktreeOperationsTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure"),
-                    () -> assertEquals("FileSystemException", result.detail(),
-                            "the detail is the class of the unresolved segment, before any claim"),
+                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
+                            "the detail is the class of the unresolved segment, before any claim,"
+                                    + " FileSystemException (JDK 25.0.3) or FileSystemLoopException (JDK 27),"
+                                    + " but was " + result.detail()),
                     () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
                     () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
                     () -> assertEquals(List.of(), reservations(main), "no branch is reserved"));

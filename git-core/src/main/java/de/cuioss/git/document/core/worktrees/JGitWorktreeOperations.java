@@ -1019,12 +1019,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * {@link NotDirectoryException}, and a plain {@link FileSystemException} while an ancestor of the path exists and is
      * no directory. {@code sun.nio.fs.UnixException.translateToIOException} (checked in the sources of JDK 25.0.3) maps
      * {@code ENOENT} to {@link NoSuchFileException} and {@code EACCES} to {@link java.nio.file.AccessDeniedException},
-     * but {@code ENOTDIR} and {@code ELOOP} to a plain {@link FileSystemException}, so a segment
-     * below a file and a symbolic-link loop raise the same class; the decision reads the file system, never the reason
-     * text of the exception. The ancestor test follows symbolic links: a link in a loop does not exist when followed,
-     * so a loop is never taken for a segment below a file. Every other failure, an inaccessible directory
-     * ({@code AccessDeniedException}) or a symbolic-link loop, propagates, so the operation ends
-     * {@link GitOutcome#FAILED} with the exception class instead of resolving a path it could not inspect.
+     * but {@code ENOTDIR} and {@code ELOOP} to a plain {@link FileSystemException}, so on JDK 25.0.3 a segment
+     * below a file and a symbolic-link loop raise the same class. JDK 27 reports {@code ELOOP} as
+     * {@link java.nio.file.FileSystemLoopException}, a subclass of {@link FileSystemException} (observed in CI run
+     * 46521514973, not checked in the sources of JDK 27). The decision is the same on both: only the plain class, with
+     * an existing ancestor that is no directory, moves to the parent, and every subclass, the loop exception of JDK 27
+     * included, fails the test {@code e.getClass() != FileSystemException.class} and is rethrown. The decision reads the
+     * file system, never the reason text of the exception. The ancestor test follows symbolic links: a link in a loop
+     * does not exist when followed, so a loop is never taken for a segment below a file. Every other failure, an
+     * inaccessible directory ({@code AccessDeniedException}) or a symbolic-link loop, propagates, so the operation ends
+     * {@link GitOutcome#FAILED} with the exception class ({@code FileSystemException} on JDK 25.0.3,
+     * {@code FileSystemLoopException} on JDK 27 for a loop) instead of resolving a path it could not inspect.
      */
     private static Path canonical(Path path) throws IOException {
         Path absolute = path.toAbsolutePath().normalize();
