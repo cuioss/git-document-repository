@@ -340,13 +340,9 @@ final class TransitionStep implements SaveStep {
             return refuse(data.outcome(), Objects.requireNonNull(data.detail()), null);
         }
         Map<String, @Nullable Object> values = Objects.requireNonNull(data.value());
-        if (staged != null) {
-            Optional<ValidationResult> stageFindings = staged.checks().check(staged.tipData(), values,
-                    staged.attempt());
-            if (stageFindings.isPresent()) {
-                ValidationResult findings = stageFindings.get();
-                return refuse(findings.outcome(), findings.detail().orElseThrow(), findings);
-            }
+        Optional<Refusal> stageRefusal = checkStages(values, staged);
+        if (stageRefusal.isPresent()) {
+            return stageRefusal.get();
         }
         SchemaValidator.Evaluation evaluation = validator.evaluate(schema, values);
         ValidationResult validation = evaluation.validation();
@@ -358,19 +354,59 @@ final class TransitionStep implements SaveStep {
             return brokenLink.get();
         }
         if (checksRequired()) {
-            @Nullable StageChecks gate = stageChecks;
-            List<String> open = gate == null ? List.of() : gate.openStages(values);
-            if (!open.isEmpty()) {
-                return refuse(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open), null);
-            }
-            ValidationResult required = validator.required(schema, values);
-            if (gate != null) {
-                required = gate.applicableOnly(required, values);
-            }
-            if (!(required instanceof ValidationResult.Valid)) {
-                return refuse(required.outcome(), required.detail().orElseThrow(), required);
+            Optional<Refusal> gateRefusal = checkGate(values);
+            if (gateRefusal.isPresent()) {
+                return gateRefusal.get();
             }
         }
+        return edits(files, written, name, path, further);
+    }
+
+    /**
+     * Applies the stage checks of the attempt against its tip.
+     *
+     * @return the refusal with the stage findings, or empty when there are none or no checks apply
+     */
+    private Optional<Refusal> checkStages(Map<String, @Nullable Object> values, @Nullable StagePass staged) {
+        if (staged == null) {
+            return Optional.empty();
+        }
+        Optional<ValidationResult> stageFindings = staged.checks().check(staged.tipData(), values, staged.attempt());
+        if (stageFindings.isEmpty()) {
+            return Optional.empty();
+        }
+        ValidationResult findings = stageFindings.get();
+        return Optional.of(refuse(findings.outcome(), findings.detail().orElseThrow(), findings));
+    }
+
+    /**
+     * The gate of a transition that checks {@code required} (GDR-FORMS-2): no applicable stage may be open, and
+     * {@code required} holds for the parts of the applicable stages.
+     *
+     * @return the refusal, or empty when the gate passes
+     */
+    private Optional<Refusal> checkGate(Map<String, @Nullable Object> values) {
+        @Nullable StageChecks gate = stageChecks;
+        List<String> open = gate == null ? List.of() : gate.openStages(values);
+        if (!open.isEmpty()) {
+            return Optional.of(refuse(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open), null));
+        }
+        ValidationResult required = validator.required(schema, values);
+        if (gate != null) {
+            required = gate.applicableOnly(required, values);
+        }
+        if (!(required instanceof ValidationResult.Valid)) {
+            return Optional.of(refuse(required.outcome(), required.detail().orElseThrow(), required));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The edits of a checked attempt: the file, the regenerated output when the kind generates one, and the further
+     * edits; a refusal when the output cannot be generated.
+     */
+    private Outcome edits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
+            List<TreeEdit> further) {
         List<TreeEdit> edits = new ArrayList<>();
         edits.add(new TreeEdit.Put(path, written));
         if (output.generates()) {

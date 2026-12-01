@@ -129,41 +129,53 @@ public final class Deadlines {
      * @return the contributor
      */
     public IndexContributor<Entry> contributor() {
-        return document -> {
-            DocumentKey key = document.key();
-            if (!key.collection().equals(collection)) {
-                return null;
+        return this::entryOf;
+    }
+
+    /**
+     * The entry of one document for the index: {@code null} for a document of another collection or without its
+     * file, {@link Entry#unreadable()} for a file or part that cannot be decoded or whose state is no string, else the
+     * entry with the kept fields and, when a deadline declares {@code when}, the positions that do not hold.
+     */
+    private @Nullable Entry entryOf(IndexContributor.Document document) {
+        DocumentKey key = document.key();
+        if (!key.collection().equals(collection)) {
+            return null;
+        }
+        byte[] content = document.files().get(documentPath(key));
+        if (content == null) {
+            return null;
+        }
+        StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(content);
+        if (!decoded.isOk()) {
+            return Entry.unreadable();
+        }
+        Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
+        @Nullable Object state = data.containsKey(TransitionStep.STATE) ? data.get(TransitionStep.STATE)
+                : definition.workflow().initialState();
+        if (!(state instanceof String current)) {
+            return Entry.unreadable();
+        }
+        Map<String, String> kept = keptFields(data);
+        if (!conditional) {
+            return new Entry(current, kept, Set.of());
+        }
+        Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
+        if (joined.isEmpty()) {
+            return Entry.unreadable();
+        }
+        return new Entry(current, kept, notHolding(joined.get()));
+    }
+
+    /** The values of the fields the {@code field} rules name, each only when it is a string. */
+    private Map<String, String> keptFields(Map<String, @Nullable Object> data) {
+        Map<String, String> kept = new LinkedHashMap<>();
+        for (String field : fields) {
+            if (data.get(field) instanceof String value) {
+                kept.put(field, value);
             }
-            String path = documentPath(key);
-            byte[] content = document.files().get(path);
-            if (content == null) {
-                return null;
-            }
-            StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(content);
-            if (!decoded.isOk()) {
-                return Entry.unreadable();
-            }
-            Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-            @Nullable Object state = data.containsKey(TransitionStep.STATE) ? data.get(TransitionStep.STATE)
-                    : definition.workflow().initialState();
-            if (!(state instanceof String current)) {
-                return Entry.unreadable();
-            }
-            Map<String, String> kept = new LinkedHashMap<>();
-            for (String field : fields) {
-                if (data.get(field) instanceof String value) {
-                    kept.put(field, value);
-                }
-            }
-            if (!conditional) {
-                return new Entry(current, kept, Set.of());
-            }
-            Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
-            if (joined.isEmpty()) {
-                return Entry.unreadable();
-            }
-            return new Entry(current, kept, notHolding(joined.get()));
-        };
+        }
+        return kept;
     }
 
     /** The positions in the workflow of the deadlines whose {@code when} does not hold for the data. */
