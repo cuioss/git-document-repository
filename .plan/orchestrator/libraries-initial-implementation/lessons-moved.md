@@ -288,3 +288,21 @@ Nine messages concern this repository's `git-core` and `git-testing` and are fiv
 | `plan-24-...-024.md` | folded (recurrence) | `libraries-initial-implementation-142.md` amended, revision 2 (the measured 180 s ceiling) |
 | `plan-24-...-025.md` | folded (recurrence) | `libraries-initial-implementation-153.md` amended, revision 1 |
 | `plan-24-...-023.md` | discarded onto a Watch | `epic.md` Watches: `-Ppre-commit` may rewrite files no plan changed |
+
+## Drain of 2026-12-01 (PLAN-15): 10 candidate lessons
+
+Ten candidate lessons of `plan-15-directory-catalogs-persons`; all concern plan-marshall tooling, none a module of this repository. Seven were filed as new messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (numbers 161 to 167) and three as recurrences by `inbox amend`. Two local lessons come from the landing analysis itself (`2026-12-01-13-001`, `-002`). The next lessons number is 168.
+
+| Message | Disposition | Where |
+|---|---|---|
+| `plan-15-...-001.md` | promoted (new) | `libraries-initial-implementation-161.md` (PR-body edit inside the comment barrier window) |
+| `plan-15-...-002.md` | promoted (new) | `libraries-initial-implementation-162.md` (loop-back budget keyed by source name) |
+| `plan-15-...-003.md` | promoted (new) | `libraries-initial-implementation-163.md` (invented `accumulate-agent-usage` figures) |
+| `plan-15-...-004.md` | folded (recurrence) | `libraries-initial-implementation-113.md` amended, revision 1 (squash message) |
+| `plan-15-...-005.md` | promoted (new) | `libraries-initial-implementation-164.md` (loop-back ceiling spent early) |
+| `plan-15-...-006.md` | promoted (new) | `libraries-initial-implementation-165.md` (blocking fixes outside fix tasks) |
+| `plan-15-...-007.md` | folded (recurrence) | `libraries-initial-implementation-149.md` amended, revision 3 (re-fire cost) |
+| `plan-15-...-008.md` | promoted (new) and confirms a Watch | `libraries-initial-implementation-166.md`; `epic.md` Watches: `-Ppre-commit` may rewrite files no plan changed |
+| `plan-15-...-009.md` | folded (recurrence) | `libraries-initial-implementation-134.md` amended, revision 1 (`[DISPATCH]` lines) |
+| `plan-15-...-010.md` | promoted (new) | `libraries-initial-implementation-167.md` (hand-backs counted as operator turns) |
+| `plan-15-...-011.md` | landing | reconciled, `landings/PLAN-15.md` |

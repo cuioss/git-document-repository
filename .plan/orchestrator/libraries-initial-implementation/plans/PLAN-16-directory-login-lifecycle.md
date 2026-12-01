@@ -32,11 +32,42 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
    afterwards, a later login of the same `authority` + `subject` getting a new unlinked pseudonym.
    - Skills: pm-dev-java:java-core
    - Persona: implementer
+   - Folded from the landing of PLAN-15 (`landings/PLAN-15.md` L1-1): `DirectoryConfiguration` of PLAN-15 reads only `directory.repository`,
+     `directory.persons.repository` and `directory.catalogs`; this deliverable adds the key `directory.confirmation-interval` (an ISO 8601
+     period, absent disables it, a malformed value `MALFORMED` naming the key path and never the value) to the configuration reader AND to the
+     Configuration table of `git-directory.adoc` (24-42, where the key is absent today).
 4. Tests: concurrent first logins of one identity, concurrent binds of one entry, interrupted first login leaving
    nothing in Git, erasure then re-login, GDR-NFR-3 log capture; specification state updated ("git-directory
    implemented").
+   - Folded from the landing of PLAN-15 (`landings/PLAN-15.md` L1-4, L2-3, L2-4), the test gaps of the shipped read side, in the same module:
+     a test that fails when the pseudonym stops using `SecureRandom` (a fixed-seed `java.util.Random` must fail it) and a fixed known-answer
+     vector for the subject hash in place of `SubjectHashTest.expected()`, which recomputes the code's own formula; the refresh failure keeps
+     the previous index and logs `GIT_DIRECTORY-102` (`GitPersonDirectory` and `Catalogs`), the `RuntimeException` catch of
+     `CatalogSnapshot.validate`, a rewind or deletion of `main` delivering no refresh, and the order of two refreshes; and a `ServiceLoader` test
+     that performs a lookup (the present one reads `module-info.class`; no `META-INF/services` file exists, so the "default provider" is
+     reached on the class path only through a candidate passed to `StoreProviders.select`: record the decision, a services file or the
+     module path lookup, and the specification wording that follows). Two small documentation corrections of the same landing: the
+     log catalogue overview of `git-directory/doc/LogMessages.adoc` says "the one residue" although configured paths are logged too, and the
+     requirement that the Git server refuse deleting `main` and the id rule of GDR-DIR-1 (no name or e-mail address as an id) each get a
+     numbered statement or a pointer from GDR-NFR-3 (L1-2).
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
+5. Hardening of the read side delivered by PLAN-15, the layer-3 minors of its landing (`landings/PLAN-15.md` L3-1 to L3-5 and L2-2), folded on
+   the operator's word of 2026-12-01; each with a failing-first test, and each a result or a documented decision, never an exception:
+   (a) a parent cycle of two or more teams is refused like the self-parent (`CatalogSnapshot.checkParents`, 337-351: today only the self-parent and a
+   missing parent are refused, so `a` parent `team:b` and `b` parent `team:a` pass and a consumer that walks `CatalogEntry.parent()` loops for
+   ever); (b) `erasures.yaml` (`PersonIndex.erasures`, 176-210) stops being all-or-nothing, or the all-or-nothing rule is kept and the specification
+   states why: one malformed item or one duplicate pseudonym must not turn every erased pseudonym into `NOT_FOUND`; the specification also states
+   which of two sources wins for a pseudonym that has both a `persons/` file and an erasure item (the code lets the member win); (c) a failed
+   refresh (`GitPersonDirectory.refresh` 261, `Catalogs.refresh`) is retried or marked stale for the callers, so that an erased person's entry is not
+   served from memory with no signal; (d) an unquoted YAML scalar that resolves to a number, boolean or null as `id` or `name` (`CatalogSnapshot`
+   407; the person entry's `name`) no longer blanks the whole catalog silently: refuse the one entry or state the quoting rule in the
+   specification and in the detail; (e) `GitPersonDirectory.heldInMemory` (345-360) is bounded (an eviction or a ceiling that ends as a result), `attach()`
+   checks that the clone is the writer's, and a closed subscription allows a new attach or the instance says it is closed; (f) the number of
+   files read per tree is bounded (`PersonIndex` 119: every new commit of `main` re-reads and re-parses every `persons/*.yaml` and every catalog entry
+   file) and a commit that touches none of those paths does not re-read them.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -98,7 +129,7 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-28 (**shipped 2026-11-30, PR #86 `0681d36`**: the person key and the login lifecycle are `authority` and `subject` and application callbacks, no token, `iss`, `sub` or `sid`; this spec's
-  vocabulary was re-scoped by the `cleanup` of 2026-11-30), PLAN-15, and through PLAN-14 and PLAN-13 on PLAN-09 deliverable 5 (the per-attempt save step: the hypothesis
+  vocabulary was re-scoped by the `cleanup` of 2026-11-30), PLAN-15 (**shipped 2026-12-01, PR #95 `3c953fb`**: the module `git-directory` with the catalogs, the read side of the person directory `git` and the resolution; the five write operations of `GitPersonDirectory` answer `REFUSED` naming this plan; `GitPersonDirectory.heldInMemory` holds the memory-only pseudonyms, `PersonIndex` the read side, `SubjectHash` and `Pseudonyms` the formats; the lines cited from it are re-read at the outline), and through PLAN-14 and PLAN-13 on PLAN-09 deliverable 5 (the per-attempt save step: the hypothesis
   of the Claim Labels was contradicted at `c1e02fc` — PLAN-08's `StoreWriter.save` had no such step — and the gap was folded
   into PLAN-09 on 2026-11-21; **it holds at `1c4d3e7`**: `StoreWriter.save(Author, Attestation, DocumentKey, Map, String, SaveStep)` at `StoreWriter.java` 294-295 and `SaveStep.Attempt.tip()` and
   `tipContent(path)` at `SaveStep.java` 78 and 87). The check against the tip of GDR-DIR-3 is that step. The lifecycle signatures are already declared by `PersonDirectory` (`bind(pseudonym, authority, subject)`,
