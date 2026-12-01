@@ -39,9 +39,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #from(Map)} builds the catalogs from the section {@code directory} of the shared configuration map, unattached.
  * {@link #attach(StoreWriter, Repository)} binds them to the writer of the directory's repository and the JGit
  * repository of its bare clone: it reads the tip of {@code main} once and subscribes a {@link CommitListener} to
- * {@code main} that reads the catalogs again whenever the store delivers a new commit of {@code main}, after a save,
- * release or fetch; a rewind or deletion of {@code main} delivers none and leaves the published value until the next
- * commit. Each read is published whole as an immutable snapshot; a read that fails keeps the previous snapshot and is logged
+ * {@code main} that reads the catalogs again whenever the store delivers a new commit of {@code main}. Each read is
+ * published whole as an immutable snapshot; a read that fails keeps the previous snapshot and is logged
  * ({@code GIT_DIRECTORY-102}).
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be

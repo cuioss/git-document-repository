@@ -50,9 +50,8 @@ import org.jspecify.annotations.Nullable;
  * to the writer of the persons' repository ({@code directory.persons.repository}, default {@code directory.repository})
  * and the JGit repository of its bare clone. The provider reads the entries {@code persons/<pseudonym>.yaml} and
  * {@code erasures.yaml} of the tip of {@code main} at the attach and again whenever the store delivers a new commit of
- * {@code main}, after a save, release or fetch, through a {@link CommitListener}; a rewind or deletion of {@code main}
- * delivers none and leaves the published value until the next commit. Each read is published whole as an immutable index, and a read that fails
- * keeps the previous index ({@code GIT_DIRECTORY-102}). The instance {@link java.util.ServiceLoader} creates through
+ * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index, and a read that
+ * fails keeps the previous index ({@code GIT_DIRECTORY-102}). The instance {@link java.util.ServiceLoader} creates through
  * the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The

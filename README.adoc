@@ -76,8 +76,7 @@ carries the requests to the authority. `git-directory` holds the directory of th
 and application entries, read from the directory's repository and used by `git-forms` to check catalog links, and the
 read side of the default person directory `git`, which resolves an authority and a subject to a pseudonym, a pseudonym
 to its entry or former member, and a role in a team to the pseudonyms holding it; both read the tip of `main` and read
-it again whenever the store delivers a new commit of `main` (a rewind or deletion of `main` delivers none and leaves
-the published value until the next commit). Its write operations (first login, confirmation, erasure, prefilled entries) follow.
+it again whenever the store delivers a new commit of `main`. Its write operations (first login, confirmation, erasure, prefilled entries) follow.
 
 The build guards the layering and the consumer closure of `git-core`: a module that declares a dependency on another module outside the module graph fails
 the build, and so does a compile or runtime artifact outside the closure a consumer of `git-core` alone receives or a
