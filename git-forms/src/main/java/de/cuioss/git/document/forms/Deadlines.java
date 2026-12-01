@@ -175,21 +175,7 @@ public final class Deadlines {
         if (definition.kind().isNumbered()) {
             return Optional.of(data);
         }
-        Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
-        for (String property : definition.schema().splitProperties()) {
-            String path = Objects.requireNonNull(layout.part(key.id(), property).value(),
-                    "a key holds a valid name segment");
-            byte[] content = files.get(path);
-            if (content != null) {
-                StoreResult<Map<String, @Nullable Object>> part = codec.part(property).decode(content);
-                if (!part.isOk()) {
-                    return Optional.empty();
-                }
-                parts.put(property, Objects.requireNonNull(part.value()));
-            }
-        }
-        FormsResult<Map<String, @Nullable Object>> joined = layout.join(data, parts);
-        return joined.isOk() ? Optional.of(Objects.requireNonNull(joined.value())) : Optional.empty();
+        return layout.joinFiles(key.id(), data, files, codec);
     }
 
     /** The positions in the workflow of the deadlines whose {@code when} does not hold for the data. */

@@ -18,11 +18,14 @@ package de.cuioss.git.document.forms;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
@@ -171,6 +174,28 @@ public final class DocumentTemplate {
         }
         String rendered = lineFeeds(rendering.out.toString());
         return FormsResult.ok(withoutTrailingLineFeeds(rendered) + "\n");
+    }
+
+    /**
+     * The names of the narrative fragments the template inserts with {@code {{>name}}}, also inside a section, for the
+     * check of the narrative of a stage (GDR-FORMS-5).
+     *
+     * @return the fragment names in the order of their first occurrence, unmodifiable
+     */
+    Set<String> fragmentNames() {
+        Set<String> names = new LinkedHashSet<>();
+        Deque<List<Node>> pending = new ArrayDeque<>();
+        pending.push(nodes);
+        while (!pending.isEmpty()) {
+            for (Node node : pending.pop()) {
+                if (node instanceof Fragment(String name)) {
+                    names.add(name);
+                } else if (node instanceof Section section) {
+                    pending.push(section.children());
+                }
+            }
+        }
+        return Collections.unmodifiableSet(names);
     }
 
     /** Turns every line end into a line feed. */
