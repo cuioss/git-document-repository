@@ -64,11 +64,12 @@ class FormsOutcomeSpecificationTest {
     private static final String REQUIREMENT_ANCHOR = "[#GDR-FORMS-";
 
     /**
-     * The outcomes GDR-FORMS-4, GDR-FORMS-5 and GDR-FORMS-7 raise, once listed as planned in the introduction, and
-     * {@code SAVED_NOT_RELEASED} of the release of GDR-FORMS-5.
+     * The outcomes GDR-FORMS-4, GDR-FORMS-5 and GDR-FORMS-7 raise, once listed as planned in the introduction,
+     * {@code SAVED_NOT_RELEASED} of the release of GDR-FORMS-5 and {@code STAGES_OPEN} of the stages of GDR-FORMS-2 and
+     * GDR-FORMS-5.
      */
     private static final List<String> RAISED_BY_THE_NEW_REQUIREMENTS =
-            List.of("MISMATCH", "TRANSITION_REFUSED", "IDENTITY_NOT_VERIFIED", "SAVED_NOT_RELEASED");
+            List.of("MISMATCH", "TRANSITION_REFUSED", "IDENTITY_NOT_VERIFIED", "SAVED_NOT_RELEASED", "STAGES_OPEN");
 
     /** The sentence of the introduction that calls every requirement of {@code git-forms} implemented. */
     private static final String EVERY_REQUIREMENT_IMPLEMENTED =
@@ -189,6 +190,23 @@ class FormsOutcomeSpecificationTest {
     static List<String> plannedSentences(String introduction) {
         return Arrays.stream(introduction.split("(?<=\\.) ")).filter(sentence -> sentence.contains("planned"))
                 .toList();
+    }
+
+    @Test
+    @DisplayName("GDR-GEN-3: the introduction of git-forms names every outcome of the newer requirements, STAGES_OPEN "
+            + "included, and calls none of them planned")
+    void newerOutcomesReturned() throws Exception {
+        var introduction = introduction(Files.readAllLines(reactorRoot().resolve(GIT_FORMS)));
+
+        var plannedNewer = plannedSentences(introduction).stream().filter(sentence -> RAISED_BY_THE_NEW_REQUIREMENTS
+                .stream().anyMatch(sentence::contains)).toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), outcomesNotNamed(introduction, RAISED_BY_THE_NEW_REQUIREMENTS),
+                        "the introduction names every outcome of the newer requirements"),
+                () -> assertTrue(listedOutcomes(introduction).contains("STAGES_OPEN"),
+                        "STAGES_OPEN is in the list of the outcomes of FormsOutcome"),
+                () -> assertEquals(List.of(), plannedNewer, "no sentence calls a newer outcome planned"));
     }
 
     @Test

@@ -108,7 +108,45 @@ every approval, requires it and no other transition does; an intermediate save n
 xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
 The workflow further declares
 *deadlines* per state: notification duties and review intervals, computed from the in-memory index, never stored.
-Notifications are runtime state of the application, not persistence.
+Notifications are runtime state of the application, not persistence. A deadline may carry a condition on the data
+(`when`), so that a duty applies only to the documents it concerns.
+
+== Stages Within a Document
+
+Some processes are not one form filled in at once but a sequence of tabs: a triage, an assessment that applies only
+under a condition, a response, notifications, a review. Each tab is completed by its own people, some only after
+another, and some do not apply to a given document at all. A *stage* captures one such tab:
+
+* *A stage per split part.* A stage is bound to one split part of the schema (see
+  <<_data_free_text_and_generated_output,Data, Free Text and Generated Output>>), so the people of one stage edit their
+  own file and never conflict with those of another; it may name narrative fragments that belong to it.
+* *Predecessors.* A stage may name the stages it comes after; it can be completed only once they are done.
+* *Applicability by condition.* A stage may carry a condition on the data (`when`), for example "the assessment applies
+  when the triage classified the case as relevant". A stage whose condition does not hold does not apply: it is never
+  open, it counts as done for the stages after it, and its mandatory fields are not checked. This gives the
+  conditional mandatory fields a JSON Schema cannot express for a library that defers `required`, since `required`
+  under `if`, `then` and `else` stays refused.
+* *Completion and reopening.* `complete` records in the part who completed the stage and when, as a pseudonym and a
+  time; the part is then read-only. `reopen` removes the record, and the part can be edited again. Both are saves;
+  editing itself is never gated.
+* *The gate.* The transition out of the first state, such as submitting for review, and every release are refused
+  while an applicable stage is open, naming the open stages, and they check the mandatory fields only of the document
+  part and of the stages that apply.
+
+The status of a stage, not applicable, open or completed, is derived from the data and offered to the in-memory index,
+never stored apart from the data. Stages exist only for a per-document kind, because only it has split parts.
+
+On 2026-12-01 the operator decided three questions of the consumer request that introduced stages:
+
+* *The full concept.* Stages with conditions, predecessors, completion, reopening and the gate are part of the library.
+  The alternatives were a minimal set of top-level parts the `required` check of the first-state exit and of every
+  release would exclude, and stages left to the consumer; both were rejected.
+* *A new outcome.* A refusal because stages are open has its own outcome, `STAGES_OPEN`, whose detail names the open
+  stages; the outcome for missing mandatory fields is not reused for it.
+* *One condition language.* The condition on a field is written once and used by both the stage `when` and the
+  deadline `when`: a field compared with a value or a list of values, combined by `any` and `all`, bounded in size and
+  depth, and evaluated as a result, never an exception
+  (xref:../specification/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
 
 == Links
 
@@ -146,8 +184,9 @@ modelled.
 
 . Choose the form renderer; it must support JSON Schema Draft 2020-12.
 . Extend the deadline rules of xref:../specification/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] to what the first
-  application needs: a condition on a field, a due time of a date field plus a period, the field that meets a
-  deadline, and a period selected by a value of a referenced catalog entry.
+  application needs: a due time of a date field plus a period, the field that meets a deadline, and a period selected
+  by a value of a referenced catalog entry. The condition on a field is decided: it is the one condition language of
+  <<_stages_within_a_document,Stages Within a Document>>, available to a deadline as `when`.
 
 == Related
 
