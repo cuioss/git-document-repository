@@ -1,0 +1,172 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-4: a pseudonym resolves to its entry, bound or unbound, or to a former member with the memberships of
+ * {@code erasures.yaml}; a role in a team resolves to the pseudonyms holding it.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@DisplayName("Person resolution: GDR-DIR-4")
+class PersonResolutionTest {
+
+    private static final String PAYMENTS = "team:payments";
+    private static final String BILLING = "team:billing";
+    private static final String CHAMPION = "role:security-champion";
+    private static final String LEAD = "role:lead";
+
+    /** Ascending pseudonyms, so the expected order of the holders is known. */
+    private static final String BOUND = "p-00000000000000000000000001";
+    private static final String UNBOUND = "p-00000000000000000000000002";
+    private static final String OTHER_ROLE = "p-00000000000000000000000003";
+    private static final String ERASED = "p-00000000000000000000000004";
+
+    @TempDir
+    Path temp;
+
+    private static String memberships(String... pairs) {
+        var text = new StringBuilder("memberships:\n");
+        for (int index = 0; index < pairs.length; index += 2) {
+            text.append("  - team: ").append(pairs[index]).append("\n    role: ").append(pairs[index + 1])
+                    .append('\n');
+        }
+        return text.toString();
+    }
+
+    private static Map<String, String> files() {
+        Map<String, String> files = new TreeMap<>();
+        files.put(PersonIndex.PERSONS + BOUND + ".yaml", "subject-hash: " + value(SubjectHash.of(word(), word()))
+                + "\nname: " + word() + "\n" + memberships(PAYMENTS, CHAMPION, BILLING, LEAD)
+                + "since: 2026-11-17\nconfirmed: 2026-11-18\n");
+        files.put(PersonIndex.PERSONS + UNBOUND + ".yaml", "name: " + word() + "\n" + memberships(PAYMENTS, CHAMPION)
+                + "since: 2026-11-17\n");
+        files.put(PersonIndex.PERSONS + OTHER_ROLE + ".yaml", "name: " + word() + "\n" + memberships(PAYMENTS, LEAD)
+                + "since: 2026-11-17\n");
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: 2026-11-17\n  memberships:\n"
+                + "    - team: " + PAYMENTS + "\n      role: " + CHAMPION + "\n");
+        return files;
+    }
+
+    private GitPersonDirectory configured(LocalRemote remote, Map<String, String> files, String alias)
+            throws IOException {
+        commitOnMain(remote.repository(), files);
+        return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a pseudonym resolves to its entry, bound and unbound alike")
+    void shouldResolveBoundAndUnboundEntries(@Remote LocalRemote remote) throws IOException {
+        var alias = word();
+        var persons = configured(remote, files(), alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(Set.of(new Membership(PAYMENTS, CHAMPION), new Membership(BILLING, LEAD)),
+                            ((PersonEntry.Member) value(persons.entry(BOUND))).memberships(), "a bound entry"),
+                    () -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "its pseudonym"),
+                    () -> assertEquals(Set.of(new Membership(PAYMENTS, CHAMPION)),
+                            ((PersonEntry.Member) value(persons.entry(UNBOUND))).memberships(),
+                            "an unbound entry"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: an erased pseudonym resolves to a former member with the recorded memberships")
+    void shouldResolveErasedPseudonymToFormerMember(@Remote LocalRemote remote) throws IOException {
+        var alias = word();
+        var persons = configured(remote, files(), alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertEquals(new PersonEntry.FormerMember(ERASED, Set.of(new Membership(PAYMENTS, CHAMPION))),
+                    value(persons.entry(ERASED)), "the former member");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: holders returns exactly the pseudonyms holding the role in the team, no former member")
+    void shouldResolveHolders(@Remote LocalRemote remote) throws IOException {
+        var alias = word();
+        var persons = configured(remote, files(), alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+                            "the holders, former members excluded"),
+                    () -> assertEquals(List.of(OTHER_ROLE), value(persons.holders(PAYMENTS, LEAD)), "another role"),
+                    () -> assertEquals(List.of(BOUND), value(persons.holders(BILLING, LEAD)), "another team"),
+                    () -> assertEquals(List.of(), value(persons.holders(BILLING, CHAMPION)), "nobody"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a malformed erasures.yaml is logged and read as empty")
+    void shouldReadMalformedErasuresAsEmpty(@Remote LocalRemote remote) throws IOException {
+        var files = files();
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: yesterday\n  memberships: []\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),
+                            "the erased pseudonym is unknown"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-101: Refused in repository " + alias + " the file " + PersonIndex.ERASURES));
+        }
+    }
+}

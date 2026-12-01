@@ -24,6 +24,12 @@
  * requires {@code org.snakeyaml.engine} (snakeyaml-engine 3.2, the YAML library of {@code git-forms}) to read the list
  * files of the catalogs, whose root is a sequence; no type of it appears in the public API. It requires
  * {@code org.jspecify} statically for the null-safety annotations.
+ * <p>
+ * It provides the person directory {@code git} ({@code GitPersonDirectory}) to {@link java.util.ServiceLoader}. The
+ * instance {@code ServiceLoader} creates through the public no-argument constructor is unconfigured and unattached:
+ * every read answers {@code UNAVAILABLE}. An application builds the provider with {@code GitPersonDirectory.from} from
+ * its configuration, hands it to {@code StoreProviders.select} as a candidate in place of the loaded one, and attaches
+ * it to the writer of the persons' repository.
  */
 module de.cuioss.git.document.directory {
     exports de.cuioss.git.document.directory;
@@ -31,4 +37,7 @@ module de.cuioss.git.document.directory {
     requires transitive de.cuioss.git.document.forms;
     requires org.snakeyaml.engine;
     requires static org.jspecify;
+
+    provides de.cuioss.git.document.store.PersonDirectory
+            with de.cuioss.git.document.directory.GitPersonDirectory;
 }

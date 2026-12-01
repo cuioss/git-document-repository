@@ -1,0 +1,213 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.logging.LogRecord;
+
+
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.testing.DistinctTextGenerator;
+import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.TypedGenerator;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-NFR-3 for {@code git-directory}: no subject, name or e-mail address placed into person entries,
+ * {@code erasures.yaml}, the configuration or the arguments of a call appears in a result detail, an exception message,
+ * a log message captured at every level or the rendering of a returned value, across the success and the refusal paths
+ * of {@link GitPersonDirectory}, {@link Catalogs} and {@link DirectoryConfiguration}.
+ * <p>
+ * Every secret comes from one {@link DistinctTextGenerator}, so every secret carries its marker, and no text the code
+ * produces may carry the marker.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
+@DisplayName("Directory secrets: GDR-NFR-3")
+class DirectorySecretsTest {
+
+    private static final String TEAM = "team:payments";
+    private static final String ROLE = "role:security-champion";
+
+    @TempDir
+    Path temp;
+
+    private final TypedGenerator<String> secrets = GitGenerators.distinctTexts();
+
+    /** Every text the code produced: details, renderings, and the captured log records. */
+    private final List<String> produced = new ArrayList<>();
+
+    private void detail(@Nullable String detail) {
+        produced.add(String.valueOf(detail));
+    }
+
+    private void rendering(@Nullable Object value) {
+        produced.add(String.valueOf(value));
+    }
+
+    private static List<String> logTexts() {
+        List<String> texts = new ArrayList<>();
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+            for (Throwable thrown = logRecord.getThrown(); thrown != null; thrown = thrown.getCause()) {
+                texts.add(String.valueOf(thrown.getMessage()));
+            }
+        }
+        return texts;
+    }
+
+    private void assertNoSecret() {
+        List<String> texts = new ArrayList<>(produced);
+        texts.addAll(logTexts());
+        assertFalse(texts.isEmpty(), "the code produced texts to check");
+        for (String text : texts) {
+            assertFalse(text.contains(DistinctTextGenerator.MARKER), () -> "a secret in: " + text);
+        }
+    }
+
+    private String entry(@Nullable String subjectHash, String name, String email) {
+        String bound = subjectHash == null ? "" : "subject-hash: " + subjectHash + "\nconfirmed: 2026-11-18\n";
+        return bound + "name: " + name + "\nemail: " + email + "\nmemberships:\n  - team: " + TEAM + "\n    role: "
+                + ROLE + "\nsince: 2026-11-17\n";
+    }
+
+    private String email() {
+        return secrets.next() + "@example.org";
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the person directory git names no subject, name or e-mail address")
+    void shouldNotDiscloseSecretsOfThePersonDirectory(@Remote LocalRemote remote) throws IOException {
+        var pseudonyms = new Pseudonyms();
+        String authority = secrets.next();
+        String subject = secrets.next();
+        String hash = value(SubjectHash.of(authority, subject));
+        String bound = "p-00000000000000000000000001";
+        String duplicate = "p-00000000000000000000000002";
+        String unbound = pseudonyms.next();
+        String malformed = pseudonyms.next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(PersonIndex.PERSONS + bound + ".yaml", entry(hash, secrets.next(), email()));
+        files.put(PersonIndex.PERSONS + duplicate + ".yaml", entry(hash, secrets.next(), email()));
+        files.put(PersonIndex.PERSONS + unbound + ".yaml", entry(null, secrets.next(), email()));
+        files.put(PersonIndex.PERSONS + malformed + ".yaml", "name: " + secrets.next() + "\nemail: " + email()
+                + "\nsince: " + secrets.next() + "\n");
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + pseudonyms.next() + "\n  date: " + secrets.next()
+                + "\n  memberships: []\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                List.of(persons))) {
+            var attach = persons.attach(opened.writer(), opened.repository());
+            assertTrue(attach.isOk(), () -> "attached: " + attach.detail());
+
+            var pseudonym = persons.pseudonym(authority, subject);
+            assertEquals(bound, pseudonym.value(), "the bound pair resolves");
+            detail(pseudonym.detail());
+            rendering(pseudonym);
+            var held = persons.pseudonym(secrets.next(), secrets.next());
+            rendering(held);
+            var lineFeed = persons.pseudonym(secrets.next() + "\n" + secrets.next(), secrets.next());
+            assertEquals(StoreOutcome.MALFORMED, lineFeed.outcome(), "an authority with a line feed");
+            detail(lineFeed.detail());
+            for (String each : List.of(bound, duplicate, unbound, malformed, pseudonyms.next(), secrets.next())) {
+                var entry = persons.entry(each);
+                detail(entry.detail());
+                rendering(entry.value());
+                rendering(entry);
+            }
+            var holders = persons.holders(TEAM, ROLE);
+            rendering(holders);
+            var memberships = Set.of(new Membership(TEAM, ROLE));
+            var member = new PersonEntry.Member(unbound, secrets.next(), memberships);
+            detail(persons.save(member).detail());
+            detail(persons.saveUnbound(secrets.next(), memberships).detail());
+            detail(persons.unbound(memberships).detail());
+            detail(persons.bind(unbound, secrets.next(), secrets.next()).detail());
+            detail(persons.erase(unbound).detail());
+            rendering(persons);
+        }
+
+        assertNoSecret();
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the catalogs and the configuration name no configured value and no looked-up id")
+    void shouldNotDiscloseSecretsOfCatalogsAndConfiguration(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.ROLES, "- id: auditor\n  name: Auditor\n  "
+                + secrets.next() + ": " + secrets.next() + "\n", CatalogSnapshot.TEAMS,
+                "- id: payments\n  name: Payments\n"));
+        var alias = word();
+        Map<String, Object> refusedSection = directory(alias);
+        refusedSection.put("catalogs", List.of(Map.of("name", "system", "file", "/" + secrets.next(), "schema",
+                "schemas/system.json")));
+        Map<String, Object> badAlias = directory(secrets.next() + "/" + secrets.next());
+        detail(DirectoryConfiguration.from(tree(refusedSection, GitPersonDirectory.PROVIDER_ID)).detail());
+        detail(DirectoryConfiguration.from(tree(badAlias, GitPersonDirectory.PROVIDER_ID)).detail());
+        detail(Catalogs.from(tree(refusedSection, GitPersonDirectory.PROVIDER_ID)).detail());
+        detail(GitPersonDirectory.from(tree(badAlias, GitPersonDirectory.PROVIDER_ID)).detail());
+        var catalogs = value(Catalogs.from(tree(directory(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        try (var opened = open(remote, alias, tree(directory(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), temp)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var unreadable = catalogs.resolve("role", secrets.next());
+            assertEquals(StoreOutcome.MALFORMED, unreadable.outcome(), "the role catalog with an unknown key");
+            detail(unreadable.detail());
+            var unknown = catalogs.entry("team:" + secrets.next());
+            detail(unknown.detail());
+            detail(catalogs.entry(secrets.next() + ":" + secrets.next()).detail());
+            detail(catalogs.entry(secrets.next()).detail());
+            rendering(catalogs);
+        }
+
+        assertNoSecret();
+    }
+}

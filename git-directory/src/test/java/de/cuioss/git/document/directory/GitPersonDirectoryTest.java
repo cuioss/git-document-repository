@@ -1,0 +1,390 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.module.ModuleDescriptor;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreConfiguration;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreProviders;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-2: the person directory {@code git} against a {@code git-testing} local remote, through a real
+ * {@code StoreWriter} selected with {@code directory.persons.provider: git}.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@DisplayName("GitPersonDirectory: GDR-DIR-2")
+class GitPersonDirectoryTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final String TEAM = "team:payments";
+    private static final String ROLE = "role:security-champion";
+
+    @TempDir
+    Path temp;
+
+    /** The content of a bound entry. */
+    static String bound(String subjectHash, String name) {
+        return "subject-hash: " + subjectHash + "\nname: " + name + "\nmemberships:\n  - team: " + TEAM
+                + "\n    role: " + ROLE + "\nsince: 2026-11-17\nconfirmed: 2026-11-18\n";
+    }
+
+    /** The content of an unbound entry. */
+    static String unbound(String name) {
+        return "name: " + name + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
+    }
+
+    private static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    private static String hash(String subject) {
+        return value(SubjectHash.of(AUTHORITY, subject));
+    }
+
+    /** The directory built from the section, unattached. */
+    private static GitPersonDirectory directoryOf(Map<String, Object> section) {
+        return value(GitPersonDirectory.from(tree(section, GitPersonDirectory.PROVIDER_ID)));
+    }
+
+    /** Opens the writer of the alias, with the directory as the selected person directory. */
+    private DirectoryFixtures.Opened opened(LocalRemote remote, String alias, Map<String, Object> section,
+            GitPersonDirectory persons) throws IOException {
+        return open(remote, alias, tree(section, GitPersonDirectory.PROVIDER_ID), temp, List.of(persons));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: the entries are read at attach; a bound pair gets the pseudonym of its entry")
+    void shouldReadEntriesAtAttach(@Remote LocalRemote remote) throws IOException {
+        var pseudonyms = new Pseudonyms();
+        String bound = pseudonyms.next();
+        String unbound = pseudonyms.next();
+        String subject = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(bound), bound(hash(subject), word()));
+        files.put(path(unbound), unbound(word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)), "the bound pseudonym"),
+                    () -> assertEquals(Set.of(new Membership(TEAM, ROLE)),
+                            value(persons.entry(bound)).memberships(), "the bound entry"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(unbound)),
+                            "the unbound entry"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "GIT_DIRECTORY-2"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: an unknown pair gets a new valid pseudonym, held in memory and stable across calls")
+    void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String subject = word();
+
+            String first = value(persons.pseudonym(AUTHORITY, subject));
+            String second = value(persons.pseudonym(AUTHORITY, subject));
+            String other = value(persons.pseudonym(AUTHORITY, word()));
+
+            assertAll(
+                    () -> assertTrue(Pseudonyms.isValid(first), "a valid pseudonym"),
+                    () -> assertEquals(first, second, "stable across calls"),
+                    () -> assertNotEquals(first, other, "another pair, another pseudonym"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(first).outcome(),
+                            "no entry is written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: the entries are read again after a fetch that moved main")
+    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+        String subject = word();
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String bound = new Pseudonyms().next();
+            commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+            var beforeFetch = persons.entry(bound).outcome();
+
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), beforeFetch,
+                            "not visible before the fetch"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)),
+                            "visible after the fetch"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the bound entry replaces the pseudonym held in memory"),
+                    () -> assertNotEquals(held, bound, "a new pseudonym was held before"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: directory.persons.repository names another repository than directory.repository")
+    void shouldReadPersonsRepository(@Remote LocalRemote remote) throws IOException {
+        String pseudonym = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
+        var directoryAlias = word();
+        var personsAlias = word();
+        Map<String, Object> section = directory(directoryAlias);
+        section.put("persons", Map.of("repository", personsAlias));
+        var persons = directoryOf(section);
+
+        try (var opened = opened(remote, personsAlias, section, persons)) {
+            var foreign = persons.attach(opened.writer(), opened.repository());
+            assertTrue(foreign.isOk(), () -> "the persons' repository is attached: " + foreign.detail());
+
+            assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "read from it");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: directory.persons.repository defaults to directory.repository")
+    void shouldDefaultToDirectoryRepository(@Remote LocalRemote remote) throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var directoryAlias = word();
+        var personsAlias = word();
+        Map<String, Object> section = directory(directoryAlias);
+        var persons = directoryOf(section);
+
+        try (var other = opened(remote, personsAlias, section, persons)) {
+            var refused = persons.attach(other.writer(), other.repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a writer of another repository"),
+                    () -> assertEquals("directory.persons.repository: another repository", refused.detail(),
+                            "the key"));
+        }
+        try (var opened = opened(remote, directoryAlias, section, persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var second = persons.attach(opened.writer(), opened.repository());
+
+            assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), second.outcome(), "a second attach");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a malformed entry is left out and logged; the others are read")
+    void shouldLeaveOutMalformedEntry(@Remote LocalRemote remote) throws IOException {
+        var pseudonyms = new Pseudonyms();
+        String good = pseudonyms.next();
+        String noName = pseudonyms.next();
+        String halfBound = pseudonyms.next();
+        String badDate = pseudonyms.next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(good), unbound(word()));
+        files.put(path(noName), "memberships: []\nsince: 2026-11-17\n");
+        files.put(path(halfBound), "subject-hash: " + hash(word()) + "\n" + unbound(word()));
+        files.put(path(badDate), "name: " + word() + "\nmemberships: []\nsince: yesterday\n");
+        files.put(PersonIndex.PERSONS + "not-a-pseudonym.yaml", unbound(word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(good)), "a good entry"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(noName).outcome(),
+                            "an entry without a name"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(halfBound).outcome(), "a subject hash without confirmed"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(badDate).outcome(), "since outside ISO 8601"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + path(noName)),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + "not-a-pseudonym.yaml"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: of two entries with one subject hash the first in path order holds it")
+    void shouldKeepFirstOfDuplicateSubjectHash(@Remote LocalRemote remote) throws IOException {
+        String first = "p-00000000000000000000000001";
+        String second = "p-00000000000000000000000002";
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(first), bound(hash(subject), word()), path(second),
+                bound(hash(subject), word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(first, value(persons.pseudonym(AUTHORITY, subject)), "the first holds it"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(second)),
+                            "the second stays resolvable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-103"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: before attach every read is UNAVAILABLE, a pseudonym outside the form MALFORMED")
+    void shouldBeUnavailableBeforeAttach(@Remote LocalRemote remote) throws IOException {
+        var persons = directoryOf(directory(word()));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.pseudonym(AUTHORITY, word()).outcome(),
+                        "pseudonym"),
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(new Pseudonyms().next()).outcome(),
+                        "entry"),
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(), "holders"),
+                () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, persons.holders(TEAM, ROLE).detail(),
+                        "the detail"));
+
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var attached = directoryOf(directory(alias));
+        try (var opened = opened(remote, alias, directory(alias), attached)) {
+            value(attached.attach(opened.writer(), opened.repository()));
+
+            var malformed = attached.entry(word());
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, malformed.outcome(), "a pseudonym outside the form"),
+                    () -> assertEquals(GitPersonDirectory.NOT_A_PSEUDONYM, malformed.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, attached.holders(" ", ROLE).outcome(),
+                            "a blank team"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: save, saveUnbound, unbound, bind and erase are REFUSED naming PLAN-16 and push nothing")
+    void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws IOException {
+        String pseudonym = new Pseudonyms().next();
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var memberships = Set.of(new Membership(TEAM, ROLE));
+
+            List<StoreResult<?>> results = List.of(
+                    persons.save(new PersonEntry.Member(pseudonym, word(), memberships)),
+                    persons.saveUnbound(word(), memberships),
+                    persons.unbound(memberships),
+                    persons.bind(pseudonym, AUTHORITY, word()),
+                    persons.erase(pseudonym));
+
+            for (int index = 0; index < results.size(); index++) {
+                var result = results.get(index);
+                String operation = List.of("save", "saveUnbound", "unbound", "bind", "erase").get(index);
+                assertAll(operation,
+                        () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "the outcome"),
+                        () -> assertEquals(operation + GitPersonDirectory.WRITE_REFUSED, result.detail(),
+                                "the detail names the operation"),
+                        () -> assertTrue(String.valueOf(result.detail()).contains("PLAN-16"), "PLAN-16"));
+            }
+            assertEquals(tip, remote.repository().exactRef(MainTip.MAIN).getObjectId(), "nothing pushed");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: StoreProviders.select with directory.persons.provider git selects the instance of from")
+    void shouldBeSelectedByStoreProviders() {
+        var alias = word();
+        Map<String, Object> tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        var persons = value(GitPersonDirectory.from(tree));
+        StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+
+        StoreProviders providers = value(StoreProviders.select(configuration, List.of(DirectoryFixtures.signing()),
+                List.of(), List.of(DirectoryFixtures.emptyDirectory(), persons)));
+
+        assertSame(persons, providers.persons(), "the configured instance");
+    }
+
+    @Test
+    // on the class path ServiceLoader reads META-INF/services only, and the module registers through its provides
+    // directive alone, as git-timestamp does; the compiled descriptor is therefore checked instead
+    @DisplayName("GDR-DIR-2: the module provides the unconfigured instance with id git to ServiceLoader")
+    void shouldBeProvidedToServiceLoader() throws IOException, URISyntaxException {
+        ModuleDescriptor descriptor;
+        Path classes = Path.of(GitPersonDirectory.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        try (InputStream in = Files.newInputStream(classes.resolve("module-info.class"))) {
+            descriptor = ModuleDescriptor.read(in);
+        }
+        var unconfigured = new GitPersonDirectory();
+
+        assertAll(
+                () -> assertTrue(descriptor.provides().stream()
+                        .anyMatch(provides -> PersonDirectory.class.getName().equals(provides.service())
+                                && provides.providers().equals(List.of(GitPersonDirectory.class.getName()))),
+                        () -> "provides: " + descriptor.provides()),
+                () -> assertEquals(GitPersonDirectory.PROVIDER_ID, unconfigured.id(), "the id"),
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, unconfigured.holders(TEAM, ROLE).outcome(),
+                        "unattached"),
+                () -> assertFalse(unconfigured.toString().isBlank(), "a rendering"));
+    }
+}
