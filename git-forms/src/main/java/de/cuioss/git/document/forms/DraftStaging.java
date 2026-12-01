@@ -149,10 +149,10 @@ final class DraftStaging {
      * commit the call wrote, every path is restored; otherwise a path is restored only when the draft still holds
      * exactly what the call staged there, the same content with the same mode, and a path a later write changed, its
      * content or its mode, is left as that write left it. A draft that no longer exists is not written again. The
-     * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the result of the
-     * operation is reported either way; what happened is returned, never thrown. The check and the write are not
-     * atomic, so a draft write that lands between them is not detected. A transition that is no stage operation
-     * restores nothing.
+     * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
+     * result of the operation is reported either way; what happened is returned, never thrown. The check and the
+     * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
+     * operation restores nothing.
      *
      * @param call    the stage operation that was not performed
      * @param drafted the draft its call wrote
