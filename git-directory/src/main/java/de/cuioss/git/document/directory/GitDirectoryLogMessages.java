@@ -1,0 +1,117 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import de.cuioss.tools.logging.LogRecord;
+import de.cuioss.tools.logging.LogRecordModel;
+
+/**
+ * The {@link LogRecord} holder of {@code git-directory} (GDR-GEN-4). Identifiers carry the prefix {@value #PREFIX} and
+ * follow the CUI ranges: INFO 1-99, WARN 100-199, ERROR 200-299. The catalogue is
+ * {@code git-directory/doc/LogMessages.adoc}.
+ * <p>
+ * No message carries anything GDR-NFR-3 forbids: a message names a repository alias, a commit id, a number, a
+ * repository-relative path, a rule or a class name, never a name, a subject, an e-mail address or a configured value.
+ * The path of a refused catalog entry file named like an id holds that id, since an entry file is named by its id;
+ * GDR-DIR-1 therefore requires that no id is a person's name or e-mail address.
+ *
+ * @since 0.1
+ */
+public final class GitDirectoryLogMessages {
+
+    /** The prefix of every identifier of {@code git-directory}. */
+    public static final String PREFIX = "GIT_DIRECTORY";
+
+    private GitDirectoryLogMessages() {
+    }
+
+    /**
+     * Messages at level INFO.
+     *
+     * @since 0.1
+     */
+    public static final class INFO {
+
+        /**
+         * The catalogs were read from the tip of {@code main} of the directory's repository: the alias, the commit id
+         * and the number of catalogs.
+         */
+        public static final LogRecord CATALOGS_LOADED = LogRecordModel.builder()
+                .template("Loaded the catalogs of repository %s at commit %s: %s catalogs")
+                .prefix(PREFIX)
+                .identifier(1)
+                .build();
+
+        /**
+         * The person directory {@code git} was read from the tip of {@code main} of the persons' repository: the alias,
+         * the commit id, the number of entries and the number of erased pseudonyms.
+         */
+        public static final LogRecord PERSONS_LOADED = LogRecordModel.builder()
+                .template("Loaded the person directory of repository %s at commit %s: %s entries, %s erased pseudonyms")
+                .prefix(PREFIX)
+                .identifier(2)
+                .build();
+
+        private INFO() {
+        }
+    }
+
+    /**
+     * Messages at level WARN.
+     *
+     * @since 0.1
+     */
+    public static final class WARN {
+
+        /**
+         * An entry was left out of a read: its repository-relative path, or the fixed text
+         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates.
+         */
+        public static final LogRecord ENTRY_SKIPPED = LogRecordModel.builder()
+                .template("Skipped the entry %s: %s")
+                .prefix(PREFIX)
+                .identifier(100)
+                .build();
+
+        /** A file was refused as a whole: the alias, its repository-relative path and the rule it violates. */
+        public static final LogRecord FILE_REFUSED = LogRecordModel.builder()
+                .template("Refused in repository %s the file %s: %s")
+                .prefix(PREFIX)
+                .identifier(101)
+                .build();
+
+        /**
+         * A read failed and the previous state is kept: the alias, what was read and the class name of the failure.
+         */
+        public static final LogRecord LOAD_FAILED = LogRecordModel.builder()
+                .template("Could not read in repository %s the %s, keeping the previous state: %s")
+                .prefix(PREFIX)
+                .identifier(102)
+                .build();
+
+        /**
+         * Two entries hold the same subject hash: the two repository-relative paths; the first in path order is used.
+         */
+        public static final LogRecord SUBJECT_HASH_DUPLICATE = LogRecordModel.builder()
+                .template("The entries %s and %s hold the same subject hash, using the first")
+                .prefix(PREFIX)
+                .identifier(103)
+                .build();
+
+        private WARN() {
+        }
+    }
+}

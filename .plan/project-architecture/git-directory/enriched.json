@@ -1,0 +1,77 @@
+{
+  "best_practices": [],
+  "generation": {
+    "by": "architecture",
+    "tree_sha": "db46bf25b330681d2150eed13d6db39d839a23eac597dea382b19cb6533bc193"
+  },
+  "insights": [],
+  "internal_dependencies": [],
+  "key_dependencies": [],
+  "key_dependencies_reasoning": "",
+  "key_packages": {
+    "git-directory/src/main/java/de/cuioss/git/document/directory": {
+      "components": [
+        "Catalogs",
+        "CatalogEntry",
+        "GitPersonDirectory",
+        "DirectoryOutcome",
+        "DirectoryResult",
+        "GitDirectoryLogMessages",
+        "DirectoryConfiguration",
+        "DirectoryYaml",
+        "MainTip",
+        "CatalogSnapshot",
+        "SubjectHash",
+        "Pseudonyms",
+        "PersonIndex"
+      ],
+      "description": "The one exported package de.cuioss.git.document.directory. Public API: the closed outcome list DirectoryOutcome with the result DirectoryResult and the LogRecord holder GitDirectoryLogMessages; Catalogs and CatalogEntry (GDR-DIR-1, the CatalogResolver of git-forms, resolution of <catalog>:<id>, GDR-DIR-4); and GitPersonDirectory, the default PersonDirectory of git-store (GDR-DIR-2 read side; write operations REFUSED until PLAN-16). Package-private behind them: DirectoryConfiguration, DirectoryYaml (bounded YAML with a root sequence), MainTip, CatalogSnapshot, SubjectHash, Pseudonyms, PersonIndex."
+    }
+  },
+  "purpose": "library",
+  "purpose_reasoning": "packaging=jar, no main class or application entry point, no Quarkus or deployment signals; exports one package as a library and registers a ServiceLoader provider (module-info provides PersonDirectory with GitPersonDirectory); consumed by an application, depends on git-forms only",
+  "responsibility": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the read side of the person directory git (GDR-DIR-2: subject hash, pseudonyms, person entries, former members). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the tip of main moves. Its write operations answer REFUSED until PLAN-16.",
+  "responsibility_reasoning": "git-directory/pom.xml description and module-info.java (provides PersonDirectory with GitPersonDirectory, requires transitive git-forms), package-info.java, AGENTS.md module table and current-state paragraph, doc/specification/git-directory.adoc requirement ids GDR-DIR-1, GDR-DIR-2, GDR-DIR-4",
+  "skills_by_profile": {
+    "implementation": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "pm-dev-java:java-core",
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": [
+        "pm-dev-java:java-null-safety"
+      ]
+    },
+    "module_testing": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "plan-marshall:persona-module-tester",
+        "pm-dev-java:java-core",
+        "pm-dev-java:junit-core",
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": [
+        "pm-dev-java:java-null-safety",
+        "pm-dev-java-cui:cui-testing"
+      ]
+    },
+    "quality": {
+      "defaults": [
+        "plan-marshall:persona-plan-marshall-agent",
+        "plan-marshall:ref-code-quality",
+        "pm-dev-java:java-core",
+        "pm-dev-java:javadoc",
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": [
+        "pm-dev-java:java-null-safety"
+      ]
+    }
+  },
+  "skills_by_profile_reasoning": "Domains general-dev, java and java-cui, all high confidence (build_systems=maven, jar). Optional java-null-safety kept because the package is @NullMarked with JSpecify; optional cui-testing kept for module_testing because the tests use cui-test-generator and cui-test-juli-logger. cui-http and junit-integration omitted: no HTTP client, no integration tests.",
+  "tips": [],
+  "type": "module"
+}

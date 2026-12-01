@@ -1,0 +1,722 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.forms.CatalogResolver;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-1 and the catalog part of GDR-DIR-4 against a {@code git-testing} local remote, through a real
+ * {@code StoreWriter}: the catalogs {@code role}, {@code team}, a list-file application catalog {@code system} and a
+ * one-file-per-entry application catalog {@code standard}, each validated against its schema.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@DisplayName("Catalogs: GDR-DIR-1 and GDR-DIR-4")
+class CatalogsTest {
+
+    private static final String ROLES = """
+            - id: security-champion
+              name: Security champion
+              description: Champions security in a team
+            - id: auditor
+              name: Auditor
+              retired: true
+            """;
+
+    private static final String TEAMS = """
+            - id: payments
+              name: Payments
+            - id: payments-api
+              name: Payments API
+              parent: team:payments
+            """;
+
+    private static final String SYSTEM_SCHEMA = """
+            {"type": "object",
+             "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"}},
+             "required": ["id", "name", "owner"]}
+            """;
+
+    private static final String SYSTEMS = """
+            - id: billing
+              name: Billing
+              owner: payments
+            """;
+
+    /** The system billing with a nested mapping and sequence, null values at several levels included. */
+    private static final String NESTED_SYSTEMS = """
+            - id: billing
+              name: Billing
+              owner: payments
+              details:
+                note: null
+                tags:
+                  - first
+                  - null
+                  - nested:
+                      deep: value
+                      empty: null
+            """;
+
+    private static final String STANDARD_SCHEMA = """
+            {"type": "object", "properties": {"version": {"type": "string"}}, "required": ["version"]}
+            """;
+
+    private static final String ISO = """
+            id: iso-27001
+            name: ISO 27001
+            version: '2022'
+            """;
+
+    @TempDir
+    Path temp;
+
+    /** The files of a repository holding every catalog. */
+    private static Map<String, String> files() {
+        Map<String, String> files = new TreeMap<>();
+        files.put(CatalogSnapshot.ROLES, ROLES);
+        files.put(CatalogSnapshot.TEAMS, TEAMS);
+        files.put("schemas/system.json", SYSTEM_SCHEMA);
+        files.put("catalog/systems.yaml", SYSTEMS);
+        files.put("schemas/standard.json", STANDARD_SCHEMA);
+        files.put("catalog/standards/iso-27001.yaml", ISO);
+        files.put("README.md", word());
+        return files;
+    }
+
+    /** The section {@code directory} with the two application catalogs. */
+    private static Map<String, Object> section(String alias) {
+        Map<String, Object> section = directory(alias);
+        section.put("catalogs", List.of(
+                Map.of("name", "system", "file", "catalog/systems.yaml", "schema", "schemas/system.json"),
+                Map.of("name", "standard", "directory", "catalog/standards", "schema", "schemas/standard.json")));
+        return section;
+    }
+
+    /** The catalogs of the section, unattached. */
+    private static Catalogs catalogs(String alias) {
+        return value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+    }
+
+    private DirectoryFixtures.Opened opened(LocalRemote remote, String alias) throws IOException {
+        return open(remote, alias, tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), temp);
+    }
+
+    private static boolean resolves(CatalogResolver resolver, String catalog, String id) {
+        StoreResult<Boolean> result = resolver.resolve(catalog, id);
+        return value(result);
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: every catalog resolves its entries, a retired one included; an unknown id or catalog not")
+    void shouldResolveEntriesOfEveryCatalog(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertTrue(resolves(catalogs, "role", "security-champion"), "a role"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "a retired role resolves"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments-api"), "a team"),
+                    () -> assertTrue(resolves(catalogs, "system", "billing"), "an entry of a list file"),
+                    () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "an entry of its own file"),
+                    () -> assertFalse(resolves(catalogs, "role", "payments"), "an unknown id"),
+                    () -> assertFalse(resolves(catalogs, word(), "billing"), "an unknown catalog"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a reference resolves to its entry in role, team and the application catalogs")
+    void shouldResolveReferencesToEntries(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var champion = value(catalogs.entry("role:security-champion"));
+            var auditor = value(catalogs.entry("role:auditor"));
+            var api = value(catalogs.entry("team:payments-api"));
+            var billing = value(catalogs.entry("system:billing"));
+            var iso = value(catalogs.entry("standard:iso-27001"));
+
+            assertAll(
+                    () -> assertEquals(new CatalogEntry("role", "security-champion", "Security champion",
+                            "Champions security in a team", false, null, Map.of()), champion, "a role"),
+                    () -> assertTrue(auditor.retired(), "a retired role is returned as retired"),
+                    () -> assertEquals("team:payments", api.parent(), "the parent of a team"),
+                    () -> assertEquals(Map.of("owner", "payments"), billing.fields(), "the further fields"),
+                    () -> assertEquals("system:billing", billing.reference(), "the reference"),
+                    () -> assertEquals(Map.of("version", "2022"), iso.fields(), "the fields of an entry file"),
+                    () -> assertNull(iso.description(), "no description"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: an unknown entry or catalog is NOT_FOUND, a reference outside the form MALFORMED")
+    void shouldRefuseUnknownAndMalformedReferences(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+        var planted = word();
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var unknownEntry = catalogs.entry("role:" + planted);
+            var unknownCatalog = catalogs.entry(planted + ":billing");
+            var malformed = catalogs.entry(planted);
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            unknownEntry.outcome(), "an unknown entry"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            unknownCatalog.outcome(), "an unknown catalog"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), malformed.outcome(),
+                            "a reference outside the form"),
+                    () -> assertFalse(String.valueOf(unknownEntry.detail()).contains(planted), "no id in a detail"),
+                    () -> assertFalse(String.valueOf(malformed.detail()).contains(planted),
+                            "no reference in a detail"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a list file with a duplicate id makes its catalog MALFORMED and leaves the others readable")
+    void shouldRefuseMalformedCatalog(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.ROLES, ROLES + "- id: auditor\n  name: Second auditor\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var role = catalogs.resolve("role", "security-champion");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, role.outcome(), "the role catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, role.detail(), "the detail names no id"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog stays readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team naming itself as its parent makes the team catalog MALFORMED")
+    void shouldRefuseTeamNamingItselfAsParent(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var team = catalogs.resolve("team", "payments");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, team.detail(), "the detail names no id"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog stays readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[2].parent: the team itself"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team whose parent is no team of the catalog makes the team catalog MALFORMED")
+    void shouldRefuseTeamWithParentOutsideCatalog(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:unknown\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var team = catalogs.resolve("team", "payments");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[2].parent: no team of the catalog"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: an application entry that violates the schema of its catalog refuses its file")
+    void shouldRefuseEntryViolatingSchema(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("catalog/systems.yaml", SYSTEMS + "- id: ledger\n  name: Ledger\n");
+        files.put("catalog/standards/nist.yaml", "id: nist\nname: NIST\nversion: 2\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, catalogs.resolve("system", "billing").outcome(),
+                            "a required field missing refuses the list file"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, catalogs.resolve("standard", "iso-27001").outcome(),
+                            "a field of the wrong type refuses the directory catalog"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the built-in catalogs stay readable"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: an entry file whose name is no id is logged with a fixed text, never its name")
+    void shouldLogNoNameOfEntryFileThatIsNoId(@Remote LocalRemote remote) throws Exception {
+        var local = word();
+        var domain = word();
+        var files = files();
+        files.put("catalog/standards/" + local + "@" + domain + ".com.yaml", ISO);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(), "the directory catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, standard.detail(), "the detail names no value"),
+                    () -> assertTrue(resolves(catalogs, "system", "billing"), "the other catalogs stay readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "catalog/standards/" + CatalogSnapshot.NOT_AN_ID_FILE),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, local),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, domain));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: an entry file whose name is an id is logged with its path when it is refused")
+    void shouldLogPathOfRefusedEntryFileWithIdName(@Remote LocalRemote remote) throws Exception {
+        var name = word();
+        var files = files();
+        files.put("catalog/standards/" + name + ".yaml", ISO);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(), "the directory catalog is unreadable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "catalog/standards/" + name + ".yaml"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "the root.id: not the file name"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team accepts the common keys of a role, description and retired included, and parent")
+    void shouldAcceptCommonKeysOfRoleForTeam(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS
+                + "- id: platform\n  name: Platform\n  description: Runs the platform\n  retired: true\n"
+                + "  parent: team:payments\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var platform = value(catalogs.entry("team:platform"));
+
+            assertEquals(new CatalogEntry("team", "platform", "Platform", "Runs the platform", true, "team:payments",
+                    Map.of()), platform, "a team with every common key and a parent");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a repository without catalog files has empty role and team catalogs")
+    void shouldReadMissingFilesAsEmpty(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var catalogs = value(Catalogs.from(tree(directory(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertFalse(resolves(catalogs, "role", "auditor"), "no role"),
+                    () -> assertFalse(resolves(catalogs, "team", "payments"), "no team"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: before attach every read is UNAVAILABLE")
+    void shouldBeUnavailableBeforeAttach() {
+        var catalogs = catalogs(word());
+
+        var resolved = catalogs.resolve("role", "auditor");
+        var entry = catalogs.entry("role:auditor");
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve"),
+                () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "the detail"),
+                () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(), "entry"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a commit pushed to the remote is visible after the writer fetched it")
+    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var files = files();
+            files.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            commitOnMain(remote.repository(), files);
+            boolean beforeFetch = resolves(catalogs, "role", "architect");
+
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertFalse(beforeFetch, "not visible before the fetch"),
+                    () -> assertTrue(resolves(catalogs, "role", "architect"), "visible after the fetch"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "GIT_DIRECTORY-1"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: the nested mappings and sequences of a published entry are unmodifiable at every level")
+    void shouldPublishUnmodifiableNestedValues(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("catalog/systems.yaml", NESTED_SYSTEMS);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+        Map<String, @Nullable Object> deepest = new LinkedHashMap<>();
+        deepest.put("deep", "value");
+        deepest.put("empty", null);
+        List<@Nullable Object> tags = Arrays.asList("first", null, Map.of("nested", deepest));
+        Map<String, @Nullable Object> details = new LinkedHashMap<>();
+        details.put("note", null);
+        details.put("tags", tags);
+        Map<String, @Nullable Object> expected = new LinkedHashMap<>();
+        expected.put("owner", "payments");
+        expected.put("details", details);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var billing = value(catalogs.entry("system:billing"));
+            Map<?, ?> mapping = assertInstanceOf(Map.class, billing.fields().get("details"));
+            List<?> sequence = assertInstanceOf(List.class, mapping.get("tags"));
+            Map<?, ?> inSequence = assertInstanceOf(Map.class, sequence.get(2));
+            Map<?, ?> innermost = assertInstanceOf(Map.class, inSequence.get("nested"));
+
+            assertAll(
+                    () -> assertThrows(UnsupportedOperationException.class, () -> mapping.put(null, null),
+                            "put on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> mapping.remove("note"),
+                            "remove on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, mapping::clear,
+                            "clear on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> sequence.add(null),
+                            "add on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> sequence.set(0, null),
+                            "set on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, sequence::removeFirst,
+                            "remove on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, sequence::clear,
+                            "clear on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> inSequence.put(null, null),
+                            "put on the mapping in the sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> innermost.put(null, null),
+                            "put on the mapping in the mapping in the sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, innermost::clear,
+                            "clear on the innermost mapping"),
+                    () -> assertTrue(mapping.containsKey("note") && mapping.get("note") == null,
+                            "a null value of a mapping stays"),
+                    () -> assertNull(sequence.get(1), "a null element of a sequence stays"),
+                    () -> assertTrue(innermost.containsKey("empty") && innermost.get("empty") == null,
+                            "a null value of the innermost mapping stays"),
+                    () -> assertEquals(expected, billing.fields(), "the fields, in order"),
+                    () -> assertEquals(expected, value(catalogs.entry("system:billing")).fields(),
+                            "a second read returns the unchanged values"),
+                    () -> assertEquals(billing, value(catalogs.entry("system:billing")), "an equal entry"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the bound of 1000 makes its catalog unreadable, naming no value")
+    void shouldRefuseNumberWithHugeExponent(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483648\n");
+        files.put("catalog/standards/iso-27001.yaml", ISO + "size: 1e-2147483649\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var system = catalogs.resolve("system", "billing");
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "the list-file catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, system.detail(), "the detail names no value"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(),
+                            "the directory catalog is unreadable"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog stays readable"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog stays readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "line 4, column 9"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
+        }
+    }
+
+    /** A schema of the catalog {@code system} whose number field is checked with {@code multipleOf}. */
+    private static final String MULTIPLE_OF_SCHEMA = """
+            {"type": "object",
+             "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"},
+                            "size": {"type": "number", "multipleOf": 0.5}},
+             "required": ["id", "name", "owner"]}
+            """;
+
+    @Test
+    @DisplayName("GDR-DIR-1: attach on a tip whose catalog holds a number beyond the bound neither throws nor spoils the others")
+    void shouldAttachOnTipWithNumberBeyondBound(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+        files.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483647\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            var attached = assertDoesNotThrow(() -> catalogs.attach(opened.writer(), opened.repository()),
+                    "the number does not escape the first read");
+
+            var system = catalogs.resolve("system", "billing");
+
+            assertAll(
+                    () -> assertTrue(attached.isOk(), () -> "the attach succeeds: " + attached.detail()),
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "only its catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, system.detail(), "the detail names no value"),
+                    () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "the other application catalog"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a refresh with a number beyond the bound marks only its catalog unreadable and replaces the snapshot of the others")
+    void shouldRefreshOtherCatalogsWhenNumberExceedsBound(@Remote LocalRemote remote) throws Exception {
+        var initial = files();
+        initial.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+        commitOnMain(remote.repository(), initial);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var changed = files();
+            changed.put("schemas/system.json", MULTIPLE_OF_SCHEMA);
+            changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            changed.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483647\n");
+            commitOnMain(remote.repository(), changed);
+
+            value(opened.writer().fetch());
+
+            var system = catalogs.resolve("system", "billing");
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "only its catalog is unreadable"),
+                    () -> assertTrue(resolves(catalogs, "role", "architect"), "the new read replaced the snapshot"),
+                    () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "the other application catalog"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+        }
+    }
+
+    @Test
+    // the unchecked failure of the first read is forced through the package-private seam from(tree, afterSubscribe),
+    // which runs between the subscription and the first read
+    @DisplayName("GDR-DIR-1: an unchecked failure of the first read of attach is a failed result, rolled back, never thrown")
+    void shouldRollBackAfterUncheckedFailureOfFirstRead(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var planted = word();
+        AtomicBoolean fail = new AtomicBoolean(true);
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
+            if (fail.getAndSet(false)) {
+                throw new IllegalStateException(planted);
+            }
+        }));
+
+        try (var opened = opened(remote, alias)) {
+            var failed = assertDoesNotThrow(() -> catalogs.attach(opened.writer(), opened.repository()),
+                    "the unchecked failure does not escape");
+            var resolved = catalogs.resolve("role", "auditor");
+            var entry = catalogs.entry("role:auditor");
+            var again = catalogs.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertFalse(failed.isOk(), "the attach fails"),
+                    () -> assertTrue(String.valueOf(failed.detail()).contains("IllegalStateException"),
+                            () -> "the class name of the failure: " + failed.detail()),
+                    () -> assertFalse(String.valueOf(failed.detail()).contains(planted), "never its text"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
+                            "entry as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "and reads the catalogs"));
+        }
+    }
+
+    @Test
+    // the window between the subscription and the first read of attach cannot be reached through the public API, so
+    // the test uses the package-private seam from(tree, afterSubscribe), which changes no public contract
+    @DisplayName("GDR-DIR-1: a failed attach leaves no published snapshot, even one a commit of main published meanwhile")
+    void shouldLeaveNoSnapshotAfterFailedAttach(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        AtomicReference<Runnable> afterSubscribe = new AtomicReference<>(() -> {
+        });
+        AtomicReference<StoreResult<Boolean>> publishedMeanwhile = new AtomicReference<>();
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID),
+                () -> afterSubscribe.getAndSet(() -> {
+                }).run()));
+
+        try (var opened = opened(remote, alias)) {
+            afterSubscribe.set(() -> {
+                try {
+                    // a commit of main the subscription reads and publishes before the first read of attach
+                    var changed = files();
+                    changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+                    commitOnMain(remote.repository(), changed);
+                    value(opened.writer().fetch());
+                    publishedMeanwhile.set(catalogs.resolve("role", "architect"));
+                    // then a tip of main the first read cannot read
+                    commitMissingBlobOnMain(opened.repository(), CatalogSnapshot.ROLES);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+
+            var failed = catalogs.attach(opened.writer(), opened.repository());
+            var resolved = catalogs.resolve("role", "architect");
+            var entry = catalogs.entry("role:architect");
+
+            commitOnMain(opened.repository(), files());
+            var again = catalogs.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertTrue(value(publishedMeanwhile.get()),
+                            "the commit of main was published before the first read failed"),
+                    () -> assertFalse(failed.isOk(), "the attach fails with the first read"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
+                            "entry as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.outcome()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "and reads the catalogs again"),
+                    () -> assertFalse(resolves(catalogs, "role", "architect"), "the repaired tip holds no architect"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a writer of another repository is refused, and a second attach as well")
+    void shouldRefuseForeignWriterAndSecondAttach(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+        Map<String, Object> other = new LinkedHashMap<>(section(alias));
+
+        try (var foreign = open(remote, word(), tree(other, DirectoryFixtures.EMPTY_DIRECTORY_ID), temp);
+             var opened = opened(remote, alias)) {
+            var refused = catalogs.attach(foreign.writer(), foreign.repository());
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var second = catalogs.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a writer of another alias"),
+                    () -> assertEquals("directory.repository: another repository", refused.detail(), "the key"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), second.outcome(),
+                            "a second attach"));
+        }
+    }
+}

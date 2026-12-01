@@ -28,19 +28,22 @@ by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileS
 `StoreIndexTest` and `CommitListenerTest`), and the part that schema validation and the nesting limit of `git-forms`
 touch by its tests `ValidationSecretsTest` and `NestingDepthTest`; and for <<GDR-NFR-4>> `git-core` and `git-forms`
 ship their native-image metadata, which this repository does not verify in a native image yet. `git-forms` holds the
-kinds of documents as configuration, schema validation and the data layout with its codecs, with its outcome list and
-result (<<GDR-GEN-3>>), and so implements xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
-xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2] and xref:git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]; its other requirements
-are planned. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
+kinds of documents as configuration, schema validation, the data layout with its codecs, the generated output, the
+workflow, the deadlines, the identity verification, the typed links and the running numbers, with its outcome list and
+result (<<GDR-GEN-3>>), and so implements every requirement of xref:git-forms.adoc[`git-forms`],
+xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
 xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
 <<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
-the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there). Every
-other requirement of the libraries is planned, and `git-directory` is not yet created.
+the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
+`git-directory` implements xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the read side of
+xref:git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and xref:git-directory.adoc#GDR-DIR-4[GDR-DIR-4], with its outcome list
+and result (<<GDR-GEN-3>>); the part of <<GDR-NFR-3>> they touch is covered by its test `DirectorySecretsTest`, and for
+<<GDR-NFR-4>> it ships no metadata (see there). Every other requirement of the libraries is planned.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Module Layering and Dependency Isolation
 
-* Once all planned modules exist, the reactor must consist of the modules `git-core`, `git-testing`, `git-store`,
+* The reactor must consist of the modules `git-core`, `git-testing`, `git-store`,
   `git-forms`, `git-timestamp` and `git-directory`, released together under one version.
 * A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
   when a module declares another dependency on a module of the reactor.
@@ -48,7 +51,7 @@ other requirement of the libraries is planned, and `git-directory` is not yet cr
   (verifiable with `mvn dependency:tree`).
 * No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
 
-image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: existing modules solid, planned modules dashed",align=center]
+image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
 
 The reactor dependencies are the edges of the graph. The build checks them with the `maven-enforcer-plugin` 3.6.3 that
 `cui-parent-pom` 1.7.7 manages and binds in every module, inherited through `cui-java-parent` 1.7.7
@@ -62,7 +65,7 @@ dependency. Four checks realise the requirement:
   dependency on an artifact `de.cuioss:git-*` except `git-testing` in scope `test`, against which every module may
   test. Each module lists its allowed edges in its own POM, one `<include>` per edge, appended to the rule with
   `combine.children="append"` in an execution of the same id: `git-store` lists `git-core`, `git-forms` and
-  `git-timestamp` each list `git-store`; `git-core` and `git-testing` list none. A new module adds exactly the edges the graph names.
+  `git-timestamp` each list `git-store`, `git-directory` lists `git-forms`; `git-core` and `git-testing` list none. A new module adds exactly the edges the graph names.
 * The execution `consumer-isolation` of `git-core` (phase `validate`, transitive) bans every artifact in scope
   `compile` or `runtime` outside the closure a consumer of `git-core` alone receives: `org.jspecify:jspecify`, JGit
   with the compile dependencies its 7.8.0 POM declares (`com.googlecode.javaewah:JavaEWAH`, `org.slf4j:slf4j-api`,
@@ -83,7 +86,8 @@ dependency. Four checks realise the requirement:
   `consumer-isolation`; the check of the declared dependencies has no such filter. A new compile dependency of
   `git-core` is added to both rules, `consumer-isolation` and `direct-dependency-isolation`, only after the owner's
   approval.
-* `DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms` and `git-timestamp` loads the classes of the module's main output
+* `DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp` and `git-directory`
+  loads the classes of the module's main output
   and fails when the simple name or the package name of a public type contains `assessment`, `threat`, `incident` or
   `risk`, compared case-insensitively, or when the scan finds no public type. The test of `git-core` also reads the
   exported packages from the compiled `module-info.class` of its main output and fails when an exported package holds
@@ -130,11 +134,12 @@ passes; the two other rows are repeated the same way with their own edit and mod
 The checks accept three trade-offs:
 
 * Each module has its own `DomainTermAbsenceTest`, and the four domain terms are kept in two ways: the tests of
-  `git-core`, `git-testing` and `git-store` carry a copy of the terms, while the tests of `git-forms` and
-  `git-timestamp` read them from this section at run time. Reason: each test checks the main output of its own module,
-  and the only test code the modules share is `git-testing`, a published library whose public types are fixtures, not
-  checks of this repository. A change of the terms is made in this section, which the tests of `git-forms` and
-  `git-timestamp` follow, and in the copies of the tests of `git-core`, `git-testing` and `git-store`.
+  `git-core`, `git-testing` and `git-store` carry a copy of the terms, while the tests of `git-forms`, `git-timestamp`
+  and `git-directory` read them from this section at run time. Reason: each test checks the main output of its own
+  module, and the only test code the modules share is `git-testing`, a published library whose public types are
+  fixtures, not checks of this repository. A change of the terms is made in this section, which the tests of
+  `git-forms`, `git-timestamp` and `git-directory` follow, and in the copies of the tests of `git-core`, `git-testing`
+  and `git-store`.
 * The `<include>` edges of `module-layering` mirror the graph of
   xref:../concepts/module-structure.adoc[Module Structure] by hand. Reason: no build step reads the graph from the
   document, which would need a plugin or a parser this repository does not have; a change of the graph has to be made
@@ -152,7 +157,11 @@ JUnit 5 in `git-testing`; JGit, `cui-java-tools` and Lombok in `git-core`, with 
 `cui-test-juli-logger` and JOL in its test scope; and `cui-java-tools`, Lombok, `org.snakeyaml:snakeyaml-engine` 3.2
 and `dev.harrel:json-schema` 1.9.1 in `git-forms`, with `git-testing`, JUnit 5, `cui-test-generator` and
 `cui-test-juli-logger` in its test scope; and `cui-java-tools` and `cui-http` in `git-timestamp`, with `git-testing`, JUnit 5,
-`cui-test-generator` and `cui-test-juli-logger` in its test scope. snakeyaml-engine 3.2 brings no further artifact: its POM declares test-scope
+`cui-test-generator` and `cui-test-juli-logger` in its test scope; and `cui-java-tools` and
+`org.snakeyaml:snakeyaml-engine` in `git-directory`, the latter declared directly because the module reads YAML files
+whose root is a sequence, which the public codec of `git-forms` does not decode, with `git-testing`, JUnit 5,
+`cui-test-generator` and `cui-test-juli-logger` in its test scope; both already reach `git-directory` through
+`git-forms`, so it adds no artifact to the closure. snakeyaml-engine 3.2 brings no further artifact: its POM declares test-scope
 dependencies only
 (link:https://repo1.maven.org/maven2/org/snakeyaml/snakeyaml-engine/3.2/snakeyaml-engine-3.2.pom[snakeyaml-engine 3.2
 POM]). json-schema 1.9.1 brings none either: its POM declares no compile dependency, and every runtime dependency it
@@ -208,7 +217,10 @@ client of the transport (declared, decided 2026-11-30, version managed by `cui-j
 `git-testing`, `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); no dependency for RFC 3161
 (decided 2026-11-24): the time-stamp request and the verification of the token are an own DER/CMS reader and writer of
 `git-timestamp` on the JDK (`java.security`), Bouncy Castle is not adopted (xref:git-timestamp.adoc[`git-timestamp`])
-|`git-directory` |none beyond those of `git-forms`
+|`git-directory` |`git-forms` (`requires transitive`), `cui-java-tools` for `CuiLogger` and
+`org.snakeyaml:snakeyaml-engine` (each declared, both already in the closure of `git-forms`, version of
+snakeyaml-engine managed in the root POM); in test scope `git-testing`, `cui-test-juli-logger`, `cui-test-generator`
+and JUnit 5 (each declared); none beyond those of `git-forms`
 |===
 
 [#GDR-GEN-2]
@@ -376,14 +388,19 @@ of the application returns that the identity is not verified (xref:git-forms.ado
 |`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
 |===
 
-The outcome list of `git-directory`:
+`DirectoryOutcome` (`git-directory`) is the outcome list of `git-directory`. Its result is `DirectoryResult`, of the
+same shape as `StoreResult` (outcome, value, detail), whose outcome is either a constant of `DirectoryOutcome` or a
+non-success outcome of a `StoreResult` passed on as its variant `PassedOn`; only `OK` of `DirectoryOutcome` is a
+success. The first column names the constant, and the table lists exactly the constants of `DirectoryOutcome`:
 
-[cols="1,2"]
+[cols="2,2,4"]
 |===
-|Outcome |Raised by
+|Constant |Outcome |Raised by
 
-|entry required |first login
-|not bindable |first login, a bind to an entry that is bound or matches none of the entered memberships
+|`OK` |success |every operation
+|`ENTRY_REQUIRED` |entry required |first login
+|`NOT_BINDABLE` |not bindable |first login, a bind to an entry that is bound or matches none of the entered
+memberships
 |===
 
 An unexpected I/O failure, an invalid configuration value an operation reads, and a stored tree JGit cannot take in
@@ -468,7 +485,7 @@ application's duty; never in a detail, an exception message or a log
 |===
 
 Tests are to assert the rules with a JUL log capture (`cui-test-juli-logger`, declared in the test scope of `git-core`,
-`git-store`, `git-forms` and `git-timestamp`, see <<GDR-GEN-1>>) and with checks of result details.
+`git-store`, `git-forms`, `git-timestamp` and `git-directory`, see <<GDR-GEN-1>>) and with checks of result details.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image
@@ -516,8 +533,7 @@ reachable, and registers each provider class for reflective instantiation
 (link:https://github.com/oracle/graal/blob/master/substratevm/src/com.oracle.svm.hosted/src/com/oracle/svm/hosted/ServiceLoaderFeature.java[GraalVM,
 `ServiceLoaderFeature`], checked on 2026-11-20). Whether a provider module registered only by a `provides` directive
 of its `module-info.java`, without a `META-INF/services` file, is found the same way is not checked here and stays
-open; it concerns the providers outside `git-store`, of which `rfc3161` of `git-timestamp` exists and the others are
-planned.
+open; it concerns the providers outside `git-store`, `rfc3161` of `git-timestamp` and `git` of `git-directory`.
 
 `git-forms` ships `resource-config.json` under `META-INF/native-image/de.cuioss/git-forms/` and no
 `reflect-config.json`, for the same reason `git-store` ships no empty file. Neither of its libraries ships metadata of
@@ -557,6 +573,16 @@ module registers `rfc3161` by the `provides` directive of its `module-info.java`
 image, applies to it; it concerns only the unconfigured instance, since an application builds the configured provider
 with `Rfc3161AnchorProvider.from` and passes it to `StoreProviders.select` directly
 (xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1]).
+
+`git-directory` ships no native-image metadata, on the same grounds as `git-store`. Its main code has no reflection,
+resource or resource-bundle access of its own; it reads YAML through the event parser and core-schema resolver of
+snakeyaml-engine 3.2, which asks for no resource and reaches no reflection API on that path (as checked for
+`git-forms` above), and it validates the entries of an application catalog with `FormSchema` and `SchemaValidator` of
+`git-forms`, whose message bundle and meta-schema the metadata of `git-forms` lists. The module registers the person
+directory `git` by the `provides` directive of its `module-info.java` only, with no `META-INF/services` file, so the
+open question of `git-store` above applies to it as to `rfc3161`; it concerns only the unconfigured instance, since an
+application builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select`
+directly (xref:git-directory.adoc#wiring[`git-directory`, Wiring]).
 
 This repository does not verify the requirement yet: until a native test lane exists here (open), only a consuming
 application's native build verifies it, the first being the native build of

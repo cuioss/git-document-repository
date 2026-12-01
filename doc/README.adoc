@@ -157,13 +157,23 @@ xref:specification/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 `git-timestamp` implements xref:specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
 xref:specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
-verification touch is covered by its tests.
+verification touch is covered by its tests. The module `git-directory` implements
+xref:specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs, the read side of
+xref:specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`, and
+xref:specification/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms, with
+its outcome list and its result (xref:specification/general.adoc#GDR-GEN-3[GDR-GEN-3]), and the part of
+xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] they touch is covered by its tests;
+xref:specification/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
+xref:specification/git-directory.adoc#GDR-DIR-5[GDR-DIR-5],
+xref:specification/git-directory.adoc#GDR-DIR-6[GDR-DIR-6] and
+xref:specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7] are planned.
 xref:specification/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: the JVM-wide process start of JGit's
 `SystemReader` is closed only when the embedding application installs `RefusingFS.systemReader`, the recommended
 setup. For xref:specification/general.adoc#GDR-NFR-4[GDR-NFR-4], `git-core` ships its native-image metadata, covering its
 worktrees package, and `git-store` relies on it; `git-forms` ships the resource metadata its JSON Schema validator needs
 and no reflection metadata; `git-timestamp` ships none, because it uses no reflection, resource or resource bundle of
-its own; this repository does not verify the requirement yet. Every other requirement is planned.
+its own; `git-directory` ships none either, since it uses none of its own and validates with the schema resources
+`git-forms` covers; this repository does not verify the requirement yet. Every other requirement is planned.
 
 [cols="1,3"]
 |===

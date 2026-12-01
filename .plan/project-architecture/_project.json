@@ -20,6 +20,13 @@
         "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
       }
     },
+    "git-directory": {
+      "description": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the read side of the person directory git (GDR-DIR-2: subject hash, pseudonyms, person entries, former members). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the tip of main moves. Its write operations answer REFUSED until PLAN-16.",
+      "generation": {
+        "by": "architecture",
+        "tree_sha": "db46bf25b330681d2150eed13d6db39d839a23eac597dea382b19cb6533bc193"
+      }
+    },
     "git-document-repository": {
       "description": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions git-core, git-worktrees and git-testing so they are released together.",
       "generation": {

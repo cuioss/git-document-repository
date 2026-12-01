@@ -4,11 +4,76 @@
 :toc-title: Table of Contents
 :source-highlighter: highlight.js
 
-`git-directory` (module `de.cuioss.git.document.directory`, not yet created, optional) keeps the catalogs in Git and
-provides the default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It
-depends on `git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved
-directly on `main`, without a release workflow. Rationale: xref:../concepts/directory-and-catalogs.adoc[Directory and
-Catalogs].
+`git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides the
+default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
+`git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved directly on
+`main`, without a release workflow. Rationale: xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs].
+
+Implemented are <<GDR-DIR-1>>, the read side of <<GDR-DIR-2>> and <<GDR-DIR-4>>, with the outcome list
+`DirectoryOutcome` and the result `DirectoryResult` (xref:general.adoc#GDR-GEN-3[GDR-GEN-3]); <<GDR-DIR-3>>,
+<<GDR-DIR-5>>, <<GDR-DIR-6>> and <<GDR-DIR-7>> are planned (PLAN-16). Until then the write operations of the provider
+`git`, `save`, `saveUnbound`, `unbound`, `bind` and `erase`, return `REFUSED` with a detail naming the operation and
+PLAN-16, and write nothing.
+
+[#configuration]
+== Configuration
+
+The module reads the section `directory` of the same nested configuration map an application hands to
+`StoreConfiguration.from`; `directory.persons.provider` belongs to `git-store`.
+
+[cols="1,1,3"]
+|===
+|Key |Default |Meaning and check
+
+|`directory.repository`
+|required
+|The alias of the directory's repository, which holds `catalog/`; of the form `[a-z0-9-]+`.
+
+|`directory.persons.repository`
+|`directory.repository`
+|The alias of the persons' repository, which holds `persons/` and `erasures.yaml`; of the form `[a-z0-9-]+`.
+
+|`directory.catalogs`
+|none
+|The application catalogs, a list; each item holds `name` (the prefix of its references, `[a-z0-9-]+`, neither `role`
+nor `team`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per entry), and
+`schema` (a JSON Schema of Draft 2020-12); no further key. Every path is relative to the root of the directory's
+repository: no leading `/`, no empty, `.` or `..` segment, no backslash, no control character.
+|===
+
+A refusal is `MALFORMED` with a detail naming the key path and the rule, for example
+`directory.catalogs[1].file: not a relative path` (positions counted from 0), never a configured value
+(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+[#wiring]
+== Wiring
+
+`Catalogs.from` and `GitPersonDirectory.from` build the catalogs and the provider `git` from the configuration map,
+unattached. The application passes the provider to `StoreProviders.select` as a candidate, where
+`directory.persons.provider = git` selects it, opens the writers, and attaches each with
+`attach(StoreWriter, Repository)` to the writer of its repository (`directory.repository` for the catalogs,
+`directory.persons.repository` for the persons) and the JGit repository of that writer's bare clone; a writer of
+another alias is refused. The attach reads the tip of `main` once and subscribes a `CommitListener` to `main` that
+reads it again whenever the store delivers a new commit of `main`, after a save, release or fetch
+(xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10]: the listener is called with each new commit of the branch). A move
+of `main` that delivers no new commit, a rewind to a commit already delivered or to an ancestor of the subscription's
+start, or a deletion of `main`, calls no listener and does not refresh: the catalogs and the person index stay those
+of the former tip until the next commit of `main`, and every read is answered from them. A rewind needs a force-push,
+which the protection of `main` on the Git server rules out (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
+protected on the Git server so that only the technical user may push to it and nobody may force-push"). A deletion
+of `main` is no force-push, and GDR-STORE-6 does not state it; this specification therefore requires of the Git
+server, as its own requirement, that it also refuse deleting `main` for everyone but the technical user. The protected
+branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion
+(xref:../concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection], the
+sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; this
+specification does not check the other servers. Each read is published whole as an immutable value, and a
+read that fails keeps the previous one (`GIT_DIRECTORY-102`); an attach whose first read fails subscribes nothing and
+leaves no published state, the value a commit of `main` published in the meantime included, so every read returns
+`UNAVAILABLE` again and a later attach on the same instance may succeed. A resolution, `CatalogResolver.resolve` included, reads
+only that value in memory, never the repository, so it is fit to run inside the save step of the store. Before the
+attach every read returns `UNAVAILABLE`. The module provides `GitPersonDirectory` to `ServiceLoader` through its
+`provides` directive; the instance `ServiceLoader` creates is unconfigured and cannot be attached, so an application
+that hands the loaded providers to `select` passes the configured instance in place of the loaded one.
 
 [#GDR-DIR-1]
 == GDR-DIR-1: Catalogs
@@ -31,6 +96,51 @@ Common fields: `id` (required, immutable, without the prefix: `payments` is refe
 passes a release, is an open question of
 xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catalogs].
 
+The layout of the files is the module's own, since the data layout of `git-forms` reads a mapping at the root:
+
+* A list file holds a sequence at its root, one mapping per entry; an entry file of a one-file-per-entry catalog holds
+  one mapping, whose `id` must be its file name without `.yaml`.
+* `id` is of the form `[A-Za-z0-9_-]+` and unique in its catalog; `name` is a non-blank string, `description` a
+  string, `retired` a boolean.
+* A role holds no further key; a team holds at most `parent`, the reference `team:<id>` of another team of the
+  catalog. An entry of an application catalog may hold further fields, and every such entry is validated against the
+  schema of its catalog, `required` included.
+* A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
+  rule, a duplicate id or an entry that violates its schema included, makes its catalog unreadable: a resolution in
+  it returns `MALFORMED`, and the file is logged with its path and the rule, never a value of the entry
+  (`GIT_DIRECTORY-101`); when the file name of an entry is no id, the path is replaced by the directory and a fixed
+  text, because such a name may be a person's name or e-mail address, as <<GDR-DIR-2>> states for the person entries.
+* The file name of an entry file is its id, so the path of a refused entry file whose name is an id holds that id and
+  reaches the log; the fixed text cannot cover it, because the module cannot tell an id that is a person's name
+  (`anna-meier`, which matches the form of an id) from any other. GDR-DIR-1 therefore requires of whoever assigns an
+  id that it must not choose a person's name or an e-mail address for it; the form of an id excludes
+  `@` and `.`, so an address as written is no id and is replaced by the fixed text, and a person's name in the form of
+  an id is the case left. This is the requirement of this specification: the concept
+  (xref:../concepts/directory-and-catalogs.adoc#_layout[Directory and Catalogs, Layout]) states that the catalogs hold
+  no personal data, but not how an id is chosen.
+* The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because
+  the schema validation evaluates `multipleOf` through `BigDecimal.remainder`, whose cost grows with the exponent and
+  which fails for an exponent near the range of an `int`: a number written with more than 100 characters, which keeps
+  it below the 1000 significant digits `git-forms` allows, and a number whose adjusted exponent (that of its first
+  significant digit) exceeds 1000 in magnitude, `1e1001` or `1e2147483647` for example, are refused as a malformed
+  value with its position (line and column), never with the value (`NUMBER_OUT_OF_RANGE` for the exponent); `1e1000`
+  and `1e-1000` are read. One such number marks only its own catalog unreadable, and a catalog without one stays
+  readable, as does every catalog when the schema validation fails with an unchecked exception for another reason: it
+  marks only the catalog being read unreadable (`GIT_DIRECTORY-101`, no exception text). An unchecked failure of the
+  first read of an attach is a failed attach result that leaves nothing subscribed and nothing published, so that a
+  later attach is possible, and one of a read after a commit of `main` keeps the previous state and is logged
+  (`GIT_DIRECTORY-102`).
+
+[source,yaml]
+----
+# catalog/teams.yaml
+- id: payments
+  name: Payments
+- id: payments-api
+  name: Payments API
+  parent: team:payments
+----
+
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
 
@@ -42,7 +152,9 @@ xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catal
   unbound entry (<<GDR-DIR-7>>) holds the same without subject hash and `confirmed`.
 * The subject hash must be the SHA-256 over the UTF-8 bytes of the authority, a line feed and the subject, in
   lowercase hex; the module must refuse an authority that contains a line feed, so that the first line feed
-  separates the two and distinct pairs never give the same input; the subject may contain one. The entry must hold
+  separates the two and distinct pairs never give the same input; the subject may contain one. The module must
+  likewise refuse an authority or a subject that contains an unpaired surrogate, which UTF-8 encoding would replace
+  with `?` and so give a different pair the same input; the refusal is `MALFORMED` and its detail names no value. The entry must hold
   neither authority nor subject, and the subject must never be written to a repository. The key of a person is the pair
   of authority and subject of
   xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
@@ -50,8 +162,19 @@ xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catal
   letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over
   128 random bits from `SecureRandom`, never derived from authority or subject.
 
-At start and after every fetch that moves `main` of the persons' repository the provider reads the entries into
-memory, indexed by subject hash and by pseudonym.
+At start and after every fetch that delivers a new commit of `main` of the persons' repository the provider reads the
+entries into memory, indexed by subject hash and by pseudonym; a move of `main` that delivers no new commit does not
+refresh (see <<wiring>>).
+
+The read side reads every file `persons/<pseudonym>.yaml` directly below `persons/` whose file name is a pseudonym:
+`subject-hash` (64 lowercase hex digits) and `confirmed` (an ISO 8601 calendar date) present together for a bound
+entry and absent together for an unbound one, `name` a non-blank string, `memberships` a sequence of mappings with the
+non-blank strings `team` and `role`, kept verbatim, and `since` an ISO 8601 calendar date; further keys are ignored. An
+entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`), the path replaced
+by a fixed text when the file name is no pseudonym, because such a name may be a person's name or e-mail address; of two entries
+holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`), and the second still resolves by its
+pseudonym. For an authority and a subject without a bound entry, `pseudonym` returns a new pseudonym held in memory
+only, the same one for every call with that pair until an entry holds its subject hash.
 
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
@@ -91,6 +214,12 @@ xref:../concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs
   included, and a role in a team to the pseudonyms holding it.
 * A pseudonym must resolve to its entry from the active person directory, or to a former-member marker with the
   memberships recorded at the erasure (<<GDR-DIR-6>>) when it was erased.
+
+`Catalogs.entry` resolves `<catalog>:<id>` to its `CatalogEntry`; an unknown catalog or entry is `NOT_FOUND`, a text
+outside the form `MALFORMED`. The provider `git` resolves a pseudonym to its member, bound or unbound, or to the former
+member `erasures.yaml` records; `erasures.yaml` is read only, and a file that breaks a rule is logged
+(`GIT_DIRECTORY-101`) and read as empty. `holders` returns the pseudonyms of the current entries holding a team and a
+role, in ascending order, former members excluded.
 
 [#GDR-DIR-5]
 == GDR-DIR-5: Periodic Confirmation
