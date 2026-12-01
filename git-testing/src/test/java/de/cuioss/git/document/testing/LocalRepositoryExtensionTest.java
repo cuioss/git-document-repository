@@ -217,7 +217,8 @@ class LocalRepositoryExtensionTest {
     /**
      * A test class with the default per-method lifecycle whose constructor receives the fixture: every test gets its
      * own repository, and each one's directory is deleted after its test, asserted by
-     * {@link #everyDirectoryIsDeleted()}.
+     * {@link #everyDirectoryIsDeleted()}. The repository is created inside the isolation of
+     * {@link HermeticGitConfiguration} on the enclosing class, installed before the construction.
      */
     @Nested
     @DisplayName("Constructor fixture of a per-method test class")
@@ -225,8 +226,22 @@ class LocalRepositoryExtensionTest {
 
         private final Repository repository;
 
+        private final SystemReader readerOfConstruction;
+
         ConstructorFixture(@LocalRepository Repository repository) {
             this.repository = repository;
+            readerOfConstruction = SystemReader.getInstance();
+        }
+
+        @Test
+        @DisplayName("Should create the repository inside the hermetic configuration of the test")
+        void shouldCreateRepositoryInsideHermeticConfiguration() {
+            assertReceivedOwnRepository();
+            assertAll("construction inside the isolation",
+                    () -> assertInstanceOf(HermeticGitConfigurationExtension.HermeticReader.class,
+                            readerOfConstruction, "The isolating reader is installed while the fixture is created"),
+                    () -> assertSame(readerOfConstruction, SystemReader.getInstance(),
+                            "The test runs with the reader of the construction, not a second one"));
         }
 
         @Test

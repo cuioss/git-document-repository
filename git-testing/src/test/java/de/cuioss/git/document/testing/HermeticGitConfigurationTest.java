@@ -26,7 +26,9 @@ import de.cuioss.git.document.testing.LocalRepositoryExtensionTest.ExtensionCont
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.lib.Config;
+import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.SystemReader;
@@ -37,6 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.TestInstanceFactoryContext;
+import org.junit.jupiter.api.extension.TestInstantiationAwareExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
@@ -125,6 +129,90 @@ class HermeticGitConfigurationTest {
         }
     }
 
+    @Test
+    @DisplayName("Should install the reader before the construction once, keep it for the test and restore it once")
+    void shouldInstallBeforeConstructionOnceAndRestoreOnce(ExtensionContext context) {
+        var original = SystemReader.getInstance();
+        var host = new SystemReader.Delegate(original);
+        SystemReader.setInstance(host);
+        try {
+            extension.preConstructTestInstance(factoryContext(), context);
+            var beforeConstruction = SystemReader.getInstance();
+            extension.preConstructTestInstance(factoryContext(), context);
+            var enclosingConstructed = SystemReader.getInstance();
+            extension.beforeEach(context);
+            var beforeEach = SystemReader.getInstance();
+            extension.afterEach(context);
+            var afterEach = SystemReader.getInstance();
+            extension.afterEach(context);
+
+            assertAll("one isolation from the construction to the end of the test",
+                    () -> assertInstanceOf(HermeticGitConfigurationExtension.HermeticReader.class, beforeConstruction,
+                            "The isolating reader is installed before the instance is constructed"),
+                    () -> assertSame(beforeConstruction, enclosingConstructed,
+                            "A second construction in the same test, a nested instance, installs no second reader"),
+                    () -> assertSame(beforeConstruction, beforeEach,
+                            "beforeEach keeps the reader installed for the construction"),
+                    () -> assertSame(host, afterEach, "afterEach restores the reader installed before"),
+                    () -> assertSame(host, SystemReader.getInstance(), "A second afterEach restores nothing more"));
+        } finally {
+            SystemReader.setInstance(original);
+        }
+    }
+
+    @Test
+    @DisplayName("Should install nothing before a construction in the context of a class, as under PER_CLASS")
+    void shouldInstallNothingForClassContext(ExtensionContext context) {
+        var original = SystemReader.getInstance();
+        var host = new SystemReader.Delegate(original);
+        SystemReader.setInstance(host);
+        try {
+            var classContext = context.getParent().orElseThrow();
+
+            extension.preConstructTestInstance(factoryContext(), classContext);
+
+            assertAll("construction in the context of a class",
+                    () -> assertTrue(classContext.getTestMethod().isEmpty(), "The context names no test method"),
+                    () -> assertSame(host, SystemReader.getInstance(), "The reader installed before stays"));
+        } finally {
+            SystemReader.setInstance(original);
+        }
+    }
+
+    @Test
+    @DisplayName("Should ask for the context of the test method while an instance is constructed")
+    void shouldAskForTestMethodScope(ExtensionContext context) {
+        assertEquals(TestInstantiationAwareExtension.ExtensionContextScope.TEST_METHOD,
+                extension.getTestInstantiationExtensionContextScope(context.getRoot()),
+                "The construction receives the context that beforeEach and afterEach receive");
+    }
+
+    @Test
+    @DisplayName("Should restore the stored reader when Jupiter closes the store without an afterEach")
+    @SuppressWarnings("deprecation") // CloseableResource is the store type closed with auto-closing switched off
+    void shouldRestoreReaderWhenStoreCloses() {
+        var original = SystemReader.getInstance();
+        var host = new SystemReader.Delegate(original);
+        try {
+            var previous = new HermeticGitConfigurationExtension.Previous(host);
+
+            previous.close();
+
+            assertAll("closed store value",
+                    () -> assertSame(host, SystemReader.getInstance(), "The stored reader is installed again"),
+                    () -> assertInstanceOf(ExtensionContext.Store.CloseableResource.class, previous,
+                            "Jupiter closes it with auto-closing off"));
+        } finally {
+            SystemReader.setInstance(original);
+        }
+    }
+
+    private static TestInstanceFactoryContext factoryContext() {
+        TestInstanceFactoryContext factoryContext = EasyMock.niceMock(TestInstanceFactoryContext.class);
+        EasyMock.replay(factoryContext);
+        return factoryContext;
+    }
+
     private static String userSetting() throws Exception {
         return SystemReader.getInstance().getUserConfig().getString(SECTION, null, NAME);
     }
@@ -161,6 +249,39 @@ class HermeticGitConfigurationTest {
                             "The system configuration is empty"),
                     () -> assertTrue(reader.getJGitConfig().getSections().isEmpty(),
                             "The JGit configuration is empty"));
+        }
+    }
+
+    /**
+     * A test class under the annotation with the default per-method lifecycle whose constructor receives a fixture:
+     * the fixture is created, and the constructor runs, inside the isolation the test method then runs in.
+     */
+    @Nested
+    @HermeticGitConfiguration
+    @DisplayName("Per-method test class with a constructor fixture under @HermeticGitConfiguration")
+    class AnnotatedConstructor {
+
+        private final SystemReader readerOfConstruction;
+
+        private final String userSettingOfConstruction;
+
+        AnnotatedConstructor(@LocalRepository Repository repository) {
+            readerOfConstruction = SystemReader.getInstance();
+            userSettingOfConstruction = repository.getConfig().getString(SECTION, null, NAME);
+        }
+
+        @Test
+        @DisplayName("Should construct the instance and create its constructor fixture inside the isolation")
+        void shouldConstructInsideIsolation() {
+            var reader = SystemReader.getInstance();
+
+            assertAll("construction under the annotation",
+                    () -> assertInstanceOf(HermeticGitConfigurationExtension.HermeticReader.class,
+                            readerOfConstruction, "The isolating reader is installed while the constructor runs"),
+                    () -> assertSame(readerOfConstruction, reader,
+                            "The test method runs with the reader of the construction, not a second one"),
+                    () -> assertNull(userSettingOfConstruction,
+                            "The constructor fixture reads no user setting of the host"));
         }
     }
 

@@ -101,6 +101,22 @@ when the extension stored one: Jupiter calls its `afterEach` also when an earlie
 own `beforeEach` never ran, and `SystemReader.setInstance(null)` would then install JGit's default reader in place of
 one an enclosing fixture installed, so without a stored reader the installed one is left as it is.
 
+For a test class with the default per-method lifecycle the isolation also covers the construction of the test
+instance, so a fixture a constructor parameter receives is created inside it. The extension is a
+`TestInstancePreConstructCallback` as well and asks for the context of the test method while an instance is
+constructed (`ExtensionContextScope.TEST_METHOD`); checked against the sources of JUnit Jupiter 6.1.3, the release the
+reactor resolves: `TestMethodTestDescriptor.prepare` constructs the instance with the `MethodExtensionContext` that
+`beforeEach` and `afterEach` receive later, and `ClassBasedTestDescriptor.instantiateTestClass` calls the callback
+before it resolves the constructor parameters and invokes the constructor. The callback installs the reader and stores
+the previous one in that context; `beforeEach` then installs no second reader, and `afterEach` restores the stored one
+once. A nested class constructs the instances of its enclosing classes first, in the same context and with the
+extensions registered for the enclosing class (`NestedClassTestDescriptor.instantiateTestClass`), so their
+construction is isolated when the annotation is on the enclosing class, not when it is on the nested class alone. When
+the test method ends without its `afterEach`, because the construction failed or the test was skipped after it,
+Jupiter closes the store of the method context and the stored reader is restored then: it is kept as an
+`AutoCloseable` that is also a `CloseableResource`, the one type Jupiter closes while
+`junit.jupiter.extensions.store.close.autocloseable.enabled` is `false`.
+
 Usage limit: the `SystemReader` is one per JVM, so the fixture must not be used by tests that run concurrently in one
 JVM; a concurrent test would read the empty configuration as well, and the reader one test restores could end the
 isolation of another. The reactor configures no concurrent run: neither a `junit.jupiter.execution.parallel` setting
@@ -132,13 +148,16 @@ the build cannot change what it observes:
   repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest` and `PerClassLifecycleTest`.
 
 `HermeticGitConfigurationTest`, the test of the extension itself, carries no class annotation: it drives the extension
-directly around a reader standing in for the host, and only its nested class `Annotated` carries the annotation, to
-show what a test under it observes. The other test classes of both modules open no repository on disk and carry none.
+directly around a reader standing in for the host, and only its nested classes `Annotated` and `AnnotatedConstructor`
+carry the annotation, to show what a test under it observes, the second with a constructor fixture created inside the
+isolation. The other test classes of both modules open no repository on disk and carry none.
 A test that replaces the `SystemReader` itself (`JGitRepositoryOperationsTest`, `LocalRepositoryExtensionTest`)
 wraps the reader installed when it runs, the isolating one, and restores it afterwards. The isolation covers test
-methods and their `@BeforeEach` and `@AfterEach` methods only: the constructor fixtures of `PerClassLifecycleTest`,
-which runs with `Lifecycle.PER_CLASS`, are created in the context of the test class, before the first test method, and
-so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
+methods, their `@BeforeEach` and `@AfterEach` methods and, under the per-method lifecycle, the construction of their
+test instance, so the constructor fixtures of `LocalRepositoryExtensionTest` and `LocalRemoteExtensionTest` are
+created inside it. Under `Lifecycle.PER_CLASS` the callback receives the context of the test class and installs
+nothing: the constructor fixtures of `PerClassLifecycleTest` are created in the context of the test class, before the
+first test method, and so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
 `GitWorktreeListCompatibilityTest` starts reads the configuration of the host itself.
 
 == Module Descriptor and Module Path
