@@ -320,15 +320,21 @@ final class CatalogSnapshot {
         }
 
         /**
-         * Checks that the parent of every team is a team of the catalog; the teams are in the order of the file, one
-         * per item, so the position counts the items.
+         * Checks that the parent of every team is another team of the catalog; the teams are in the order of the file,
+         * one per item, so the position counts the items.
          */
         private static void checkParents(Map<String, CatalogEntry> teams) {
             int index = 0;
             for (CatalogEntry team : teams.values()) {
                 String parent = team.parent();
-                if (parent != null && !teams.containsKey(parent.substring(DirectoryConfiguration.TEAM.length() + 1))) {
-                    throw new Refused("[" + index + "]." + PARENT + ": no team of the catalog");
+                if (parent != null) {
+                    String parentId = parent.substring(DirectoryConfiguration.TEAM.length() + 1);
+                    if (parentId.equals(team.id())) {
+                        throw new Refused("[" + index + "]." + PARENT + ": the team itself");
+                    }
+                    if (!teams.containsKey(parentId)) {
+                        throw new Refused("[" + index + "]." + PARENT + ": no team of the catalog");
+                    }
                 }
                 index++;
             }

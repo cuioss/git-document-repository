@@ -238,6 +238,50 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-1: a team naming itself as its parent makes the team catalog MALFORMED")
+    void shouldRefuseTeamNamingItselfAsParent(@Remote LocalRemote remote) throws IOException {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var team = catalogs.resolve("team", "payments");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, team.detail(), "the detail names no id"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog stays readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[2].parent: the team itself"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team whose parent is no team of the catalog makes the team catalog MALFORMED")
+    void shouldRefuseTeamWithParentOutsideCatalog(@Remote LocalRemote remote) throws IOException {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:unknown\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var team = catalogs.resolve("team", "payments");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[2].parent: no team of the catalog"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: an application entry that violates the schema of its catalog refuses its file")
     void shouldRefuseEntryViolatingSchema(@Remote LocalRemote remote) throws IOException {
         var files = files();
