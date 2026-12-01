@@ -32,6 +32,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -47,10 +48,12 @@ import org.jspecify.annotations.Nullable;
  * The person directory {@value #PROVIDER_ID} (GDR-DIR-2), the default provider of the {@link PersonDirectory} of
  * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4),
  * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)}, {@link #unbound(Set)},
- * {@link #create} and {@link #bind(String, String, String, String, Set, Attestation)}. Every write is an attested method
- * of this class that saves onto {@code main} of the persons' repository through the attached writer, authored by the
- * pseudonym without an address, one write of the instance at a time; after a save the published index is read again,
- * so the next resolution returns the entry.
+ * {@link #create} and {@link #bind(String, String, String, String, Set, Attestation)}, and the prefilled entries
+ * (GDR-DIR-7): {@link #saveUnbound(Author, Attestation, String, Set)} and
+ * {@link #save(Author, Attestation, PersonEntry.Member)}. Every write is an attested method of this class that saves
+ * onto {@code main} of the persons' repository through the attached writer, authored by the pseudonym of the entry
+ * without an address for a first login and by the administrator for a prefilled entry, one write of the instance at a
+ * time; after a save the published index is read again, so the next resolution returns the entry.
  * <p>
  * An application builds the provider with {@link #from(Map)} from the section {@code directory} of the shared
  * configuration map, passes it to {@code StoreProviders.select} as a candidate, where
@@ -120,6 +123,18 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The detail of a blank or unwritable name. */
     static final String BLANK_NAME = "name: blank or not writable";
+
+    /** The detail of a prefilled entry without a membership. */
+    static final String NO_MEMBERSHIP = "memberships: at least one required";
+
+    /** The detail of a change of a prefilled entry that is bound. */
+    static final String ENTRY_BOUND_DETAIL = "entry: bound";
+
+    /** The detail of an administrator whose pseudonym names an unbound entry. */
+    static final String AUTHOR_UNBOUND_DETAIL = "author: names an unbound entry";
+
+    /** The detail of a new pseudonym under which the tip holds an entry already. */
+    static final String ENTRY_EXISTS_DETAIL = "pseudonym: entry exists";
 
     private static final CuiLogger LOGGER = new CuiLogger(GitPersonDirectory.class);
 
@@ -590,8 +605,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to save an entry without an author and an attestation; every write of the person directory {@code git}
-     * is an attested method of this class.
+     * Refuses to save an entry without an author and an attestation; use
+     * {@link #save(Author, Attestation, PersonEntry.Member)}.
      *
      * @param entry the entry
      * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
@@ -605,8 +620,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to save an unbound entry without an author and an attestation; every write of the person directory
-     * {@code git} is an attested method of this class.
+     * Refuses to save an unbound entry without an author and an attestation; use
+     * {@link #saveUnbound(Author, Attestation, String, Set)}.
      *
      * @param name        the name of the person
      * @param memberships the memberships
@@ -890,26 +905,179 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Saves the edits of an entry through the attached writer and maps the result: after a save the published index
-     * is read again, so the next resolution returns the entry, and the pseudonym held for the subject hash is dropped.
+     * Saves an unbound entry prefilled by an administrator (GDR-DIR-7): {@code persons/<pseudonym>.yaml} under a new
+     * pseudonym, with the name and the memberships, {@code since} today, and neither {@code subject-hash} nor
+     * {@code confirmed}, onto {@code main}; the administrator is the author and the {@code Actor} of the commit. The
+     * entry resolves like a bound one and is a binding candidate of {@link #unbound(Set)} until a first login binds it.
+     *
+     * @param administrator the administrator who saves the entry; a pseudonym that names an unbound entry is refused,
+     *                      since that pseudonym authors no save before its binding
+     * @param attestation   what the application attests about the administrator
+     * @param name          the name of the person, non-blank
+     * @param memberships   the memberships, at least one
+     * @return {@link DirectoryOutcome#OK} with the new pseudonym; the passed-on {@link StoreOutcome#MALFORMED} with the
+     *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP} or {@value #BLANK_MEMBERSHIP}; the passed-on
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
+     *         failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> saveUnbound(Author administrator, Attestation attestation, String name,
+            Set<Membership> memberships) {
+        Objects.requireNonNull(administrator, "administrator");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(memberships, "memberships");
+        synchronized (writeLock) {
+            Published current = state.get();
+            StoreResult<String> unavailable = unavailable(current);
+            if (unavailable != null) {
+                return DirectoryResult.passOn(unavailable);
+            }
+            StoreResult<String> refusal = checkPrefilled(name, memberships);
+            if (refusal != null) {
+                return DirectoryResult.passOn(refusal);
+            }
+            if (namesUnbound(Objects.requireNonNull(current).index(), administrator)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
+            }
+            String pseudonym = newPseudonym.get();
+            String path = PersonSave.path(pseudonym);
+            byte[] content = PersonYaml.entry(null, null, name, memberships, LocalDate.now(clock));
+            PersonSave.Result result = saved("saveUnbound", administrator, pseudonym,
+                    List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
+                        if (namesUnbound(tip, administrator)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+                        }
+                        if (tip.content(path).isPresent()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_EXISTS, null);
+                        }
+                        return new PersonSave.Proceed(List.of());
+                    });
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /**
+     * Changes the name and the memberships of an unbound entry (GDR-DIR-7), keeping its pseudonym and {@code since}, in
+     * one commit on {@code main} authored by the administrator. The step checks the entry on the tip of every attempt:
+     * it must exist and be unbound; the edit of a bound entry is not offered.
+     *
+     * @param administrator the administrator who changes the entry; a pseudonym that names an unbound entry is refused
+     * @param attestation   what the application attests about the administrator
+     * @param entry         the entry with its pseudonym, the new name, non-blank, and the new memberships, at least one
+     * @return {@link DirectoryOutcome#OK} with the saved entry; the passed-on {@link StoreOutcome#REFUSED} with the
+     *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, or with
+     *         {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
+     *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
+     *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP} or {@value #BLANK_MEMBERSHIP}; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
+     *         failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<PersonEntry.Member> save(Author administrator, Attestation attestation,
+            PersonEntry.Member entry) {
+        Objects.requireNonNull(administrator, "administrator");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(entry, "entry");
+        synchronized (writeLock) {
+            Published current = state.get();
+            StoreResult<PersonEntry.Member> unavailable = unavailable(current);
+            if (unavailable != null) {
+                return DirectoryResult.passOn(unavailable);
+            }
+            String pseudonym = entry.pseudonym();
+            if (!Pseudonyms.isValid(pseudonym)) {
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
+            }
+            StoreResult<String> refusal = checkPrefilled(entry.name(), entry.memberships());
+            if (refusal != null) {
+                return DirectoryResult.passOn(refusal);
+            }
+            PersonIndex published = Objects.requireNonNull(current).index();
+            if (namesUnbound(published, administrator)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
+            }
+            Optional<PersonIndex.Entry> before = published.member(pseudonym);
+            if (before.isEmpty()) {
+                return prefillRefused(PersonSave.Reason.ENTRY_MISSING);
+            }
+            if (before.get().bound()) {
+                return prefillRefused(PersonSave.Reason.ENTRY_BOUND);
+            }
+            String path = PersonSave.path(pseudonym);
+            byte[] content = PersonYaml.entry(null, null, entry.name(), entry.memberships(), before.get().since());
+            PersonSave.Result result = saved("save", administrator, pseudonym,
+                    List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
+                        if (namesUnbound(tip, administrator)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+                        }
+                        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+                        if (onTip.isEmpty()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+                        }
+                        if (onTip.get().bound()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+                        }
+                        return new PersonSave.Proceed(List.of(new TreeEdit.Put(path, PersonYaml.entry(null, null,
+                                entry.name(), entry.memberships(), onTip.get().since()))));
+                    });
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(new PersonEntry.Member(pseudonym, entry.name(),
+                        entry.memberships()));
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /** Checks the name and the memberships of a prefilled entry: as entered at a first login, and at least one. */
+    private static @Nullable StoreResult<String> checkPrefilled(String name, Set<Membership> memberships) {
+        StoreResult<String> refusal = checkEntered(name, memberships);
+        if (refusal == null && memberships.isEmpty()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, NO_MEMBERSHIP);
+        }
+        return refusal;
+    }
+
+    /** Tells whether the pseudonym of an author names an unbound entry of the published index. */
+    private static boolean namesUnbound(PersonIndex index, Author author) {
+        return index.member(author.pseudonym()).map(found -> !found.bound()).orElse(false);
+    }
+
+    /** Tells whether the pseudonym of an author names an unbound entry on the tip of an attempt. */
+    private static boolean namesUnbound(PersonSave.TipView tip, Author author) {
+        return Pseudonyms.isValid(author.pseudonym())
+                && tip.entry(author.pseudonym()).map(found -> !found.bound()).orElse(false);
+    }
+
+    /** Maps the reason a write of a prefilled entry is refused to its result. */
+    private static <V> DirectoryResult<V> prefillRefused(PersonSave.Reason reason) {
+        return switch (reason) {
+            case ENTRY_MISSING -> DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND,
+                    NO_ENTRY)));
+            case AUTHOR_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
+                    AUTHOR_UNBOUND_DETAIL));
+            case ENTRY_EXISTS -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_EXISTS_DETAIL));
+            case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
+                DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_BOUND_DETAIL));
+        };
+    }
+
+    /**
+     * Saves the edits of a first login through the attached writer and maps the result: the pseudonym held for the
+     * subject hash is dropped after a save.
      */
     private DirectoryResult<String> written(String operation, String subjectHash, String pseudonym,
             List<TreeEdit> edits, Attestation attestation, PersonSave.Check check) {
-        StoreWriter target;
-        synchronized (this) {
-            target = writer;
-        }
-        if (target == null) {
-            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
-        }
-        PersonSave.Result result = PersonSave.save(target, pseudonym, attestation, edits,
-                operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
+        PersonSave.Result result = saved(operation, Author.of(pseudonym), pseudonym, edits, attestation, check);
         return switch (result) {
-            case PersonSave.Saved(String commitId) -> {
-                refresh();
+            case PersonSave.Saved saved -> {
                 heldInMemory.remove(subjectHash);
-                LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
-                        commitId);
                 yield DirectoryResult.ok(pseudonym);
             }
             case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
@@ -917,7 +1085,30 @@ public final class GitPersonDirectory implements PersonDirectory {
         };
     }
 
-    /** Maps the reason of a refused save to the result of the operation. */
+    /**
+     * Saves the edits of an entry through the attached writer: after a save the published index is read again, so the
+     * next resolution returns the entry, and the save is logged.
+     */
+    private PersonSave.Result saved(String operation, Author author, String pseudonym, List<TreeEdit> edits,
+            Attestation attestation, PersonSave.Check check) {
+        StoreWriter target;
+        synchronized (this) {
+            target = writer;
+        }
+        if (target == null) {
+            return new PersonSave.Failed(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
+        }
+        PersonSave.Result result = PersonSave.save(target, author, pseudonym, attestation, edits,
+                operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
+        if (result instanceof PersonSave.Saved(String commitId)) {
+            refresh();
+            LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
+                    commitId);
+        }
+        return result;
+    }
+
+    /** Maps the reason a first login is refused to the result of the operation. */
     private DirectoryResult<String> refusedSave(PersonSave.Reason reason, @Nullable String holder) {
         return switch (reason) {
             case SUBJECT_HASH_BOUND -> {
@@ -928,6 +1119,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING -> DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND,
                     NO_ENTRY)));
+            case ENTRY_EXISTS, AUTHOR_UNBOUND -> prefillRefused(reason);
         };
     }
 

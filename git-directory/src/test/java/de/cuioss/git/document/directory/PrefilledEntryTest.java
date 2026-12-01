@@ -1,0 +1,287 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.LogRecord;
+
+
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-7: the prefilled, unbound entries of the person directory {@code git}, saved and changed by an administrator
+ * through a real {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an unbound entry
+ * holds neither subject hash nor {@code confirmed}, resolves like a bound one and is a binding candidate; it holds at
+ * least one membership; the administrator may change its name and memberships until a first login binds it, not after;
+ * and its pseudonym authors no save before its binding. No detail or log names the name (GDR-NFR-3).
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
+@DisplayName("Prefilled entries: GDR-DIR-7")
+class PrefilledEntryTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final String TEAM = "team:payments";
+    private static final String ROLE = "role:security-champion";
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
+    private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "role:reviewer"),
+            new Membership("team:platform", ROLE));
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+
+    @TempDir
+    Path temp;
+
+    /** Every detail the code produced. */
+    private final List<String> details = new ArrayList<>();
+
+    private static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    /** An administrator whose pseudonym names no entry. */
+    private static Author administrator() {
+        return Author.of(new Pseudonyms().next());
+    }
+
+    /** The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}. */
+    private static GitPersonDirectory directoryOf(String alias) {
+        return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
+    }
+
+    /** Opens a clone of the persons' repository and attaches the directory to it. */
+    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons)
+            throws IOException {
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons);
+        value(persons.attach(opened.writer(), opened.repository()));
+        return opened;
+    }
+
+    /** Records the detail of a result for the check of GDR-NFR-3 and returns the result. */
+    private <V> DirectoryResult<V> recorded(DirectoryResult<V> result) {
+        details.add(String.valueOf(result.detail()));
+        return result;
+    }
+
+    /** Asserts that no recorded detail, no log text and no commit message names one of the secrets. */
+    private void assertNotDisclosed(Repository remote, String... secrets) throws IOException {
+        List<String> texts = new ArrayList<>(details);
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+        }
+        texts.add(mainCommit(remote).getFullMessage());
+        for (String secret : secrets) {
+            for (String text : texts) {
+                assertFalse(text.contains(secret), () -> "a name in: " + text);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: an unbound entry is saved without subject hash and confirmed, resolves like a bound one and is a binding candidate")
+    void shouldSaveUnboundEntry(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var saved = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            String pseudonym = value(saved);
+            String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
+            RevCommit commit = mainCommit(remote.repository());
+
+            assertAll(
+                    () -> assertTrue(Pseudonyms.isValid(pseudonym), "a new pseudonym"),
+                    () -> assertFalse(file.contains("subject-hash"), "no subject hash"),
+                    () -> assertFalse(file.contains("confirmed"), "no confirmed"),
+                    () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"),
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, MEMBERSHIPS),
+                            value(persons.entry(pseudonym)), "resolves like a bound entry"),
+                    () -> assertEquals(List.of(pseudonym), value(persons.holders(TEAM, ROLE)), "holds its role"),
+                    () -> assertEquals(List.of(pseudonym), value(persons.unbound(MEMBERSHIPS)).stream()
+                            .map(PersonEntry.Member::pseudonym).toList(), "a binding candidate"),
+                    () -> assertEquals(administrator.pseudonym(), commit.getAuthorIdent().getName(),
+                            "the administrator authors the save"),
+                    () -> assertEquals(List.of(administrator.pseudonym()), commit.getFooterLines("Actor"),
+                            "the administrator is the Actor"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: an unbound entry without a membership, or with a blank name, is MALFORMED and writes nothing")
+    void shouldRefuseEntryWithoutMembership(@Remote LocalRemote remote) throws Exception {
+        ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var withoutMembership = recorded(persons.saveUnbound(administrator(), attestation(), name, Set.of()));
+            var blankName = recorded(persons.saveUnbound(administrator(), attestation(), " ", MEMBERSHIPS));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED),
+                            withoutMembership.outcome(), "no membership"),
+                    () -> assertEquals(GitPersonDirectory.NO_MEMBERSHIP, withoutMembership.detail(), "the detail"),
+                    () -> assertEquals(GitPersonDirectory.BLANK_NAME, blankName.detail(), "a blank name"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: the administrator changes name and memberships until a first login binds the entry, not after")
+    void shouldChangeEntryUntilBound(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String prefilled = word();
+        String changed = word();
+        String entered = word();
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS));
+
+            var change = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, changed, CHANGED)));
+            var afterChange = value(persons.entry(pseudonym));
+            var bound = recorded(persons.bind(pseudonym, AUTHORITY, subject, entered, CHANGED, attestation()));
+            var login = recorded(persons.login(AUTHORITY, subject));
+            ObjectId boundTip = mainCommit(remote.repository()).getId();
+            var afterBinding = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+            String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), value(change),
+                            "the change is saved"),
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), afterChange,
+                            "and resolves at once"),
+                    () -> assertEquals(pseudonym, value(bound), "a first login binds it"),
+                    () -> assertEquals(pseudonym, value(login), "the user logs in under its pseudonym"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), afterBinding.outcome(),
+                            "no change after the binding"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_BOUND_DETAIL, afterBinding.detail(), "the detail"),
+                    () -> assertEquals(boundTip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since is kept"),
+                    () -> assertTrue(file.contains("subject-hash"), "the entry is bound"));
+            assertNotDisclosed(remote.repository(), prefilled, changed, entered, subject);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: a change of an entry bound meanwhile on another instance is REFUSED on the tip")
+    void shouldRefuseChangeOfEntryBoundMeanwhile(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var administering = directoryOf(alias);
+        var loggingIn = directoryOf(alias);
+        var administrator = administrator();
+
+        try (var one = attached(remote, alias, administering); var two = attached(remote, alias, loggingIn)) {
+            String pseudonym = value(administering.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS));
+            value(two.writer().fetch());
+            value(loggingIn.bind(pseudonym, AUTHORITY, word(), word(), MEMBERSHIPS, attestation()));
+            ObjectId boundTip = mainCommit(remote.repository()).getId();
+
+            var stale = recorded(administering.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), stale.outcome(),
+                            "the step refuses the bound entry"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_BOUND_DETAIL, stale.detail(), "the detail"),
+                    () -> assertEquals(boundTip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: the pseudonym of an unbound entry authors no directory save before its binding")
+    void shouldRefuseUnboundPseudonymAsAuthor(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String pseudonym = value(persons.saveUnbound(administrator(), attestation(), word(), MEMBERSHIPS));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            var unboundAuthor = Author.of(pseudonym);
+
+            var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS));
+            var change = recorded(persons.save(unboundAuthor, attestation(),
+                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), newEntry.outcome(),
+                            "no new entry"),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, newEntry.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), change.outcome(),
+                            "no change"),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, change.detail(),
+                            "the detail of the change"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        }
+    }
+}

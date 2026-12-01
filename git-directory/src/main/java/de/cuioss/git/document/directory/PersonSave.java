@@ -37,8 +37,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One save of a person entry onto {@code main} of the persons' repository over the attached writer: the draft of the
  * entry's edits under the key {@code persons/<pseudonym>} of the collection {@value #COLLECTION} (kind
- * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), authored by
- * {@link Author#of(String) the pseudonym} without an address (GDR-NFR-3), then the save with a {@link SaveStep} that
+ * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), authored by the given {@link Author}:
+ * the pseudonym of the entry without an address for a first login (GDR-NFR-3), the administrator for a prefilled
+ * entry; then the save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
@@ -70,7 +71,13 @@ final class PersonSave {
         NO_MATCHING_MEMBERSHIP,
 
         /** The chosen entry is missing on the tip. */
-        ENTRY_MISSING
+        ENTRY_MISSING,
+
+        /** The tip holds an entry under the pseudonym of a new entry already. */
+        ENTRY_EXISTS,
+
+        /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
+        AUTHOR_UNBOUND
     }
 
     /** What the check of a save decides about one attempt. */
@@ -145,7 +152,9 @@ final class PersonSave {
      * Saves the edits of the entry of a pseudonym.
      *
      * @param writer      the attached writer of the persons' repository
-     * @param pseudonym   the pseudonym, author and {@code Actor} of the commit
+     * @param author      the author of the commit, whose pseudonym is its {@code Actor}: the pseudonym of the entry
+     *                    for a first login, that of the administrator for a prefilled entry
+     * @param pseudonym   the pseudonym of the entry, the key of the draft
      * @param attestation what the application attests about the author
      * @param edits       the edits of the draft, at least one
      * @param message     the commit message, naming no value of the entry
@@ -154,10 +163,11 @@ final class PersonSave {
      * @param check       the check of every attempt
      * @return the result
      */
-    static Result save(StoreWriter writer, String pseudonym, Attestation attestation, List<TreeEdit> edits,
-            String message, @Nullable PersonIndex index, Check check) {
+    // the eight arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    static Result save(StoreWriter writer, Author author, String pseudonym, Attestation attestation,
+            List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
-        var author = Author.of(pseudonym);
         StoreResult<String> drafted = writer.draft(author, key, edits, message);
         if (!drafted.isOk()) {
             return new Failed(drafted);
