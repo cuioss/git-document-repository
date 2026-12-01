@@ -127,8 +127,8 @@ another, and some do not apply to a given document at all. A *stage* captures on
   conditional mandatory fields a JSON Schema cannot express for a library that defers `required`, since `required`
   under `if`, `then` and `else` stays refused.
 * *Completion and reopening.* `complete` records in the part who completed the stage and when, as a pseudonym and a
-  time; the part is then read-only. `reopen` removes the record, and the part can be edited again. Both are saves;
-  editing itself is never gated.
+  time; the part and its fragments are then read-only until reopened, also while the stage's condition does not hold.
+  `reopen` removes the record, and the part can be edited again. Both are saves; editing itself is never gated.
 * *The gate.* The transition out of the first state, such as submitting for review, and every release are refused
   while an applicable stage is open, naming the open stages, and they check the mandatory fields only of the document
   part and of the stages that apply.

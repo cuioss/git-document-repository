@@ -984,15 +984,17 @@ restore failed or a later write of the author changed the part, which then holds
 
 Then it validates, checks the links and regenerates the output as every save does. A re-applied attempt on a new tip
 evaluates the predecessors, the `when` and `completion` again on that tip, so a concurrent save between two attempts is
-never overlooked. Editing is never gated: an `intermediate-save` writes any part, and a save of any part that belongs to
-no completed stage is checked as before.
+never overlooked. Editing is never gated: an `intermediate-save` writes any part, and a save of any part that holds no
+`completion` is checked as before.
 
 Every other save, a `save` or `release` transition and a `complete` or `reopen` of another stage included, applies two
 rules on every attempt against the tip of that attempt, each a `Violation` that refuses the attempt as `INVALID`:
 
-* *Read-only.* The part of a stage that is completed on the tip, and each of its narrative fragments, must be equal on
-  the attempt to the tip, the part compared deeply and a fragment byte for byte; otherwise the violation lies at the
-  pointer of the part with the message `stage: completed, read-only until reopened`.
+* *Read-only.* The part of a stage that holds `completion` on the tip, and each of its narrative fragments, must be
+  equal on the attempt to the tip, the part compared deeply and a fragment byte for byte; otherwise the violation lies
+  at the pointer of the part with the message `stage: completed, read-only until reopened`. The rule holds until the
+  stage is reopened, also while its `when` does not hold: such a stage stays `NOT_APPLICABLE` and counts as done for
+  its successors, yet a save that restores the condition cannot have changed its part in between.
 * *Completion integrity.* `completion` of a part may be added, changed or removed only by `complete` and `reopen` of
   its stage; otherwise the violation lies at `/<part>/completion` with the message
   `stage: completion is written by complete and reopen only`.

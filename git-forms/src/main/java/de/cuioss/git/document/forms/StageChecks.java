@@ -48,9 +48,10 @@ import org.jspecify.annotations.Nullable;
  * all starting with the part ({@link #check}).
  * <p>
  * Every stage but the one operated on obeys two rules ({@link #check}), each a {@link Violation} that refuses the
- * attempt as {@link FormsOutcome#INVALID}: the part of a stage completed on the tip and each of its narrative fragments
- * are read-only, the part compared deeply and a fragment byte for byte, the violation at the pointer of the part with
- * the message {@value #READ_ONLY}; and {@value Stages#COMPLETION} of a part is added, changed or removed only by
+ * attempt as {@link FormsOutcome#INVALID}: the part of a stage that holds {@value Stages#COMPLETION} on the tip and
+ * each of its narrative fragments are read-only until reopened, also while the stage's {@code when} does not hold, the
+ * part compared deeply and a fragment byte for byte, the violation at the pointer of the part with the message
+ * {@value #READ_ONLY}; and {@value Stages#COMPLETION} of a part is added, changed or removed only by
  * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/completion} with the message
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
  * checks read only the parts and fragments of the stages.
@@ -160,7 +161,9 @@ final class StageChecks {
 
     /**
      * Checks the data of an attempt against the tip: the read-only rule and the completion integrity rule of every
-     * stage but the one operated on, then, for a {@code complete}, the mandatory fields of its part.
+     * stage but the one operated on, then, for a {@code complete}, the mandatory fields of its part. The read-only rule
+     * applies to every part of the tip that holds {@value Stages#COMPLETION}, whatever the applicability of its stage,
+     * so a part completed before its {@code when} stopped holding stays read-only until reopened.
      *
      * @param tipData the data of the tip, joined with its parts
      * @param values  the data of the attempt, joined with its parts
@@ -179,7 +182,7 @@ final class StageChecks {
             String pointer = pointer(stage.part());
             @Nullable Object tipPart = tipData.get(stage.part());
             @Nullable Object attemptPart = values.get(stage.part());
-            if (Stages.status(stage, tipData) == StageStatus.COMPLETED
+            if (tipPart instanceof Map<?, ?> tipMap && tipMap.containsKey(Stages.COMPLETION)
                     && (!Objects.equals(tipPart, attemptPart) || fragmentsChanged(stage, attempt))) {
                 violations.add(new Violation(pointer, READ_ONLY));
             }

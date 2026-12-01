@@ -69,7 +69,8 @@ import org.junit.jupiter.api.io.TempDir;
  * ({@code reopen} keeps the draft's part as well) and is refused while a predecessor is
  * open ({@code STAGES_OPEN}), for a stage that does not apply, is completed or is unknown, and while a mandatory field of
  * the part is missing (pointers of the part only); a predecessor that does not apply counts as done; {@code reopen}
- * removes {@code completion}; a completed part and its fragment are read-only until reopened; {@code completion} cannot
+ * removes {@code completion}; a completed part and its fragment are read-only until reopened, also while the stage's
+ * {@code when} does not hold, and a part without completion stays editable then; {@code completion} cannot
  * be forged or removed by an ordinary save; and a concurrent save between two attempts is re-checked on the new tip.
  * <p>
  * The schema, the workflow, the template, the outcomes and the details are literals, being the contract; the keys are
@@ -475,6 +476,55 @@ class StageOperationsTest {
                             "the fragment of the completed assessment"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a completed part stays read-only while its when does not hold, until reopened")
+    void completedPartStaysReadOnlyWhileWhenDoesNotHold(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), completed(Map.of("finding", "x")), null);
+        var partPath = directory(key) + "assessment.yaml";
+        try (var fixture = open(remote)) {
+
+            var conditionFalse = store(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false))));
+            var partRefused = store(fixture, key, new TreeEdit.Put(partPath,
+                    part("assessment", completed(Map.of("finding", "changed")))));
+            var fragmentRefused = store(fixture, key, new TreeEdit.Put(directory(key) + NOTES,
+                    bytes("Changed notes.\n")));
+            var reopened = reopen(fixture, key, "assessment");
+            var afterReopen = store(fixture, key, new TreeEdit.Put(partPath,
+                    part("assessment", Map.of("finding", "changed"))));
+
+            var readOnly = new Result.Refused(new ValidationResult.Invalid(List.of(
+                    new Violation("/assessment", StageChecks.READ_ONLY))));
+            assertAll(
+                    () -> performed(conditionFalse),
+                    () -> assertEquals(readOnly, partRefused, "the part of the completed stage whose when is false"),
+                    () -> assertEquals(readOnly, fragmentRefused,
+                            "the fragment of the completed stage whose when is false"),
+                    () -> performed(reopened),
+                    () -> performed(afterReopen),
+                    () -> assertEquals(Map.of("finding", "changed"), partOnRemote(remote, key, "assessment"),
+                            "changed after reopening"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a part without completion stays editable while its when does not hold")
+    void partWithoutCompletionEditableWhileWhenDoesNotHold(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", false), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "changed"))));
+
+            assertAll(
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "changed"), partOnRemote(remote, key, "assessment"),
+                            "the part of a stage that does not apply, without completion, saved"));
         }
     }
 
