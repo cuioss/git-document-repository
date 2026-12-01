@@ -100,9 +100,9 @@ final class PersonYaml {
      * example, or whose edited form would not read back as the entry with every other key unchanged, is emitted anew in
      * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no comment, and no
      * key the operation does not own differs in the canonical form at any depth, a key the operator added at the top
-     * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the write rather than drop a key or a
-     * comment the operator added. The size of the result is not bounded here; the caller checks it against
-     * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
+     * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
+     * write rather than drop a key or a comment the operator added. The size of the result is not bounded here; the
+     * caller checks it against {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
      * @param content the content of the entry file on the tip
      * @param entry   the entry the file is to hold afterwards
@@ -118,10 +118,8 @@ final class PersonYaml {
         }
         byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member().name(),
                 entry.member().memberships(), entry.since());
-        if (canonical.length > DirectoryYaml.MAX_FILE_BYTES || canonicalKeepsAll(content, canonical, entry, owned)) {
-            return canonical;
-        }
-        return null;
+        return canonical.length > DirectoryYaml.MAX_FILE_BYTES || canonicalKeepsAll(content, canonical, entry, owned)
+                ? canonical : null;
     }
 
     /**
