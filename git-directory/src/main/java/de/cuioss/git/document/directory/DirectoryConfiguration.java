@@ -72,9 +72,9 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     /** The form of an alias and of a catalog name: lower-case letters, digits and hyphens. */
     static final Pattern NAME = Pattern.compile("[a-z0-9-]+");
 
-    private static final String REPOSITORY = "repository";
+    private static final String REPOSITORY_SEGMENT = "repository";
     private static final String PERSONS = "persons";
-    private static final String CATALOGS = "catalogs";
+    private static final String CATALOGS_SEGMENT = "catalogs";
     private static final String NAME_KEY = "name";
     private static final String FILE = "file";
     private static final String DIRECTORY = "directory";
@@ -100,7 +100,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     }
 
     DirectoryConfiguration {
-        Objects.requireNonNull(repository, REPOSITORY);
+        Objects.requireNonNull(repository, REPOSITORY_SEGMENT);
         Objects.requireNonNull(personsRepository, "personsRepository");
         catalogs = List.copyOf(catalogs);
     }
@@ -122,16 +122,16 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
             if (!(configuration.get(SECTION) instanceof Map<?, ?> section)) {
                 throw new Malformed(SECTION + ": not a mapping");
             }
-            String repository = alias(section.get(REPOSITORY), KEY_REPOSITORY);
+            String repository = alias(section.get(REPOSITORY_SEGMENT), KEY_REPOSITORY);
             String personsRepository = repository;
             if (section.get(PERSONS) instanceof Map<?, ?> persons) {
-                if (persons.containsKey(REPOSITORY)) {
-                    personsRepository = alias(persons.get(REPOSITORY), KEY_PERSONS_REPOSITORY);
+                if (persons.containsKey(REPOSITORY_SEGMENT)) {
+                    personsRepository = alias(persons.get(REPOSITORY_SEGMENT), KEY_PERSONS_REPOSITORY);
                 }
             } else if (section.containsKey(PERSONS)) {
                 throw new Malformed(SECTION + "." + PERSONS + ": not a mapping");
             }
-            List<Catalog> catalogs = section.containsKey(CATALOGS) ? catalogs(section.get(CATALOGS)) : List.of();
+            List<Catalog> catalogs = section.containsKey(CATALOGS_SEGMENT) ? catalogs(section.get(CATALOGS_SEGMENT)) : List.of();
             return StoreResult.ok(new DirectoryConfiguration(repository, personsRepository, catalogs));
         } catch (Malformed e) {
             return StoreResult.of(StoreOutcome.MALFORMED, Objects.requireNonNull(e.getMessage()));

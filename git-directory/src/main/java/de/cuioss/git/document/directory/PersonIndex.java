@@ -78,6 +78,9 @@ final class PersonIndex {
     private static final String TEAM = "team";
     private static final String ROLE = "role";
 
+    /** The position of the root of an entry file, in a rule. */
+    private static final String ROOT = "the root";
+
     private final @Nullable String commitId;
     private final Map<String, String> pseudonymBySubjectHash;
     private final Map<String, PersonEntry.Member> members;
@@ -114,35 +117,59 @@ final class PersonIndex {
         Map<String, String> pathBySubjectHash = new HashMap<>();
         Map<String, PersonEntry.Member> members = new HashMap<>();
         for (String path : new TreeSet<>(tip.files().keySet())) {
-            if (!path.startsWith(PERSONS) || path.indexOf('/', PERSONS.length()) >= 0 || !path.endsWith(YAML)) {
-                continue;
-            }
-            String pseudonym = path.substring(PERSONS.length(), path.length() - YAML.length());
-            boolean named = Pseudonyms.isValid(pseudonym);
-            Entry entry;
-            try {
-                if (!named) {
-                    throw new Refused("the file name: not a pseudonym");
-                }
-                entry = entry(yaml(tip, path), pseudonym);
-            } catch (Refused refused) {
-                // a file name that is no pseudonym may be a person's name or e-mail address (GDR-NFR-3)
-                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, named ? path : UNNAMED_ENTRY,
-                        refused.getMessage());
-                continue;
-            }
-            members.put(pseudonym, entry.member());
-            String subjectHash = entry.subjectHash();
-            if (subjectHash != null) {
-                String first = pathBySubjectHash.putIfAbsent(subjectHash, path);
-                if (first == null) {
-                    bySubjectHash.put(subjectHash, pseudonym);
-                } else {
-                    LOGGER.warn(GitDirectoryLogMessages.WARN.SUBJECT_HASH_DUPLICATE, first, path);
+            if (isEntryPath(path)) {
+                Optional<Entry> checked = checkedEntry(tip, path);
+                if (checked.isPresent()) {
+                    Entry entry = checked.get();
+                    members.put(entry.member().pseudonym(), entry.member());
+                    registerSubjectHash(entry, path, bySubjectHash, pathBySubjectHash);
                 }
             }
         }
         return new PersonIndex(tip.commitId(), bySubjectHash, members, erasures(tip, alias));
+    }
+
+    /** Tells whether a path is a file {@code <name>.yaml} directly below {@value #PERSONS}. */
+    private static boolean isEntryPath(String path) {
+        return path.startsWith(PERSONS) && path.indexOf('/', PERSONS.length()) < 0 && path.endsWith(YAML);
+    }
+
+    /**
+     * Reads and checks the entry of a path; a refused entry is logged and left out. A file name that is no pseudonym is
+     * logged as {@value #UNNAMED_ENTRY}, never as the path.
+     */
+    private static Optional<Entry> checkedEntry(MainTip tip, String path) throws IOException {
+        String pseudonym = path.substring(PERSONS.length(), path.length() - YAML.length());
+        boolean named = Pseudonyms.isValid(pseudonym);
+        try {
+            if (!named) {
+                throw new Refused("the file name: not a pseudonym");
+            }
+            return Optional.of(entry(yaml(tip, path), pseudonym));
+        } catch (Refused refused) {
+            // a file name that is no pseudonym may be a person's name or e-mail address (GDR-NFR-3)
+            LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, named ? path : UNNAMED_ENTRY,
+                    refused.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Registers the subject hash of a bound entry: the first path in path order holds it, a later one is logged as a
+     * duplicate and stays resolvable by its pseudonym only.
+     */
+    private static void registerSubjectHash(Entry entry, String path, Map<String, String> bySubjectHash,
+            Map<String, String> pathBySubjectHash) {
+        String subjectHash = entry.subjectHash();
+        if (subjectHash == null) {
+            return;
+        }
+        String first = pathBySubjectHash.putIfAbsent(subjectHash, path);
+        if (first == null) {
+            bySubjectHash.put(subjectHash, entry.member().pseudonym());
+        } else {
+            LOGGER.warn(GitDirectoryLogMessages.WARN.SUBJECT_HASH_DUPLICATE, first, path);
+        }
     }
 
     /** Reads {@value #ERASURES}; a file that breaks a rule is logged and read as empty. */
@@ -152,7 +179,7 @@ final class PersonIndex {
         }
         try {
             if (!(yaml(tip, ERASURES) instanceof List<?> items)) {
-                throw new Refused("the root: not a sequence");
+                throw new Refused(ROOT + ": not a sequence");
             }
             Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
             for (int index = 0; index < items.size(); index++) {
@@ -179,11 +206,11 @@ final class PersonIndex {
     /** Checks one entry and builds it. */
     private static Entry entry(Object value, String pseudonym) {
         if (!(value instanceof Map<?, ?> keys)) {
-            throw new Refused("the root: not a mapping");
+            throw new Refused(ROOT + ": not a mapping");
         }
         boolean hasSubjectHash = keys.containsKey(SUBJECT_HASH);
         if (hasSubjectHash != keys.containsKey(CONFIRMED)) {
-            throw new Refused("the root: not both or neither of " + SUBJECT_HASH + " and " + CONFIRMED);
+            throw new Refused(ROOT + ": not both or neither of " + SUBJECT_HASH + " and " + CONFIRMED);
         }
         @Nullable String subjectHash = null;
         if (hasSubjectHash) {
@@ -191,19 +218,19 @@ final class PersonIndex {
                 throw new Refused(SUBJECT_HASH + ": not 64 lowercase hex digits");
             }
             subjectHash = hash;
-            date(keys, CONFIRMED, "the root");
+            date(keys, CONFIRMED, ROOT);
         }
         if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
             throw new Refused(NAME + ": not a non-blank string");
         }
         Set<Membership> memberships = memberships(keys.get(MEMBERSHIPS), MEMBERSHIPS);
-        date(keys, SINCE, "the root");
+        date(keys, SINCE, ROOT);
         return new Entry(subjectHash, new PersonEntry.Member(pseudonym, name, memberships));
     }
 
     /** Checks a required ISO 8601 calendar date. */
     private static void date(Map<?, ?> keys, String key, String at) {
-        String keyPath = "the root".equals(at) ? key : at + "." + key;
+        String keyPath = ROOT.equals(at) ? key : at + "." + key;
         if (!(keys.get(key) instanceof String text)) {
             throw new Refused(keyPath + ": not an ISO 8601 calendar date");
         }

@@ -100,13 +100,13 @@ final class CatalogSnapshot {
 
     private final @Nullable String commitId;
     private final Map<String, Map<String, CatalogEntry>> readable;
-    private final Set<String> unreadable;
+    private final Set<String> unreadableCatalogs;
 
     private CatalogSnapshot(@Nullable String commitId, Map<String, Map<String, CatalogEntry>> readable,
-            Set<String> unreadable) {
+            Set<String> unreadableCatalogs) {
         this.commitId = commitId;
         this.readable = Collections.unmodifiableMap(readable);
-        this.unreadable = Set.copyOf(unreadable);
+        this.unreadableCatalogs = Set.copyOf(unreadableCatalogs);
     }
 
     /**
@@ -146,7 +146,7 @@ final class CatalogSnapshot {
      * @return the number
      */
     int catalogCount() {
-        return readable.size() + unreadable.size();
+        return readable.size() + unreadableCatalogs.size();
     }
 
     /**
@@ -158,7 +158,7 @@ final class CatalogSnapshot {
      *         {@value #UNREADABLE} for an unreadable catalog; no detail names the id
      */
     StoreResult<Boolean> resolve(String catalog, String id) {
-        if (unreadable.contains(catalog)) {
+        if (unreadableCatalogs.contains(catalog)) {
             return StoreResult.of(StoreOutcome.MALFORMED, UNREADABLE);
         }
         Map<String, CatalogEntry> entries = readable.get(catalog);
@@ -179,7 +179,7 @@ final class CatalogSnapshot {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_REFERENCE));
         }
         String catalog = form.group(1);
-        if (unreadable.contains(catalog)) {
+        if (unreadableCatalogs.contains(catalog)) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, UNREADABLE));
         }
         Map<String, CatalogEntry> entries = readable.getOrDefault(catalog, Map.of());
@@ -211,13 +211,14 @@ final class CatalogSnapshot {
         private final MainTip tip;
         private final String alias;
         private final Map<String, Map<String, CatalogEntry>> readable;
-        private final Set<String> unreadable;
+        private final Set<String> unreadableCatalogs;
 
-        Reader(MainTip tip, String alias, Map<String, Map<String, CatalogEntry>> readable, Set<String> unreadable) {
+        Reader(MainTip tip, String alias, Map<String, Map<String, CatalogEntry>> readable,
+                Set<String> unreadableCatalogs) {
             this.tip = tip;
             this.alias = alias;
             this.readable = readable;
-            this.unreadable = unreadable;
+            this.unreadableCatalogs = unreadableCatalogs;
         }
 
         /** Reads a catalog from a list file; a missing file is an empty catalog. */
@@ -233,7 +234,7 @@ final class CatalogSnapshot {
                 Map<String, CatalogEntry> entries = new LinkedHashMap<>();
                 for (int index = 0; index < items.size(); index++) {
                     String at = "[" + index + "]";
-                    CatalogEntry entry = entry(items.get(index), catalog, shape, schema, at);
+                    CatalogEntry entry = checkedEntry(items.get(index), catalog, shape, schema, at);
                     if (entries.putIfAbsent(entry.id(), entry) != null) {
                         throw new Refused(at + "." + ID_KEY + ": duplicate id");
                     }
@@ -277,7 +278,7 @@ final class CatalogSnapshot {
                     if (!ID.matcher(fileName).matches()) {
                         throw new Refused("the file name: not an id of the form " + ID.pattern());
                     }
-                    CatalogEntry entry = entry(yaml(path), catalog, Shape.APPLICATION, schema, "the root");
+                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root");
                     if (!fileName.equals(entry.id())) {
                         throw new Refused("the root." + ID_KEY + ": not the file name");
                     }
@@ -343,75 +344,129 @@ final class CatalogSnapshot {
         /** Marks a catalog unreadable and logs the refused file. */
         private void refuse(String catalog, String path, @Nullable String rule) {
             readable.remove(catalog);
-            unreadable.add(catalog);
+            unreadableCatalogs.add(catalog);
             LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, path, rule);
         }
-    }
 
-    /** Checks one entry and builds it. */
-    private static CatalogEntry entry(@Nullable Object value, String catalog, Shape shape,
-            @Nullable FormSchema schema, String at) {
-        if (!(value instanceof Map<?, ?> map)) {
-            throw new Refused(at + ": not a mapping");
-        }
-        Map<String, @Nullable Object> keys = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> pair : map.entrySet()) {
-            String key = (String) pair.getKey();
-            if (shape == Shape.ROLE && !ROLE_KEYS.contains(key) || shape == Shape.TEAM && !TEAM_KEYS.contains(key)) {
-                throw new Refused(at + ": unknown key");
+        /**
+         * Checks one entry and builds it; the checks run in a fixed order, so the first failing one decides the rule
+         * reported.
+         */
+        private static CatalogEntry checkedEntry(@Nullable Object value, String catalog, Shape shape,
+                @Nullable FormSchema schema, String at) {
+            Map<String, @Nullable Object> keys = checkKeys(value, shape, at);
+            String id = checkId(keys, at);
+            String name = checkName(keys, at);
+            @Nullable String description = checkDescription(keys, at);
+            boolean retired = checkRetired(keys, at);
+            @Nullable String parent = shape == Shape.TEAM ? checkParent(keys, at) : null;
+            Map<String, @Nullable Object> fields = new LinkedHashMap<>();
+            if (shape == Shape.APPLICATION) {
+                validate(Objects.requireNonNull(schema), keys, at);
+                fields.putAll(applicationFields(keys));
             }
-            keys.put(key, pair.getValue());
+            return new CatalogEntry(catalog, id, name, description, retired, parent, fields);
         }
-        if (!(keys.get(ID_KEY) instanceof String id)) {
-            throw new Refused(at + "." + ID_KEY + (keys.containsKey(ID_KEY) ? ": not a string" : ": missing key"));
+
+        /** Checks that an entry is a mapping that holds only the keys of its shape, and copies its keys in order. */
+        private static Map<String, @Nullable Object> checkKeys(@Nullable Object value, Shape shape, String at) {
+            if (!(value instanceof Map<?, ?> map)) {
+                throw new Refused(at + ": not a mapping");
+            }
+            Map<String, @Nullable Object> keys = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> pair : map.entrySet()) {
+                String key = (String) pair.getKey();
+                if (!allowed(shape, key)) {
+                    throw new Refused(at + ": unknown key");
+                }
+                keys.put(key, pair.getValue());
+            }
+            return keys;
         }
-        if (!ID.matcher(id).matches()) {
-            throw new Refused(at + "." + ID_KEY + ": not of the form " + ID.pattern());
+
+        /** Tells whether an entry of a shape may hold a key; an application entry may hold any key. */
+        private static boolean allowed(Shape shape, String key) {
+            return switch (shape) {
+                case ROLE -> ROLE_KEYS.contains(key);
+                case TEAM -> TEAM_KEYS.contains(key);
+                case APPLICATION -> true;
+            };
         }
-        if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
-            throw new Refused(at + "." + NAME + ": not a non-blank string");
+
+        /** Checks the id of an entry. */
+        private static String checkId(Map<String, @Nullable Object> keys, String at) {
+            if (!(keys.get(ID_KEY) instanceof String id)) {
+                throw new Refused(at + "." + ID_KEY + (keys.containsKey(ID_KEY) ? ": not a string" : ": missing key"));
+            }
+            if (!ID.matcher(id).matches()) {
+                throw new Refused(at + "." + ID_KEY + ": not of the form " + ID.pattern());
+            }
+            return id;
         }
-        @Nullable Object description = keys.get(DESCRIPTION);
-        if (keys.containsKey(DESCRIPTION) && !(description instanceof String)) {
-            throw new Refused(at + "." + DESCRIPTION + ": not a string");
+
+        /** Checks the name of an entry. */
+        private static String checkName(Map<String, @Nullable Object> keys, String at) {
+            if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
+                throw new Refused(at + "." + NAME + ": not a non-blank string");
+            }
+            return name;
         }
-        @Nullable Object retired = keys.get(RETIRED);
-        if (keys.containsKey(RETIRED) && !(retired instanceof Boolean)) {
-            throw new Refused(at + "." + RETIRED + ": not a boolean");
+
+        /** Checks the optional description of an entry. */
+        private static @Nullable String checkDescription(Map<String, @Nullable Object> keys, String at) {
+            @Nullable Object description = keys.get(DESCRIPTION);
+            if (keys.containsKey(DESCRIPTION) && !(description instanceof String)) {
+                throw new Refused(at + "." + DESCRIPTION + ": not a string");
+            }
+            return (String) description;
         }
-        @Nullable String parent = null;
-        if (shape == Shape.TEAM && keys.containsKey(PARENT)) {
+
+        /** Checks the optional retired flag of an entry; an absent flag is {@code false}. */
+        private static boolean checkRetired(Map<String, @Nullable Object> keys, String at) {
+            @Nullable Object retired = keys.get(RETIRED);
+            if (keys.containsKey(RETIRED) && !(retired instanceof Boolean)) {
+                throw new Refused(at + "." + RETIRED + ": not a boolean");
+            }
+            return Boolean.TRUE.equals(retired);
+        }
+
+        /** Checks the optional parent reference {@code team:<id>} of a team. */
+        private static @Nullable String checkParent(Map<String, @Nullable Object> keys, String at) {
+            if (!keys.containsKey(PARENT)) {
+                return null;
+            }
             if (!(keys.get(PARENT) instanceof String reference)
                     || !reference.startsWith(DirectoryConfiguration.TEAM + ":")
                     || !ID.matcher(reference.substring(DirectoryConfiguration.TEAM.length() + 1)).matches()) {
                 throw new Refused(at + "." + PARENT + ": not a reference team:<id>");
             }
-            parent = reference;
+            return reference;
         }
-        Map<String, @Nullable Object> fields = new LinkedHashMap<>();
-        if (shape == Shape.APPLICATION) {
-            validate(Objects.requireNonNull(schema), keys, at);
+
+        /** Returns the fields of an application entry beyond the common ones, in order. */
+        private static Map<String, @Nullable Object> applicationFields(Map<String, @Nullable Object> keys) {
+            Map<String, @Nullable Object> fields = new LinkedHashMap<>();
             keys.forEach((key, field) -> {
                 if (!ROLE_KEYS.contains(key)) {
                     fields.put(key, field);
                 }
             });
+            return fields;
         }
-        return new CatalogEntry(catalog, id, name, (String) description, Boolean.TRUE.equals(retired), parent, fields);
-    }
 
-    /** Validates an application entry against the schema of its catalog, {@code required} included. */
-    private static void validate(FormSchema schema, Map<String, @Nullable Object> entry, String at) {
-        ValidationResult validation;
-        ValidationResult required;
-        try {
-            validation = VALIDATOR.validate(schema, entry);
-            required = VALIDATOR.required(schema, entry);
-        } catch (IllegalArgumentException e) {
-            throw new Refused(at + ": outside the data model of the schema validation");
-        }
-        if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {
-            throw new Refused(at + ": does not match the schema of the catalog");
+        /** Validates an application entry against the schema of its catalog, {@code required} included. */
+        private static void validate(FormSchema schema, Map<String, @Nullable Object> entry, String at) {
+            ValidationResult validation;
+            ValidationResult required;
+            try {
+                validation = VALIDATOR.validate(schema, entry);
+                required = VALIDATOR.required(schema, entry);
+            } catch (IllegalArgumentException e) {
+                throw new Refused(at + ": outside the data model of the schema validation");
+            }
+            if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {
+                throw new Refused(at + ": does not match the schema of the catalog");
+            }
         }
     }
 

@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 
@@ -88,6 +89,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** What a failed read is logged as. */
     private static final String WHAT = "person directory";
 
+    /** The name of the pseudonym argument, for its null check. */
+    private static final String PSEUDONYM_ARGUMENT = "pseudonym";
+
     private final @Nullable DirectoryConfiguration configuration;
 
     /** The source of a new pseudonym held in memory. */
@@ -96,8 +100,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The pseudonyms held in memory for pairs without a bound entry, by subject hash. */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
 
-    /** The published index; {@code null} until attached. */
-    private volatile @Nullable PersonIndex index;
+    /** The published index, holding {@code null} until attached; a read is published whole. */
+    private final AtomicReference<@Nullable PersonIndex> index = new AtomicReference<>();
 
     /** The clone the directory reads; {@code null} until attached. */
     private @Nullable Repository clone;
@@ -213,7 +217,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
         }
         MainTip read = Objects.requireNonNull(tip.value());
-        PersonIndex current = index;
+        PersonIndex current = index.get();
         if (current != null && Objects.equals(current.commitId(), read.commitId())) {
             return StoreResult.ok(current);
         }
@@ -223,7 +227,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        index = loaded;
+        index.set(loaded);
         heldInMemory.keySet().removeIf(loaded::holdsSubjectHash);
         LOGGER.info(GitDirectoryLogMessages.INFO.PERSONS_LOADED, personsRepository(), loaded.commitId(),
                 loaded.entryCount(), loaded.erasedCount());
@@ -258,7 +262,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     public StoreResult<String> pseudonym(String authority, String subject) {
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(subject, "subject");
-        PersonIndex current = index;
+        PersonIndex current = index.get();
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
@@ -279,7 +283,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
         // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
         // bound entry always wins and the held pseudonym it replaces is dropped
-        Optional<String> boundMeanwhile = Objects.requireNonNull(index).pseudonymOf(subjectHash);
+        Optional<String> boundMeanwhile = Objects.requireNonNull(index.get()).pseudonymOf(subjectHash);
         if (boundMeanwhile.isPresent()) {
             heldInMemory.remove(subjectHash, held);
             return StoreResult.ok(boundMeanwhile.get());
@@ -300,8 +304,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     @Override
     public StoreResult<PersonEntry> entry(String pseudonym) {
-        Objects.requireNonNull(pseudonym, "pseudonym");
-        PersonIndex current = index;
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        PersonIndex current = index.get();
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
@@ -329,7 +333,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     public StoreResult<List<String>> holders(String team, String role) {
         Objects.requireNonNull(team, "team");
         Objects.requireNonNull(role, "role");
-        PersonIndex current = index;
+        PersonIndex current = index.get();
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
@@ -391,7 +395,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     @Override
     public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-        Objects.requireNonNull(pseudonym, "pseudonym");
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(subject, "subject");
         return refused("bind");
@@ -406,7 +410,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     @Override
     public StoreResult<String> erase(String pseudonym) {
-        Objects.requireNonNull(pseudonym, "pseudonym");
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         return refused("erase");
     }
 
@@ -423,6 +427,6 @@ public final class GitPersonDirectory implements PersonDirectory {
     public String toString() {
         DirectoryConfiguration section = configuration;
         return "GitPersonDirectory[id=" + PROVIDER_ID + ", repository="
-                + (section == null ? "unconfigured" : section.personsRepository()) + ", index=" + index + "]";
+                + (section == null ? "unconfigured" : section.personsRepository()) + ", index=" + index.get() + "]";
     }
 }

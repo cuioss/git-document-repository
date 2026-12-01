@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -61,8 +62,8 @@ public final class Catalogs implements CatalogResolver {
 
     private final DirectoryConfiguration configuration;
 
-    /** The published snapshot; {@code null} until attached. */
-    private volatile @Nullable CatalogSnapshot snapshot;
+    /** The published snapshot, holding {@code null} until attached; a read is published whole. */
+    private final AtomicReference<@Nullable CatalogSnapshot> snapshot = new AtomicReference<>();
 
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
@@ -149,7 +150,7 @@ public final class Catalogs implements CatalogResolver {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
         }
         MainTip read = Objects.requireNonNull(tip.value());
-        CatalogSnapshot current = snapshot;
+        CatalogSnapshot current = snapshot.get();
         if (current != null && Objects.equals(current.commitId(), read.commitId())) {
             return StoreResult.ok(current);
         }
@@ -159,7 +160,7 @@ public final class Catalogs implements CatalogResolver {
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        snapshot = loaded;
+        snapshot.set(loaded);
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);
@@ -180,7 +181,7 @@ public final class Catalogs implements CatalogResolver {
     public StoreResult<Boolean> resolve(String catalog, String id) {
         Objects.requireNonNull(catalog, "catalog");
         Objects.requireNonNull(id, "id");
-        CatalogSnapshot current = snapshot;
+        CatalogSnapshot current = snapshot.get();
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
@@ -200,7 +201,7 @@ public final class Catalogs implements CatalogResolver {
      */
     public DirectoryResult<CatalogEntry> entry(String reference) {
         Objects.requireNonNull(reference, "reference");
-        CatalogSnapshot current = snapshot;
+        CatalogSnapshot current = snapshot.get();
         if (current == null) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
         }
@@ -214,6 +215,6 @@ public final class Catalogs implements CatalogResolver {
      */
     @Override
     public String toString() {
-        return "Catalogs[repository=" + configuration.repository() + ", snapshot=" + snapshot + "]";
+        return "Catalogs[repository=" + configuration.repository() + ", snapshot=" + snapshot.get() + "]";
     }
 }

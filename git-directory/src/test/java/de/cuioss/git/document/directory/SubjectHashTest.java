@@ -53,7 +53,7 @@ class SubjectHashTest {
 
     @RepeatedTest(10)
     @DisplayName("GDR-DIR-2: the hash is the lowercase-hex SHA-256 of authority, a line feed and subject")
-    void shouldHashAuthorityLineFeedSubject() throws Exception {
+    void shouldHashAuthorityLineFeedSubject() {
         String authority = Generators.nonEmptyStrings().next().replace("\n", "");
         String subject = Generators.nonEmptyStrings().next();
 
