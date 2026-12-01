@@ -134,9 +134,11 @@ The layout of the files is the module's own, since the data layout of `git-forms
 * An entry whose `id` or `name` is a scalar other than a string, a number, a boolean or `null` as YAML reads an
   unquoted `123`, `true` or `null`, is left out alone and logged with the path and its position
   (`GIT_DIRECTORY-100`); the rest of its catalog stays served. A team whose `parent` names such a left-out entry by its
-  id as written (`parent: team:123` below an unquoted `id: 123`) is left out in turn and logged the same way with its
-  position (`[3].parent: a team left out of the catalog`), and so is every team below it; only a parent that names no
-  entry of the file at all, a team naming itself and a cycle make the team catalog unreadable as stated above. An id
+  id as YAML reads it (`parent: team:123` below an unquoted `id: 123`) is left out in turn and logged the same way with
+  its position (`[3].parent: a team left out of the catalog`), and so is every team below it; only a parent that names
+  no entry of the file at all, a team naming itself and a cycle make the team catalog unreadable as stated above. The
+  id as YAML reads it is not the text written: an unquoted `id: 007` is read as `7` and `id: 0x7B` as `123`, so a
+  parent `team:007` names no entry of the file and makes the team catalog unreadable; write such an id quoted. An id
   or a name that looks like a number or a boolean is therefore written quoted (`id: '123'`), which YAML reads as a
   string. Any other violation of `id` or `name`, a string outside the form of an id included, refuses the file as
   below.

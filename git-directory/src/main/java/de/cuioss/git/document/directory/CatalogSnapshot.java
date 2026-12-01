@@ -63,9 +63,10 @@ import org.jspecify.annotations.Nullable;
  * the path is replaced by the directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail
  * address. An entry whose {@code id} or {@code name} is a scalar other than a string, a number, a boolean or
  * {@code null}, is left out alone and logged as {@code GIT_DIRECTORY-100} with the path and its position; the rest of
- * its catalog stays served. A team whose {@code parent} names such a left-out entry, by its id as written, is left out
- * in turn and logged the same way, and so is every team below it; a parent that names no entry of the file at all, a
- * team naming itself and a cycle still make the team catalog unreadable.
+ * its catalog stays served. A team whose {@code parent} names such a left-out entry, by its id as YAML reads it, is
+ * left out in turn and logged the same way, and so is every team below it; the id as YAML reads it is not the text
+ * written ({@code 007} is read as {@code 7}), so a parent that names no entry of the file at all, a team naming itself
+ * and a cycle make the team catalog unreadable.
  * <p>
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
@@ -632,7 +633,7 @@ final class CatalogSnapshot {
             @Nullable Object value = keys.get(ID_KEY);
             if (!(value instanceof String id)) {
                 String rule = at + "." + ID_KEY + ": not a string";
-                // the scalar as written, which a reference team:<id> to the entry names
+                // the scalar as YAML reads it (007 is 7, 0x7B is 123), which a reference team:<id> to the entry names
                 throw isOtherScalar(value) ? new Skipped(rule, String.valueOf(value)) : new Refused(rule);
             }
             if (!ID.matcher(id).matches()) {
