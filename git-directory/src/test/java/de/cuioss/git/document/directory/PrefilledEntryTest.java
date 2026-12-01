@@ -272,6 +272,37 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: the administrator's change writes name and memberships only and keeps every key and comment the operator added")
+    void shouldKeepOperatorKeysOnChange(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String prefilled = word();
+        String keptTail = "since: 2026-11-17\ncost-centre: \"4711\"\nnotes:\n  - first\n";
+        commitOnMain(remote.repository(), Map.of(path(pseudonym), "# kept by the operator\nname: " + prefilled
+                + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\n" + keptTail));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String changed = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var change = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, changed, CHANGED)));
+            String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), value(change),
+                            "the change is saved"),
+                    () -> assertEquals("# kept by the operator\nname: \"" + changed + "\"\nmemberships:\n"
+                            + "  - team: \"team:payments\"\n    role: \"role:reviewer\"\n"
+                            + "  - team: \"team:platform\"\n    role: \"" + ROLE + "\"\n" + keptTail, file,
+                            "name and memberships are written, every other line is kept as written"),
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED),
+                            value(persons.entry(pseudonym)), "and resolves at once"));
+            assertNotDisclosed(remote.repository(), prefilled, changed);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: a change of an entry bound meanwhile on another instance is REFUSED on the tip")
     void shouldRefuseChangeOfEntryBoundMeanwhile(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));

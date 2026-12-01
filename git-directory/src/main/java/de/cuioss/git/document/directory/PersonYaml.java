@@ -19,8 +19,16 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,8 +40,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The canonical form of what the person directory {@code git} writes: a person entry {@code persons/<pseudonym>.yaml}
- * and an item of {@code erasures.yaml}, together with the update of {@code confirmed} in an entry file and the
- * appending of an item to {@code erasures.yaml}. Every string is a double-quoted YAML scalar, escaped so that
+ * and an item of {@code erasures.yaml}, together with the update of the keys an operation owns in an existing entry
+ * file, which keeps every other line, and the appending of an item to {@code erasures.yaml}. Every string is a double-quoted YAML scalar, escaped so that
  * {@link DirectoryYaml} reads back exactly the value written; the memberships are written in ascending order of team and
  * role, so one entry has one form. The keys are those {@link PersonIndex} reads: {@code subject-hash} and
  * {@code confirmed} for a bound entry only, then {@code name}, {@code memberships} and {@code since}.
@@ -43,8 +51,8 @@ final class PersonYaml {
     private static final Comparator<Membership> ORDER = Comparator.comparing(Membership::team)
             .thenComparing(Membership::role);
 
-    /** A top-level line {@code confirmed:} of an entry file, without its line feed. */
-    private static final Pattern CONFIRMED_LINE = Pattern.compile("(?m)^confirmed:[^\\r\\n]*");
+    /** A line that starts a top-level key of a block mapping, the key a plain name; group 1 is the name. */
+    private static final Pattern TOP_LEVEL_KEY = Pattern.compile("([A-Za-z][A-Za-z0-9_-]*):(?:[ \\t]|\\r?\\n|$)");
 
     private PersonYaml() {
     }
@@ -63,13 +71,231 @@ final class PersonYaml {
             Set<Membership> memberships, LocalDate since) {
         var text = new StringBuilder();
         if (subjectHash != null && confirmed != null) {
-            text.append("subject-hash: ").append(quoted(subjectHash)).append('\n');
-            text.append("confirmed: ").append(quoted(confirmed.toString())).append('\n');
+            appendScalar(text, Key.SUBJECT_HASH, subjectHash);
+            appendScalar(text, Key.CONFIRMED, confirmed.toString());
         }
-        text.append("name: ").append(quoted(name)).append('\n');
+        appendScalar(text, Key.NAME, name);
         appendMemberships(text, memberships, "");
-        text.append("since: ").append(quoted(since.toString())).append('\n');
+        appendScalar(text, Key.SINCE, since.toString());
         return text.toString().getBytes(UTF_8);
+    }
+
+    /** Emits an entry in the canonical form of {@link #entry}. */
+    private static byte[] entry(PersonIndex.Entry entry) {
+        return entry(entry.subjectHash(), entry.confirmed(), entry.member().name(), entry.member().memberships(),
+                entry.since());
+    }
+
+    /**
+     * Writes the keys an operation owns into an existing entry file, keeping every other line as written: the block of
+     * each owned key, its line and the lines below it, is replaced in place, and an owned key the file lacks is inserted
+     * before the next key of the canonical order the file holds, so every further key and every comment the operator
+     * added stays (GDR-DIR-2). A file this cannot edit line by line, a flow mapping or an owned key written twice for
+     * example, or whose edited form would not read back as the entry with every other key unchanged, is emitted anew in
+     * the canonical form of {@link #entry}. The size of the result is not bounded here; the caller checks it against
+     * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
+     *
+     * @param content the content of the entry file on the tip
+     * @param entry   the entry the file is to hold afterwards
+     * @param owned   the keys the operation writes; the others keep the value the file holds
+     * @return the content of the entry file, in UTF-8
+     */
+    static byte[] updated(byte[] content, PersonIndex.Entry entry, Set<Key> owned) {
+        byte @Nullable [] edited = editedInPlace(new String(content, UTF_8), entry, owned);
+        if (edited != null && (edited.length > DirectoryYaml.MAX_FILE_BYTES
+                || readsBack(content, edited, entry, owned))) {
+            return edited;
+        }
+        return entry(entry);
+    }
+
+    /**
+     * Sets {@code confirmed} of a bound entry (GDR-DIR-5) as {@link #updated} writes an owned key.
+     *
+     * @param content the content of the entry file, read as the bound entry {@code entry}
+     * @param entry   the entry the content holds, bound
+     * @param today   the date of the confirmation
+     * @return the content of the entry file with {@code confirmed} today, in UTF-8
+     */
+    static byte[] confirmed(byte[] content, PersonIndex.Entry entry, LocalDate today) {
+        return updated(content, new PersonIndex.Entry(entry.subjectHash(), today, entry.since(), entry.member()),
+                EnumSet.of(Key.CONFIRMED));
+    }
+
+    /** The edited text, or {@code null} when the file cannot be edited line by line. */
+    private static byte @Nullable [] editedInPlace(String text, PersonIndex.Entry entry, Set<Key> owned) {
+        String terminated = text.isEmpty() || text.endsWith("\n") ? text : text + "\n";
+        List<Chunk> chunks = chunks(terminated);
+        Map<Key, Integer> positions = new EnumMap<>(Key.class);
+        for (int index = 0; index < chunks.size(); index++) {
+            Key key = chunks.get(index).key();
+            if (key != null && positions.put(key, index) != null) {
+                return null;
+            }
+        }
+        if (positions.isEmpty()) {
+            return null;
+        }
+        Map<Integer, StringBuilder> inserted = new HashMap<>();
+        for (Key key : Key.values()) {
+            if (owned.contains(key) && !positions.containsKey(key)) {
+                int anchor = Arrays.stream(Key.values()).filter(next -> next.ordinal() > key.ordinal())
+                        .map(positions::get).filter(Objects::nonNull).findFirst().orElse(chunks.size());
+                inserted.computeIfAbsent(anchor, at -> new StringBuilder()).append(block(key, entry));
+            }
+        }
+        var edited = new StringBuilder(terminated.length());
+        for (int index = 0; index <= chunks.size(); index++) {
+            StringBuilder before = inserted.get(index);
+            if (before != null) {
+                edited.append(before);
+            }
+            if (index < chunks.size()) {
+                Chunk chunk = chunks.get(index);
+                Key key = chunk.key();
+                edited.append(key != null && owned.contains(key) ? block(key, entry) : chunk.text());
+            }
+        }
+        return edited.toString().getBytes(UTF_8);
+    }
+
+    /**
+     * Tells whether an edited file reads back as the entry and holds every key that is not owned with the value the
+     * original file holds.
+     */
+    private static boolean readsBack(byte[] original, byte[] edited, PersonIndex.Entry entry, Set<Key> owned) {
+        if (!PersonIndex.parse(edited, entry.member().pseudonym()).equals(Optional.of(entry))) {
+            return false;
+        }
+        StoreResult<Object> before = DirectoryYaml.read(original);
+        StoreResult<Object> after = DirectoryYaml.read(edited);
+        if (!before.isOk() || !after.isOk() || !(before.value() instanceof Map<?, ?> kept)
+                || !(after.value() instanceof Map<?, ?> written)) {
+            return false;
+        }
+        Map<Object, Object> others = new HashMap<>(kept);
+        Map<Object, Object> writtenOthers = new HashMap<>(written);
+        for (Key key : owned) {
+            others.remove(key.yamlName);
+            writtenOthers.remove(key.yamlName);
+        }
+        return others.equals(writtenOthers);
+    }
+
+    /**
+     * Splits a text whose last line ends with a line feed into chunks: a block of a top-level key, its line with the
+     * lines below it that are indented or sequence entries, and the other lines, comments, blank lines and document
+     * markers at the start of a line, each a chunk without a key. Comments and blank lines that end a block are not
+     * part of it, so the replacement of a block keeps them.
+     */
+    private static List<Chunk> chunks(String text) {
+        List<Chunk> chunks = new ArrayList<>();
+        @Nullable StringBuilder block = null;
+        @Nullable Key blockKey = null;
+        var trailing = new StringBuilder();
+        for (String line : text.split("(?<=\n)")) {
+            Matcher keyLine = TOP_LEVEL_KEY.matcher(line);
+            if (block != null && (isBelow(line) || isBlankOrComment(line))) {
+                if (isBlankOrComment(line)) {
+                    trailing.append(line);
+                } else {
+                    block.append(trailing).append(line);
+                    trailing.setLength(0);
+                }
+                continue;
+            }
+            if (block != null) {
+                chunks.add(new Chunk(blockKey, block.toString()));
+                if (!trailing.isEmpty()) {
+                    chunks.add(new Chunk(null, trailing.toString()));
+                    trailing.setLength(0);
+                }
+                block = null;
+            }
+            if (keyLine.lookingAt()) {
+                block = new StringBuilder(line);
+                blockKey = Key.named(keyLine.group(1));
+            } else {
+                chunks.add(new Chunk(null, line));
+            }
+        }
+        if (block != null) {
+            chunks.add(new Chunk(blockKey, block.toString()));
+            if (!trailing.isEmpty()) {
+                chunks.add(new Chunk(null, trailing.toString()));
+            }
+        }
+        return chunks;
+    }
+
+    /** Tells whether a line belongs to the block above it: indented, or an entry of a sequence at the start. */
+    private static boolean isBelow(String line) {
+        if (line.startsWith(" ") || line.startsWith("\t")) {
+            return true;
+        }
+        return line.startsWith("-") && (line.length() == 1 || Character.isWhitespace(line.charAt(1)));
+    }
+
+    /** Tells whether a line is blank or a comment at its start. */
+    private static boolean isBlankOrComment(String line) {
+        return line.isBlank() || line.startsWith("#");
+    }
+
+    /** The block of an owned key with the value the entry holds. */
+    private static String block(Key key, PersonIndex.Entry entry) {
+        var text = new StringBuilder();
+        switch (key) {
+            case SUBJECT_HASH -> appendScalar(text, key, Objects.requireNonNull(entry.subjectHash()));
+            case CONFIRMED -> appendScalar(text, key, Objects.requireNonNull(entry.confirmed()).toString());
+            case NAME -> appendScalar(text, key, entry.member().name());
+            case MEMBERSHIPS -> appendMemberships(text, entry.member().memberships(), "");
+            case SINCE -> appendScalar(text, key, entry.since().toString());
+        }
+        return text.toString();
+    }
+
+    /** Appends a top-level key with a double-quoted scalar. */
+    private static void appendScalar(StringBuilder text, Key key, String value) {
+        text.append(key.yamlName).append(": ").append(quoted(value)).append('\n');
+    }
+
+    /** The keys of an entry file, in the canonical order of {@link #entry}. */
+    enum Key {
+
+        /** {@code subject-hash}, of a bound entry. */
+        SUBJECT_HASH("subject-hash"),
+
+        /** {@code confirmed}, of a bound entry. */
+        CONFIRMED("confirmed"),
+
+        /** {@code name}. */
+        NAME("name"),
+
+        /** {@code memberships}. */
+        MEMBERSHIPS("memberships"),
+
+        /** {@code since}. */
+        SINCE("since");
+
+        private final String yamlName;
+
+        Key(String yamlName) {
+            this.yamlName = yamlName;
+        }
+
+        /** The key of a name, or {@code null} for a key the operator added. */
+        static @Nullable Key named(String name) {
+            return Arrays.stream(values()).filter(key -> key.yamlName.equals(name)).findFirst().orElse(null);
+        }
+    }
+
+    /**
+     * A chunk of an entry file.
+     *
+     * @param key  the key of the block, or {@code null} for a key the operator added or a line outside a block
+     * @param text the lines, each with its line feed
+     */
+    private record Chunk(@Nullable Key key, String text) {
     }
 
     /**
@@ -86,26 +312,6 @@ final class PersonYaml {
         text.append("  date: ").append(quoted(date.toString())).append('\n');
         appendMemberships(text, memberships, "  ");
         return text.toString().getBytes(UTF_8);
-    }
-
-    /**
-     * Sets {@code confirmed} of a bound entry (GDR-DIR-5): the one top-level line {@code confirmed:} of the file is
-     * replaced, so every further key the operator added stays as written; a file without exactly one such line, a flow
-     * mapping for example, is emitted anew in the canonical form of {@link #entry}.
-     *
-     * @param content the content of the entry file, read as the bound entry {@code entry}
-     * @param entry   the entry the content holds, bound
-     * @param today   the date of the confirmation
-     * @return the content of the entry file with {@code confirmed} today, in UTF-8
-     */
-    static byte[] confirmed(byte[] content, PersonIndex.Entry entry, LocalDate today) {
-        String text = new String(content, UTF_8);
-        if (CONFIRMED_LINE.matcher(text).results().count() == 1) {
-            return CONFIRMED_LINE.matcher(text)
-                    .replaceFirst(Matcher.quoteReplacement("confirmed: " + quoted(today.toString())))
-                    .getBytes(UTF_8);
-        }
-        return entry(entry.subjectHash(), today, entry.member().name(), entry.member().memberships(), entry.since());
     }
 
     /**

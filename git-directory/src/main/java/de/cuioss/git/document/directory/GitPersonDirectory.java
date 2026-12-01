@@ -20,6 +20,8 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -166,6 +168,14 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The name of the pseudonym argument, for its null check. */
     private static final String PSEUDONYM_ARGUMENT = "pseudonym";
+
+    /** The keys a bind writes into the unbound entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> BIND_KEYS = Collections.unmodifiableSet(EnumSet.of(
+            PersonYaml.Key.SUBJECT_HASH, PersonYaml.Key.CONFIRMED, PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS));
+
+    /** The keys the administrator's change writes into an unbound entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> SAVE_KEYS = Collections.unmodifiableSet(EnumSet.of(
+            PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS));
 
     private final @Nullable DirectoryConfiguration configuration;
 
@@ -821,7 +831,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Completes a first login by binding a chosen unbound entry (GDR-DIR-3): writes the subject hash of the pair, the
      * entered name and memberships and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one commit,
-     * keeping its {@code since}; the entry's pseudonym is the author and the {@code Actor} of the commit, and the
+     * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
+     * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}; the entry's pseudonym is the author and the {@code Actor} of the commit, and the
      * pseudonym held in memory for the pair is dropped. The step checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
      *
@@ -892,18 +903,32 @@ public final class GitPersonDirectory implements PersonDirectory {
                 if (bound.isPresent()) {
                     return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
                 }
+                Optional<byte[]> file = tip.content(path);
                 Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                if (onTip.isEmpty()) {
+                if (file.isEmpty() || onTip.isEmpty()) {
                     return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
                 }
                 PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
                 if (refused != null) {
                     return new PersonSave.Refuse(refused, null);
                 }
-                return new PersonSave.Proceed(List.of(new TreeEdit.Put(path,
-                        PersonYaml.entry(subjectHash, today, name, memberships, onTip.get().since()))));
+                return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
+                        onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
             });
         }
+    }
+
+    /**
+     * The decision to write the keys an operation owns into the entry file on the tip, keeping every other line of it:
+     * refused as {@link PersonSave.Reason#ENTRY_TOO_LARGE} when the result would be larger than the reading reads.
+     */
+    private static PersonSave.Decision ownedKeysWritten(String path, byte[] file, PersonIndex.Entry entry,
+            Set<PersonYaml.Key> owned) {
+        byte[] content = PersonYaml.updated(file, entry, owned);
+        if (tooLarge(content)) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_TOO_LARGE, null);
+        }
+        return new PersonSave.Proceed(List.of(new TreeEdit.Put(path, content)));
     }
 
     /** The reason an entry cannot be bound with the entered memberships, or {@code null} when it can. */
@@ -1009,8 +1034,10 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Changes the name and the memberships of an unbound entry (GDR-DIR-7), keeping its pseudonym and {@code since}, in
-     * one commit on {@code main} authored by the administrator. The step checks the entry on the tip of every attempt:
+     * Changes the name and the memberships of an unbound entry (GDR-DIR-7), keeping its pseudonym, {@code since} and
+     * every other line of the file, so the keys and comments an operator added stay, in one commit on {@code main}
+     * authored by the administrator; a file that would then be larger than the reading reads is refused as
+     * {@value #ENTRY_TOO_LARGE}. The step checks the entry on the tip of every attempt:
      * it must exist and be unbound; the edit of a bound entry is not offered.
      *
      * @param administrator the administrator who changes the entry; a pseudonym that names an unbound entry is refused
@@ -1065,15 +1092,16 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (namesUnbound(tip, administrator)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
+                        Optional<byte[]> file = tip.content(path);
                         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                        if (onTip.isEmpty()) {
+                        if (file.isEmpty() || onTip.isEmpty()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
                         }
                         if (onTip.get().bound()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
                         }
-                        return new PersonSave.Proceed(List.of(new TreeEdit.Put(path, PersonYaml.entry(null, null,
-                                entry.name(), entry.memberships(), onTip.get().since()))));
+                        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(null, null,
+                                onTip.get().since(), entry), SAVE_KEYS);
                     });
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(new PersonEntry.Member(pseudonym, entry.name(),
@@ -1113,6 +1141,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     AUTHOR_UNBOUND_DETAIL));
             case ENTRY_EXISTS -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_EXISTS_DETAIL));
             case ENTRY_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_BOUND_DETAIL));
+            case ENTRY_TOO_LARGE -> entryTooLarge();
             case ERASURES_NOT_A_SEQUENCE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     ERASURES_DETAIL));
             case ERASURES_TOO_LARGE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
@@ -1333,7 +1362,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ERASURES_NOT_A_SEQUENCE,
+            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, ERASURES_NOT_A_SEQUENCE,
                     ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };

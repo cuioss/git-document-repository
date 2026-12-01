@@ -93,6 +93,12 @@ final class PersonSave {
         /** The entry to confirm is unbound on the tip. */
         ENTRY_UNBOUND,
 
+        /**
+         * The entry file with the written keys and the keys it keeps would be larger than
+         * {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading leaves out.
+         */
+        ENTRY_TOO_LARGE,
+
         /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
         ERASURES_NOT_A_SEQUENCE,
 

@@ -309,9 +309,68 @@ class FirstLoginTest {
                     () -> assertEquals(List.of(chosen), commit.getFooterLines("Actor"), "the Actor"),
                     () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
-                    () -> assertTrue(file.contains("since: \"" + SINCE + "\""), "since is kept"),
+                    () -> assertTrue(file.contains("\nsince: " + SINCE + "\n"), "since is kept as written"),
                     () -> assertTrue(value(persons.unbound(MEMBERSHIPS)).isEmpty(), "no candidate is left"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: bind changes only the keys it owns and keeps every key and comment the operator added")
+    void shouldKeepOperatorKeysOnBind(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        String extended = "# kept by the operator\n" + unbound(word()) + "cost-centre: \"4711\"\nnotes:\n  - first\n";
+        commitOnMain(remote.repository(), Map.of(path(chosen), extended));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            String file = fileOnMain(remote.repository(), path(chosen)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
+                    () -> assertEquals("# kept by the operator\nsubject-hash: \"" + hash(subject) + "\"\nconfirmed: \""
+                            + TODAY + "\"\nname: \"" + name + "\"\nmemberships:\n  - team: \"" + TEAM
+                            + "\"\n    role: \"" + ROLE + "\"\nsince: " + SINCE
+                            + "\ncost-centre: \"4711\"\nnotes:\n  - first\n", file,
+                            "the owned keys are written, every other line is kept as written"),
+                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
+                            "the bound entry resolves"),
+                    () -> assertEquals(chosen, value(persons.login(AUTHORITY, subject)), "the next login is OK"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a bind whose kept keys would make the entry exceed the reader's bound is MALFORMED and writes nothing")
+    void shouldRefuseBindBeyondTheReaderBoundWithKeptKeys(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        String prefilled = word();
+        String base = unbound(prefilled);
+        String padding = "padding: \"" + "x".repeat(DirectoryYaml.MAX_FILE_BYTES - 16 - base.length()) + "\"\n";
+        String unboundEntry = base + padding;
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(chosen), unboundEntry));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertTrue(unboundEntry.length() <= DirectoryYaml.MAX_FILE_BYTES, "the entry reads"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), bound.outcome(),
+                            "the bound entry would be too large"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, bound.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(new PersonEntry.Member(chosen, prefilled, MEMBERSHIPS),
+                            value(persons.entry(chosen)), "the unbound entry stays readable"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, subject).outcome(),
+                            "the pair stays without an entry"));
+            assertNotDisclosed(remote.repository(), prefilled, subject, hash(subject));
         }
     }
 
