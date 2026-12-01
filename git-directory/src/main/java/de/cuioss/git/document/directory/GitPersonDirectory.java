@@ -135,6 +135,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes";
 
+    /**
+     * The detail of a write into an entry file that cannot be edited line by line and whose rewrite in the canonical
+     * form would drop a key or a comment the file holds beyond the keys the write owns; it names no key and no value.
+     */
+    static final String ENTRY_NOT_EDITABLE_DETAIL = "entry: not editable without dropping a further key or comment";
+
     /** The detail of a prefilled entry without a membership. */
     static final String NO_MEMBERSHIP = "memberships: at least one required";
 
@@ -887,7 +893,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Completes a first login by binding a chosen unbound entry (GDR-DIR-3): writes the subject hash of the pair, the
      * entered name and memberships and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one commit,
      * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
-     * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}; the entry's
+     * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can
+     * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
+     * as {@value #ENTRY_NOT_EDITABLE_DETAIL}; the entry's
      * pseudonym is the author and the {@code Actor} of the commit, and the pseudonym held in memory for the pair is
      * dropped. The step checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
@@ -905,8 +913,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#MALFORMED} with the detail
      *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
      *         nothing written and the unbound entry kept as it is, or as
-     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
-     *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
+     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on {@link StoreOutcome#UNAVAILABLE}
+     *         before the attach or while stale; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> bind(String pseudonym, String authority, String subject, String name,
@@ -976,11 +985,16 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The decision to write the keys an operation owns into the entry file on the tip, keeping every other line of it:
-     * refused as {@link PersonSave.Reason#ENTRY_TOO_LARGE} when the result would be larger than the reading reads.
+     * refused as {@link PersonSave.Reason#ENTRY_NOT_EDITABLE} when no other line can be kept, the file neither editable
+     * line by line nor rewritable in the canonical form without loss, and as {@link PersonSave.Reason#ENTRY_TOO_LARGE}
+     * when the result would be larger than the reading reads.
      */
     private static PersonSave.Decision ownedKeysWritten(String path, byte[] file, PersonIndex.Entry entry,
             Set<PersonYaml.Key> owned) {
-        byte[] content = PersonYaml.updated(file, entry, owned);
+        byte @Nullable [] content = PersonYaml.updated(file, entry, owned);
+        if (content == null) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_NOT_EDITABLE, null);
+        }
         if (tooLarge(content)) {
             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_TOO_LARGE, null);
         }
@@ -1109,15 +1123,18 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Changes the name and the memberships of an unbound entry (GDR-DIR-7), keeping its pseudonym, {@code since} and
      * every other line of the file, so the keys and comments an operator added stay, in one commit on {@code main}
      * authored by the administrator; a file that would then be larger than the reading reads is refused as
-     * {@value #ENTRY_TOO_LARGE}. The step checks the entry on the tip of every attempt:
+     * {@value #ENTRY_TOO_LARGE}, and one that can neither be edited line by line nor be rewritten in the canonical form
+     * without dropping a further key or a comment as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The step checks the entry on
+     * the tip of every attempt:
      * it must exist and be unbound; the edit of a bound entry is not offered.
      *
      * @param administrator the administrator who changes the entry; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
      * @param entry         the entry with its pseudonym, the new name, non-blank, and the new memberships, at least one
      * @return {@link DirectoryOutcome#OK} with the saved entry; the passed-on {@link StoreOutcome#REFUSED} with the
-     *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, or with
-     *         {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
+     *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, with
+     *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written and the
+     *         entry kept as it is; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
      *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
      *         nothing written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
@@ -1214,6 +1231,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_EXISTS -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_EXISTS_DETAIL));
             case ENTRY_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_BOUND_DETAIL));
             case ENTRY_TOO_LARGE -> entryTooLarge();
+            case ENTRY_NOT_EDITABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
+                    ENTRY_NOT_EDITABLE_DETAIL));
             case ERASURES_NOT_A_SEQUENCE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     ERASURES_DETAIL));
             case ERASURES_TOO_LARGE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
@@ -1256,14 +1275,17 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Confirms a bound entry (GDR-DIR-5): sets its {@code confirmed} to today in one commit on {@code main}, keeping
      * every other line of the file. The step checks the entry on the tip of every attempt: it must exist and be bound,
-     * and the confirmed file must stay within the bound of the reading, {@value DirectoryYaml#MAX_FILE_BYTES} bytes.
+     * the confirmed file must stay within the bound of the reading, {@value DirectoryYaml#MAX_FILE_BYTES} bytes, and a
+     * file that can neither be edited line by line nor be rewritten in the canonical form without dropping a further
+     * key or a comment is refused rather than rewritten.
      *
      * @param pseudonym   the pseudonym of the bound entry
      * @param author      the author of the commit, the person who confirms or an administrator
      * @param attestation what the application attests about the author
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, or {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on
+     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_UNBOUND_DETAIL}, or
+     *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}, or with
      *         {@value #ENTRY_TOO_LARGE} for a confirmed file the reading would leave out, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
@@ -1439,8 +1461,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, TOO_MANY_ENTRIES,
-                    ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
+            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, ENTRY_NOT_EDITABLE,
+                    TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };
     }

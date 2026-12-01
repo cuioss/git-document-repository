@@ -97,22 +97,42 @@ final class PersonYaml {
      * before the next key of the canonical order the file holds, so every further key and every comment the operator
      * added stays (GDR-DIR-2). A file this cannot edit line by line, a flow mapping or an owned key written twice for
      * example, or whose edited form would not read back as the entry with every other key unchanged, is emitted anew in
-     * the canonical form of {@link #entry}. The size of the result is not bounded here; the caller checks it against
+     * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no key but those of
+     * an entry and no comment. Otherwise nothing is emitted, so the caller refuses the write rather than drop a key or a
+     * comment the operator added. The size of the result is not bounded here; the caller checks it against
      * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
      * @param content the content of the entry file on the tip
      * @param entry   the entry the file is to hold afterwards
      * @param owned   the keys the operation writes; the others keep the value the file holds
-     * @return the content of the entry file, in UTF-8
+     * @return the content of the entry file, in UTF-8, or {@code null} when the file can neither be edited line by line
+     *         nor be rewritten in the canonical form without dropping a further key or a comment
      */
-    static byte[] updated(byte[] content, PersonIndex.Entry entry, Set<Key> owned) {
+    static byte @Nullable [] updated(byte[] content, PersonIndex.Entry entry, Set<Key> owned) {
         byte @Nullable [] edited = editedInPlace(new String(content, UTF_8), entry, owned);
         if (edited != null && (edited.length > DirectoryYaml.MAX_FILE_BYTES
                 || readsBack(content, edited, entry, owned))) {
             return edited;
         }
+        if (!canonicalKeepsAll(content)) {
+            return null;
+        }
         return entry(entry.subjectHash(), entry.confirmed(), entry.member().name(), entry.member().memberships(),
                 entry.since());
+    }
+
+    /**
+     * Tells whether the canonical form of an entry loses nothing of a file: the file reads as a mapping of the keys of
+     * an entry only and holds no {@code #}, so no comment, which the reading does not report, can be in it. A {@code #}
+     * inside a value counts as well, which refuses the rare file that only looks like it holds a comment.
+     */
+    private static boolean canonicalKeepsAll(byte[] content) {
+        if (new String(content, UTF_8).indexOf('#') >= 0) {
+            return false;
+        }
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        return read.isOk() && read.value() instanceof Map<?, ?> keys
+                && keys.keySet().stream().allMatch(key -> key instanceof String name && Key.named(name) != null);
     }
 
     /** The edited text, or {@code null} when the file cannot be edited line by line. */

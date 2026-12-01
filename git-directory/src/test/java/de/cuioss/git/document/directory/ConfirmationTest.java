@@ -163,6 +163,48 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry it cannot edit in place without dropping a key and writes nothing; one the canonical form keeps whole is rewritten")
+    void shouldRefuseConfirmationThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String extended = pseudonyms.next();
+        String plain = pseudonyms.next();
+        // flow mappings cannot be edited line by line; the first holds a key the operator added
+        String withNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
+                + ", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\", note: kept}\n";
+        String withoutNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+                + "\", confirmed: \"2020-01-01\", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(extended), withNote);
+        files.put(path(plain), withoutNote);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var refused = persons.confirm(extended, Author.of(extended), attestation());
+            var notWritten = mainCommit(remote.repository()).getId();
+            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refused.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, notWritten, "nothing pushed"),
+                    () -> assertEquals(withNote, fileOnMain(remote.repository(), path(extended)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertTrue(persons.entry(extended).isOk(), "and stays readable"),
+                    () -> assertEquals(plain, value(rewritten), "an entry the canonical form keeps whole"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(plain)).orElse("")
+                            .contains("confirmed: \"" + TODAY + "\""), "is rewritten with today"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: an interval reaching before the earliest date lists no entry and confirming still works")
     void shouldStayTotalForIntervalBeyondEarliestDate(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();

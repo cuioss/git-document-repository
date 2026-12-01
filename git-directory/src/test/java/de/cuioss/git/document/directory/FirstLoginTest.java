@@ -421,6 +421,46 @@ class FirstLoginTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-3: bind REFUSES an entry it cannot edit in place without dropping a key; one the canonical form keeps whole is bound")
+    void shouldRefuseBindThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String extended = pseudonyms.next();
+        String plain = pseudonyms.next();
+        // flow mappings cannot be edited line by line; the first holds a key the operator added
+        String memberships = "[{team: \"" + TEAM + "\", role: \"" + ROLE + "\"}]";
+        String withKey = "{name: \"" + word() + "\", memberships: " + memberships + ", since: \"" + SINCE
+                + "\", cost-centre: \"4711\"}\n";
+        String withoutKey = "{name: \"" + word() + "\", memberships: " + memberships + ", since: \"" + SINCE + "\"}\n";
+        Map<String, String> files = new HashMap<>();
+        files.put(path(extended), withKey);
+        files.put(path(plain), withoutKey);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var refused = recorded(persons.bind(extended, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var notWritten = mainCommit(remote.repository()).getId();
+            var bound = recorded(persons.bind(plain, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refused.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, notWritten, "nothing pushed"),
+                    () -> assertEquals(withKey, fileOnMain(remote.repository(), path(extended)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertEquals(plain, value(bound), "an entry the canonical form keeps whole is bound"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(plain)).orElse("")
+                            .contains("subject-hash: \"" + hash(subject) + "\""), "with the subject hash"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: bind changes only the keys it owns and keeps every key and comment the operator added")
     void shouldKeepOperatorKeysOnBind(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();

@@ -194,6 +194,36 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: the administrator's save REFUSES an entry it cannot edit in place without dropping a key and writes nothing")
+    void shouldRefuseSaveThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        // a flow mapping cannot be edited line by line, and it holds a key the operator added
+        String flow = "{name: \"" + word() + "\", memberships: [{team: \"" + TEAM + "\", role: \"" + ROLE
+                + "\"}], since: \"2026-11-17\", cost-centre: \"4711\"}\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), flow));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var refused = recorded(persons.save(administrator(), attestation(),
+                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refused.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(flow, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertEquals(MEMBERSHIPS, value(persons.entry(pseudonym)).memberships(),
+                            "and stays readable with its memberships"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: a prefilled entry beyond the most entry files the reading takes is REFUSED; a change of an existing entry is not")
     void shouldRefuseEntryBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();

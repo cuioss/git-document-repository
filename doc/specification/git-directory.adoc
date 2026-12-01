@@ -257,8 +257,11 @@ The first login is completed by the attested methods `create(authority, subject,
 under the pseudonym held in memory; `bind` writes the subject hash, the name, the memberships and `confirmed` today into
 the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
 added stay; a file that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
-form. An entry file that would be larger than the 1 MiB the reading reads, the kept lines included, is `MALFORMED` and
-nothing is written. When the index published before the save of `create` holds the subject hash, also one published
+form only when that form loses nothing of it, the file holding no key but those of an entry and no comment; otherwise
+the write is `REFUSED` with a fixed detail that names no key and no value, and nothing is written (operator's decision
+on CodeRabbit finding 1c36c1 of pull request 102: refuse rather than drop a key). The same holds for `save` and
+`confirm` (<<GDR-DIR-5>>, <<GDR-DIR-7>>). An entry file that would be larger than the 1 MiB the reading reads, the kept
+lines included, is `MALFORMED` and nothing is written. When the index published before the save of `create` holds the subject hash, also one published
 after the pseudonym was held, nothing is written and `create` returns the pseudonym of the entry that holds it, never
 the held one. The new entry file of `create` is `REFUSED` with a detail naming the bound only when the tip of an attempt
 holds 10000 entry files already, nothing written, because every read of the directory would fail with one more; `bind`
@@ -303,7 +306,8 @@ bound entry always holds `confirmed` (<<GDR-DIR-2>>), which a first login sets. 
 sets `confirmed` of a bound entry to today in one commit on `main`, authored by the person who confirms or an
 administrator, and keeps every other line of the file. Its save step checks on every attempt that the entry exists and
 is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, and a confirmed file that would be larger
-than the 1 MiB the reading reads `MALFORMED`, nothing written.
+than the 1 MiB the reading reads `MALFORMED`, nothing written. A file that cannot be edited line by line and whose
+canonical form would drop a further key or a comment is `REFUSED`, nothing written (<<GDR-DIR-3>>).
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
@@ -354,7 +358,8 @@ administrator. A blank name, no membership or a blank membership is `MALFORMED`,
 larger than the 1 MiB the reading reads, the kept lines included. The save step of `saveUnbound` refuses the new
 entry file as `REFUSED`, with a detail naming the bound only and nothing written, when the tip of the attempt holds
 10000 entry files already (<<GDR-DIR-2>>); `save` edits an existing file and adds none. The save step of `save` checks on every attempt that the entry exists and is still
-unbound: a bound entry is `REFUSED`, its edit is not offered. An administrator whose pseudonym names an unbound entry is
+unbound: a bound entry is `REFUSED`, its edit is not offered, and so is a file that cannot be edited line by line and
+whose canonical form would drop a further key or a comment (<<GDR-DIR-3>>), nothing written. An administrator whose pseudonym names an unbound entry is
 `REFUSED` by every administrative write, `confirm` and `erase` included, since that pseudonym authors no save before
 its binding.
 

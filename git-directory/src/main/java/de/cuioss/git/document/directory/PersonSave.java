@@ -101,6 +101,12 @@ final class PersonSave {
         ENTRY_TOO_LARGE,
 
         /**
+         * The entry file cannot be edited line by line, and its rewrite in the canonical form would drop a further key
+         * or a comment the file holds beyond the keys the write owns.
+         */
+        ENTRY_NOT_EDITABLE,
+
+        /**
          * A new entry file would bring the entry files on the tip above {@value PersonIndex#MAX_ENTRY_FILES}, which the
          * reading refuses whole, so that the directory would stop reading.
          */
