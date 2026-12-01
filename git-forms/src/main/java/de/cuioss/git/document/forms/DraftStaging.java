@@ -35,9 +35,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * The draft of a transition on {@code save} or {@code release} before its save: the file the draft started from, the
  * base of the merge of {@link StateMerge}, and the draft of the caller's edits with the file of the document or entry
- * carrying the state the transition goes to.
+ * carrying the state the transition goes to, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of
+ * the stage with {@value Stages#COMPLETION} added or removed.
  */
 final class DraftStaging {
+
+    /** The message of the draft commit that restores the draft of a stage operation that was not performed. */
+    private static final String RESTORE_MESSAGE = "Restore the draft of a stage operation that was not performed";
 
     private final StoreWriter writer;
     private final TransitionContext context;
@@ -79,46 +83,275 @@ final class DraftStaging {
 
     /**
      * Writes the caller's edits and the file of the document or entry with the state {@code to} as a draft, so the
-     * draft always has a change; the step makes the final content of that file on every attempt.
+     * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation
+     * the files the draft held at every written path are read with their modes before the write, and the draft commit
+     * the write made and the content and mode it staged at every path are recorded, so that {@link #restore} can put
+     * the earlier files back when the operation is not performed, at the paths no later draft write changed.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
-     * @return {@code null} when the draft was written, otherwise the result that ends the transition
+     * @return the written draft with what restores it, or the result that ends the transition, in which case nothing
+     *         was written
      */
-    @Nullable
-    Result draftWithState(TransitionCall call, String draftRef) {
+    Drafted draftWithState(TransitionCall call, String draftRef) {
         String documentPath = call.documentPath();
         EditSplit split = EditSplit.of(call.change().edits(), documentPath);
         Optional<byte[]> content;
         try {
             content = split.edited ? split.content : draftContent(draftRef, call.key(), documentPath);
         } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
+            return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
         List<TreeEdit> edits = new ArrayList<>(split.others);
+        TransitionCall.@Nullable StageOperation operation = call.stageOperation();
+        if (operation != null) {
+            @Nullable Result staged = stagePart(call, operation, draftRef, edits);
+            if (staged != null) {
+                return Drafted.ended(staged);
+            }
+        }
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         if (content.isPresent()) {
             StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
             if (!decoded.isOk()) {
-                return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                        documentPath + ": " + decoded.detail());
+                return Drafted.ended(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                        documentPath + ": " + decoded.detail()));
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
         document.put(TransitionStep.STATE, call.transition().to());
         edits.add(new TreeEdit.Put(documentPath, context.codec().encode(document)));
+        List<PathRestore> restore;
+        try {
+            restore = operation == null ? List.of() : restoring(draftRef, call.key(), edits);
+        } catch (ReadFailure e) {
+            return Drafted.ended(TransitionOutcomes.readFailed(e));
+        }
         StoreResult<String> drafted = writer.draft(call.author(), call.key(), edits, call.change().message());
-        return drafted.isOk() ? null : TransitionOutcomes.passOn(drafted);
+        if (!drafted.isOk()) {
+            return Drafted.ended(TransitionOutcomes.passOn(drafted));
+        }
+        return new Drafted(null, operation == null ? null
+                : new Restoring(draftRef, Objects.requireNonNull(drafted.value()), restore));
     }
 
     /**
-     * Reads the file of the document or entry from the draft of the author, else from the branch of the key.
+     * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5): one more draft commit
+     * puts back, at the paths the draft write of {@link #draftWithState} changed, the file the draft held before it,
+     * else the file of the branch of the key, with its content and its mode (regular, executable or symbolic link), and
+     * deletes a path that held none. So the staged part with {@value Stages#COMPLETION} added or removed, the file of
+     * the document or entry and the caller's edits of the call leave no change behind: the next save or stage
+     * operation of the author sees the draft as it was before the call, and a draft the call created holds no change.
+     * The draft's changes are those since the commit it started from, so the two commits leave none.
+     * <p>
+     * Draft writes take no lock against a running save, so the author may have written the draft again meanwhile, an
+     * autosave for example. The restore does not overwrite a write it sees: when the tip of the draft is still the
+     * commit the call wrote, every path is restored; otherwise a path is restored only when the draft still holds
+     * exactly what the call staged there, the same content with the same mode, and a path a later write changed, its
+     * content or its mode, is left as that write left it. A draft that no longer exists is not written again. The
+     * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
+     * result of the operation is reported either way; what happened is returned, never thrown. The check and the
+     * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
+     * operation restores nothing.
+     *
+     * @param call    the stage operation that was not performed
+     * @param drafted the draft its call wrote
+     * @return what the restore did
+     */
+    Restoration restore(TransitionCall call, Drafted drafted) {
+        @Nullable Restoring restoring = drafted.restoring();
+        if (restoring == null || restoring.paths().isEmpty()) {
+            return Restoration.NOTHING;
+        }
+        CloneReader clone = context.reader();
+        List<TreeEdit> edits = new ArrayList<>(restoring.paths().size());
+        try {
+            Optional<String> tip = clone.tip(restoring.draftRef());
+            if (tip.isEmpty()) {
+                return Restoration.SKIPPED;
+            }
+            boolean untouched = tip.get().equals(restoring.commitId());
+            for (PathRestore path : restoring.paths()) {
+                if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
+                    edits.add(path.restore());
+                }
+            }
+        } catch (ReadFailure e) {
+            return Restoration.FAILED;
+        }
+        if (edits.isEmpty()) {
+            return Restoration.SKIPPED;
+        }
+        if (!writer.draft(call.author(), call.key(), edits, RESTORE_MESSAGE).isOk()) {
+            return Restoration.FAILED;
+        }
+        return edits.size() == restoring.paths().size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
+    }
+
+    /**
+     * What restores the draft at the path of every edit, the last edit of a path counting: the file the draft of the
+     * author, else the branch of the key, holds there, with its content and its mode (regular, executable or symbolic
+     * link), or a deletion of a path that holds none, together with the put the edit stages, its content and its mode;
+     * an edit that deletes a path holding none restores nothing.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone, a gitlink at a path included
+     */
+    private List<PathRestore> restoring(String draftRef, DocumentKey key, List<TreeEdit> edits) {
+        Map<String, TreeEdit> last = new LinkedHashMap<>();
+        for (TreeEdit edit : edits) {
+            last.put(edit.path(), edit);
+        }
+        CloneReader clone = context.reader();
+        String heldRef = heldRef(draftRef, key);
+        List<PathRestore> restore = new ArrayList<>(last.size());
+        for (TreeEdit edit : last.values()) {
+            Optional<TreeEdit.Put> held = clone.file(heldRef, edit.path());
+            TreeEdit.@Nullable Put staged = edit instanceof TreeEdit.Put put ? put : null;
+            if (held.isPresent()) {
+                restore.add(new PathRestore(held.get(), staged));
+            } else if (staged != null) {
+                restore.add(new PathRestore(new TreeEdit.Delete(edit.path()), staged));
+            }
+        }
+        return restore;
+    }
+
+    /**
+     * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5): the part as the draft of the
+     * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
+     * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
+     * this staged part, with the draft's edits, on every attempt, adding or removing {@value Stages#COMPLETION} again.
+     * An operation that is not performed, refused by its step or not saved, has the draft restored ({@link #restore}),
+     * best effort: the staged part is taken back unless a later draft write of the author changed the part meanwhile,
+     * which is then left as that write left it, or the restore fails; a part that cannot be decoded ends the operation
+     * before anything is written.
+     *
+     * @param call      the stage operation
+     * @param operation the operation and its stage
+     * @param draftRef  the full name of the draft reference
+     * @param edits     the edits of the draft, to which the part is added
+     * @return {@code null} when the part was staged, otherwise the result that ends the operation: the failed read of
+     *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded
+     */
+    private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
+            List<TreeEdit> edits) {
+        Stage stage = operation.stage();
+        String partPath = context.partPath(call.key(), stage);
+        edits.removeIf(edit -> edit.path().equals(partPath));
+        Optional<byte[]> content;
+        try {
+            content = draftContent(draftRef, call.key(), partPath);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        YamlDocumentCodec partCodec = context.codec().part(stage.part());
+        Map<String, @Nullable Object> part = new LinkedHashMap<>();
+        if (content.isPresent()) {
+            StoreResult<Map<String, @Nullable Object>> decoded = partCodec.decode(content.get());
+            if (!decoded.isOk()) {
+                return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                        partPath + ": " + decoded.detail());
+            }
+            part.putAll(Objects.requireNonNull(decoded.value()));
+        }
+        if (operation.operation() == TransitionCall.Operation.COMPLETE) {
+            part.put(Stages.COMPLETION, call.completion());
+        } else {
+            part.remove(Stages.COMPLETION);
+        }
+        edits.add(new TreeEdit.Put(partPath, partCodec.encode(part)));
+        return null;
+    }
+
+    /**
+     * Reads a file of the document or entry from the draft of the author, else from the branch of the key.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private Optional<byte[]> draftContent(String draft, DocumentKey key, String documentPath) {
-        CloneReader clone = context.reader();
-        return clone.read(clone.exists(draft) ? draft : context.branchOf(key), documentPath);
+    private Optional<byte[]> draftContent(String draft, DocumentKey key, String path) {
+        return context.reader().read(heldRef(draft, key), path);
+    }
+
+    /** The reference that holds the files of the author: the draft when it exists, else the branch of the key. */
+    private String heldRef(String draft, DocumentKey key) {
+        return context.reader().exists(draft) ? draft : context.branchOf(key);
+    }
+
+    /**
+     * The draft a save wrote, or the result that ended the transition before anything was written.
+     *
+     * @param ended     the result that ended the transition; {@code null} when the draft was written
+     * @param restoring what restores the draft, for {@link #restore}; {@code null} for a transition that is no stage
+     *                  operation and when the transition ended
+     */
+    record Drafted(@Nullable Result ended, @Nullable Restoring restoring) {
+
+        /** The draft of a transition that ended before anything was written. */
+        static Drafted ended(Result result) {
+            return new Drafted(result, null);
+        }
+    }
+
+    /**
+     * What restores the draft of a stage operation: the draft reference, the draft commit the call wrote and, per path
+     * the call wrote, the restoring edit with the content the call staged there.
+     *
+     * @param draftRef the full name of the draft reference
+     * @param commitId the full id of the draft commit the call wrote
+     * @param paths    the restoring edits with the staged content, one per path
+     */
+    record Restoring(String draftRef, String commitId, List<PathRestore> paths) {
+
+        /**
+         * Copies the paths.
+         *
+         * @param draftRef the full name of the draft reference
+         * @param commitId the full id of the draft commit
+         * @param paths    the restoring edits
+         */
+        Restoring {
+            paths = List.copyOf(paths);
+        }
+    }
+
+    /**
+     * The restoring edit of one path, a put of the content and the mode the draft held there before the call or a
+     * deletion, and the put the call staged there, {@code null} when the call deleted it.
+     *
+     * @param restore the edit that puts back what the draft held before the call, with its mode
+     * @param staged  the put the call staged, with its content and its mode, {@code null} for a deletion
+     */
+    record PathRestore(TreeEdit restore, TreeEdit.@Nullable Put staged) {
+
+        /** The path. */
+        String path() {
+            return restore.path();
+        }
+
+        /**
+         * Whether the draft still holds exactly what the call staged at the path: the same content with the same mode,
+         * or no file for a deletion.
+         *
+         * @param current the file the draft holds now with its mode, empty when it holds none
+         */
+        boolean holdsStaged(Optional<TreeEdit.Put> current) {
+            TreeEdit.@Nullable Put expected = staged;
+            return expected == null ? current.isEmpty() : current.filter(expected::equals).isPresent();
+        }
+    }
+
+    /** What {@link #restore} did; the result of the stage operation is the same in every case. */
+    enum Restoration {
+        /** There was nothing to restore: no stage operation, or no path to put back. */
+        NOTHING,
+        /** Every path the call wrote was put back. */
+        RESTORED,
+        /** Only the paths no later draft write changed were put back. */
+        PARTLY_RESTORED,
+        /** Nothing was put back: a later draft write changed every path, or the draft no longer exists. */
+        SKIPPED,
+        /** Nothing was put back: the clone could not be read or the draft write failed. */
+        FAILED
     }
 
     /**

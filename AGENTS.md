@@ -28,7 +28,7 @@ released together and consumed separately.
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, release with tag, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams and application entries, the read side of the person directory `git`, reference resolution (optional) | `git-forms` |
 
@@ -142,12 +142,25 @@ a schema at parse time) with `InPlaceCycles` (a reference cycle that returns to 
 `YamlWriter` (the canonical emitter); and with the generated output, the workflow and identity verification:
 `DocumentTemplate` (the own minimal template language, a strict subset of Mustache, decided by the owner on
 2026-11-23, so no template engine is a dependency), `OutputCheck` and the CI main class `VerifyOutput` (GDR-FORMS-4),
-`Workflow` with `Transition`, `Mechanism` and `Deadline` (GDR-FORMS-5), `Deadlines` (GDR-FORMS-6: the documents of a
+`Workflow` with `Transition`, `Mechanism`, `Deadline` and `Stage` (GDR-FORMS-5), the one condition language
+`Condition` (GDR-FORMS-6: the field conditions `equals` and `in`, combined by `any` and `all`, read bounded by the
+package-private `ConditionReader` and never throwing on data of the data model), used by the optional `when` of a
+deadline and of a stage, `Deadlines` (GDR-FORMS-6: the documents of a
 kind with a deadline due at or before an instant, computed from the `StoreIndex` through its `IndexContributor` and the
-history of the state, never stored),
+history of the state, never stored, a deadline whose `when` does not hold giving none), the stages within a document
+(GDR-FORMS-5, operator's decisions of 2026-12-01): `Stage` (a split part with its predecessors `after`, a `when`, its
+narrative fragments and the optional verification of `complete` and `reopen`), `StageStatus` (`not-applicable`,
+`open`, `completed`, derived from the data, a part holding `completion: {at, by}` completed) and `Stages` (the status of
+every stage, the open stages and predecessors, and the `IndexContributor` that keeps only the state and the status per
+stage), the operations `DocumentTransitions.complete` and `reopen` (saves that keep the state, `complete` refused with
+`STAGES_OPEN` while a predecessor is open and with `MANDATORY_FIELDS_MISSING` while a mandatory field of its part is
+missing; a completed part and its fragments read-only until reopened), and the gate of the transition out of the first
+state and of every release (`STAGES_OPEN` while an applicable stage is open, `required` not checked for the parts of the
+stages that do not apply, so it is checked for the document part, the parts of the applicable stages and every split
+part owned by no stage),
 `IdentityVerifier` (the application's verification of the user, GDR-FORMS-7, called once per perform of a transition
-whose workflow key `verify-identity` is set, by default every `release`, with a `VerificationRequest` before anything
-is written; its `VerificationResult` `VERIFIED` runs the transition, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`,
+whose workflow key `verify-identity` is set, by default every `release`, and once per `complete` or `reopen` whose stage
+declares it, with a `VerificationRequest` (naming the stage of a stage operation) before anything is written; its `VerificationResult` `VERIFIED` runs the transition, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`,
 `UNAVAILABLE` passes the store's unavailable outcome on; `DocumentTransitions` refuses to be built without a verifier
 for a workflow that requires one, and every save and release commit of a verified transition carries the evidence
 trailer `Identity-Verification: performed`), the typed links of GDR-FORMS-8: `TypedLink` (a document link
@@ -171,9 +184,11 @@ clone: references, files, the file a draft started from, a saved commit read as 
 `DocumentTransitions` the package-private `TransitionRunner` (the run of one transition: state, lookup, identity
 verification, logging), `TransitionContext` (the clone reader, layout, codec and output check of a kind, and the lookups per key),
 `TransitionSave` (the mechanisms `intermediate-save`, `save` and `release`), `DraftStaging` (the base of the merge and
-the draft with the state), `UnchangedSave` (the verification of a save that ran no step and the rewrite of a stale
-output), `TransitionCall` (the input of one transition) and `TransitionOutcomes` (the results that end a transition
-unperformed, the name of an outcome);
+the draft with the state and the part of a stage operation), `UnchangedSave` (the verification of a save that ran no
+step and the rewrite of a stale output), `TransitionCall` (the input of one transition or stage operation),
+`StageChecks` (the per-attempt stage checks against the tip: the part a stage operation writes, the read-only part and
+fragments of a completed stage, `completion` written by `complete` and `reopen` only, and the gate) and
+`TransitionOutcomes` (the results that end a transition unperformed, the name of an outcome);
 its tests run on the class path as well. `git-timestamp` exports
 `de.cuioss.git.document.timestamp` with the anchor provider `Rfc3161AnchorProvider` (id `rfc3161`, built by
 `Rfc3161AnchorProvider.from` from the section `timestamp` of the shared configuration map and passed to

@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -263,7 +264,7 @@ class DeadlinesTest {
 
             var kept = Objects.requireNonNull(entry);
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(REVIEW_BY, "2026-12-01")), kept,
+                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(REVIEW_BY, "2026-12-01"), Set.of()), kept,
                             "the state and the field of the field rule"),
                     () -> assertFalse(kept.toString().contains("2026-12-01"), "the rendering names no value"));
         }
@@ -277,10 +278,10 @@ class DeadlinesTest {
             withNumber.put(REVIEW_BY, 20261201L);
 
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of()),
+                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
                             deadlines.contributor().contribute(file(key, fields(Map.of("state", "approved")))),
                             "no field"),
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of()),
+                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
                             deadlines.contributor().contribute(file(key, fields(withNumber))), "a number"));
         }
 
@@ -292,7 +293,7 @@ class DeadlinesTest {
             numberState.put("state", 3L);
 
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("draft", Map.of()),
+                    () -> assertEquals(new Deadlines.Entry("draft", Map.of(), Set.of()),
                             deadlines.contributor().contribute(file(key, fields(Map.of("title", "x")))),
                             "the initial state"),
                     () -> assertEquals(Deadlines.Entry.unreadable(), deadlines.contributor().contribute(
@@ -587,16 +588,124 @@ class DeadlinesTest {
         }
     }
 
+    @Nested
+    @DisplayName("when")
+    class When {
+
+        /** The schema of the item with the split part {@code triage}. */
+        private static final String SPLIT_SCHEMA = """
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                                "triage": {"type": "object", "gdr-split": true,
+                                           "properties": {"relevant": {"type": "boolean"}}}}}
+                """;
+
+        /** {@code review} due within 14 days when the triage found the case relevant, and within 30 days always. */
+        private static final String WHEN_WORKFLOW = """
+                states: [draft, review]
+                transitions:
+                  - { name: submit, from: draft, to: review, mechanism: save }
+                deadlines:
+                  - { state: review, within: P14D, when: { field: /triage/relevant, equals: true } }
+                  - { state: review, within: P30D }
+                """;
+
+        private static FormSchema splitSchema() {
+            return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
+        }
+
+        private static DocumentTransitions.Definition conditional() {
+            return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), splitSchema(),
+                    Objects.requireNonNull(Workflow.parse("workflows/when.yaml", bytes(WHEN_WORKFLOW)).value()),
+                    DocumentTransitionsTest.template());
+        }
+
+        /** The files of a document in {@code review} whose triage part holds {@code relevant}, or no part. */
+        private static Map<String, byte[]> files(DocumentKey key, @Nullable Boolean relevant) {
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
+            if (relevant != null) {
+                Map<String, @Nullable Object> triage = new LinkedHashMap<>();
+                triage.put("relevant", relevant);
+                files.put(directory(key) + "triage.yaml", new YamlDocumentCodec(splitSchema()).part("triage")
+                        .encode(triage));
+            }
+            return files;
+        }
+
+        private static Deadlines.@Nullable Entry contribute(DocumentKey key, Map<String, byte[]> files) {
+            return new Deadlines(conditional()).contributor()
+                    .contribute(new IndexContributor.Document(key, StoreReferences.target(key), files));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: the contributor keeps the positions of the deadlines whose when does not hold")
+        void contributorEvaluatesWhen() {
+            var key = document();
+            Map<String, byte[]> undecodable = new LinkedHashMap<>(files(key, null));
+            undecodable.put(directory(key) + "triage.yaml", bytes("relevant: [\n"));
+
+            assertAll(
+                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of()),
+                            contribute(key, files(key, true)), "the condition on the part holds"),
+                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of(0)),
+                            contribute(key, files(key, false)), "the condition on the part does not hold"),
+                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of(0)),
+                            contribute(key, files(key, null)), "no part, the field is missing"),
+                    () -> assertEquals(Deadlines.Entry.unreadable(), contribute(key, undecodable),
+                            "a part that cannot be decoded"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a deadline whose when does not hold is not due, one whose when holds is, over the index")
+        void dueSkipsADeadlineWhoseWhenDoesNotHold(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var relevant = document();
+            var irrelevant = document();
+            DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(relevant),
+                    files(relevant, true), T, main);
+            DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(irrelevant),
+                    files(irrelevant, false), T, main);
+            var definition = conditional();
+            var deadlines = new Deadlines(definition);
+            var conditionalDeadline = definition.workflow().deadlines().getFirst();
+            var always = definition.workflow().deadlines().get(1);
+            var in14Days = T.plus(Duration.ofDays(14));
+            var in30Days = T.plus(Duration.ofDays(30));
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                value(fixture.writer().fetch());
+                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+
+                    var at14 = deadlines.due(index, fixture.bareClone(), in14Days);
+                    var at30 = deadlines.due(index, fixture.bareClone(), in30Days);
+
+                    var expectedAt30 = new ArrayList<>(List.of(new Deadlines.Due(relevant, "review", always, in30Days),
+                            new Deadlines.Due(irrelevant, "review", always, in30Days)));
+                    expectedAt30.sort(Comparator.comparing(found -> found.key().id()));
+                    expectedAt30.addFirst(new Deadlines.Due(relevant, "review", conditionalDeadline, in14Days));
+                    assertAll(
+                            () -> assertEquals(FormsResult.ok(List.of(new Deadlines.Due(relevant, "review",
+                                    conditionalDeadline, in14Days))), at14,
+                                    "only the document whose condition holds has the 14-day deadline"),
+                            () -> assertEquals(FormsResult.ok(expectedAt30), at30,
+                                    "the deadline without when applies to both"));
+                }
+            }
+        }
+    }
+
     @Test
     @DisplayName("GDR-FORMS-6: the workflow lists the deadlines of one state in file order")
     void deadlinesOfAState() {
         var workflow = workflow();
 
         assertAll(
-                () -> assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14)))),
+                () -> assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14)), null)),
                         workflow.deadlines("review"), "review"),
-                () -> assertEquals(List.of(new Deadline("approved", new Deadline.DateField(REVIEW_BY)),
-                                new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)))),
+                () -> assertEquals(List.of(new Deadline("approved", new Deadline.DateField(REVIEW_BY), null),
+                                new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)), null)),
                         workflow.deadlines("approved"), "approved, in file order"),
                 () -> assertEquals(List.of(), workflow.deadlines("draft"), "a state without deadline"));
     }

@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -281,6 +282,38 @@ public final class DocumentLayout {
                     DOCUMENT_FILE + ": nested deeper than " + DataNode.MAX_DEPTH + " levels, joined with its parts"));
         }
         return FormsResult.ok(data);
+    }
+
+    /**
+     * Joins the decoded content of {@value #DOCUMENT_FILE} of a document with the parts among its files, as an index
+     * contributor reads them: every split part the files hold is decoded with the codec of its property.
+     *
+     * @param ulid     the ULID of the document
+     * @param document the decoded content of {@value #DOCUMENT_FILE}
+     * @param files    the files of the document by repository-relative path
+     * @param codec    the codec of the kind
+     * @return the joined data, the data of an entry as they are for a numbered kind, which has no parts; empty when a
+     *         part cannot be decoded or the join is refused
+     */
+    Optional<Map<String, @Nullable Object>> joinFiles(String ulid, Map<String, @Nullable Object> document,
+            Map<String, byte[]> files, YamlDocumentCodec codec) {
+        if (kind.isNumbered()) {
+            return Optional.of(document);
+        }
+        Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
+        for (String property : schema.splitProperties()) {
+            FormsResult<String> path = part(ulid, property);
+            byte[] content = path.isOk() ? files.get(Objects.requireNonNull(path.value())) : null;
+            if (content != null) {
+                StoreResult<Map<String, @Nullable Object>> decoded = codec.part(property).decode(content);
+                if (!decoded.isOk()) {
+                    return Optional.empty();
+                }
+                parts.put(property, Objects.requireNonNull(decoded.value()));
+            }
+        }
+        FormsResult<Map<String, @Nullable Object>> joined = join(document, parts);
+        return joined.isOk() ? Optional.of(Objects.requireNonNull(joined.value())) : Optional.empty();
     }
 
     private FormsResult<String> directory(String ulid, String file) {

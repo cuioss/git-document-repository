@@ -1,0 +1,920 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+
+import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The operations {@code complete} and {@code reopen} of a stage and the per-attempt stage checks of every save
+ * (GDR-FORMS-5, GDR-FORMS-2, GDR-NFR-3) against a {@code git-testing} local remote: {@code complete} writes
+ * {@code completion: {at, by}} with the pseudonym into the part, as the author's draft holds it, in one save commit
+ * ({@code reopen} keeps the draft's part as well) and is refused while a predecessor is
+ * open ({@code STAGES_OPEN}), for a stage that does not apply, is completed or is unknown, and while a mandatory field of
+ * the part is missing (pointers of the part only); a predecessor that does not apply counts as done; {@code reopen}
+ * removes {@code completion}; a completed part and its fragment are read-only until reopened, also while the stage's
+ * {@code when} does not hold, and a part without completion stays editable then; {@code completion} cannot
+ * be forged or removed by an ordinary save; and a concurrent save between two attempts is re-checked on the new tip.
+ * <p>
+ * The schema, the workflow, the template, the outcomes and the details are literals, being the contract; the keys are
+ * generated ULIDs.
+ */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("DocumentTransitions, the stage operations (GDR-FORMS-5)")
+class StageOperationsTest {
+
+    static final Author AUTHOR = Author.of("p-author");
+
+    /** The pseudonym of the author of a completion written by the fixtures, never the author of a test. */
+    static final String OTHER = "p-other";
+
+    /**
+     * The split parts {@code triage}, {@code assessment} (mandatory {@code finding}) and {@code response} (mandatory
+     * {@code answer}); a part accepts {@code completion}, as every part of a stage must.
+     */
+    static final String SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "triage": {"type": "object", "gdr-split": true,
+                                       "properties": {"relevant": {"type": "boolean"}}},
+                            "assessment": {"type": "object", "gdr-split": true,
+                                           "properties": {"finding": {"type": "string"}}, "required": ["finding"]},
+                            "response": {"type": "object", "gdr-split": true,
+                                         "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}}
+            """;
+
+    /** A template that inserts the narrative fragment of the stage {@code assessment}. */
+    static final String TEMPLATE = """
+            = {{title}}
+
+            {{>assessment-notes}}
+            """;
+
+    /** The path of the narrative fragment of the stage {@code assessment}, below the directory of a document. */
+    static final String NOTES = "narrative/assessment-notes.adoc";
+
+    @TempDir
+    Path temp;
+
+    /** The states and transitions of the workflows, without stages; no transition requires identity verification. */
+    static final String TRANSITIONS = """
+            states: [draft, review, approved]
+            transitions:
+              - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { name: store,   from: draft,  to: draft,    mechanism: save }
+              - { name: submit,  from: draft,  to: review,   mechanism: save }
+              - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
+            """;
+
+    /**
+     * The workflow: {@code store} saves without leaving the initial state, so it checks no {@code required};
+     * {@code submit} leaves it and {@code approve} releases; triage always applies, assessment after triage when
+     * triage found the case relevant, response after assessment.
+     *
+     * @param verifyTriage whether the {@code complete} of triage requires identity verification
+     */
+    static Workflow workflow(boolean verifyTriage) {
+        return workflow(TRANSITIONS, verifyTriage);
+    }
+
+    /**
+     * The stages of {@link #workflow(boolean)} over other states and transitions.
+     *
+     * @param transitions  the states and transitions, in the form of {@link #TRANSITIONS}
+     * @param verifyTriage whether the {@code complete} of triage requires identity verification
+     */
+    static Workflow workflow(String transitions, boolean verifyTriage) {
+        String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { verify-identity: true } }\n"
+                : "  - { name: triage, part: triage }\n";
+        var parsed = Workflow.parse("workflows/stages.yaml", bytes(transitions + """
+                stages:
+                """ + triage + """
+                  - name: assessment
+                    part: assessment
+                    after: [triage]
+                    when: { field: /triage/relevant, equals: true }
+                    narrative: [assessment-notes]
+                  - { name: response, part: response, after: [assessment] }
+                """));
+        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
+        return Objects.requireNonNull(parsed.value());
+    }
+
+    static FormSchema schema() {
+        return Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(SCHEMA)).value());
+    }
+
+    static DocumentTransitions.Definition definition(boolean verifyTriage) {
+        return definition(workflow(verifyTriage));
+    }
+
+    static DocumentTransitions.Definition definition(Workflow workflow) {
+        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
+                Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl", bytes(TEMPLATE)).value()));
+    }
+
+    /** A part with {@code completion} written by {@link #OTHER}. */
+    static Map<String, Object> completed(Map<String, Object> part) {
+        Map<String, Object> copy = new LinkedHashMap<>(part);
+        copy.put(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER));
+        return copy;
+    }
+
+    static byte[] part(String property, Map<String, Object> content) {
+        return new YamlDocumentCodec(schema()).part(property).encode(new LinkedHashMap<>(content));
+    }
+
+    /**
+     * Seeds {@code main} and a document in {@code draft} on its working branch with the given parts ({@code null}
+     * left out) and the fragment of the assessment.
+     *
+     * @return the commit of the working branch
+     */
+    static ObjectId seed(LocalRemote remote, DocumentKey key, @Nullable Map<String, Object> triage,
+            @Nullable Map<String, Object> assessment, @Nullable Map<String, Object> response) {
+        return seed(remote, key, "draft", triage, assessment, response);
+    }
+
+    /**
+     * Seeds {@code main} and a document in a state on its working branch with the given parts ({@code null} left out)
+     * and the fragment of the assessment.
+     *
+     * @return the commit of the working branch
+     */
+    static ObjectId seed(LocalRemote remote, DocumentKey key, String state, @Nullable Map<String, Object> triage,
+            @Nullable Map<String, Object> assessment, @Nullable Map<String, Object> response) {
+        var main = seedMain(remote);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+                state));
+        files.put(directory(key) + NOTES, bytes("Notes.\n"));
+        if (triage != null) {
+            files.put(directory(key) + "triage.yaml", part("triage", triage));
+        }
+        if (assessment != null) {
+            files.put(directory(key) + "assessment.yaml", part("assessment", assessment));
+        }
+        if (response != null) {
+            files.put(directory(key) + "response.yaml", part("response", response));
+        }
+        return commit(remote.repository(), StoreReferences.target(key), files, main);
+    }
+
+    /** The part of a document on the remote working branch, empty when it holds none. */
+    static Map<String, @Nullable Object> partOnRemote(LocalRemote remote, DocumentKey key, String property) {
+        String content = files(remote.repository(), StoreReferences.target(key)).get(directory(key) + property
+                + ".yaml");
+        return content == null ? Map.of()
+                : value(new YamlDocumentCodec(schema()).part(property).decode(bytes(content)));
+    }
+
+    private Fixture open(LocalRemote remote) {
+        var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE));
+        value(fixture.writer().fetch());
+        return fixture;
+    }
+
+    private static DocumentTransitions.Change change(List<TreeEdit> edits) {
+        return DocumentTransitions.Change.of(edits, "Stage operation");
+    }
+
+    private static Result complete(Fixture fixture, DocumentKey key, String stage) {
+        return fixture.transitions().complete(AUTHOR, ATTESTATION, key, stage, change(List.of()));
+    }
+
+    private static Result reopen(Fixture fixture, DocumentKey key, String stage) {
+        return fixture.transitions().reopen(AUTHOR, ATTESTATION, key, stage, change(List.of()));
+    }
+
+    private static Result store(Fixture fixture, DocumentKey key, TreeEdit edit) {
+        return fixture.perform(AUTHOR, ATTESTATION, key, "store", List.of(edit));
+    }
+
+    /** Writes an edit as the author's draft with the intermediate-save {@code edit}. */
+    private static Result edit(Fixture fixture, DocumentKey key, TreeEdit edit) {
+        return fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(edit));
+    }
+
+    private static Result.Performed performed(Result result) {
+        return assertInstanceOf(Result.Performed.class, result,
+                () -> "performed: " + result.outcome() + " " + result.detail());
+    }
+
+    private static @Nullable ObjectId parent(Repository repository, @Nullable ObjectId commit) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            var parsed = walk.parseCommit(Objects.requireNonNull(commit, "a commit"));
+            return parsed.getParentCount() == 1 ? parsed.getParent(0).getId() : null;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-NFR-3: complete writes completion at and by the pseudonym in one save commit")
+    void completeWritesCompletion(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        try (var fixture = open(remote)) {
+
+            var result = performed(complete(fixture, key, "triage"));
+
+            var saved = tip(remote.repository(), StoreReferences.target(key));
+            var triage = partOnRemote(remote, key, "triage");
+            Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
+            assertAll(
+                    () -> assertEquals(saved, ObjectId.fromString(result.commitId()), "the save commit"),
+                    () -> assertEquals(seeded, parent(remote.repository(), saved), "one commit on the seed"),
+                    () -> assertEquals(true, triage.get("relevant"), "the part of the tip kept"),
+                    () -> assertEquals(AUTHOR.pseudonym(), completion.get("by"), "by is the pseudonym"),
+                    () -> assertTrue(String.valueOf(completion.get("at"))
+                            .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"), "at in UTC to the second"),
+                    () -> assertEquals("draft", state(remote.repository(), StoreReferences.target(key),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE), "the state kept"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete is refused while a predecessor is open, with STAGES_OPEN naming it")
+    void refusedWhilePredecessorOpen(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var result = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the open predecessor named"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete is refused for an unknown, a not applicable and a completed stage")
+    void refusedStages(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, completed(Map.of("relevant", false)), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var unknown = complete(fixture, key, "unknown");
+            var notApplicable = complete(fixture, key, "assessment");
+            var alreadyCompleted = complete(fixture, key, "triage");
+            var notCompleted = reopen(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: not in the workflow"), unknown, "a stage the workflow does not have"),
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: does not apply"), notApplicable, "its when does not hold"),
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: already completed"), alreadyCompleted, "its part holds completion"),
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: not completed"), notCompleted, "reopen of a part without completion"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: complete is refused while a mandatory field of the part is missing, pointers of the part only")
+    void refusedWhileMandatoryFieldMissing(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
+        try (var fixture = open(remote)) {
+
+            var result = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.MandatoryFieldsMissing(
+                            List.of("/assessment/finding"))), result,
+                            "the missing field of the part, not /response/answer of another part"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a stage after a predecessor that does not apply is completed")
+    void predecessorNotApplicableCountsAsDone(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", false)), null, Map.of("answer", "y"));
+        try (var fixture = open(remote)) {
+
+            performed(complete(fixture, key, "response"));
+
+            assertTrue(partOnRemote(remote, key, "response").containsKey(Stages.COMPLETION),
+                    "response completed while assessment does not apply");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: reopen removes completion in a save and keeps the part")
+    void reopenRemovesCompletion(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        try (var fixture = open(remote)) {
+
+            performed(reopen(fixture, key, "triage"));
+
+            var saved = tip(remote.repository(), StoreReferences.target(key));
+            assertAll(
+                    () -> assertEquals(Map.of("relevant", true), partOnRemote(remote, key, "triage"),
+                            "completion removed, the part kept"),
+                    () -> assertEquals(seeded, parent(remote.repository(), saved), "one save commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete keeps the draft's edits of the part and adds completion")
+    void completeKeepsDraftEditsOfPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", false), null, null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", true)))));
+
+            performed(complete(fixture, key, "triage"));
+
+            var triage = partOnRemote(remote, key, "triage");
+            Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
+            assertAll(
+                    () -> assertEquals(true, triage.get("relevant"), "the draft's edit of the part saved"),
+                    () -> assertEquals(AUTHOR.pseudonym(), completion.get("by"), "by is the pseudonym"),
+                    () -> assertTrue(completion.containsKey("at"), "at written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: reopen keeps the draft's edits of the part and removes completion")
+    void reopenKeepsDraftEditsOfPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false)))));
+
+            performed(reopen(fixture, key, "triage"));
+
+            assertEquals(Map.of("relevant", false), partOnRemote(remote, key, "triage"),
+                    "the draft's edit of the part saved, completion removed");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-2: complete checks the mandatory fields of the part the draft holds")
+    void completeChecksMandatoryFieldsOfDraftPart(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "x")))));
+
+            performed(complete(fixture, key, "assessment"));
+
+            var assessment = partOnRemote(remote, key, "assessment");
+            assertAll(
+                    () -> assertEquals("x", assessment.get("finding"), "the field the draft supplied saved"),
+                    () -> assertTrue(assessment.containsKey(Stages.COMPLETION), "assessment completed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a save that changes a completed part is refused, and succeeds after reopening")
+    void completedPartIsReadOnly(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        var changed = new TreeEdit.Put(directory(key) + "triage.yaml", part("triage",
+                completed(Map.of("relevant", false))));
+        try (var fixture = open(remote)) {
+
+            var refused = store(fixture, key, changed);
+            performed(reopen(fixture, key, "triage"));
+            var afterReopen = store(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false))));
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
+                            new Violation("/triage", StageChecks.READ_ONLY)))), refused, "read-only until reopened"),
+                    () -> performed(afterReopen),
+                    () -> assertEquals(Map.of("relevant", false), partOnRemote(remote, key, "triage"),
+                            "changed after reopening"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a save that changes a fragment of a completed stage is refused")
+    void completedFragmentIsReadOnly(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, completed(Map.of("relevant", true)), completed(Map.of("finding", "x")),
+                null);
+        try (var fixture = open(remote)) {
+
+            var refused = store(fixture, key, new TreeEdit.Put(directory(key) + NOTES, bytes("Changed notes.\n")));
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
+                            new Violation("/assessment", StageChecks.READ_ONLY)))), refused,
+                            "the fragment of the completed assessment"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a completed part stays read-only while its when does not hold, until reopened")
+    void completedPartStaysReadOnlyWhileWhenDoesNotHold(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), completed(Map.of("finding", "x")), null);
+        var partPath = directory(key) + "assessment.yaml";
+        try (var fixture = open(remote)) {
+
+            var conditionFalse = store(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false))));
+            var partRefused = store(fixture, key, new TreeEdit.Put(partPath,
+                    part("assessment", completed(Map.of("finding", "changed")))));
+            var fragmentRefused = store(fixture, key, new TreeEdit.Put(directory(key) + NOTES,
+                    bytes("Changed notes.\n")));
+            var reopened = reopen(fixture, key, "assessment");
+            var afterReopen = store(fixture, key, new TreeEdit.Put(partPath,
+                    part("assessment", Map.of("finding", "changed"))));
+
+            var readOnly = new Result.Refused(new ValidationResult.Invalid(List.of(
+                    new Violation("/assessment", StageChecks.READ_ONLY))));
+            assertAll(
+                    () -> performed(conditionFalse),
+                    () -> assertEquals(readOnly, partRefused, "the part of the completed stage whose when is false"),
+                    () -> assertEquals(readOnly, fragmentRefused,
+                            "the fragment of the completed stage whose when is false"),
+                    () -> performed(reopened),
+                    () -> performed(afterReopen),
+                    () -> assertEquals(Map.of("finding", "changed"), partOnRemote(remote, key, "assessment"),
+                            "changed after reopening"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a part without completion stays editable while its when does not hold")
+    void partWithoutCompletionEditableWhileWhenDoesNotHold(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", false), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "changed"))));
+
+            assertAll(
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "changed"), partOnRemote(remote, key, "assessment"),
+                            "the part of a stage that does not apply, without completion, saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a save that forges or removes completion is refused")
+    void completionWrittenByOperationsOnly(@Remote LocalRemote remote) {
+        var open = document();
+        var done = document();
+        seed(remote, open, Map.of("relevant", true), null, null);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        Map<String, byte[]> doneFiles = new LinkedHashMap<>();
+        doneFiles.put(directory(done) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title",
+                "owner", "draft"));
+        doneFiles.put(directory(done) + NOTES, bytes("Notes.\n"));
+        doneFiles.put(directory(done) + "triage.yaml", part("triage", completed(Map.of("relevant", true))));
+        commit(remote.repository(), StoreReferences.target(done), doneFiles, Objects.requireNonNull(main));
+        try (var fixture = open(remote)) {
+
+            var forged = store(fixture, open, new TreeEdit.Put(directory(open) + "triage.yaml",
+                    part("triage", completed(Map.of("relevant", true)))));
+            var removed = store(fixture, done, new TreeEdit.Put(directory(done) + "triage.yaml",
+                    part("triage", Map.of("relevant", true))));
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
+                            new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), forged,
+                            "a completion added by an ordinary save"),
+                    () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
+                            new Violation("/triage", StageChecks.READ_ONLY),
+                            new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), removed,
+                            "a completion removed by an ordinary save"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a concurrent save between two attempts is re-checked on the new tip")
+    void concurrentSaveRecheckedOnNewTip(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        var operations = new ScriptedOperations().beforePush(target, () -> reopenOnRemote(remote, key));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            value(fixture.writer().fetch());
+
+            var result = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(1, operations.pushes(target),
+                            "the first attempt pushed and lost its lease, the second was refused by its step"),
+                    () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
+                            "nothing completed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a complete refused with STAGES_OPEN leaves the draft so the next operations succeed")
+    void refusedOperationLeavesDraftForNextOperations(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "assessment");
+            var triage = complete(fixture, key, "triage");
+            var assessment = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> performed(triage),
+                    () -> performed(assessment),
+                    () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                            "triage completed"),
+                    () -> assertEquals("x", partOnRemote(remote, key, "assessment").get("finding"),
+                            "the part of the tip kept"),
+                    () -> assertTrue(partOnRemote(remote, key, "assessment").containsKey(Stages.COMPLETION),
+                            "assessment completed after the refused attempt"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-2: a complete refused for a missing mandatory field leaves no completion in the draft")
+    void refusedForMissingFieldLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "assessment");
+            var inDraft = partInDraft(fixture, key, "assessment");
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "x"))));
+
+            assertAll(
+                    () -> assertEquals(new Result.Refused(new ValidationResult.MandatoryFieldsMissing(
+                            List.of("/assessment/finding"))), refused, "the missing field of the part"),
+                    () -> assertEquals(Map.of(), inDraft, "the draft holds the part of the tip, no completion"),
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
+                            "the ordinary save of the part, without completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a repeated complete of a completed stage leaves its completion in the draft untouched")
+    void repeatedCompleteLeavesCompletionUntouched(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = complete(fixture, key, "triage");
+            var inDraft = partInDraft(fixture, key, "triage");
+            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "y"))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: already completed"), refused, "its part holds completion"),
+                    () -> assertEquals(Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER),
+                            inDraft.get(Stages.COMPLETION), "the completion of the tip, at and by untouched"),
+                    () -> performed(saved),
+                    () -> assertEquals(Map.of("finding", "y"), partOnRemote(remote, key, "assessment"),
+                            "the ordinary save of another part"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete of a part the draft holds undecodable is MALFORMED, nothing written")
+    void undecodablePartInDraftIsMalformed(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var partPath = directory(key) + "triage.yaml";
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(partPath, bytes(UNDECODABLE))));
+
+            var result = complete(fixture, key, "triage");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            partPath + ": line 2, column 1: not well-formed YAML"), result,
+                            "the part of the draft cannot be decoded, the detail naming the part file"),
+                    () -> assertEquals(UNDECODABLE, draftFile(fixture, key, partPath), "the draft unchanged"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete on a tip with an undecodable part is MALFORMED and leaves no completion in the draft")
+    void undecodablePartOnTipIsMalformed(@Remote LocalRemote remote) {
+        var key = document();
+        var main = seedMain(remote);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+                "draft"));
+        files.put(directory(key) + NOTES, bytes("Notes.\n"));
+        files.put(directory(key) + "triage.yaml", part("triage", Map.of("relevant", true)));
+        files.put(directory(key) + "assessment.yaml", bytes(UNDECODABLE));
+        var seeded = commit(remote.repository(), StoreReferences.target(key), files, main);
+        try (var fixture = open(remote)) {
+
+            var result = complete(fixture, key, "triage");
+
+            assertAll(
+                    () -> assertInstanceOf(Result.NotPerformed.class, result, "not performed"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            "the tip read fails on the part"),
+                    () -> assertEquals(Map.of("relevant", true), partInDraft(fixture, key, "triage"),
+                            "no staged completion left in the draft"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete restores the earlier edits of a draft that existed before the call")
+    void refusedOperationRestoresEarlierDraftEdits(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+                    part("assessment", Map.of("finding", "early")))));
+
+            var refused = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Map.of("finding", "early"), partInDraft(fixture, key, "assessment"),
+                            "the earlier edit of the draft restored, neither the part of the tip nor a completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a draft write of the author during the save of a refused complete is not overwritten")
+    void laterDraftWriteIsNotOverwritten(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var partPath = directory(key) + "assessment.yaml";
+        var newer = part("assessment", Map.of("finding", "newer"));
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key,
+                    List.of(new TreeEdit.Put(partPath, newer)), "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = complete(fixture, key, "assessment");
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Map.of("finding", "newer"), partInDraft(fixture, key, "assessment"),
+                            "the later draft write of the author kept, not the content before the call"),
+                    () -> assertEquals(Map.of("finding", "x"), partOnRemote(remote, key, "assessment"),
+                            "nothing completed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a complete that ends as Conflicting leaves no completion in the draft")
+    void conflictingOperationLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
+        var key = document();
+        var partPath = directory(key) + "triage.yaml";
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        try (var fixture = open(remote)) {
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
+                    new DocumentTransitions.Change(List.of(), Map.of(partPath, OTHER_BLOB), "Stage operation"));
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(partPath)), result,
+                            "the part differs on the tip from the blob the caller loaded"),
+                    () -> assertEquals(Map.of("relevant", true), partInDraft(fixture, key, "triage"),
+                            "the draft holds the part of the tip, no completion"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete puts a path back with the mode the draft held, executable or symbolic link")
+    void refusedOperationKeepsModeOfRestoredPath(@Remote LocalRemote remote) {
+        var key = document();
+        var tool = directory(key) + "tool.sh";
+        var link = directory(key) + "latest";
+        var executable = new TreeEdit.Put(tool, bytes("#!/bin/sh\n"), TreeEdit.Mode.EXECUTABLE_FILE);
+        var symlink = new TreeEdit.Put(link, bytes("narrative"), TreeEdit.Mode.SYMLINK);
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+            value(fixture.writer().draft(AUTHOR, key, List.of(executable, symlink), "Autosave"));
+
+            var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(tool, bytes("changed\n")), new TreeEdit.Put(link, bytes("x")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Optional.of(executable), draftPut(fixture, key, tool),
+                            "the executable file put back with its content and its mode"),
+                    () -> assertEquals(Optional.of(symlink), draftPut(fixture, key, link),
+                            "the symbolic link put back with its target and its mode"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a later draft write that changes only the mode of a staged path is not overwritten")
+    void laterModeChangeIsNotOverwritten(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var tool = directory(key) + "tool.sh";
+        var later = new TreeEdit.Put(tool, bytes("staged\n"), TreeEdit.Mode.EXECUTABLE_FILE);
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(later), "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(tool, bytes("staged\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Optional.of(later), draftPut(fixture, key, tool),
+                            "the same content with the later mode kept, not deleted as the call staged it"),
+                    () -> assertEquals(Map.of("finding", "x"), partInDraft(fixture, key, "assessment"),
+                            "the staged part the later write left alone restored, no completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete deletes a path its edits added that neither the draft nor the branch held")
+    void refusedOperationDeletesAddedPath(@Remote LocalRemote remote) {
+        var key = document();
+        var added = directory(key) + "added.txt";
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Optional.empty(), draftPut(fixture, key, added), "the added path deleted"),
+                    () -> assertEquals(Map.of("finding", "x"), partInDraft(fixture, key, "assessment"),
+                            "the part of the tip, no completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete whose every staged path a later draft write changed restores none")
+    void laterWriteOfEveryPathSkipsRestore(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var added = directory(key) + "added.txt";
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var laterDocument = DocumentTransitionsTest.data("A later title", "owner", "draft");
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(
+                    new TreeEdit.Put(directory(key) + "assessment.yaml", part("assessment", Map.of("finding", "later"))),
+                    new TreeEdit.Put(documentPath, laterDocument), new TreeEdit.Put(added, bytes("later\n"))),
+                    "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Map.of("finding", "later"), partInDraft(fixture, key, "assessment"),
+                            "the later part kept"),
+                    () -> assertEquals(Optional.of(new TreeEdit.Put(documentPath, laterDocument)),
+                            draftPut(fixture, key, documentPath), "the later document file kept"),
+                    () -> assertEquals(Optional.of(new TreeEdit.Put(added, bytes("later\n"))),
+                            draftPut(fixture, key, added), "the later file kept"));
+        }
+    }
+
+    /** A file of the author's draft in the writer's clone with its mode, empty when the draft holds none. */
+    private static Optional<TreeEdit.Put> draftPut(Fixture fixture, DocumentKey key, String path) {
+        return new CloneReader(fixture.bareClone()).file(value(StoreReferences.draft(AUTHOR.pseudonym(), key)),
+                path);
+    }
+
+    /** A full blob id that no file of a fixture has. */
+    private static final String OTHER_BLOB = "1111111111111111111111111111111111111111";
+
+    /** A YAML text that cannot be parsed: an unclosed flow sequence. */
+    private static final String UNDECODABLE = "relevant: [\n";
+
+    /** A file of the author's draft in the writer's clone, {@code null} when the draft holds none. */
+    private static @Nullable String draftFile(Fixture fixture, DocumentKey key, String path) {
+        return files(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))).get(path);
+    }
+
+    /** The part of a document in the author's draft in the writer's clone, empty when the draft holds none. */
+    private static Map<String, @Nullable Object> partInDraft(Fixture fixture, DocumentKey key, String property) {
+        @Nullable String content = draftFile(fixture, key, directory(key) + property + ".yaml");
+        return content == null ? Map.of()
+                : value(new YamlDocumentCodec(schema()).part(property).decode(bytes(content)));
+    }
+
+    /** A rival writer that removes the completion of triage on the remote, as its reopen would. */
+    private static void reopenOnRemote(LocalRemote remote, DocumentKey key) {
+        String target = StoreReferences.target(key);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files(remote.repository(), target).forEach((path, content) -> files.put(path,
+                content.getBytes(StandardCharsets.UTF_8)));
+        files.put(directory(key) + "triage.yaml", part("triage", Map.of("relevant", true)));
+        commit(remote.repository(), target, files, Objects.requireNonNull(tip(remote.repository(), target)));
+    }
+}

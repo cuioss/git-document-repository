@@ -36,9 +36,13 @@ import org.jspecify.annotations.Nullable;
  * writes the caller's edits as a draft; {@code save} and {@code release} write the draft with the state through
  * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
  * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} checks the saved
- * state of the tip as a release does and only releases it ({@link #resumeRelease}). Every save and release passes the
- * store the attestation of
- * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
+ * state of the tip as a release does and only releases it ({@link #resumeRelease}). A stage operation, {@code complete}
+ * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
+ * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
+ * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
+ * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}).
+ * Every save and release passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
+ * verified when the transition was verified.
  */
 final class TransitionSave {
 
@@ -95,18 +99,29 @@ final class TransitionSave {
         if (!base.isOk()) {
             return TransitionOutcomes.notPerformed(base);
         }
-        Result drafted = staging.draftWithState(call, draft);
-        if (drafted != null) {
-            return drafted;
+        DraftStaging.Drafted drafted = staging.draftWithState(call, draft);
+        @Nullable Result ended = drafted.ended();
+        if (ended != null) {
+            return ended;
         }
         var step = context.step(call, Objects.requireNonNull(base.value()));
         SaveResult saved = writer.save(call.author(), call.commitAttestation(), call.key(),
                 call.change().expectedBlobIds(), call.change().message(), step);
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
-            case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);
-            case SaveResult.NotSaved notSaved -> TransitionOutcomes.refused(step, notSaved);
+            case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
+            case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
         };
+    }
+
+    /**
+     * Ends a transition whose save saved nothing: a stage operation restores the author's draft first
+     * ({@link DraftStaging#restore}), so the part it staged leaves no change behind (GDR-FORMS-5). The restore is best
+     * effort: whatever it did, the result is that of the save.
+     */
+    private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
+        staging.restore(call, drafted);
+        return result;
     }
 
     /**

@@ -52,5 +52,13 @@ public enum FormsOutcome implements FormsResult.Outcome {
      * completed an earlier, incomplete release of an older state ({@code Release.branchMovedOn()}); the saved state
      * stays on the working or collection branch, and performing the transition again releases it (GDR-FORMS-5).
      */
-    SAVED_NOT_RELEASED
+    SAVED_NOT_RELEASED,
+
+    /**
+     * Stages open: raised by the transition out of the initial state and by every release while an applicable stage of
+     * the workflow is open (GDR-FORMS-2), and by the completion of a stage whose predecessor stage is open
+     * (GDR-FORMS-5); the detail names the open stages by their configured names ({@code stages: open: <name>, <name>}),
+     * never data, and nothing is written.
+     */
+    STAGES_OPEN
 }

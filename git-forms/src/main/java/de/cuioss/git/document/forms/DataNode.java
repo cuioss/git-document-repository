@@ -229,8 +229,12 @@ final class DataNode implements JsonNode {
                 && (number.signum() == 0 || (long) number.precision() - number.scale() <= MAX_INTEGER_DIGITS);
     }
 
-    /** The canonical form of a number of the data model, or {@code null} for any other value. */
-    private static @Nullable BigDecimal canonicalNumber(@Nullable Object value) {
+    /**
+     * The canonical form of a number of the data model, or {@code null} for any other value: equal numbers have equal
+     * canonical forms whatever their notation, so the conditions of GDR-FORMS-6 compare numbers by it as well and
+     * accept as a number literal exactly a value it gives a form ({@link ConditionReader#isScalar(Object)}).
+     */
+    static @Nullable BigDecimal canonicalNumber(@Nullable Object value) {
         return switch (value) {
             case Long integer -> canonical(BigDecimal.valueOf(integer));
             case Integer integer -> canonical(BigDecimal.valueOf(integer));

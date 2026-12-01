@@ -60,9 +60,10 @@ with the signing key source `file` (provider file), identity trailers, signature
 anchoring: checkpoints, proofs as notes, the anchor provider `signed` (own timestamp) and the anchor verification
 
 |`git-forms`
-|Schema-driven documents: schema, template, workflow, deadlines, typed links, running numbers, identity verification
-per transition through the `IdentityVerifier` of the application (xref:schema-driven-documents.adoc[Schema-Driven
-Documents])
+|Schema-driven documents: schema, template, workflow, stages within a document with the outcome `STAGES_OPEN`, one
+condition language for stages and deadlines, deadlines, typed links, running numbers, identity verification per
+transition and stage operation through the `IdentityVerifier` of the application
+(xref:schema-driven-documents.adoc[Schema-Driven Documents])
 |implemented
 
 |`git-timestamp` (optional)

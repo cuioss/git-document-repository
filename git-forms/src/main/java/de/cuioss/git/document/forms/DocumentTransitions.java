@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 
@@ -96,7 +97,17 @@ import org.jspecify.annotations.Nullable;
  * content, runs no step in the store. Its saved commit is then verified before anything is released: the checks of the
  * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
  * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one released.
- * The draft written before a save stays when the save does not succeed, as every draft of the user does.
+ * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
+ * does; the draft of a stage operation is restored instead, as described below.
+ * <p>
+ * For a workflow that declares stages (GDR-FORMS-5), {@link #complete} and {@link #reopen} write and remove
+ * {@value Stages#COMPLETION} in the part of a stage by a save that keeps the state, and every save checks on every
+ * attempt that the part and the fragments of a stage completed on the tip stay unchanged and that
+ * {@value Stages#COMPLETION} is written by those two operations only. When the save of such an operation saves nothing,
+ * one further draft commit puts back the files the author's draft held before the call at the paths the operation
+ * wrote, so the staged part leaves no change behind. That restore is best effort: a path that a later draft write of
+ * the author changed meanwhile is left as that write left it, a draft that no longer exists is not written again, a
+ * failed restore leaves the draft as it is, and the result of the operation is the same in every case.
  * <p>
  * A new entry of a numbered kind is drafted under the ULID key of {@link RunningNumbers#newKey(Kind)} and receives its
  * running number on its first {@code save} or {@code release} (GDR-FORMS-9): the step of every attempt reads the counter
@@ -145,19 +156,20 @@ public final class DocumentTransitions {
      * Creates the transitions of a kind.
      * <p>
      * A workflow with a transition whose {@link Transition#verifyIdentity()} is {@code true}, as the default workflow's
-     * transitions on {@code release} are, needs a verifier; a workflow without one may be given none.
+     * transitions on {@code release} are, or with a stage whose {@code complete} or {@code reopen} requires identity
+     * verification, needs a verifier; a workflow without either may be given none.
      *
      * @param writer     the write path of the repository of the kind
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields (GDR-FORMS-8)
      * @param verifier   the verification of the identity of the user the application decides (GDR-FORMS-7), called
-     *                   for every transition that requires it; {@code null} only for a workflow none of whose
-     *                   transitions requires it
+     *                   for every transition and stage operation that requires it; {@code null} only for a workflow
+     *                   none of whose transitions and stage operations requires it
      * @throws NullPointerException     if an argument other than {@code verifier} is {@code null}
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), or if a
-     *                                  transition of the workflow requires identity verification and no verifier was
-     *                                  passed; the detail names the transition
+     *                                  transition or a stage operation of the workflow requires identity verification
+     *                                  and no verifier was passed; the detail names the transition or the stage
      */
     public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
             @Nullable IdentityVerifier verifier) {
@@ -169,6 +181,12 @@ public final class DocumentTransitions {
             definition.workflow().transitions().stream().filter(Transition::verifyIdentity).findFirst()
                     .ifPresent(transition -> {
                         throw new IllegalArgumentException("verifier: the transition " + transition.name()
+                                + " requires identity verification and no verifier was passed");
+                    });
+            definition.workflow().stages().stream()
+                    .filter(stage -> stage.completeVerifyIdentity() || stage.reopenVerifyIdentity()).findFirst()
+                    .ifPresent(stage -> {
+                        throw new IllegalArgumentException("verifier: the stage " + stage.name()
                                 + " requires identity verification and no verifier was passed");
                     });
         }
@@ -216,7 +234,103 @@ public final class DocumentTransitions {
     }
 
     /**
+     * Completes a stage of a document (GDR-FORMS-5): a save that keeps the state and writes
+     * {@code completion: {at, by}} into the part of the stage, {@code at} the instant of the call in UTC, ISO 8601 to
+     * the second, and {@code by} the pseudonym of the author.
+     * <p>
+     * The current state is read as {@link #perform} reads it. A stage the workflow does not have is
+     * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
+     * the stage declares {@code complete.verify-identity}, the {@link IdentityVerifier} is called once, with a
+     * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} named
+     * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
+     * results of {@link #perform}. The caller's edits of other files and the part with {@value Stages#COMPLETION} are
+     * written as a draft and saved through {@link StoreWriter#save} with the step of the save, which on every attempt
+     * writes the part as the author's draft holds it, with its edits (the part of the tip when the draft holds none),
+     * with {@value Stages#COMPLETION} added and refuses: a state on the tip that is no
+     * longer the current state the call read, a stage that does not apply or is already completed, as
+     * {@link FormsOutcome#TRANSITION_REFUSED} ({@value TransitionOutcomes#STAGE_DOES_NOT_APPLY},
+     * {@value TransitionOutcomes#STAGE_ALREADY_COMPLETED}); a stage with an open predecessor as
+     * {@link FormsOutcome#STAGES_OPEN} naming the open predecessors ({@code stages: open: <name>}); a part that lacks
+     * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING} (the part written, the draft's edits included),
+     * its JSON Pointers all starting with the part;
+     * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
+     * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
+     * as by every save. The operation is never released. When its save saves nothing, refused, conflicting or
+     * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
+     * operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
+     * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
+     * a draft write that lands between them is not detected.
+     *
+     * @param author      the author: the owner of the draft, the author of the commit and, by its pseudonym, the
+     *                    {@code by} of the completion
+     * @param attestation what the caller attests about the author, as for {@link #perform}
+     * @param key         the document, of the collection of the kind
+     * @param stage       the name of the stage
+     * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
+     *                    stage is replaced by the part the operation writes
+     * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
+     *         {@link FormsOutcome#INVALID} or {@link FormsOutcome#MANDATORY_FIELDS_MISSING}; {@link Result.Conflicting}
+     *         with the conflicting paths; or {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
+     *         {@link FormsOutcome#STAGES_OPEN}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome of
+     *         the store or of Git, as for {@link #perform}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public Result complete(Author author, Attestation attestation, DocumentKey key, String stage, Change change) {
+        return operate(author, attestation, key, stage, change, TransitionCall.Operation.COMPLETE);
+    }
+
+    /**
+     * Reopens a completed stage of a document (GDR-FORMS-5): a save that keeps the state and removes
+     * {@value Stages#COMPLETION} from the part of the stage, after which the part and the fragments of the stage may be
+     * changed again.
+     * <p>
+     * The current state, the lookup of the stage, the identity verification when the stage declares
+     * {@code reopen.verify-identity} (the self-loop named {@code reopen}) and the save are those of {@link #complete}.
+     * On every attempt the step writes the part as the author's draft holds it (the part of the tip when the draft
+     * holds none) without {@value Stages#COMPLETION} and refuses a part that
+     * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
+     * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
+     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
+     * released. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
+     * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
+     * (see {@link #complete}).
+     *
+     * @param author      the author: the owner of the draft and the author of the commit
+     * @param attestation what the caller attests about the author, as for {@link #perform}
+     * @param key         the document, of the collection of the kind
+     * @param stage       the name of the stage
+     * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
+     *                    stage is replaced by the part the operation writes
+     * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
+     *         {@link FormsOutcome#INVALID}; {@link Result.Conflicting} with the conflicting paths; or
+     *         {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
+     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome of the store or of Git, as for
+     *         {@link #perform}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public Result reopen(Author author, Attestation attestation, DocumentKey key, String stage, Change change) {
+        return operate(author, attestation, key, stage, change, TransitionCall.Operation.REOPEN);
+    }
+
+    private Result operate(Author author, Attestation attestation, DocumentKey key, String stage, Change change,
+            TransitionCall.Operation operation) {
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(stage, "stage");
+        Objects.requireNonNull(change, "change");
+        return runner.operate(new TransitionRunner.Caller(author, attestation, key), stage, change, operation);
+    }
+
+    /**
      * What a kind brings to its transitions: the kind, its schema, its workflow and its template.
+     * <p>
+     * The stages of the workflow are checked against the schema and the template (GDR-FORMS-5): a numbered kind has
+     * no stages, the part of every stage is a split part of the schema (a top-level property of type {@code object}
+     * with {@value FormSchema#SPLIT} {@code true}), and every narrative name of a stage is a fragment the template
+     * inserts with {@code {{>name}}}, a kind without a template inserting none.
      *
      * @param kind     the kind of document
      * @param schema   the schema of the kind
@@ -234,7 +348,10 @@ public final class DocumentTransitions {
          * @param workflow the workflow
          * @param template the template, or {@code null}
          * @throws NullPointerException     if a component other than {@code template} is {@code null}
-         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
+         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one,
+         *                                  or a stage of the workflow does not match the kind, the schema or the
+         *                                  template; the message names the key path of the stage and the rule, never a
+         *                                  value
          */
         public Definition {
             Objects.requireNonNull(kind, "kind");
@@ -242,6 +359,29 @@ public final class DocumentTransitions {
             Objects.requireNonNull(workflow, "workflow");
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
+            }
+            checkStages(kind, schema, workflow, template);
+        }
+
+        private static void checkStages(Kind kind, FormSchema schema, Workflow workflow,
+                @Nullable DocumentTemplate template) {
+            List<Stage> stages = workflow.stages();
+            if (!stages.isEmpty() && kind.isNumbered()) {
+                throw new IllegalArgumentException("stages: a numbered kind has no stages");
+            }
+            Set<String> inserted = template == null ? Set.of() : template.fragmentNames();
+            for (int index = 0; index < stages.size(); index++) {
+                Stage stage = stages.get(index);
+                String path = "stages[" + index + "]";
+                if (!schema.splitProperties().contains(stage.part())) {
+                    throw new IllegalArgumentException(path + ".part: not a split object property of the schema");
+                }
+                for (int position = 0; position < stage.narrative().size(); position++) {
+                    if (!inserted.contains(stage.narrative().get(position))) {
+                        throw new IllegalArgumentException(path + ".narrative[" + position
+                                + "]: a fragment the template does not insert");
+                    }
+                }
             }
         }
     }

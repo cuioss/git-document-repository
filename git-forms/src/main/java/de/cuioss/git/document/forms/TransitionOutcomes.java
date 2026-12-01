@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.List;
 import java.util.Objects;
 
 
@@ -35,7 +36,42 @@ import org.jspecify.annotations.Nullable;
  */
 final class TransitionOutcomes {
 
+    /** The detail of a {@code complete} or {@code reopen} of a stage the workflow does not have. */
+    static final String STAGE_NOT_IN_WORKFLOW = "stage: not in the workflow";
+
+    /** The detail of a {@code complete} of a stage whose {@code when} does not hold on the tip. */
+    static final String STAGE_DOES_NOT_APPLY = "stage: does not apply";
+
+    /** The detail of a {@code complete} of a stage that is completed on the tip. */
+    static final String STAGE_ALREADY_COMPLETED = "stage: already completed";
+
+    /** The detail of a {@code reopen} of a stage whose part holds no completion on the tip. */
+    static final String STAGE_NOT_COMPLETED = "stage: not completed";
+
+    /** The start of the detail of {@link FormsOutcome#STAGES_OPEN}, followed by the names of the open stages. */
+    static final String STAGES_OPEN_DETAIL = "stages: open: ";
+
     private TransitionOutcomes() {
+    }
+
+    /**
+     * The result of a {@code complete} or {@code reopen} of a stage the workflow does not have (GDR-FORMS-5).
+     *
+     * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@value #STAGE_NOT_IN_WORKFLOW}
+     */
+    static Result stageNotInWorkflow() {
+        return new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED, STAGE_NOT_IN_WORKFLOW);
+    }
+
+    /**
+     * The detail of {@link FormsOutcome#STAGES_OPEN}: the names of the open stages, configured names, never data
+     * (GDR-NFR-3).
+     *
+     * @param open the names of the open stages, in the order of the workflow; never empty
+     * @return {@code stages: open: <name>, <name>}
+     */
+    static String stagesOpen(List<String> open) {
+        return STAGES_OPEN_DETAIL + String.join(", ", open);
     }
 
     /**

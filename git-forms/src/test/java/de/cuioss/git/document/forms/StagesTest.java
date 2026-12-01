@@ -1,0 +1,164 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.IndexContributor;
+import de.cuioss.git.document.store.StoreReferences;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The status of the stages of a document (GDR-FORMS-5): not applicable when its {@code when} does not hold, completed
+ * when its part holds {@code completion}, open otherwise; a predecessor that does not apply counts as done; a
+ * {@code when} on another part; and the index contributor that keeps only the state and the status per stage.
+ * <p>
+ * The workflow and the data are literals, being the contract; the keys are generated ULIDs.
+ */
+@DisplayName("Stages (GDR-FORMS-5)")
+class StagesTest {
+
+    /** triage always applies; assessment after triage when triage found the case relevant; response after both. */
+    private static final String STAGES = """
+            stages:
+              - { name: triage, part: triage }
+              - name: assessment
+                part: assessment
+                after: [triage]
+                when: { field: /triage/relevant, equals: true }
+              - { name: response, part: notes-part, after: [triage, assessment] }
+            """;
+
+    private static Stages stages() {
+        return new Stages(definition());
+    }
+
+    private static DocumentTransitions.Definition definition() {
+        String schema = WorkflowStagesTest.SCHEMA.replace("\"notes\": {\"type\": \"object\"}",
+                "\"notes-part\": {\"type\": \"object\", \"gdr-split\": true}");
+        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(),
+                Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(schema)).value()),
+                WorkflowStagesTest.workflow(STAGES), WorkflowStagesTest.template());
+    }
+
+    private static Stage stage(String name) {
+        return definition().workflow().stages().stream().filter(stage -> stage.name().equals(name)).findFirst()
+                .orElseThrow();
+    }
+
+    private static Map<String, Object> completed(Map<String, Object> part) {
+        Map<String, Object> copy = new LinkedHashMap<>(part);
+        copy.put(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", "p-7f3a2c"));
+        return copy;
+    }
+
+    private static Map<String, @Nullable Object> data(@Nullable Map<String, Object> triage,
+            @Nullable Map<String, Object> assessment) {
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "A title");
+        data.put("state", "review");
+        if (triage != null) {
+            data.put("triage", triage);
+        }
+        if (assessment != null) {
+            data.put("assessment", assessment);
+        }
+        return data;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a stage is not applicable, open or completed, derived from the data")
+    void threeStatuses() {
+        var relevantOpen = data(Map.of("relevant", true), Map.of("finding", "x"));
+        var irrelevant = data(completed(Map.of("relevant", false)), null);
+        var relevantCompleted = data(completed(Map.of("relevant", true)), completed(Map.of("finding", "x")));
+
+        assertAll(
+                () -> assertEquals(Map.of("triage", StageStatus.OPEN, "assessment", StageStatus.OPEN, "response",
+                        StageStatus.OPEN), stages().status(relevantOpen), "applicable, nothing completed"),
+                () -> assertEquals(StageStatus.NOT_APPLICABLE, stages().status(irrelevant).get("assessment"),
+                        "the condition on the triage part does not hold"),
+                () -> assertEquals(StageStatus.NOT_APPLICABLE, Stages.status(stage("assessment"),
+                        data(Map.of("relevant", false), completed(Map.of()))), "not applicable even with completion"),
+                () -> assertEquals(StageStatus.COMPLETED, stages().status(relevantCompleted).get("assessment"),
+                        "completion in the part"),
+                () -> assertEquals(List.of("triage", "assessment", "response"), stages().openStages(relevantOpen),
+                        "the open stages in workflow order"),
+                () -> assertEquals(List.of("response"), stages().openStages(irrelevant),
+                        "a stage that does not apply is not open"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a predecessor that does not apply counts as done, an open one is named")
+    void predecessors() {
+        var response = stage("response");
+        var irrelevantDone = data(completed(Map.of("relevant", false)), null);
+        var relevantOpen = data(completed(Map.of("relevant", true)), Map.of());
+        var nothingDone = data(Map.of("relevant", true), Map.of());
+
+        assertAll(
+                () -> assertEquals(List.of(), stages().openPredecessors(response, irrelevantDone),
+                        "triage completed, assessment not applicable"),
+                () -> assertEquals(List.of("assessment"), stages().openPredecessors(response, relevantOpen),
+                        "assessment applies and is open"),
+                () -> assertEquals(List.of("triage", "assessment"), stages().openPredecessors(response, nothingDone),
+                        "both open, in workflow order"),
+                () -> assertEquals(List.of(), stages().openPredecessors(stage("triage"), nothingDone),
+                        "no predecessors"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: the contributor keeps the state and the status per stage, joined with the parts")
+    void contributor() {
+        DocumentKey key = document();
+        var codec = new YamlDocumentCodec(definition().schema());
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
+        files.put(directory(key) + "triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
+        Map<String, byte[]> unreadablePart = new LinkedHashMap<>(files);
+        unreadablePart.put(directory(key) + "triage.yaml", bytes("relevant: [\n"));
+
+        var entry = stages().contributor().contribute(indexed(key, files));
+
+        assertAll(
+                () -> assertEquals(new Stages.Entry("review", Map.of("triage", StageStatus.COMPLETED, "assessment",
+                        StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN)), entry,
+                        "the state and the statuses, no other data"),
+                () -> assertEquals(List.of("triage", "assessment", "response"),
+                        List.copyOf(Objects.requireNonNull(entry).status().keySet()), "in workflow order"),
+                () -> assertEquals(Stages.Entry.unreadable(), stages().contributor()
+                        .contribute(indexed(key, unreadablePart)), "a part that cannot be decoded"),
+                () -> assertNull(stages().contributor().contribute(indexed(key, Map.of())), "no document file"));
+    }
+
+    private static IndexContributor.Document indexed(DocumentKey key, Map<String, byte[]> files) {
+        return new IndexContributor.Document(key, StoreReferences.target(key), files);
+    }
+}

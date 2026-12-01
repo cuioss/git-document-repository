@@ -41,9 +41,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The read side of the bare clone of a writer for {@link DocumentTransitions} (GDR-FORMS-5): whether a reference
- * exists and the commit it points at, a file of that commit or of a commit given by its id, the release tags of a
- * document and the one of its highest version, whether a commit is in the history of another, the file the draft
- * started from, and a saved commit read as the attempt of a save, whose
+ * exists and the commit it points at, a file of that commit, also with its mode, or of a commit given by its id, the
+ * release tags of a document and the one of its highest version, whether a commit is in the history of another, the
+ * file the draft started from, and a saved commit read as the attempt of a save, whose
  * {@link SaveStep.Attempt#mode(String)} reports the mode of a regular, executable or symbolic-link file and no mode for
  * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger than {@link OutputCheck#MAX_FILE_BYTES},
  * is a {@link ReadFailure}. A reader serves the thread of one transition.
@@ -175,14 +175,53 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, and for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
     Optional<byte[]> read(String ref, String path) {
-        Ref found;
+        ObjectId commit = commitOf(ref);
+        return commit == null ? Optional.empty() : read(commit, path);
+    }
+
+    /**
+     * The object a reference points at, {@code null} when the reference is absent.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private @Nullable ObjectId commitOf(String ref) {
         try {
-            found = repository.exactRef(ref);
+            Ref found = repository.exactRef(ref);
+            return found == null ? null : found.getObjectId();
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
-        ObjectId commit = found == null ? null : found.getObjectId();
-        return commit == null ? Optional.empty() : read(commit, path);
+    }
+
+    /**
+     * Reads a file of the commit a reference points at together with its mode, as the edit that puts it back: a
+     * regular, executable or symbolic-link file, with the mode {@link SaveStep.Attempt#mode(String)} reports for it.
+     *
+     * @param ref  the full name of the reference
+     * @param path the repository-relative path of the file
+     * @return the file as a put of its content with its mode, or empty when the reference, the commit or the file is
+     *         absent or the path is a directory
+     * @throws ReadFailure for an I/O failure, for a gitlink at the path, and for a file larger than
+     *                     {@link OutputCheck#MAX_FILE_BYTES}
+     */
+    Optional<TreeEdit.Put> file(String ref, String path) {
+        ObjectId commit = commitOf(ref);
+        if (commit == null) {
+            return Optional.empty();
+        }
+        try (RevWalk walk = new RevWalk(repository);
+             TreeWalk file = TreeWalk.forPath(repository, path, walk.parseCommit(commit).getTree())) {
+            if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {
+                return Optional.empty();
+            }
+            Optional<TreeEdit.Mode> mode = modeOf(file.getRawMode(0));
+            if (mode.isEmpty()) {
+                throw new ReadFailure(new IOException("not a file"));
+            }
+            return Optional.of(new TreeEdit.Put(path, load(file.getObjectId(0)), mode.get()));
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
     }
 
     /**
@@ -259,15 +298,41 @@ final class CloneReader {
             if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {
                 return Optional.empty();
             }
-            ObjectLoader loader = repository.open(file.getObjectId(0), Constants.OBJ_BLOB);
-            // JGit 7.8.0 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
-            if (loader.getSize() > OutputCheck.MAX_FILE_BYTES) {
-                throw new ReadFailure(new IOException("too large"));
-            }
-            return Optional.of(loader.getBytes(OutputCheck.MAX_FILE_BYTES));
+            return Optional.of(load(file.getObjectId(0)));
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * Loads a blob.
+     *
+     * @throws IOException for an I/O failure, and for a blob larger than {@link OutputCheck#MAX_FILE_BYTES}
+     */
+    private byte[] load(ObjectId blob) throws IOException {
+        ObjectLoader loader = repository.open(blob, Constants.OBJ_BLOB);
+        // JGit 7.8.0 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
+        if (loader.getSize() > OutputCheck.MAX_FILE_BYTES) {
+            throw new IOException("too large");
+        }
+        return loader.getBytes(OutputCheck.MAX_FILE_BYTES);
+    }
+
+    /**
+     * The mode of a tree entry that is a file: a regular, executable or symbolic-link file; empty for a directory and
+     * a gitlink, as the view of the store reports them.
+     */
+    private static Optional<TreeEdit.Mode> modeOf(int rawMode) {
+        if (FileMode.TREE.equals(rawMode) || FileMode.GITLINK.equals(rawMode)) {
+            return Optional.empty();
+        }
+        if (FileMode.EXECUTABLE_FILE.equals(rawMode)) {
+            return Optional.of(TreeEdit.Mode.EXECUTABLE_FILE);
+        }
+        if (FileMode.SYMLINK.equals(rawMode)) {
+            return Optional.of(TreeEdit.Mode.SYMLINK);
+        }
+        return Optional.of(TreeEdit.Mode.REGULAR_FILE);
     }
 
     /** A saved commit read as the attempt of a save. */
@@ -300,20 +365,7 @@ final class CloneReader {
             try (RevWalk walk = new RevWalk(repository);
                  TreeWalk file = TreeWalk.forPath(repository, path,
                          walk.parseCommit(ObjectId.fromString(commitId)).getTree())) {
-                if (file == null) {
-                    return Optional.empty();
-                }
-                int rawMode = file.getRawMode(0);
-                if (FileMode.TREE.equals(rawMode) || FileMode.GITLINK.equals(rawMode)) {
-                    return Optional.empty();
-                }
-                if (FileMode.EXECUTABLE_FILE.equals(rawMode)) {
-                    return Optional.of(TreeEdit.Mode.EXECUTABLE_FILE);
-                }
-                if (FileMode.SYMLINK.equals(rawMode)) {
-                    return Optional.of(TreeEdit.Mode.SYMLINK);
-                }
-                return Optional.of(TreeEdit.Mode.REGULAR_FILE);
+                return file == null ? Optional.empty() : modeOf(file.getRawMode(0));
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }

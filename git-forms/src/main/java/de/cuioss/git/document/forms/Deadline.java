@@ -18,6 +18,9 @@ package de.cuioss.git.document.forms;
 import java.time.temporal.TemporalAmount;
 import java.util.Objects;
 
+
+import org.jspecify.annotations.Nullable;
+
 /**
  * A deadline of a workflow per state (GDR-FORMS-6), as the workflow file declares it under {@code deadlines}.
  * <p>
@@ -36,19 +39,25 @@ import java.util.Objects;
  * {@link java.time.ZoneOffset#UTC} (so {@code P1M} from 31 January ends on the last day of February); a
  * {@link java.time.Duration} is added to the instant. A deadline is due at an instant when its due instant is at or
  * before it: the bound is inclusive.
+ * <p>
+ * A deadline may carry a {@link Condition} on the data of the document joined with its parts, the key {@code when}: a
+ * deadline whose condition does not hold for a document gives no deadline for it, and one whose condition holds, or
+ * that has none, is evaluated by its rule.
  *
  * @param state the state the deadline belongs to, a state of its workflow
  * @param rule  the rule of the deadline
+ * @param when  the condition under which the deadline applies, or {@code null} for a deadline that always applies
  * @since 0.1
  */
-public record Deadline(String state, Rule rule) {
+public record Deadline(String state, Rule rule, @Nullable Condition when) {
 
     /**
      * Checks the components.
      *
      * @param state the state
      * @param rule  the rule
-     * @throws NullPointerException if a component is {@code null}
+     * @param when  the condition, or {@code null}
+     * @throws NullPointerException if {@code state} or {@code rule} is {@code null}
      */
     public Deadline {
         Objects.requireNonNull(state, "state");

@@ -43,7 +43,9 @@ import org.jspecify.annotations.Nullable;
  * per-document key and against the release of the highest version for a numbered one and resumed only when its
  * saved state was entered from the transition's {@code from}, and the step of a save, which
  * gets the layout and the numbering of a numbered kind for a new entry whose
- * key is the ULID of its draft, GDR-FORMS-9).
+ * key is the ULID of its draft, GDR-FORMS-9, and, for a kind whose workflow declares stages, the {@link StageChecks}
+ * of the save with the stage operation of a {@code complete} or {@code reopen}, GDR-FORMS-5; the lookup of a stage and
+ * the path of its part).
  */
 final class TransitionContext {
 
@@ -55,6 +57,7 @@ final class TransitionContext {
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
     private final LinkTargets links;
+    private final StageChecks.@Nullable Kit stageKit;
 
     /**
      * Creates the context of a kind.
@@ -73,6 +76,10 @@ final class TransitionContext {
         this.codec = new YamlDocumentCodec(definition.schema());
         this.output = new OutputCheck(definition.kind(), definition.schema(), definition.template());
         this.links = links;
+        List<Stage> stages = definition.workflow().stages();
+        // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
+        this.stageKit = stages.isEmpty() ? null
+                : new StageChecks.Kit(stages, definition.schema(), new SchemaValidator(), layout, codec, output);
     }
 
     /**
@@ -304,7 +311,44 @@ final class TransitionContext {
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
         return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links,
-                call.key().id(), call.documentPath(), base, allocation(call.key()));
+                call.key().id(), call.documentPath(), base, allocation(call.key()), stageChecks(call));
+    }
+
+    /**
+     * The stage checks of a call, {@code null} when the workflow of the kind declares no stage; the completion is
+     * passed on for a stage operation only.
+     */
+    private @Nullable StageChecks stageChecks(TransitionCall call) {
+        StageChecks.@Nullable Kit kit = stageKit;
+        if (kit == null) {
+            return null;
+        }
+        if (call.stageOperation() == null) {
+            return new StageChecks(kit, call.key().id(), null, Map.of());
+        }
+        return new StageChecks(kit, call.key().id(), call.stageOperation(), call.completion());
+    }
+
+    /**
+     * Looks a stage of the workflow of the kind up by its name (GDR-FORMS-5).
+     *
+     * @param name the name of the stage
+     * @return the stage, or empty when the workflow has no stage of that name
+     */
+    Optional<Stage> stage(String name) {
+        return definition.workflow().stages().stream().filter(stage -> stage.name().equals(name)).findFirst();
+    }
+
+    /**
+     * The path of the part of a stage of a document (GDR-FORMS-3, GDR-FORMS-5).
+     *
+     * @param key   the document, of a per-document kind
+     * @param stage the stage, whose part is a split part of the schema
+     * @return the repository-relative path {@code <collection>/<ulid>/<part>.yaml}
+     */
+    String partPath(DocumentKey key, Stage stage) {
+        return Objects.requireNonNull(layout.part(key.id(), stage.part()).value(),
+                "the part of a stage is a split part and a key holds a valid name segment");
     }
 
     /**

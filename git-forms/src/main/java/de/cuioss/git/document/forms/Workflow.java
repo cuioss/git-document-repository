@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Period;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,7 +42,11 @@ import org.jspecify.annotations.Nullable;
  * The workflow file holds the keys {@code states} (a list of state names, the first being the initial state),
  * {@code transitions} (a list of transitions with the keys {@code name}, {@code from}, {@code to}, {@code mechanism}
  * and the optional boolean {@code verify-identity}) and the optional {@code deadlines} (a list of entries with the key
- * {@code state} and exactly one of {@code within}, {@code review-interval} and {@code field}). The mechanisms are
+ * {@code state}, exactly one of {@code within}, {@code review-interval} and {@code field}, and the optional condition
+ * {@code when} of the condition language, {@link Condition}) and the optional {@code stages}, the stages within a
+ * document ({@link Stage}: {@code name}, {@code part}, {@code after}, {@code when}, {@code narrative}, and
+ * {@code complete} and {@code reopen}, each with the optional boolean {@code verify-identity}, {@code false} by
+ * default). The mechanisms are
  * {@code intermediate-save}, {@code save} and {@code release}; without {@code verify-identity} a transition on
  * {@code release} requires identity verification and every other does not. The deadlines are evaluated by
  * {@link Deadlines} (GDR-FORMS-6), computed from the index and the history of the state and never stored.
@@ -54,8 +59,10 @@ import org.jspecify.annotations.Nullable;
  * state, a transition whose {@code from} or {@code to} names no state, a duplicate transition name, an unknown
  * mechanism, a {@code verify-identity} that is not a boolean, a transition on {@code intermediate-save} that declares
  * {@code verify-identity: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline
- * without or with more than one rule, a duration that is not a positive ISO 8601 duration, and a {@code field} that is
- * blank.
+ * without or with more than one rule, a duration that is not a positive ISO 8601 duration, a {@code field} that is
+ * blank, a {@code when} the condition language refuses (malformed, or beyond a bound of {@link Condition}), a
+ * duplicate stage name, a part another stage owns, an {@code after} that names no stage, a cycle of {@code after}, and
+ * a narrative name that is no name segment.
  * The detail names the file, the key path, positions counted from 0, and the rule
  * ({@code workflows/approval.yaml: transitions[1].mechanism: unknown mechanism}), or the line and column of the text,
  * never a configured value (GDR-NFR-3). A workflow is immutable and may serve every thread.
@@ -79,10 +86,20 @@ public final class Workflow {
     private static final String WITHIN = "within";
     private static final String REVIEW_INTERVAL = "review-interval";
     private static final String FIELD = "field";
+    private static final String WHEN = "when";
+    private static final String STAGES = "stages";
+    private static final String PART = "part";
+    private static final String AFTER = "after";
+    private static final String NARRATIVE = "narrative";
+    private static final String COMPLETE = "complete";
+    private static final String REOPEN = "reopen";
 
-    private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, TRANSITIONS, DEADLINES);
+    private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, TRANSITIONS, DEADLINES, STAGES);
+    private static final Set<String> STAGE_KEYS = Set.of(NAME, PART, AFTER, WHEN, NARRATIVE, COMPLETE, REOPEN);
+    private static final Set<String> OPERATION_KEYS = Set.of(VERIFY_IDENTITY);
     private static final Set<String> TRANSITION_KEYS = Set.of(NAME, FROM, TO, MECHANISM, VERIFY_IDENTITY);
-    private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD);
+    private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD, WHEN);
+    private static final List<String> DEADLINE_RULES = List.of(WITHIN, REVIEW_INTERVAL, FIELD);
 
     /** The path the default workflow is read under. */
     private static final String DEFAULT_PATH = "default workflow";
@@ -110,11 +127,14 @@ public final class Workflow {
     private final List<String> stateNames;
     private final Map<String, Transition> transitionsByName;
     private final List<Deadline> declaredDeadlines;
+    private final List<Stage> declaredStages;
 
-    private Workflow(List<String> states, Map<String, Transition> transitions, List<Deadline> deadlines) {
+    private Workflow(List<String> states, Map<String, Transition> transitions, List<Deadline> deadlines,
+            List<Stage> stages) {
         this.stateNames = List.copyOf(states);
         this.transitionsByName = transitions;
         this.declaredDeadlines = List.copyOf(deadlines);
+        this.declaredStages = List.copyOf(stages);
     }
 
     /**
@@ -179,7 +199,135 @@ public final class Workflow {
                 deadlines.add(deadline(entries.get(index), DEADLINES + "[" + index + "]", states));
             }
         }
-        return new Workflow(states, transitions, deadlines);
+        List<Stage> stages = keys.containsKey(STAGES) ? stages(list(require(keys, STAGES, STAGES), STAGES)) : List.of();
+        return new Workflow(states, transitions, deadlines, stages);
+    }
+
+    /**
+     * The stages of the workflow (GDR-FORMS-5): each a mapping with a unique {@code name}, a {@code part} no other stage
+     * owns, the predecessors {@code after}, each a stage of the workflow without a cycle, the condition {@code when},
+     * the fragment names {@code narrative} and the operations {@code complete} and {@code reopen}.
+     */
+    private static List<Stage> stages(List<?> entries) {
+        List<Stage> stages = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        Set<String> parts = new HashSet<>();
+        for (int index = 0; index < entries.size(); index++) {
+            String path = STAGES + "[" + index + "]";
+            Stage stage = stage(entries.get(index), path);
+            if (!names.add(stage.name())) {
+                throw new Malformed(path + "." + NAME + ": duplicate stage name");
+            }
+            if (!parts.add(stage.part())) {
+                throw new Malformed(path + "." + PART + ": the part of another stage");
+            }
+            stages.add(stage);
+        }
+        for (int index = 0; index < stages.size(); index++) {
+            List<String> after = stages.get(index).after();
+            for (int position = 0; position < after.size(); position++) {
+                if (!names.contains(after.get(position))) {
+                    throw new Malformed(STAGES + "[" + index + "]." + AFTER + "[" + position
+                            + "]: names no stage of the workflow");
+                }
+            }
+        }
+        refuseCycles(stages);
+        return stages;
+    }
+
+    private static Stage stage(@Nullable Object entry, String path) {
+        Map<String, @Nullable Object> keys = mapping(entry, path, STAGE_KEYS);
+        String name = string(keys, NAME, path);
+        String part = string(keys, PART, path);
+        List<String> after = keys.containsKey(AFTER) ? strings(keys, AFTER, path) : List.of();
+        @Nullable Condition when = keys.containsKey(WHEN) ? condition(keys.get(WHEN), path + "." + WHEN) : null;
+        List<String> narrative = keys.containsKey(NARRATIVE) ? strings(keys, NARRATIVE, path) : List.of();
+        for (int position = 0; position < narrative.size(); position++) {
+            if (!isSegment(narrative.get(position))) {
+                throw new Malformed(path + "." + NARRATIVE + "[" + position + "]: not a name segment");
+            }
+        }
+        return new Stage(name, part, after, when, narrative, verifyIdentity(keys, COMPLETE, path),
+                verifyIdentity(keys, REOPEN, path));
+    }
+
+    /** The list of non-blank strings under a key. */
+    private static List<String> strings(Map<String, @Nullable Object> keys, String key, String path) {
+        String keyPath = path + "." + key;
+        List<?> list = list(require(keys, key, keyPath), keyPath);
+        List<String> strings = new ArrayList<>();
+        for (int position = 0; position < list.size(); position++) {
+            if (!(list.get(position) instanceof String text) || text.isBlank()) {
+                throw new Malformed(keyPath + "[" + position + "]: not a non-blank string");
+            }
+            strings.add(text);
+        }
+        return strings;
+    }
+
+    /** The {@code verify-identity} of an operation of a stage, {@code false} when it or the operation is absent. */
+    private static boolean verifyIdentity(Map<String, @Nullable Object> keys, String operation, String path) {
+        if (!keys.containsKey(operation)) {
+            return false;
+        }
+        String operationPath = path + "." + operation;
+        Map<String, @Nullable Object> declared = mapping(keys.get(operation), operationPath, OPERATION_KEYS);
+        if (!declared.containsKey(VERIFY_IDENTITY)) {
+            return false;
+        }
+        if (!(declared.get(VERIFY_IDENTITY) instanceof Boolean verify)) {
+            throw new Malformed(operationPath + "." + VERIFY_IDENTITY + ": not a boolean");
+        }
+        return verify;
+    }
+
+    /**
+     * Refuses a cycle of {@code after}, a stage after itself included, naming the first stage of the file that lies on
+     * one. The stages no cycle reaches are removed first, those without predecessors left, so only the stages that
+     * remain are searched, each once, for a path back to itself.
+     */
+    private static void refuseCycles(List<Stage> stages) {
+        Map<String, List<String>> after = new LinkedHashMap<>();
+        stages.forEach(stage -> after.put(stage.name(), stage.after()));
+        Set<String> settled = new HashSet<>();
+        boolean progress = true;
+        while (progress) {
+            progress = false;
+            for (Map.Entry<String, List<String>> stage : after.entrySet()) {
+                if (!settled.contains(stage.getKey()) && settled.containsAll(stage.getValue())) {
+                    settled.add(stage.getKey());
+                    progress = true;
+                }
+            }
+        }
+        for (int index = 0; index < stages.size(); index++) {
+            String name = stages.get(index).name();
+            if (!settled.contains(name) && reachesItself(name, after)) {
+                throw new Malformed(STAGES + "[" + index + "]." + AFTER + ": a cycle of after");
+            }
+        }
+    }
+
+    /** Whether a stage reaches itself over {@code after}, searched over an explicit stack. */
+    private static boolean reachesItself(String start, Map<String, List<String>> after) {
+        Set<String> seen = new HashSet<>();
+        ArrayDeque<String> pending = new ArrayDeque<>(after.get(start));
+        while (!pending.isEmpty()) {
+            String next = pending.pop();
+            if (next.equals(start)) {
+                return true;
+            }
+            if (seen.add(next)) {
+                pending.addAll(after.get(next));
+            }
+        }
+        return false;
+    }
+
+    /** Whether a text is a name segment of the layout: not empty, no {@code /}, no leading {@code .}. */
+    private static boolean isSegment(String text) {
+        return !text.isEmpty() && text.indexOf('/') < 0 && text.charAt(0) != '.';
     }
 
     private static List<String> states(List<?> list) {
@@ -227,8 +375,7 @@ public final class Workflow {
     private static Deadline deadline(@Nullable Object entry, String path, List<String> states) {
         Map<String, @Nullable Object> keys = mapping(entry, path, DEADLINE_KEYS);
         String state = state(keys, STATE, path, states);
-        List<String> rules = DEADLINE_KEYS.stream().filter(key -> !STATE.equals(key) && keys.containsKey(key))
-                .toList();
+        List<String> rules = DEADLINE_RULES.stream().filter(keys::containsKey).toList();
         if (rules.size() != 1) {
             throw new Malformed(path + ": not exactly one of within, review-interval and field");
         }
@@ -237,7 +384,16 @@ public final class Workflow {
             case REVIEW_INTERVAL -> new Deadline.ReviewInterval(duration(keys, REVIEW_INTERVAL, path));
             default -> new Deadline.DateField(string(keys, FIELD, path));
         };
-        return new Deadline(state, rule);
+        return new Deadline(state, rule, keys.containsKey(WHEN) ? condition(keys.get(WHEN), path + "." + WHEN) : null);
+    }
+
+    /** A condition of the condition language (GDR-FORMS-6), or the refusal naming its key path and rule. */
+    private static Condition condition(@Nullable Object value, String path) {
+        FormsResult<Condition> read = ConditionReader.read(value, path);
+        if (!read.isOk()) {
+            throw new Malformed(Objects.requireNonNull(read.detail()));
+        }
+        return Objects.requireNonNull(read.value());
     }
 
     /**
@@ -359,6 +515,15 @@ public final class Workflow {
      */
     public List<Deadline> deadlines() {
         return declaredDeadlines;
+    }
+
+    /**
+     * The stages within a document of the workflow (GDR-FORMS-5), whose status {@link Stages} derives.
+     *
+     * @return the stages in file order, unmodifiable; empty for a workflow without the key {@code stages}
+     */
+    public List<Stage> stages() {
+        return declaredStages;
     }
 
     /**
