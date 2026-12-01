@@ -127,15 +127,19 @@ The layout of the files is the module's own, since the data layout of `git-forms
 * `id` is of the form `[A-Za-z0-9_-]+` and unique in its catalog; `name` is a non-blank string, `description` a
   string, `retired` a boolean.
 * A role holds no further key; a team holds at most `parent`, the reference `team:<id>` of another team of the
-  catalog, and no chain of parents may return to the team it started from: a team naming itself, a parent that is no
-  team of the catalog, and a cycle of two or more teams make the team catalog unreadable, the rule naming the position
+  catalog, and no chain of parents may return to the team it started from: a team naming itself, a parent that names no
+  entry of the file, and a cycle of two or more teams make the team catalog unreadable, the rule naming the position
   of the team (`[2].parent: a cycle of teams`). An entry of an application catalog may hold further fields, and every
   such entry is validated against the schema of its catalog, `required` included.
 * An entry whose `id` or `name` is a scalar other than a string, a number, a boolean or `null` as YAML reads an
   unquoted `123`, `true` or `null`, is left out alone and logged with the path and its position
-  (`GIT_DIRECTORY-100`); the rest of its catalog stays served. An id or a name that looks like a number or a boolean is
-  therefore written quoted (`id: '123'`), which YAML reads as a string. Any other violation of `id` or `name`, a
-  string outside the form of an id included, refuses the file as below.
+  (`GIT_DIRECTORY-100`); the rest of its catalog stays served. A team whose `parent` names such a left-out entry by its
+  id as written (`parent: team:123` below an unquoted `id: 123`) is left out in turn and logged the same way with its
+  position (`[3].parent: a team left out of the catalog`), and so is every team below it; only a parent that names no
+  entry of the file at all, a team naming itself and a cycle make the team catalog unreadable as stated above. An id
+  or a name that looks like a number or a boolean is therefore written quoted (`id: '123'`), which YAML reads as a
+  string. Any other violation of `id` or `name`, a string outside the form of an id included, refuses the file as
+  below.
 * A catalog of one file per entry holds at most 10000 entry files directly in its directory; a directory with more makes
   its catalog unreadable, the rule naming the bound and no file.
 * A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
@@ -247,7 +251,10 @@ The first login is completed by the attested methods `create(authority, subject,
 `bind(pseudonym, authority, subject, name, memberships, attestation)` of `GitPersonDirectory`. `create` saves
 `persons/<pseudonym>.yaml` with the subject hash, the entered name and memberships and `since` and `confirmed` today
 under the pseudonym held in memory; `bind` writes the subject hash, the name, the memberships and `confirmed` today into
-the chosen entry, keeping its `since`. Both save through the attached writer onto `main` with a save step
+the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
+added stay; a file that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
+form. An entry file that would be larger than the 1 MiB the reading reads, the kept lines included, is `MALFORMED` and
+nothing is written. Both save through the attached writer onto `main` with a save step
 (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
 instance at a time; after a save the published index is read again, so the next resolution returns the entry, and the
 save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). A blank or unwritable name or membership is
@@ -287,7 +294,8 @@ of the current entries holding a team and a role, in ascending order, former mem
 bound entry always holds `confirmed` (<<GDR-DIR-2>>), which a first login sets. `confirm(pseudonym, author, attestation)`
 sets `confirmed` of a bound entry to today in one commit on `main`, authored by the person who confirms or an
 administrator, and keeps every other line of the file. Its save step checks on every attempt that the entry exists and
-is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`.
+is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, and a confirmed file that would be larger
+than the 1 MiB the reading reads `MALFORMED`, nothing written.
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
@@ -333,8 +341,9 @@ login that nothing links to the erased one.
 
 `saveUnbound(administrator, attestation, name, memberships)` saves a new unbound entry under a new pseudonym with
 `since` today, and `save(administrator, attestation, entry)` changes the name and the memberships of an unbound entry,
-keeping its pseudonym and `since`; both commit on `main`, authored by the administrator. A blank name, no membership or
-a blank membership is `MALFORMED`. The save step of `save` checks on every attempt that the entry exists and is still
+keeping its pseudonym, `since` and every other line of the file as written; both commit on `main`, authored by the
+administrator. A blank name, no membership or a blank membership is `MALFORMED`, as is an entry file that would be
+larger than the 1 MiB the reading reads, the kept lines included. The save step of `save` checks on every attempt that the entry exists and is still
 unbound: a bound entry is `REFUSED`, its edit is not offered. An administrator whose pseudonym names an unbound entry is
 `REFUSED` by every administrative write, `confirm` and `erase` included, since that pseudonym authors no save before
 its binding.

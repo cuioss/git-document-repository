@@ -187,6 +187,36 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: a confirmation that would make the entry exceed the reader's bound is MALFORMED and writes nothing")
+    void shouldRefuseConfirmationBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String base = bound(word(), TODAY.minusYears(2));
+        // the entry reads at one byte below the bound; quoting the new date adds two bytes
+        String entry = base + "padding: \"" + "x".repeat(DirectoryYaml.MAX_FILE_BYTES - 13 - base.length()) + "\"\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), entry));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+
+            assertAll(
+                    () -> assertEquals(DirectoryYaml.MAX_FILE_BYTES - 1, entry.length(), "the entry reads"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), confirmed.outcome(),
+                            "the confirmed entry would be too large"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, confirmed.detail(), "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirming an unbound entry is REFUSED, a missing one NOT_FOUND, and nothing is written")
     void shouldRefuseConfirmationOfUnboundOrMissingEntry(@Remote LocalRemote remote) throws Exception {
         String unbound = new Pseudonyms().next();

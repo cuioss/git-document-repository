@@ -63,7 +63,9 @@ import org.jspecify.annotations.Nullable;
  * the path is replaced by the directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail
  * address. An entry whose {@code id} or {@code name} is a scalar other than a string, a number, a boolean or
  * {@code null}, is left out alone and logged as {@code GIT_DIRECTORY-100} with the path and its position; the rest of
- * its catalog stays served.
+ * its catalog stays served. A team whose {@code parent} names such a left-out entry, by its id as written, is left out
+ * in turn and logged the same way, and so is every team below it; a parent that names no entry of the file at all, a
+ * team naming itself and a cycle still make the team catalog unreadable.
  * <p>
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
@@ -374,6 +376,7 @@ final class CatalogSnapshot {
                 }
                 Map<String, CatalogEntry> entries = new LinkedHashMap<>();
                 Map<String, Integer> positions = new HashMap<>();
+                Set<String> leftOut = new HashSet<>();
                 for (int index = 0; index < items.size(); index++) {
                     String at = "[" + index + "]";
                     CatalogEntry entry;
@@ -381,6 +384,7 @@ final class CatalogSnapshot {
                         entry = checkedEntry(items.get(index), catalog, shape, schema, at, validation);
                     } catch (Skipped skipped) {
                         LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
+                        leftOut.add(skipped.id());
                         continue;
                     }
                     if (entries.putIfAbsent(entry.id(), entry) != null) {
@@ -389,7 +393,7 @@ final class CatalogSnapshot {
                     positions.put(entry.id(), index);
                 }
                 if (shape == Shape.TEAM) {
-                    checkParents(entries, positions);
+                    checkParents(path, entries, positions, leftOut);
                 }
                 readable.put(catalog, Collections.unmodifiableMap(entries));
             } catch (Refused refused) {
@@ -492,23 +496,51 @@ final class CatalogSnapshot {
 
         /**
          * Checks that the parent of every team is another team of the catalog and that no chain of parents returns to
-         * the team it started from; the position of a team is that of its item in the file.
+         * the team it started from; the position of a team is that of its item in the file. A team whose parent is an
+         * entry left out of the catalog is left out alone in turn, logged with the path and its position, and so are
+         * its descendants; the rest of the catalog stays served.
          */
-        private static void checkParents(Map<String, CatalogEntry> teams, Map<String, Integer> positions) {
+        private static void checkParents(String path, Map<String, CatalogEntry> teams, Map<String, Integer> positions,
+                Set<String> leftOut) {
+            for (CatalogEntry team : teams.values()) {
+                if (team.id().equals(parentId(team))) {
+                    throw new Refused(parentRule(team, positions) + ": the team itself");
+                }
+            }
+            leaveOutUnderLeftOut(path, teams, positions, leftOut);
             for (CatalogEntry team : teams.values()) {
                 String parentId = parentId(team);
-                if (parentId != null) {
-                    if (parentId.equals(team.id())) {
-                        throw new Refused(parentRule(team, positions) + ": the team itself");
-                    }
-                    if (!teams.containsKey(parentId)) {
-                        throw new Refused(parentRule(team, positions) + ": no team of the catalog");
-                    }
+                if (parentId != null && !teams.containsKey(parentId)) {
+                    throw new Refused(parentRule(team, positions) + ": no team of the catalog");
                 }
             }
             for (CatalogEntry team : teams.values()) {
                 if (inCycle(team, teams)) {
                     throw new Refused(parentRule(team, positions) + ": a cycle of teams");
+                }
+            }
+        }
+
+        /**
+         * Leaves out every team whose parent is an entry left out of the catalog, and then every team whose parent was
+         * left out so, until no team is left out further; each is logged with the path and its position, never a value.
+         */
+        private static void leaveOutUnderLeftOut(String path, Map<String, CatalogEntry> teams,
+                Map<String, Integer> positions, Set<String> leftOut) {
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                var iterator = teams.values().iterator();
+                while (iterator.hasNext()) {
+                    CatalogEntry team = iterator.next();
+                    String parentId = parentId(team);
+                    if (parentId != null && !teams.containsKey(parentId) && leftOut.contains(parentId)) {
+                        LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
+                                parentRule(team, positions) + ": a team left out of the catalog");
+                        iterator.remove();
+                        leftOut.add(team.id());
+                        changed = true;
+                    }
                 }
             }
         }
@@ -552,7 +584,7 @@ final class CatalogSnapshot {
                 @Nullable FormSchema schema, String at, EntryValidation validation) {
             Map<String, @Nullable Object> keys = checkKeys(value, shape, at);
             String id = checkId(keys, at);
-            String name = checkName(keys, at);
+            String name = checkName(keys, at, id);
             @Nullable String description = checkDescription(keys, at);
             boolean retired = checkRetired(keys, at);
             @Nullable String parent = shape == Shape.TEAM ? checkParent(keys, at) : null;
@@ -600,7 +632,8 @@ final class CatalogSnapshot {
             @Nullable Object value = keys.get(ID_KEY);
             if (!(value instanceof String id)) {
                 String rule = at + "." + ID_KEY + ": not a string";
-                throw isOtherScalar(value) ? new Skipped(rule) : new Refused(rule);
+                // the scalar as written, which a reference team:<id> to the entry names
+                throw isOtherScalar(value) ? new Skipped(rule, String.valueOf(value)) : new Refused(rule);
             }
             if (!ID.matcher(id).matches()) {
                 throw new Refused(at + "." + ID_KEY + ": not of the form " + ID.pattern());
@@ -612,10 +645,10 @@ final class CatalogSnapshot {
          * Checks the name of an entry; a name that is a scalar other than a string leaves out the entry alone, any other
          * violation refuses the file.
          */
-        private static String checkName(Map<String, @Nullable Object> keys, String at) {
+        private static String checkName(Map<String, @Nullable Object> keys, String at, String id) {
             @Nullable Object value = keys.get(NAME);
             if (keys.containsKey(NAME) && isOtherScalar(value)) {
-                throw new Skipped(at + "." + NAME + ": not a string");
+                throw new Skipped(at + "." + NAME + ": not a string", id);
             }
             if (!(value instanceof String name) || name.isBlank()) {
                 throw new Refused(at + "." + NAME + ": not a non-blank string");
@@ -698,13 +731,24 @@ final class CatalogSnapshot {
         }
     }
 
-    /** An entry the reading leaves out alone, carrying its position and the rule, never a value. */
+    /**
+     * An entry the reading leaves out alone, carrying its position and the rule, never a value, in its message, and the
+     * id a reference to it names, kept only to leave out the teams below it.
+     */
     private static final class Skipped extends Refused {
 
         private static final long serialVersionUID = 1L;
 
-        Skipped(String rule) {
+        private final String id;
+
+        Skipped(String rule, String id) {
             super(rule);
+            this.id = id;
+        }
+
+        /** The id a reference to the left-out entry names. */
+        String id() {
+            return id;
         }
     }
 }

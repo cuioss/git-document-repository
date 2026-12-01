@@ -311,6 +311,42 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-1: a team whose parent was left out is left out alone with its descendants, the rest of the catalog stays readable")
+    void shouldLeaveOutTeamWhoseParentWasLeftOut(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS
+                + "- id: 123\n  name: Numbered\n"
+                + "- id: child\n  name: Child\n  parent: team:123\n"
+                + "- id: grandchild\n  name: Grandchild\n  parent: team:child\n"
+                + "- id: named\n  name: true\n"
+                + "- id: under-named\n  name: Under named\n  parent: team:named\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            assertAll(
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog stays readable"),
+                    () -> assertEquals("team:payments", value(catalogs.entry("team:payments-api")).parent(),
+                            "a team whose parent was kept is served"),
+                    () -> assertFalse(resolves(catalogs, "team", "child"), "a team whose parent was left out"),
+                    () -> assertFalse(resolves(catalogs, "team", "grandchild"), "and its own child"),
+                    () -> assertFalse(resolves(catalogs, "team", "under-named"),
+                            "a team under an entry left out for its name"),
+                    () -> assertTrue(resolves(catalogs, "role", "security-champion"), "roles keep working"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[3].parent: a team left out of the catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[4].parent: a team left out of the catalog"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "[6].parent: a team left out of the catalog"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: an application entry that violates the schema of its catalog refuses its file")
     void shouldRefuseEntryViolatingSchema(@Remote LocalRemote remote) throws Exception {
         var files = files();

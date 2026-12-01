@@ -177,6 +177,10 @@ public final class GitPersonDirectory implements PersonDirectory {
     private static final Set<PersonYaml.Key> SAVE_KEYS = Collections.unmodifiableSet(EnumSet.of(
             PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS));
 
+    /** The key a confirmation writes into a bound entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> CONFIRM_KEYS = Collections.unmodifiableSet(EnumSet.of(
+            PersonYaml.Key.CONFIRMED));
+
     private final @Nullable DirectoryConfiguration configuration;
 
     /** The source of a new pseudonym held in memory. */
@@ -1181,7 +1185,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Confirms a bound entry (GDR-DIR-5): sets its {@code confirmed} to today in one commit on {@code main}, keeping
-     * every other line of the file. The step checks the entry on the tip of every attempt: it must exist and be bound.
+     * every other line of the file. The step checks the entry on the tip of every attempt: it must exist and be bound,
+     * and the confirmed file must stay within the bound of the reading, {@value DirectoryYaml#MAX_FILE_BYTES} bytes.
      *
      * @param pseudonym   the pseudonym of the bound entry
      * @param author      the author of the commit, the person who confirms or an administrator
@@ -1189,7 +1194,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NOT_BOUND_DETAIL} for an unbound entry, or {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on
-     *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}; the passed-on
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}, or with
+     *         {@value #ENTRY_TOO_LARGE} for a confirmed file the reading would leave out, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1224,8 +1230,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (!onTip.get().bound()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
                         }
-                        return new PersonSave.Proceed(List.of(new TreeEdit.Put(path,
-                                PersonYaml.confirmed(file.get(), onTip.get(), today))));
+                        PersonIndex.Entry bound = onTip.get();
+                        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(bound.subjectHash(), today,
+                                bound.since(), bound.member()), CONFIRM_KEYS);
                     });
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);

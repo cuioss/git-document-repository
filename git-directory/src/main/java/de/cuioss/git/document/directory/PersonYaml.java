@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,19 +106,6 @@ final class PersonYaml {
             return edited;
         }
         return entry(entry);
-    }
-
-    /**
-     * Sets {@code confirmed} of a bound entry (GDR-DIR-5) as {@link #updated} writes an owned key.
-     *
-     * @param content the content of the entry file, read as the bound entry {@code entry}
-     * @param entry   the entry the content holds, bound
-     * @param today   the date of the confirmation
-     * @return the content of the entry file with {@code confirmed} today, in UTF-8
-     */
-    static byte[] confirmed(byte[] content, PersonIndex.Entry entry, LocalDate today) {
-        return updated(content, new PersonIndex.Entry(entry.subjectHash(), today, entry.since(), entry.member()),
-                EnumSet.of(Key.CONFIRMED));
     }
 
     /** The edited text, or {@code null} when the file cannot be edited line by line. */
