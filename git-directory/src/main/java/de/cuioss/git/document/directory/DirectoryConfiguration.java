@@ -15,6 +15,8 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.Period;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -42,8 +44,8 @@ import org.jspecify.annotations.Nullable;
  * file) and {@code directory} (one file {@code <id>.yaml} per entry), and {@code schema} (the JSON Schema of Draft
  * 2020-12 every entry is validated against); every path is relative to the root of the directory's repository.</li>
  * <li>{@value #KEY_CONFIRMATION_INTERVAL} is optional: the confirmation interval of the bound person entries
- * (GDR-DIR-5), an ISO 8601 period as {@link Period#parse(CharSequence)} reads it, positive; absent disables the
- * periodic confirmation.</li>
+ * (GDR-DIR-5), an ISO 8601 period as {@link Period#parse(CharSequence)} reads it, positive and no longer than the range
+ * of a date ({@link LocalDate#MAX} minus it is computable); absent disables the periodic confirmation.</li>
  * </ul>
  * {@code directory.persons.provider} is not read here: it belongs to {@code StoreConfiguration} of {@code git-store}.
  * Every refusal is {@link StoreOutcome#MALFORMED} with a detail naming the key path and the rule
@@ -75,6 +77,13 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
 
     /** The detail of a confirmation interval that is no positive ISO 8601 period; it never names the value. */
     static final String CONFIRMATION_INTERVAL_MALFORMED = KEY_CONFIRMATION_INTERVAL + ": not an ISO 8601 period";
+
+    /**
+     * The detail of a confirmation interval longer than the range of a date, so that no date can be computed from it;
+     * it never names the value.
+     */
+    static final String CONFIRMATION_INTERVAL_OUT_OF_RANGE = KEY_CONFIRMATION_INTERVAL
+            + ": longer than the range of a date";
 
     /** The name of the built-in catalog of roles. */
     static final String ROLE = "role";
@@ -167,8 +176,8 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     }
 
     /**
-     * Checks the confirmation interval: an ISO 8601 period that is neither zero nor negative in any unit; the refusal
-     * never names the value.
+     * Checks the confirmation interval: an ISO 8601 period that is neither zero nor negative in any unit and no longer
+     * than the range of a date; the refusal never names the value.
      */
     private static Period confirmationInterval(@Nullable Object value) {
         if (!(value instanceof String text)) {
@@ -182,6 +191,12 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         }
         if (period.isZero() || period.getYears() < 0 || period.getMonths() < 0 || period.getDays() < 0) {
             throw new Malformed(CONFIRMATION_INTERVAL_MALFORMED);
+        }
+        try {
+            // a period longer than the whole range of a date cannot be subtracted from any date
+            LocalDate.MAX.minus(period);
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new Malformed(CONFIRMATION_INTERVAL_OUT_OF_RANGE);
         }
         return period;
     }

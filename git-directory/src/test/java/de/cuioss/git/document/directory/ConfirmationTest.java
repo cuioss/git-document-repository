@@ -163,6 +163,30 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: an interval reaching before the earliest date lists no entry and confirming still works")
+    void shouldStayTotalForIntervalBeyondEarliestDate(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(word(), TODAY.minusYears(5))));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            // today minus this interval lies before LocalDate.MIN, so no confirmation can be older
+            var persons = attached(remote, alias, "P1999999990Y", opened);
+
+            var listed = persons.unconfirmed();
+            var confirmed = persons.confirm(bound, Author.of(bound), attestation());
+
+            assertAll(
+                    () -> assertEquals(List.of(), value(listed), "nothing is due"),
+                    () -> assertEquals(bound, value(confirmed), "the confirmation still works"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "nothing is due afterwards"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirming an unbound entry is REFUSED, a missing one NOT_FOUND, and nothing is written")
     void shouldRefuseConfirmationOfUnboundOrMissingEntry(@Remote LocalRemote remote) throws Exception {
         String unbound = new Pseudonyms().next();

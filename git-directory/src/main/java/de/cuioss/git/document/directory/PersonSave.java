@@ -15,11 +15,19 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
@@ -32,6 +40,7 @@ import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,6 +50,8 @@ import org.jspecify.annotations.Nullable;
  * the pseudonym of the entry without an address for a first login (GDR-NFR-3), the administrator for a prefilled
  * entry; then the save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
+ * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
+ * any draft is written, so an unchanged save never skips the check.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
@@ -162,11 +173,12 @@ final class PersonSave {
     }
 
     /**
-     * The save is on the remote.
+     * The save is on the remote, or the edits change nothing on the fetched tip and the check accepted that tip.
      *
      * @param commitId the full id of the commit {@code main} points at
+     * @param written  whether the save wrote a commit; {@code false} for edits that change nothing
      */
-    record Saved(String commitId) implements Result {
+    record Saved(String commitId, boolean written) implements Result {
     }
 
     /**
@@ -188,8 +200,15 @@ final class PersonSave {
 
     /**
      * Saves the edits of the entry of a pseudonym.
+     * <p>
+     * The store calls no step for a draft without changes, so edits that change nothing on the tip of {@code main} of
+     * the clone are checked here instead: the clone is fetched, and when the edits still change nothing on the fetched
+     * tip, the check runs on that tip, its refusal ends the save as {@link Refused} and its acceptance as
+     * {@link Saved} with no commit written; edits the check adds that would change the tip are saved with the draft's.
+     * Otherwise the draft is saved, its step checking the tip of every attempt.
      *
      * @param writer      the attached writer of the persons' repository
+     * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
      * @param author      the author of the commit, whose pseudonym is its {@code Actor}: the pseudonym of the entry
      *                    for a first login, that of the administrator for a prefilled entry
      * @param pseudonym   the pseudonym of the entry, the key of the draft
@@ -201,9 +220,50 @@ final class PersonSave {
      * @param check       the check of every attempt
      * @return the result
      */
+    // the nine arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    static Result save(StoreWriter writer, Repository clone, Author author, String pseudonym, Attestation attestation,
+            List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+        List<TreeEdit> draftEdits = edits;
+        try {
+            StoreResult<MainTip> local = MainTip.read(clone);
+            if (!local.isOk()) {
+                return new Failed(local);
+            }
+            if (changesNothing(Objects.requireNonNull(local.value()), edits)) {
+                StoreResult<?> fetched = writer.fetch();
+                if (!fetched.isOk()) {
+                    return new Failed(fetched);
+                }
+                StoreResult<MainTip> read = MainTip.read(clone);
+                if (!read.isOk()) {
+                    return new Failed(read);
+                }
+                MainTip tip = Objects.requireNonNull(read.value());
+                String commitId = tip.commitId();
+                if (commitId != null && changesNothing(tip, edits)) {
+                    Decision decision = check.decide(TipView.of(tip, index));
+                    if (decision instanceof Refuse(Reason reason, String holder)) {
+                        return new Refused(reason, holder);
+                    }
+                    List<TreeEdit> checked = ((Proceed) decision).edits();
+                    if (changesNothing(tip, checked)) {
+                        return new Saved(commitId, false);
+                    }
+                    draftEdits = merged(edits, checked);
+                }
+            }
+        } catch (IOException | UncheckedIOException e) {
+            return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
+                    MainTip.MAIN + ": " + e.getClass().getSimpleName())));
+        }
+        return saveDraft(writer, author, pseudonym, attestation, draftEdits, message, index, check);
+    }
+
+    /** Saves the draft of the edits, its step checking the tip of every attempt. */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    static Result save(StoreWriter writer, Author author, String pseudonym, Attestation attestation,
+    private static Result saveDraft(StoreWriter writer, Author author, String pseudonym, Attestation attestation,
             List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreResult<String> drafted = writer.draft(author, key, edits, message);
@@ -213,11 +273,38 @@ final class PersonSave {
         var step = new Step(check, index);
         SaveResult saved = writer.save(author, attestation, key, Map.of(), message, step);
         return switch (saved) {
-            case SaveResult.Saved(String commitId) -> new Saved(commitId);
+            // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
+            case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
                     && step.refusal != null -> new Refused(step.refusal.reason(), step.refusal.holder());
             default -> new Failed(saved.toResult());
         };
+    }
+
+    /**
+     * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, and
+     * every delete names a path the tip holds no file at.
+     */
+    private static boolean changesNothing(MainTip tip, List<TreeEdit> edits) throws IOException {
+        for (TreeEdit edit : edits) {
+            boolean unchanged = switch (edit) {
+                case TreeEdit.Put put -> tip.has(put.path())
+                        && tip.content(put.path()).map(content -> Arrays.equals(content, put.content())).orElse(false);
+                case TreeEdit.Delete delete -> !tip.has(delete.path());
+            };
+            if (!unchanged) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The edits of a draft, each replaced by the edit of the same path the check added, then the check's others. */
+    private static List<TreeEdit> merged(List<TreeEdit> edits, List<TreeEdit> checked) {
+        Map<String, TreeEdit> merged = new LinkedHashMap<>();
+        edits.forEach(edit -> merged.put(edit.path(), edit));
+        checked.forEach(edit -> merged.put(edit.path(), edit));
+        return List.copyOf(merged.values());
     }
 
     /**
@@ -230,12 +317,16 @@ final class PersonSave {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
     }
 
-    /** The step of one save: runs the check on every attempt and records the refusal of the last one. */
+    /**
+     * The step of one save: runs the check on every attempt and records the refusal of the last one, and whether an
+     * attempt ran at all, which the store skips for a draft without changes.
+     */
     private static final class Step implements SaveStep {
 
         private final Check check;
         private final @Nullable PersonIndex index;
         private volatile @Nullable Refuse refusal;
+        private volatile boolean applied;
 
         Step(Check check, @Nullable PersonIndex index) {
             this.check = check;
@@ -244,7 +335,8 @@ final class PersonSave {
 
         @Override
         public Outcome apply(Attempt attempt) {
-            Decision decision = check.decide(new TipView(attempt, index));
+            applied = true;
+            Decision decision = check.decide(TipView.of(attempt, index));
             if (decision instanceof Refuse refuse) {
                 refusal = refuse;
                 return new Refusal();
@@ -255,17 +347,53 @@ final class PersonSave {
     }
 
     /**
-     * The view of the person entries on the tip of one attempt: reuses what the published index parsed of a file whose
-     * blob id is unchanged and parses only the others.
+     * The view of the person entries on a tip, that of one attempt of a save or the tip of {@code main} of the clone:
+     * reuses what the published index parsed of a file whose blob id is unchanged and parses only the others.
      */
     static final class TipView {
 
-        private final SaveStep.Attempt attempt;
+        private final Function<String, Optional<byte[]>> files;
+        private final Function<String, List<String>> listing;
         private final @Nullable PersonIndex index;
 
-        TipView(SaveStep.Attempt attempt, @Nullable PersonIndex index) {
-            this.attempt = attempt;
+        private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
+                @Nullable PersonIndex index) {
+            this.files = files;
+            this.listing = listing;
             this.index = index;
+        }
+
+        /**
+         * The view of the tip of one attempt of a save.
+         *
+         * @param attempt the attempt
+         * @param index   the published index, or {@code null}
+         * @return the view
+         */
+        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index) {
+            return new TipView(attempt::tipContent, attempt::paths, index);
+        }
+
+        /**
+         * The view of the tip of {@code main} of the clone. A blob that cannot be read throws an
+         * {@link UncheckedIOException} from the check that reads it.
+         *
+         * @param tip   the tip
+         * @param index the published index, or {@code null}
+         * @return the view
+         */
+        static TipView of(MainTip tip, @Nullable PersonIndex index) {
+            return new TipView(path -> {
+                if (!tip.has(path)) {
+                    return Optional.empty();
+                }
+                try {
+                    return tip.content(path);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
+                    .toList(), index);
         }
 
         /**
@@ -275,7 +403,7 @@ final class PersonSave {
          * @return the content, or empty when the tip holds no file there
          */
         Optional<byte[]> content(String path) {
-            return attempt.tipContent(path);
+            return files.apply(path);
         }
 
         /**
@@ -286,7 +414,7 @@ final class PersonSave {
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
-            Optional<byte[]> content = attempt.tipContent(path);
+            Optional<byte[]> content = files.apply(path);
             if (content.isEmpty()) {
                 return Optional.empty();
             }
@@ -307,7 +435,7 @@ final class PersonSave {
          * @return the pseudonym, or empty when no entry on the tip holds it
          */
         Optional<String> holderOf(String subjectHash) {
-            for (String path : attempt.paths(COLLECTION)) {
+            for (String path : listing.apply(COLLECTION)) {
                 if (!PersonIndex.isEntryFile(path)) {
                     continue;
                 }

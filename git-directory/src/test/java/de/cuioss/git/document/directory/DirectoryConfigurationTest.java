@@ -89,6 +89,15 @@ class DirectoryConfigurationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: the longest interval within the range of a date is read")
+    void shouldReadLongestInterval() {
+        var configuration = value(DirectoryConfiguration.from(Map.of("directory", Map.of("repository", word(),
+                "confirmation-interval", "P1999999990Y"))));
+
+        assertEquals(Period.ofYears(1_999_999_990), configuration.confirmationInterval(), "the interval");
+    }
+
+    @Test
     @DisplayName("directory.persons.repository names another alias, and every catalog is read in order")
     void shouldReadEveryKey() {
         var alias = word();
@@ -178,7 +187,10 @@ class DirectoryConfigurationTest {
                         planted),
                 Arguments.of("a confirmation interval not a string", Map.of("directory", Map.of("repository", alias,
                         "confirmation-interval", 365L)), "directory.confirmation-interval: not an ISO 8601 period",
-                        planted));
+                        planted),
+                Arguments.of("a confirmation interval longer than the range of a date", Map.of("directory",
+                        Map.of("repository", alias, "confirmation-interval", "P2000000000Y")),
+                        DirectoryConfiguration.CONFIRMATION_INTERVAL_OUT_OF_RANGE, planted));
     }
 
     @ParameterizedTest(name = "{0}")

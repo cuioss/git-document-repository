@@ -48,6 +48,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -77,6 +78,8 @@ class PrefilledEntryTest {
     private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "role:reviewer"),
             new Membership("team:platform", ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+    /** The identifier of {@code PERSON_SAVED}, the start of its log message. */
+    private static final String PERSON_SAVED = GitDirectoryLogMessages.PREFIX + "-3:";
 
     @TempDir
     Path temp;
@@ -190,6 +193,43 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: a prefilled entry or change that would exceed the reader's bound is MALFORMED and writes nothing")
+    void shouldRefuseEntryBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String prefilled = word();
+        String oversizedName = word() + "n".repeat(DirectoryYaml.MAX_FILE_BYTES);
+        Set<Membership> oversizedMemberships = Set.of(new Membership(TEAM, ROLE),
+                new Membership("t".repeat(DirectoryYaml.MAX_FILE_BYTES), ROLE));
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            String before = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
+
+            var newEntry = recorded(persons.saveUnbound(administrator, attestation(), oversizedName, MEMBERSHIPS));
+            var change = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, prefilled, oversizedMemberships)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), newEntry.outcome(),
+                            "an oversized name"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, newEntry.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), change.outcome(),
+                            "an oversized membership"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, change.detail(), "the detail of the change"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(before, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, prefilled, MEMBERSHIPS),
+                            value(persons.entry(pseudonym)), "and stays readable"));
+            assertNotDisclosed(remote.repository(), prefilled, oversizedName);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: the administrator changes name and memberships until a first login binds the entry, not after")
     void shouldChangeEntryUntilBound(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -254,6 +294,67 @@ class PrefilledEntryTest {
                             "the step refuses the bound entry"),
                     () -> assertEquals(GitPersonDirectory.ENTRY_BOUND_DETAIL, stale.detail(), "the detail"),
                     () -> assertEquals(boundTip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: re-saving unchanged values of an entry bound meanwhile on another instance is REFUSED")
+    void shouldRefuseUnchangedChangeOfEntryBoundMeanwhile(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var administering = directoryOf(alias);
+        var loggingIn = directoryOf(alias);
+        var administrator = administrator();
+        String name = word();
+        String entered = word();
+        String subject = word();
+
+        try (var one = attached(remote, alias, administering); var two = attached(remote, alias, loggingIn)) {
+            String pseudonym = value(administering.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            value(two.writer().fetch());
+            value(loggingIn.bind(pseudonym, AUTHORITY, subject, entered, MEMBERSHIPS, attestation()));
+            ObjectId boundTip = mainCommit(remote.repository()).getId();
+            TestLoggerFactory.getTestHandler().clearRecords();
+
+            var unchanged = recorded(administering.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, name, MEMBERSHIPS)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), unchanged.outcome(),
+                            "the unchanged values of a bound entry are refused"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_BOUND_DETAIL, unchanged.detail(), "the detail"),
+                    () -> assertEquals(boundTip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, PERSON_SAVED));
+            assertNotDisclosed(remote.repository(), name, entered, subject);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7: a save logs PERSON_SAVED, re-saving unchanged values of an unbound entry is an OK no-op that logs none")
+    void shouldSaveUnchangedEntryAsNoOp(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var administrator = administrator();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS)));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, PERSON_SAVED + " Saved by saveUnbound");
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "the entry of " + pseudonym);
+            assertNotDisclosed(remote.repository(), name);
+            TestLoggerFactory.getTestHandler().clearRecords();
+
+            var unchanged = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(pseudonym, name, MEMBERSHIPS)));
+
+            assertAll(
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, MEMBERSHIPS), value(unchanged),
+                            "the unchanged entry"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, PERSON_SAVED));
+            assertNotDisclosed(remote.repository(), name);
         }
     }
 

@@ -17,6 +17,7 @@ package de.cuioss.git.document.directory;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.List;
@@ -126,6 +127,12 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The detail of a blank or unwritable name. */
     static final String BLANK_NAME = "name: blank or not writable";
+
+    /**
+     * The detail of an entry whose file would be larger than the reading reads, so that it would be left out; it names
+     * no value.
+     */
+    static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes";
 
     /** The detail of a prefilled entry without a membership. */
     static final String NO_MEMBERSHIP = "memberships: at least one required";
@@ -760,7 +767,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param memberships the memberships the user entered
      * @param attestation what the application attests about the user
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
-     *         with the detail {@value #BLANK_NAME} or {@value #BLANK_MEMBERSHIP}, or as
+     *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #TOO_MANY_HELD}; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or while stale;
      *         or the passed-on outcome of a save that failed or conflicted
@@ -794,6 +801,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             LocalDate today = LocalDate.now(clock);
             byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, today);
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
             List<TreeEdit> edits = List.of(new TreeEdit.Put(PersonSave.path(pseudonym), content));
             return written("create", subjectHash, pseudonym, edits, attestation, tip -> {
                 Optional<String> holder = tip.holderOf(subjectHash);
@@ -826,7 +836,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@link DirectoryOutcome#NOT_BINDABLE} with the detail {@value #NOT_BINDABLE_DETAIL} for an entry that is
      *         bound or holds none of the memberships; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#MALFORMED} with the detail
-     *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME} or {@value #BLANK_MEMBERSHIP}, or as
+     *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
+     *         nothing written and the unbound entry kept as it is, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
      *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -871,6 +882,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             LocalDate today = LocalDate.now(clock);
             byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, chosen.get().since());
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
             String path = PersonSave.path(pseudonym);
             List<TreeEdit> edits = List.of(new TreeEdit.Put(path, content));
             return written("bind", subjectHash, pseudonym, edits, attestation, tip -> {
@@ -912,6 +926,19 @@ public final class GitPersonDirectory implements PersonDirectory {
         return null;
     }
 
+    /**
+     * Tells whether an entry file is larger than the reading reads ({@value DirectoryYaml#MAX_FILE_BYTES} bytes), so that
+     * it would be left out once saved.
+     */
+    private static boolean tooLarge(byte[] content) {
+        return content.length > DirectoryYaml.MAX_FILE_BYTES;
+    }
+
+    /** The refusal of an entry file the reading would leave out; it names no value. */
+    private static <V> DirectoryResult<V> entryTooLarge() {
+        return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, ENTRY_TOO_LARGE));
+    }
+
     /** Tells whether a membership has a blank or unwritable team or role. */
     private static boolean hasBlank(Set<Membership> memberships) {
         return memberships.stream().anyMatch(membership -> membership.team().isBlank() || membership.role().isBlank()
@@ -931,7 +958,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param name          the name of the person, non-blank
      * @param memberships   the memberships, at least one
      * @return {@link DirectoryOutcome#OK} with the new pseudonym; the passed-on {@link StoreOutcome#MALFORMED} with the
-     *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP} or {@value #BLANK_MEMBERSHIP}; the passed-on
+     *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or
+     *         {@value #ENTRY_TOO_LARGE}; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
@@ -959,6 +987,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             String pseudonym = newPseudonym.get();
             String path = PersonSave.path(pseudonym);
             byte[] content = PersonYaml.entry(null, null, name, memberships, LocalDate.now(clock));
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
             PersonSave.Result result = saved("saveUnbound", administrator, pseudonym,
                     List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, administrator)) {
@@ -989,9 +1020,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, or with
      *         {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
-     *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP} or {@value #BLANK_MEMBERSHIP}; the passed-on
-     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
-     *         failed or conflicted
+     *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
+     *         nothing written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
+     *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<PersonEntry.Member> save(Author administrator, Attestation attestation,
@@ -1026,6 +1057,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String path = PersonSave.path(pseudonym);
             byte[] content = PersonYaml.entry(null, null, entry.name(), entry.memberships(), before.get().since());
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
             PersonSave.Result result = saved("save", administrator, pseudonym,
                     List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, administrator)) {
@@ -1093,7 +1127,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * than {@code directory.confirmation-interval} before today.
      *
      * @return {@link DirectoryOutcome#OK} with their pseudonyms in ascending order, empty when the interval is not
-     *         configured; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or while stale
+     *         configured or reaches from today to before the earliest date; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale
      */
     public DirectoryResult<List<String>> unconfirmed() {
         Published current = state.get();
@@ -1105,7 +1140,13 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (interval == null) {
             return DirectoryResult.ok(List.of());
         }
-        LocalDate dueBefore = LocalDate.now(clock).minus(interval);
+        LocalDate dueBefore;
+        try {
+            dueBefore = LocalDate.now(clock).minus(interval);
+        } catch (DateTimeException | ArithmeticException e) {
+            // the due date lies before the earliest date, so no confirmation can be older than it
+            return DirectoryResult.ok(List.of());
+        }
         return DirectoryResult.ok(Objects.requireNonNull(current).index().unconfirmed(dueBefore));
     }
 
@@ -1258,23 +1299,27 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Saves the edits of an entry through the attached writer: after a save the published index is read again, so the
-     * next resolution returns the entry, and the save is logged.
+     * next resolution returns the entry, and a save that wrote a commit is logged; edits that changed nothing are not.
      */
     private PersonSave.Result saved(String operation, Author author, String pseudonym, List<TreeEdit> edits,
             Attestation attestation, PersonSave.Check check) {
         StoreWriter target;
+        Repository repository;
         synchronized (this) {
             target = writer;
+            repository = clone;
         }
-        if (target == null) {
+        if (target == null || repository == null) {
             return new PersonSave.Failed(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
         }
-        PersonSave.Result result = PersonSave.save(target, author, pseudonym, attestation, edits,
+        PersonSave.Result result = PersonSave.save(target, repository, author, pseudonym, attestation, edits,
                 operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
-        if (result instanceof PersonSave.Saved(String commitId)) {
+        if (result instanceof PersonSave.Saved(String commitId, boolean written)) {
             refresh();
-            LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
-                    commitId);
+            if (written) {
+                LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
+                        commitId);
+            }
         }
         return result;
     }

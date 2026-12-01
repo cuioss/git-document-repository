@@ -53,10 +53,12 @@ import java.util.logging.LogRecord;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -88,6 +90,8 @@ class FirstLoginTest {
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     private static final String SINCE = "2026-11-17";
+    /** The identifier of {@code PERSON_SAVED}, the start of its log message. */
+    private static final String PERSON_SAVED = GitDirectoryLogMessages.PREFIX + "-3:";
     /** How long a concurrent operation may take before the test fails. */
     private static final long TIMEOUT_SECONDS = 60;
 
@@ -344,6 +348,74 @@ class FirstLoginTest {
                             "the pair stays without an entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject), hash(otherSubject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a bind that writes logs PERSON_SAVED, the same bind on a stale instance writes and logs nothing")
+    void shouldLogPersonSavedOnlyForWrittenCommit(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
+        var alias = word();
+        var first = directoryOf(alias);
+        var stale = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var one = attached(remote, alias, first); var two = attached(remote, alias, stale)) {
+            var bound = recorded(first.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, PERSON_SAVED + " Saved by bind");
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "the entry of " + chosen);
+            TestLoggerFactory.getTestHandler().clearRecords();
+
+            var again = recorded(stale.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(chosen, value(bound), "bound"),
+                    () -> assertEquals(chosen, value(again), "the stale instance resolves to the bound entry"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, PERSON_SAVED));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a create or bind whose entry would exceed the reader's bound is MALFORMED and writes nothing")
+    void shouldRefuseEntryBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        String prefilled = word();
+        String unboundEntry = unbound(prefilled);
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(chosen), unboundEntry));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String otherSubject = word();
+        String oversizedName = word() + "n".repeat(DirectoryYaml.MAX_FILE_BYTES);
+        Set<Membership> oversizedMemberships = Set.of(new Membership(TEAM, ROLE),
+                new Membership(TEAM, "r".repeat(DirectoryYaml.MAX_FILE_BYTES)));
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var created = recorded(persons.create(AUTHORITY, subject, oversizedName, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, otherSubject, word(), oversizedMemberships,
+                    attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
+                            "an oversized name"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, created.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), bound.outcome(),
+                            "an oversized membership"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, bound.detail(), "the detail of the bind"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(unboundEntry, fileOnMain(remote.repository(), path(chosen)).orElse(""),
+                            "the unbound entry is unchanged"),
+                    () -> assertEquals(new PersonEntry.Member(chosen, prefilled, MEMBERSHIPS),
+                            value(persons.entry(chosen)), "and stays readable"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, subject).outcome(),
+                            "the pair stays without an entry"));
+            assertNotDisclosed(remote.repository(), oversizedName, subject, hash(subject), otherSubject,
+                    hash(otherSubject));
         }
     }
 
