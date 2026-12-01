@@ -317,7 +317,8 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
             return expected.equals(actual);
         }
         BigDecimal number = DataNode.canonicalNumber(actual);
-        return number != null && number.equals(DataNode.canonicalNumber(expected));
+        BigDecimal wanted = DataNode.canonicalNumber(expected);
+        return number != null && wanted != null && number.compareTo(wanted) == 0;
     }
 
     /**
@@ -327,13 +328,15 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
     private static @Nullable Object select(Map<String, ?> data, String pointer) {
         @Nullable Object current = data;
         for (String token : tokens(pointer)) {
-            if (current instanceof Map<?, ?> map) {
-                current = map.get(token);
-            } else if (current instanceof List<?> list) {
-                int index = index(token);
-                current = index < 0 || index >= list.size() ? null : list.get(index);
-            } else {
-                return null;
+            switch (current) {
+                case Map<?, ?> map -> current = map.get(token);
+                case List<?> list -> {
+                    int index = index(token);
+                    current = index < 0 || index >= list.size() ? null : list.get(index);
+                }
+                case null, default -> {
+                    return null;
+                }
             }
         }
         return current;

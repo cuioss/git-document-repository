@@ -194,11 +194,12 @@ final class StageChecks {
         if (active == null || active.operation() != Operation.COMPLETE) {
             return Optional.empty();
         }
-        if (!(kit.validator().required(kit.schema(), values) instanceof ValidationResult.MandatoryFieldsMissing missing)) {
+        ValidationResult mandatory = kit.validator().required(kit.schema(), values);
+        if (!(mandatory instanceof ValidationResult.MandatoryFieldsMissing(List<String> missingPointers))) {
             return Optional.empty();
         }
         String pointer = pointer(active.stage().part());
-        List<String> ofPart = missing.pointers().stream().filter(missed -> inPart(missed, pointer)).toList();
+        List<String> ofPart = missingPointers.stream().filter(missed -> inPart(missed, pointer)).toList();
         return ofPart.isEmpty() ? Optional.empty()
                 : Optional.of(new ValidationResult.MandatoryFieldsMissing(ofPart));
     }
@@ -224,7 +225,7 @@ final class StageChecks {
      * @return the result with the kept pointers; {@link ValidationResult.Valid} when none is kept
      */
     ValidationResult applicableOnly(ValidationResult required, Map<String, @Nullable Object> values) {
-        if (!(required instanceof ValidationResult.MandatoryFieldsMissing missing)) {
+        if (!(required instanceof ValidationResult.MandatoryFieldsMissing(List<String> missingPointers))) {
             return required;
         }
         List<String> dropped = new ArrayList<>();
@@ -233,7 +234,7 @@ final class StageChecks {
                 dropped.add(pointer(stage.part()));
             }
         }
-        List<String> kept = missing.pointers().stream()
+        List<String> kept = missingPointers.stream()
                 .filter(missed -> dropped.stream().noneMatch(part -> inPart(missed, part))).toList();
         return kept.isEmpty() ? new ValidationResult.Valid() : new ValidationResult.MandatoryFieldsMissing(kept);
     }

@@ -310,12 +310,23 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        StageChecks.@Nullable Kit kit = stageKit;
-        @Nullable StageChecks checks = kit == null ? null
-                : new StageChecks(kit, call.key().id(), call.stageOperation(),
-                        call.stageOperation() == null ? Map.of() : call.completion());
         return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links,
-                call.key().id(), call.documentPath(), base, allocation(call.key()), checks);
+                call.key().id(), call.documentPath(), base, allocation(call.key()), stageChecks(call));
+    }
+
+    /**
+     * The stage checks of a call, {@code null} when the workflow of the kind declares no stage; the completion is
+     * passed on for a stage operation only.
+     */
+    private @Nullable StageChecks stageChecks(TransitionCall call) {
+        StageChecks.@Nullable Kit kit = stageKit;
+        if (kit == null) {
+            return null;
+        }
+        if (call.stageOperation() == null) {
+            return new StageChecks(kit, call.key().id(), null, Map.of());
+        }
+        return new StageChecks(kit, call.key().id(), call.stageOperation(), call.completion());
     }
 
     /**
