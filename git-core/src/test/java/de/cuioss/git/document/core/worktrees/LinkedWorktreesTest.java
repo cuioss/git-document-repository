@@ -37,6 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.io.TempDir;
  * a time, and a deletion removes a tree of files and directories, while a missing root or lock is no error. The common
  * directory is the git directory of a bare repository of the {@code git-testing} fixture.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("Linked worktrees")
 class LinkedWorktreesTest {

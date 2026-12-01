@@ -47,6 +47,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
@@ -87,6 +88,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * verified through {@link TestSigner}, an invalid parent or path is not found and writes nothing, a detail never
  * carries the caller's values, and a write into a bare repository on disk changes nothing outside {@code objects/}.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("InCoreWriter (GDR-CORE-4)")
 class InCoreWriterTest {
@@ -729,6 +731,114 @@ class InCoreWriterTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory spelled two ways are a duplicate, nothing is written")
+        void directoryInTwoSpellings(@InMemory Repository repository) {
+            var directory = TestCommits.name();
+            // e with acute accent: one code point (NFC) and e followed by the combining acute accent (NFD)
+            var composed = directory + "é";
+            var decomposed = directory + "é";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoSpellings = List.of(
+                    List.of(put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
+                            put(directory + "/" + TestCommits.name(), "lower-" + content)),
+                    List.of(put(composed + "/" + TestCommits.name(), content),
+                            put(decomposed + "/" + TestCommits.name(), "decomposed-" + content)),
+                    List.of(put(directory + "/" + TestCommits.name(), content),
+                            put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name() + "/"
+                                    + TestCommits.name(), "deeper-" + content)));
+
+            assertAll(twoSpellings.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory in the same spelling are written")
+        void directoryInOneSpelling(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var first = directory + "/" + TestCommits.name();
+            var second = directory + "/" + TestCommits.name();
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "both puts are written below the one directory");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: names that differ only in case at a final Greek capital sigma are a duplicate")
+        void finalSigmaInTwoCases(@InMemory Repository repository) {
+            // GREEK CAPITAL LETTER ALPHA and SIGMA against the small letters: String.toLowerCase applies the
+            // context-sensitive Final_Sigma rule to the capital sigma at the end of a name only
+            var upper = "ΑΣ";
+            var lower = "ασ";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoCases = List.of(
+                    List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
+                    List.of(put(upper, content), put(lower, "lower-" + content)),
+                    // the final small sigma is a third spelling of the same name on a case-insensitive file system
+                    List.of(put(upper, content), put("ας", "final-" + content)));
+
+            assertAll(twoCases.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a capital I with a combining dot above and the small i with it are a duplicate")
+        void dotAboveInTwoCases(@InMemory Repository repository) {
+            // I and i followed by U+0307 COMBINING DOT ABOVE: NFC composes the capital pair to U+0130 only, so a key
+            // that normalizes to NFC before it folds case gives the two names different keys
+            var upper = "İ";
+            var lower = "i̇";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoCases = List.of(
+                    List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
+                    List.of(put(upper, content), put(lower, "lower-" + content)),
+                    // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE is the composed form of the capital pair
+                    List.of(put("İ", content), put(lower, "lower-" + content)));
+
+            assertAll(twoCases.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: U+0130 and the plain small i are two distinct names and both are written")
+        void dottedCapitalIAndPlainSmallIAreDistinct(@InMemory Repository repository) throws Exception {
+            // U+0130 decomposes to I and U+0307, so its key keeps the combining dot and differs from the key of i
+            var dotted = "İ.txt";
+            var plain = "i.txt";
+            var first = "first-" + content();
+            var second = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(dotted, first), put(plain, second)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(dotted, first, plain, second), files(repository, commit),
+                    "both paths are written: the dotted capital I is no case variant of the plain small i");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory ending in a Greek capital sigma are written")
+        void finalSigmaInOneSpelling(@InMemory Repository repository) throws Exception {
+            var directory = "ΑΣ";
+            var first = directory + "/x";
+            var second = directory + "/y";
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "both puts are written below the one directory");
+        }
+
+        @Test
         @DisplayName("GDR-CORE-4: a path that is a directory of another edit's path is refused, nothing is written")
         void overlappingPaths(@InMemory Repository repository) {
             var directory = TestCommits.name();
@@ -739,7 +849,8 @@ class InCoreWriterTest {
                     List.of(put(directory, content), put(below, content)),
                     List.of(put(below, content), put(directory, content)),
                     List.of(put(directory, content), put(deeper, content)),
-                    List.of(new TreeEdit.Delete(directory), put(below, content)),
+                    List.of(put(directory, content), new TreeEdit.Delete(below)),
+                    List.of(new TreeEdit.Delete(directory), new TreeEdit.Delete(below), put(deeper, content)),
                     List.of(put(directory.toUpperCase(Locale.ROOT), content), put(below, content)));
 
             assertAll(overlapping.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
@@ -759,6 +870,214 @@ class InCoreWriterTest {
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertEquals(Map.of(name, first, sibling, second), files(repository, commit),
                     "both paths are written, the shared characters are no directory");
+        }
+    }
+
+    @Nested
+    @DisplayName("deletes and the parent's tree")
+    class DeletesAndParentTree {
+
+        private final ReferenceUpdater updater = new ReferenceUpdater(writer);
+
+        /**
+         * Names valid on Linux and refused on Windows, which another tool can have left in a tree: a device name with an
+         * extension, a name ending in a dot, and a name holding a colon.
+         *
+         * @return the names
+         */
+        static Stream<String> namesInvalidOnWindowsOnly() {
+            return Stream.of("aux.txt", "trailing.", "a:b");
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @MethodSource("namesInvalidOnWindowsOnly")
+        @DisplayName("GDR-CORE-4: a delete of a name only Windows refuses removes it from the parent's tree")
+        void deleteOfWindowsInvalidName(String name, @InMemory Repository repository) throws Exception {
+            var kept = TestCommits.name();
+            var keptContent = content();
+            var parent = commitWithTree(repository, Map.of(name, content(), kept, keptContent));
+
+            var result = writer.write(repository, List.of(parent.name()), metadata(),
+                    List.of(new TreeEdit.Delete(name)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the delete is written"),
+                    () -> assertEquals(Map.of(kept, keptContent), files(repository, commit),
+                            "the name is gone and the other file kept"));
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @MethodSource("namesInvalidOnWindowsOnly")
+        @DisplayName("GDR-CORE-5: a compare-and-swap that deletes a name only Windows refuses moves the reference")
+        void deleteOfWindowsInvalidNameBySwap(String name, @InMemory Repository repository) throws Exception {
+            var kept = TestCommits.name();
+            var keptContent = content();
+            var parent = commitWithTree(repository, Map.of(name, content(), kept, keptContent));
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            TestCommits.setRef(repository, refName, parent);
+
+            var result = updater.compareAndSwap(repository, refName, metadata(),
+                    tree -> List.of(new TreeEdit.Delete(name)), 1);
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the swap is written"),
+                    () -> assertEquals(commit.getId(),
+                            Objects.requireNonNull(repository.exactRef(refName), "the reference exists").getObjectId(),
+                            "the reference points at the new commit"),
+                    () -> assertEquals(parent, commit.getParent(0).getId(), "the parent is the former tip"),
+                    () -> assertEquals(Map.of(kept, keptContent), files(repository, commit),
+                            "the name is gone and the other file kept"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put overwriting an existing name only Windows refuses stays refused")
+        void putOverwritingWindowsInvalidName(@InMemory Repository repository) throws Exception {
+            var parent = commitWithTree(repository, Map.of("aux.txt", content(), TestCommits.name(), content()));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent.name()), metadata(), List.of(put("aux.txt", content)));
+
+            NotFound.assertNothingWritten(repository, result, "edits: invalid path", content);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a delete of a name JGit refuses on every host stays refused")
+        void deleteOfNameRefusedEverywhere(@InMemory Repository repository) {
+            var parent = writeRoot(repository, Map.of(TestCommits.name(), content()));
+            var content = distinctContent();
+
+            var results = Stream.of(".GIT", "git~1", "dir/..", "")
+                    .map(path -> writer.write(repository, List.of(parent), metadata(),
+                            List.of(put(TestCommits.name(), content), new TreeEdit.Delete(path))))
+                    .toList();
+
+            assertAll(results.stream().<Executable>map(result -> () -> NotFound.assertNothingWritten(repository,
+                    result, "edits: invalid path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put that differs from a name of the parent's tree only in case is a duplicate")
+        void putCaseFoldsOntoParentName(@InMemory Repository repository) {
+            var existing = TestCommits.name();
+            var existingContent = content();
+            var parent = writeRoot(repository, Map.of(existing, existingContent));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(existing.toUpperCase(Locale.ROOT), content)));
+            var sameSpelling = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(existing, "same-" + content)));
+
+            assertAll(
+                    () -> NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content),
+                    () -> assertEquals(GitOutcome.OK, sameSpelling.outcome(),
+                            "a put in the parent's own spelling overwrites the file"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put below a directory of the parent's tree spelled in another case is a duplicate")
+        void putCaseFoldsOntoParentDirectory(@InMemory Repository repository) {
+            var directory = TestCommits.name();
+            var parent = writeRoot(repository, Map.of(directory + "/" + TestCommits.name(), content()));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content)));
+
+            NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-5: a compare-and-swap whose put case-folds onto the tip's tree leaves the reference")
+        void putCaseFoldsOntoParentBySwap(@InMemory Repository repository) throws Exception {
+            var existing = TestCommits.name();
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var tip = ObjectId.fromString(writeRoot(repository, Map.of(existing, content())));
+            TestCommits.setRef(repository, refName, tip);
+            var content = distinctContent();
+
+            var result = updater.compareAndSwap(repository, refName, metadata(),
+                    tree -> List.of(put(existing.toUpperCase(Locale.ROOT), content)), 1);
+
+            assertAll(
+                    () -> NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content),
+                    () -> assertEquals(tip,
+                            Objects.requireNonNull(repository.exactRef(refName), "the reference exists").getObjectId(),
+                            "the reference is untouched"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a delete of a file with a put below its path replaces the file by a directory")
+        void deleteOfDirectoryOfPut(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var below = directory + "/" + TestCommits.name();
+            var parent = writeRoot(repository, Map.of(directory, content()));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(),
+                    List.of(new TreeEdit.Delete(directory), put(below, content)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the delete and the put are written"),
+                    () -> assertEquals(Map.of(below, content), files(repository, commit),
+                            "the tree holds the put below the deleted file only"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: puts below a deleted file that spell one directory two ways are a duplicate")
+        void deleteOfDirectoryOfPutsInTwoSpellings(@InMemory Repository repository) {
+            var file = TestCommits.name();
+            var directory = TestCommits.name();
+            var parent = writeRoot(repository, Map.of(file, content()));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+                    put(file + "/" + directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
+                    put(file + "/" + directory + "/" + TestCommits.name(), "lower-" + content)));
+
+            NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: puts below a deleted file in one spelling replace the file by a directory")
+        void deleteOfDirectoryOfPutsInOneSpelling(@InMemory Repository repository) throws Exception {
+            var file = TestCommits.name();
+            var first = file + "/" + TestCommits.name();
+            var second = file + "/" + TestCommits.name();
+            var parent = writeRoot(repository, Map.of(file, content()));
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+                    put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "the tree holds both puts below the deleted file");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put of a file with a delete or a put below it stays refused")
+        void putWithEditBelowStaysRefused(@InMemory Repository repository) {
+            var directory = TestCommits.name();
+            var below = directory + "/" + TestCommits.name();
+            var parent = writeRoot(repository, Map.of(below, content()));
+            var content = distinctContent();
+
+            var withDelete = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(directory, content), new TreeEdit.Delete(below)));
+            var withPut = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(directory, content), put(below, "below-" + content)));
+            var putAndDelete = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(below, content), new TreeEdit.Delete(below)));
+
+            assertAll(
+                    () -> NotFound.assertNothingWritten(repository, withDelete, "edits: overlapping path", content),
+                    () -> NotFound.assertNothingWritten(repository, withPut, "edits: overlapping path", content),
+                    () -> NotFound.assertNothingWritten(repository, putAndDelete, "edits: duplicate path", content));
         }
     }
 

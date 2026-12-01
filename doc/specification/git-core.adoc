@@ -204,6 +204,12 @@ pattern and the whole string, user information included, becomes the path
 7.8.0 `URIish`]), where it cannot be told apart from the rest of the path. A remote policy that admits local
 repositories would otherwise admit it and store it.
 
+The same refusal covers a value that starts with `//` alone, the POSIX and UNC form `//server/share/repo.git`: `URIish`
+parses it as a local path without a host as well, so under a local-only policy it would be admitted as a local
+repository, with any user information in it kept as part of the path. Not accepting that form is the
+owner's decision: a value starting with `//` is `REFUSED_BY_POLICY` with the detail `not a URL`, beside the upper-case
+scheme followed by `//`, and an absolute local path names its repository with a single leading `/` or as a `file:` URL.
+
 Accepted exception: an existing bare repository at the git directory is opened without comparing its `origin` with the
 URL of the call. The clone is a disposable cache owned by its caller
 (xref:../adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]), and the
@@ -258,8 +264,9 @@ mode `100644`, unless the caller names an executable file, `100755`, or a symbol
 `TreeEdit.Delete`, which removes it. `CommitMetadata` carries author, committer, message and an optional
 `CommitSigning`; the caller sets them all, and the parents are full commit ids of the repository.
 
-Every path of the edits is checked before anything is written, with one strictness on every host: a JGit
-`ObjectChecker` with `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever the platform the library runs on
+Every path of the edits is checked before anything is written. The path a `TreeEdit.Put` creates is checked with one
+strictness on every host: a JGit `ObjectChecker` with `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever
+the platform the library runs on
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectChecker.java[JGit
 7.8.0 `ObjectChecker`]). Besides what JGit refuses everywhere (an empty component, `.`, `..`, `.git` in any case and
 `git~1`), it refuses a component ending in a dot or a space, a character Windows forbids, a Windows device name such as
@@ -268,13 +275,35 @@ the checks of the running platform only
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
 7.8.0 `SystemReader`]), so a tree written on a Linux server could hold a path a client on Windows or macOS cannot check
 out; one strictness for every host keeps every tree the library writes portable, at the cost of refusing on Linux a
-name Linux would store. The edits are also checked against each other, compared after Unicode normalization to form
-NFC and without case: two edits of the same path are refused (`edits: duplicate path`), and so are two edits of which
-one names a directory of the other's path, such as `a` and `a/b` (`edits: overlapping path`), because JGit 7.8.0
+name Linux would store. The strict check applies to a created name only, the path of a put, and never to a
+`TreeEdit.Delete`: the path of a delete is checked with a plain `ObjectChecker`, which applies only what JGit refuses
+everywhere, so a name valid on Linux and invalid on Windows, such as `aux.txt`, `trailing.` or `a:b`, that another tool
+left in the tree can be deleted. `TreeEdit` has no rename, so a put is the only edit that creates a name. A put that
+overwrites an existing entry whose name the strict check refuses stays refused (`edits: invalid path`): the put names
+the created name, and the owner decided on 2026-11-30 to keep that refusal.
+
+The edits are also checked against each other, compared after Unicode normalization to form NFC and without case: two
+edits of the same path are refused (`edits: duplicate path`), and so are two edits of which one names a directory of
+the other's path, such as a put of `a` and a put of `a/b` (`edits: overlapping path`), because JGit 7.8.0
 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`) and the caller's other edit would be lost without
-a word. The normalization makes the composed and the decomposed spelling of one name, such as `é.txt` as one code point
-and as `e` with a combining accent, one path: both are distinct names to Git, but HFS+ stores names decomposed, so a
-tree holding both cannot be checked out on it. The edit itself keeps the path as the caller spelled it.
+a word. One overlap is allowed: a delete of a path that is a directory of a put's path, such as a delete of `a` with a
+put of `a/b`; `DirCacheEditor` applies the delete of the file `a` and the put of `a/b` without losing either edit, the
+file replaced by the directory. Every other overlap, a put of `a` with a put or a delete of `a/b` included, stays
+refused. The puts are also compared with each other by spelling: every directory of a put's path, and the path itself,
+must be spelled alike in every put that reaches its comparison key, so two puts that name one directory in two
+spellings, such as a put of `Docs/x` with a put of `docs/y`, are refused (`edits: duplicate path`), also when a delete
+of the file `a` admits a put of `a/Docs/x` and one of `a/docs/y`; two puts below one directory in the same spelling,
+such as `a/x` and `a/y`, stay valid. A delete creates no name, so its spelling is not compared. The puts are also
+compared with the first parent's tree: a put whose path, or a directory of it, equals an
+entry or a directory of that tree in the same comparison but is spelled differently, such as a put of `README` onto a
+tree holding `readme` or of `Docs/x` onto a tree holding `docs/y`, is refused (`edits: duplicate path`). This comparison
+runs on every write against the tree that write reads, so in a compare-and-swap (<<GDR-CORE-5>>) on every attempt
+against the tree the attempt read. The normalization makes the composed and the decomposed spelling of one name, such
+as `é.txt` as one code point and as `e` with a combining accent, one path: both are distinct names to Git, but HFS+
+stores names decomposed, so a tree holding both cannot be checked out on it. The edit itself keeps the path as the
+caller spelled it. The comparison is NFC-normalised and folds case per code point, simply, as a code point mapped to
+upper case and back to lower case; it is not a full Unicode case folding, so a spelling that needs the full folding,
+such as `ß` against `ss`, is not detected.
 
 With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before it is inserted through
@@ -285,8 +314,10 @@ is signed before it is inserted through
 
 The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
 Moving a reference to the commit is <<GDR-CORE-5>>, which writes no reflog. The outcomes: `OK` with the full id of the
-commit; `NOT_FOUND` when a parent is no full commit id or no commit of the repository, or an edit names an invalid, a
-repeated or an overlapping path, the detail naming the field (`parents` or `edits`) and nothing being written; `FAILED`
+commit; `NOT_FOUND` when a parent is no full commit id or no commit of the repository, or an edit names an invalid
+path (a put by the strict check, a delete by the plain one), a repeated path, a directory or path two puts spell
+differently or a put path the first parent's tree holds under another spelling, or an overlapping path other than a deleted directory of a put path, the detail naming
+the field (`parents` or `edits`) and nothing being written; `FAILED`
 for an I/O or a signing failure, the detail naming the exception class. `FAILED` also covers three failures JGit
 raises unchecked, each named by its class only:
 
@@ -340,7 +371,12 @@ its commit to the `TreeOperation` (`null` for a reference that does not exist ye
 reference's commit as the only parent (<<GDR-CORE-4>>) and moves the reference. `compareAndDelete(Repository,
 String refName, String expectedOldId, int attempts)` deletes it. `attempts` is the total number of tries, at least one;
 fewer is an `IllegalArgumentException`. The loops count from zero to below `attempts`, so `Integer.MAX_VALUE` is a
-bound like any other and the counter never overflows. Neither writes a reflog (`RefUpdate.disableRefLog()`).
+bound like any other and the counter never overflows. That fix of the overflow is verified by reading the two loops
+(`for (int attempt = 0; attempt < attempts; attempt++)` in the retry loop of both compare-and-swap variants and in
+`compareAndDelete`), not by a run of `Integer.MAX_VALUE` attempts, which no test can wait for. The documented
+regression guard is `maximalAttempts` of `ReferenceUpdaterTest`: a `compareAndSwap` with `Integer.MAX_VALUE` attempts
+retries every one of five lost races and is ended only by the operation's own exception, so a loop bound that
+overflowed into a negative count, or ended early, would fail it. Neither writes a reflog (`RefUpdate.disableRefLog()`).
 
 Every entry point, `compareAndSwapTree` below included, checks the reference name before it reads anything. A name
 that `Repository.isValidRefName` rejects (a `..` component such as `refs/heads/../../../outside/x`, a name of one
@@ -515,14 +551,44 @@ outcomes:
   a reference that no longer holds the old id the push sent, with `ng <ref> incorrect old value provided`, while the
   reason that names both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client only as a
   sideband error line and never as the message. This was observed with native Git 2.56.1 as the remote (files
-  backend), the client being JGit 7.8.0; the reftable backend and the source of `builtin/receive-pack.c` were not
-  checked. A leased update whose message is exactly `failed to lock` or exactly `incorrect old value provided`, each
-  compared whole, is `LEASE_REFUSED`; either message on a plain push without a lease, and every other message of a
-  leased push, stays `REJECTED`. Another remote that words a lost race differently again is reported as `REJECTED`.
-  Accepted as a documented limit (owner decision of 2026-11-24): a remote that answers a lost race with a wording
-  not named above, for example `failed to update ref` (a wording reported in review, not checked against any Git
-  release), makes the leased push `REJECTED`, so a save of `git-store` is not retried; its draft remains and the
-  caller saves again (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]);
+  backend), the client being JGit 7.8.0, and is checked in the Git sources below. Native Git words the other lost races
+  of a lease, and the same race in another version or backend, with further texts, each read from the source at its
+  release tag:
++
+--
+** `incorrect old value provided`, `reference already exists` and `reference does not exist`: Git 2.56.1
+   `refs.c` `ref_transaction_error_msg` words the rejections `INCORRECT_OLD_VALUE`, `CREATE_EXISTS` and
+   `NONEXISTENT_REF` so, and `builtin/receive-pack.c` `execute_commands_non_atomic` reports each rejected update of its
+   batched transaction with that text
+   (link:https://github.com/git/git/blob/v2.56.1/refs.c[Git 2.56.1 `refs.c`],
+   link:https://github.com/git/git/blob/v2.56.1/builtin/receive-pack.c[`builtin/receive-pack.c`]). The reftable backend
+   rejects a reference that no longer holds the old id, that was created although the update expected none, and that
+   was deleted although the update expected it, with these three
+   (link:https://github.com/git/git/blob/v2.56.1/refs/reftable-backend.c[`refs/reftable-backend.c`
+   `prepare_single_update`]); the files backend reports a reference lock another writer holds, an existing `.lock`
+   file, as `CREATE_EXISTS`, that is `reference already exists`
+   (link:https://github.com/git/git/blob/v2.56.1/refs/files-backend.c[`refs/files-backend.c` `lock_raw_ref`, `EEXIST`]).
+** `failed to update refs`: Git 2.56.1 `execute_commands_non_atomic` answers every command of a batched transaction
+   whose commit failed with this text, which the reftable backend causes when another writer holds the lock of its
+   stack (`cannot lock references` as a sideband error line only, `prepare_transaction_update`).
+** `failed to update ref`: Git 2.49.0 `execute_commands_non_atomic` commits every command in its own transaction and
+   answers a failed commit, a reference no longer at the old id or locked by another writer, with this text
+   (link:https://github.com/git/git/blob/v2.49.0/builtin/receive-pack.c[Git 2.49.0 `builtin/receive-pack.c`]); Git
+   2.56.1 `update()` still answers a generic failure of `ref_transaction_update` with it.
+--
++
+A leased update whose message is exactly one of `failed to lock`, `incorrect old value provided`,
+  `failed to update ref`, `failed to update refs`, `reference already exists` and `reference does not exist`
+  (`JGitRepositoryOperations.LOST_RACE_MESSAGES`), each compared whole and with its case, is `LEASE_REFUSED`; every one
+  of these messages on a plain push without a lease, and every other message of a leased push, stays `REJECTED`. This
+  set replaces the limit accepted by the owner on 2026-11-24, under which `failed to update ref` was not recognised;
+  a remote that words a lost race with a text outside the set still makes the leased push `REJECTED`, so a save of
+  `git-store` is not retried; its draft remains and the caller saves again
+  (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
+  remote by an ended writer is answered with the same text as a lock a live writer holds (`failed to lock`,
+  `reference already exists`, `failed to update ref` or `failed to update refs`), so a leased push against it is
+  `LEASE_REFUSED` and is retried as a lost race until the caller's attempts are used up; the text cannot tell the two
+  apart. A pause between those retries is not part of `git-core`;
 * `CREDENTIALS_INVALID`: the remote refuses the authentication, HTTP 401 or 403, recognised by the wordings of JGit's
   `JGitText` and `TransportHttp` for it (`notAuthorized`, `noCredentialsProvider`, `authenticationNotSupported`,
   `serviceNotPermitted`;
@@ -634,6 +700,8 @@ operation returns the whole blob as one byte array, and the cache holds commits 
 whose content the library does not control, so without a bound one large file of a pinned commit would load into the
 heap of the process in full. The value lies far above the configuration files and documents the cache serves and below
 the JGit default `core.streamFileThreshold` of 50 MiB, above which JGit no longer keeps a blob in one array itself.
+The bound and its value are the owner's decision of 2026-11-30: `READ_FILE_LIMIT_BYTES` stays a public constant of
+16 MiB, compiled in and not configurable per call, and its value is unchanged.
 
 [#GDR-CORE-9]
 == GDR-CORE-9: Reading
@@ -849,7 +917,20 @@ the start point classified and the target claimed.
 * *Real paths.* A path is resolved with `Path.toRealPath`, or, where it is missing, through its nearest existing
   ancestor, without a prior existence test: a working tree removed concurrently moves the resolution to its ancestor
   instead of failing the operation, and a prunable working tree registered or named through a symbolic link is found
-  by its real path.
+  by its real path. Only a missing segment moves the resolution to the ancestor: a `NoSuchFileException`, a
+  `NotDirectoryException`, or a plain `FileSystemException` while an ancestor of the path exists and is no directory.
+  JDK 25.0.3 raises a plain `FileSystemException` for both `ENOTDIR` and `ELOOP`
+  (`sun.nio.fs.UnixException.translateToIOException`, checked in the sources of JDK 25.0.3); JDK 27 reports `ELOOP` as
+  `FileSystemLoopException`, a subclass of `FileSystemException` (observed in CI run 46521514973, not checked in the
+  sources of JDK 27). The decision is unchanged by the subclass: only the plain class moves the resolution to the
+  ancestor, and every subclass is rethrown. So the decision reads the file system, following symbolic links, and never
+  the reason text. A segment that cannot be resolved for another reason, a directory without access
+  (`AccessDeniedException`) or a symbolic-link loop, ends `worktreeRemove`, the target guard of `worktreeAdd` and the
+  `commit` that unstages linked roots (<<GDR-CORE-13>>) `FAILED` with the exception class (for a loop
+  `FileSystemException` on JDK 25.0.3, `FileSystemLoopException` on JDK 27). `worktreeRemove` and the
+  target guard of `worktreeAdd` change nothing. `commit` has already staged the index when the unstaging of the linked
+  roots resolves a path, so a `commit` that fails this way leaves the index staged and creates no commit; owner decision of 2026-11-30: such a path is a failure the caller must see, not a path refused by the guard
+  (`PATH_REFUSED`), and not a missing path to resolve past.
 
 Concurrent additions on one repository do not interfere:
 
@@ -911,7 +992,8 @@ its branch, its `HEAD` where recorded as a commit id, and whether it is locked o
 prunable one by its administration directory only, so a directory that reuses its path is kept; `WORKTREE_NOT_FOUND`,
 also when the repository at the registered path is not the registered working tree; `WORKTREE_DIRTY`;
 `WORKTREE_LOCKED`; `PATH_REFUSED` for the main working tree; `REFUSED_BY_POLICY`; `NOT_A_REPOSITORY`; `FAILED`, also
-for a repository without a working tree and for an invalid configuration value the status check reads. The registered
+for a repository without a working tree, for a path segment that cannot be resolved (access denied, symbolic-link
+loop) and for an invalid configuration value the status check reads. The registered
 paths are compared as real paths, and a working tree
 registered through a symbolic link is deleted at its real root. The removal is never forced.
 |===
@@ -953,7 +1035,9 @@ as `core.autocrlf` (<<GDR-CORE-12>>), before anything is committed.
   `AddCommand` stages
   (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/FileTreeIterator.java[JGit 7.8.0 `FileTreeIterator`]),
   so `commit` removes the root of every registered linked working tree inside the committing one from its index
-  before the commit.
+  before the commit. The registered roots are resolved as real paths by the rule of <<GDR-CORE-12>>, so a root with a
+  segment that cannot be resolved (access denied, symbolic-link loop) ends the commit `FAILED` with the exception
+  class.
 * *Reflog.* JGit 7.8.0 `RefDirectory.logFor("HEAD")` resolves to the `logs/HEAD` of the common directory
   (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectory.java[JGit 7.8.0 `RefDirectory`]),
   the reflog of the main working tree, so a commit in a linked working tree runs without JGit's reflog and writes its
@@ -1033,15 +1117,27 @@ given to `worktreeAdd`; both are required. It opens the repository on `RefusingF
 path is derived from it, and deletes the reservation file in the real common directory with one atomic `Files.delete`,
 so of two concurrent releases exactly one reports it.
 
+The guard of the release is narrower than that of an addition: `refs/heads/<branch>` must be a valid reference name by
+JGit 7.8.0 `Repository.isValidRefName`, and nothing more. Read from JGit 7.8.0, that refuses an empty name, a name
+ending `.lock` (the whole name only, so an inner component `a.lock/b` passes), a path the running platform's
+`SystemReader.checkPath` refuses, a character up to the space, a component starting `.`, `..`, a name ending `.` or
+`/`, an empty component, `@{`, the characters `~ ^ : ? [ * \` and DEL, and a name of one component
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit
+7.8.0 `Repository.isValidRefName`]). The branch-name rule an addition applies on top (`HEAD`, `@`, a leading `-`, a
+component ending `.lock`, a name starting `refs/`) is a rule for creating a working tree; a reservation for such a name
+can only have been left by another tool or an earlier version, and refusing its release would leave the branch blocked
+for good. The file name is the hash of the full branch name, so the narrower guard lets no caller string reach a path
+outside the reservation area.
+
 [cols="1,3"]
 |===
 |Outcome |When
 
 |`OK` |The reservation was deleted; the value is the full branch name `refs/heads/<branch>`
 |`NOT_FOUND` |The branch has no reservation; the detail is `branch: no reservation`
-|`REFUSED_BY_POLICY` |The branch name is no valid branch name, by JGit 7.8.0 `Repository.isValidRefName` or by the
-branch-name rule of an addition (`HEAD`, `@`, a leading `-`, a component ending `.lock`, a name starting `refs/`,
-<<GDR-CORE-12>>); the detail names the field only, and no file is deleted
+|`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 7.8.0 `Repository.isValidRefName`; the
+detail names the field only, and no file is deleted. `HEAD`, `@`, a leading `-` and a name starting `refs/` are not
+refused here
 |`NOT_A_REPOSITORY` |The root holds no repository
 |`FAILED` |An I/O failure, also a repository without a working tree, with the failure class only
 |===

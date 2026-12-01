@@ -30,8 +30,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * <p>
  * Placed on a test class it applies to every test method of the class, its nested classes included; placed on a method
  * it applies to that method. {@link HermeticGitConfigurationExtension} installs the isolating JGit {@code SystemReader}
- * before each test method, its {@code @BeforeEach} methods included, and restores the previous reader after it.
- * {@code @BeforeAll} and {@code @AfterAll} methods run with the previous reader.
+ * before each test method, its {@code @BeforeEach} methods included, and restores the previous reader after it. With
+ * the default per-method lifecycle the isolation starts before the test instance is constructed, so a fixture that a
+ * constructor parameter receives is created inside it; for a nested class that holds when the annotation is on the
+ * enclosing class, whose instance is constructed first. {@code @BeforeAll} and {@code @AfterAll} methods run with the
+ * previous reader, and so does the construction of a test instance under the {@code PER_CLASS} lifecycle: its
+ * constructor fixtures are created in the context of the class before the first test method.
  * <p>
  * The {@code SystemReader} is one per JVM, so the fixture must not be used by tests that run concurrently in the same
  * JVM: a test running at the same time would read the empty configuration as well, and the restored reader of one test

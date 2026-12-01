@@ -72,8 +72,11 @@ public interface RepositoryOperations {
      * <p>
      * The origin is stored without user information, query data and fragment: scheme, host, port and path of the URL
      * only, so no secret the caller passed in the URL reaches the clone's configuration. A URL that cannot be stored
-     * that way, such as one with an upper-case scheme that JGit reads as a local path with its user information in it,
-     * is refused.
+     * that way is refused with the detail {@code not a URL}, among them the two shapes JGit reads as a local path
+     * although they start like an authority, with any user information in the path: an upper-case scheme followed by
+     * {@code //} ({@code HTTPS://user:secret@host/repo.git}) and a value starting with {@code //} (the POSIX or UNC form
+     * {@code //server/share/repo.git}). Both are refused under a local-only {@link RemotePolicy} as well, which admits
+     * local paths; the {@code //} form is not accepted as a local path.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#NOT_A_REPOSITORY} if the directory
@@ -130,10 +133,14 @@ public interface RepositoryOperations {
      * <p>
      * A leased push that loses a race on the remote reference is {@link GitOutcome#LEASE_REFUSED} whether the
      * advertisement already showed another head or the remote could not lock the reference for the update because it
-     * moved, or another writer held it, after the advertisement (a JGit remote answers {@code failed to lock}, a native
-     * Git remote {@code incorrect old value provided}); a caller may fetch and try again. Every other refusal
-     * of the remote, for example a protected branch, a refusing hook or a push that is no fast-forward, is
-     * {@link GitOutcome#REJECTED} and does not go away on a retry; a plain push without a lease is
+     * moved, was created or deleted, or another writer held it, after the advertisement; a caller may fetch and try
+     * again. The remote's message is recognised whole, as one of the set
+     * {@code JGitRepositoryOperations.LOST_RACE_MESSAGES}: {@code failed to lock} (a JGit remote),
+     * {@code incorrect old value provided}, {@code failed to update refs}, {@code reference already exists} and
+     * {@code reference does not exist} (native Git 2.56.1) and {@code failed to update ref} (native Git 2.49.0). A
+     * stale lock on the remote cannot be told from a live one by that text and is {@link GitOutcome#LEASE_REFUSED} as
+     * well. Every other refusal of the remote, for example a protected branch, a refusing hook or a push that is no
+     * fast-forward, is {@link GitOutcome#REJECTED} and does not go away on a retry; a plain push without a lease is
      * {@link GitOutcome#REJECTED} for a lost race as well.
      * <p>
      * A refusal by the policy or by more than one push destination happens before any contact, so nothing is sent. A

@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -75,6 +76,7 @@ import org.junit.jupiter.api.function.Executable;
  * so with as many attempts as writers both succeed (liveness); the file-based database also fails an attempt while
  * another writer merely holds the lock file, so on the local fixture the test asserts the safety invariant only.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("GitNotes (GDR-CORE-10)")
 class GitNotesTest {

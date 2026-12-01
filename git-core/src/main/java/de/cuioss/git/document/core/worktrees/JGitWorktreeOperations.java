@@ -24,6 +24,8 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -229,9 +231,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * One addition of a linked working tree, with everything it claimed, so that a refused or failed addition undoes
      * exactly what it did: the target it claimed, the branch reservation it holds, the branch it created and the
-     * administration directory it wrote, never anything another addition owns.
+     * administration directory it wrote, never anything another addition owns. Package-private and not final, with
+     * package-private rollback steps, for the test of the wiring of {@link #rollBack()}: no file-system condition makes
+     * a step of a real rollback fail unchecked.
      */
-    private final class AddAttempt {
+    class AddAttempt {
 
         private final Repository main;
         private final Path commonDir;
@@ -372,7 +376,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return Optional.of(GitResult.of(GitOutcome.FAILED, "branch creation: " + result));
         }
 
-        private void releaseReservation() throws IOException {
+        void releaseReservation() throws IOException {
             Path held = reservation;
             if (held != null) {
                 reservation = null;
@@ -398,7 +402,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
 
         /** Releases the claimed target: the directory this attempt created, else only what it wrote into it. */
-        private void releaseTarget() throws IOException {
+        void releaseTarget() throws IOException {
             if (!claimed) {
                 return;
             }
@@ -422,7 +426,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
          * expected id the branch is no longer at), and every other result, an I/O failure among them, is raised so the
          * rollback reports it.
          */
-        private void deleteCreatedBranch() throws IOException {
+        void deleteCreatedBranch() throws IOException {
             String branchRef = createdBranchRef;
             ObjectId id = createdBranchId;
             if (branchRef == null || id == null) {
@@ -934,10 +938,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * {@inheritDoc}
      * <p>
-     * The branch name is guarded before any path is derived from it, by the same check as an addition's branch, so
-     * no caller string reaches a file name of the repository. The reservation file is resolved in the real common
-     * directory and deleted with one {@link Files#delete}; a missing file is {@link GitOutcome#NOT_FOUND}. The detail
-     * of a refusal names the field only, never the string (GDR-NFR-3), and the log message carries no argument.
+     * The branch name is guarded before any path is derived from it: {@code refs/heads/<branch>} must be a valid
+     * reference name by JGit 7.8.0 {@link Repository#isValidRefName(String)}, else the release ends
+     * {@link GitOutcome#REFUSED_BY_POLICY}. The add-only rules of {@code isBranchName} ({@code HEAD}, {@code @}, a
+     * leading {@code -}, a component ending {@code .lock}, a name starting {@code refs/}) do not apply here, so a
+     * reservation left for such a name can be released; JGit itself refuses {@code .lock} at the end of the whole name
+     * only. The reservation file is named by the SHA-1 of the full branch name, so no caller string reaches a file name
+     * of the repository; it is resolved in the real common directory and deleted with one {@link Files#delete}, and a
+     * missing file is {@link GitOutcome#NOT_FOUND}. The detail of a refusal names the field only, never the string
+     * (GDR-NFR-3), and the log message carries no argument.
      */
     @Override
     public GitResult<String> releaseBranchReservation(Path root, String branch) {
@@ -947,12 +956,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             // a repository without a working tree has no addition to release: JGit 7.8.0 getWorkTree() throws
             // NoWorkTreeException for it, which ends FAILED
             repository.getWorkTree();
-            Optional<GitResult<String>> invalid = refuseBranchName(branch);
-            if (invalid.isPresent()) {
-                return invalid.get();
+            String branchRef = Constants.R_HEADS + branch;
+            if (!Repository.isValidRefName(branchRef)) {
+                return GitResult.of(GitOutcome.REFUSED_BY_POLICY, INVALID_BRANCH);
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
-            String branchRef = Constants.R_HEADS + branch;
             if (!LinkedWorktrees.releaseBranch(commonDir, branchRef)) {
                 return GitResult.of(GitOutcome.NOT_FOUND, BRANCH + ": no reservation");
             }
@@ -1005,9 +1013,23 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * Resolves a path that may not exist: the path, or else its nearest existing ancestor, is resolved with
      * {@link Path#toRealPath}, and the missing segments are appended. No existence test precedes the resolution, so a
      * path removed concurrently moves the resolution to its ancestor instead of failing the operation, and a missing
-     * path reached through a symbolic link resolves to the same path as its real form. A segment that cannot be
-     * resolved, because it is missing, no directory or not accessible, is treated as missing, as
-     * {@link Files#exists} treats it.
+     * path reached through a symbolic link resolves to the same path as its real form.
+     * <p>
+     * Only a missing segment moves the resolution to the parent: a {@link NoSuchFileException}, a
+     * {@link NotDirectoryException}, and a plain {@link FileSystemException} while an ancestor of the path exists and is
+     * no directory. {@code sun.nio.fs.UnixException.translateToIOException} (checked in the sources of JDK 25.0.3) maps
+     * {@code ENOENT} to {@link NoSuchFileException} and {@code EACCES} to {@link java.nio.file.AccessDeniedException},
+     * but {@code ENOTDIR} and {@code ELOOP} to a plain {@link FileSystemException}, so on JDK 25.0.3 a segment
+     * below a file and a symbolic-link loop raise the same class. JDK 27 reports {@code ELOOP} as
+     * {@link java.nio.file.FileSystemLoopException}, a subclass of {@link FileSystemException} (observed in CI run
+     * 46521514973, not checked in the sources of JDK 27). The decision is the same on both: only the plain class, with
+     * an existing ancestor that is no directory, moves to the parent, and every subclass, the loop exception of JDK 27
+     * included, fails the test {@code e.getClass() != FileSystemException.class} and is rethrown. The decision reads the
+     * file system, never the reason text of the exception. The ancestor test follows symbolic links: a link in a loop
+     * does not exist when followed, so a loop is never taken for a segment below a file. Every other failure, an
+     * inaccessible directory ({@code AccessDeniedException}) or a symbolic-link loop, propagates, so the operation ends
+     * {@link GitOutcome#FAILED} with the exception class ({@code FileSystemException} on JDK 25.0.3,
+     * {@code FileSystemLoopException} on JDK 27 for a loop) instead of resolving a path it could not inspect.
      */
     private static Path canonical(Path path) throws IOException {
         Path absolute = path.toAbsolutePath().normalize();
@@ -1015,14 +1037,34 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         while (true) {
             try {
                 return existing.toRealPath().resolve(existing.relativize(absolute));
+            } catch (NoSuchFileException | NotDirectoryException e) {
+                existing = parentOf(existing, e);
             } catch (FileSystemException e) {
-                Path parent = existing.getParent();
-                if (parent == null) {
+                if (e.getClass() != FileSystemException.class || !belowNonDirectory(existing)) {
                     throw e;
                 }
-                existing = parent;
+                existing = parentOf(existing, e);
             }
         }
+    }
+
+    /** The parent of a path whose resolution failed; the failure itself when the path has none. */
+    private static Path parentOf(Path path, FileSystemException failure) throws FileSystemException {
+        Path parent = path.getParent();
+        if (parent == null) {
+            throw failure;
+        }
+        return parent;
+    }
+
+    /** Whether an ancestor of the path exists and is no directory, the condition of {@code ENOTDIR}. */
+    private static boolean belowNonDirectory(Path path) {
+        for (Path ancestor = path.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            if (Files.exists(ancestor) && !Files.isDirectory(ancestor)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isEmptyDirectory(Path path) throws IOException {

@@ -28,6 +28,7 @@ import java.util.Objects;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
  * a component fails the test. The worktree part of the source {@code AbsenceContractsTest} of {@code pm-provider-git};
  * the {@code git-core} {@code AbsenceContractsTest} holds the repository part. Names are generated.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("Absence contracts of the working-tree components")
 class AbsenceContractsTest {

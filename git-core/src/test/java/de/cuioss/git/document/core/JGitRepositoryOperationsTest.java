@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -55,6 +56,7 @@ import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.core.RepositoryOperations.RefUpdate;
 import de.cuioss.git.document.testing.GitCredential;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
@@ -104,6 +106,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -111,6 +114,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@code git-testing} fixtures, without network access. Names, contents and credentials are generated; reference
  * prefixes, hook names and URL schemes are git's own vocabulary and kept as literals.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("JGitRepositoryOperations")
@@ -121,6 +125,19 @@ class JGitRepositoryOperationsTest {
 
     /** An HTTPS host outside every policy of these tests; never contacted. */
     private static final String FOREIGN_HOST = "example.invalid";
+
+    /**
+     * The wordings of a lost race on the remote reference that a leased push recognises, each the whole message a
+     * remote answers: the contract of GDR-CORE-7, written out so that a wording dropped from or added to the
+     * recognised set fails a test.
+     */
+    private static final List<String> LOST_RACE_WORDINGS = List.of("failed to lock", "incorrect old value provided",
+            "failed to update ref", "failed to update refs", "reference already exists", "reference does not exist");
+
+    /** The source of the lost-race parameterized test: every recognised wording. */
+    static Stream<String> lostRaceWordings() {
+        return LOST_RACE_WORDINGS.stream();
+    }
 
     @TempDir
     Path temp;
@@ -902,17 +919,28 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-7: a leased push a native Git remote refuses with a stale old value is LEASE_REFUSED, a plain one REJECTED")
-        void staleOldValueOnRemote(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
-            // native Git 2.56.1 receive-pack answers an update whose old value no longer matches with
-            // "ng <ref> incorrect old value provided"; JGit 7.8.0 BasePackPushConnection.readStatusReport makes the rest
-            // of the line the message of REJECTED_OTHER_REASON
-            var refused = refusedPushes(remote, client, ReceiveCommand.Result.REJECTED_OTHER_REASON,
-                    "incorrect old value provided");
+        @DisplayName("GDR-CORE-7: the recognised wordings of a lost race are exactly the ones the lease tests push")
+        void lostRaceWordingsAreTheRecognisedSet() {
+            var recognised = JGitRepositoryOperations.LOST_RACE_MESSAGES;
+
+            assertEquals(Set.copyOf(LOST_RACE_WORDINGS), recognised,
+                    "every recognised wording is pushed by lostRaceWordingOnRemote, and no other is recognised");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("de.cuioss.git.document.core.JGitRepositoryOperationsTest#lostRaceWordings")
+        @DisplayName("GDR-CORE-7: a leased push a remote refuses with a lost-race wording is LEASE_REFUSED, a plain one REJECTED")
+        void lostRaceWordingOnRemote(String message, @Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            // JGit 7.8.0 ReceivePack answers "failed to lock", native Git 2.56.1 receive-pack the next four and native
+            // Git 2.49.0 "failed to update ref" (sources at the constants of JGitRepositoryOperations); JGit 7.8.0
+            // BasePackPushConnection.readStatusReport makes the rest of the line "ng <ref> <message>" the message of
+            // REJECTED_OTHER_REASON
+            var refused = refusedPushes(remote, client, ReceiveCommand.Result.REJECTED_OTHER_REASON, message);
 
             assertAll(
                     () -> assertEquals(GitOutcome.LEASE_REFUSED, refused.leased().outcome(),
-                            "a leased push refused with a stale old value lost a race"),
+                            "a leased push refused with a lost-race wording lost a race"),
                     () -> assertEquals(refused.ref(), refused.leased().detail(), "the detail names the reference"),
                     () -> assertEquals(GitOutcome.REJECTED, refused.plain().outcome(),
                             "a plain push carries no lease and stays rejected"),
@@ -920,9 +948,11 @@ class JGitRepositoryOperationsTest {
                             "the remote reference is unchanged"));
         }
 
-        @ParameterizedTest
+        @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"protected branch", "pre-receive hook declined", "incorrect old value provided (x)",
-                "error: incorrect old value provided", "Incorrect old value provided", "failed to lock (x)"})
+                "error: incorrect old value provided", "Incorrect old value provided", "failed to lock (x)",
+                "failed to update ref (x)", "Failed to update refs", "error: reference already exists",
+                "reference does not exist yet"})
         @DisplayName("GDR-CORE-7: a leased push refused with another message stays REJECTED, compared as the whole message")
         void otherRefusalOfLeasedPush(String message, @Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
@@ -932,6 +962,25 @@ class JGitRepositoryOperationsTest {
                     () -> assertEquals(GitOutcome.REJECTED, refused.leased().outcome(),
                             "a permanent refusal of a leased push is never a lost race"),
                     () -> assertEquals(GitOutcome.REJECTED, refused.plain().outcome(), "a plain push stays rejected"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-7: a leased push refused with an unrecognised wording stays REJECTED")
+        void unrecognisedRefusalOfLeasedPush(@Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            // a distinct value: it is none of the recognised wordings by construction
+            var message = distinctTexts.next();
+
+            var refused = refusedPushes(remote, client, ReceiveCommand.Result.REJECTED_OTHER_REASON, message);
+
+            assertAll(
+                    () -> assertFalse(JGitRepositoryOperations.LOST_RACE_MESSAGES.contains(message),
+                            "the generated wording is not recognised"),
+                    () -> assertEquals(GitOutcome.REJECTED, refused.leased().outcome(),
+                            "an unrecognised refusal of a leased push is permanent"),
+                    () -> assertEquals(GitOutcome.REJECTED, refused.plain().outcome(), "a plain push stays rejected"),
+                    () -> assertEquals(refused.remoteHead(), refId(remote.repository(), refused.ref()),
+                            "the remote reference is unchanged"));
         }
 
         @ParameterizedTest
@@ -1469,6 +1518,62 @@ class JGitRepositoryOperationsTest {
                         () -> assertFalse(config.contains(token),
                                 "the configuration file holds neither the query nor the fragment"));
             }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3, GDR-NFR-3: the stored origin of an https clone carries no query data and no fragment")
+        void httpsCloneStoresNoQueryData(@Remote LocalRemote remote) throws Exception {
+            var ref = branchRef();
+            var commit = TestCommits.commitOn(remote.repository(), ref);
+            // a distinct value: it occurs in the configuration text only if the query or fragment was stored
+            var token = distinctTexts.next();
+            var marker = TestCommits.name();
+            var origin = "https://" + FOREIGN_HOST + "/" + marker + ".git";
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+            var httpsOnly = new JGitRepositoryOperations(RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST)));
+            var input = CloneInput.builder().gitDir(gitDir).url(origin + "?access_token=" + token + "#" + token)
+                    .pushRefSpecs(List.of()).build();
+
+            // the https URL is served by the local remote, so the clone's fetch runs through the stored origin
+            GitResult<?> result;
+            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            })) {
+                result = httpsOnly.cloneIfMissing(input);
+            }
+
+            var config = Files.readString(gitDir.resolve(Constants.CONFIG));
+            try (Repository clone = openBare(gitDir)) {
+                var stored = new RemoteConfig(clone.getConfig(), ORIGIN).getURIs();
+                assertAll(
+                        () -> assertEquals(GitOutcome.OK, result.outcome(), "the clone fetches from the stored origin"),
+                        () -> assertEquals(commit, refId(clone, ref), "the clone mirrors the remote"),
+                        () -> assertEquals(List.of(new URIish(origin)), stored,
+                                "the stored origin is scheme, host and path of the URL"),
+                        () -> assertFalse(config.contains(token),
+                                "the configuration file holds neither the query nor the fragment"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: a value starting with two slashes, the POSIX and UNC form, is refused under a local-only policy")
+        void doubleSlashPathRefused() throws Exception {
+            var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
+            var gitDir = parent.resolve(TestCommits.name() + ".git");
+            var url = "//" + distinctTexts.next() + "/" + distinctTexts.next() + "/repo.git";
+            // pinned local-only: a policy that admits local paths cannot be the reason of the refusal
+            var localOnly = new JGitRepositoryOperations(RemotePolicy.localOnly());
+            var parsed = new URIish(url);
+
+            var result = localOnly.cloneIfMissing(CloneInput.builder().gitDir(gitDir).url(url)
+                    .pushRefSpecs(List.of()).build());
+
+            assertAll(
+                    () -> assertNull(parsed.getHost(), "JGit parses the value as a local path without a host"),
+                    () -> assertTrue(RemotePolicy.localOnly().permits(parsed),
+                            "the local-only policy would admit the parsed value"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the value is refused"),
+                    () -> assertEquals("not a URL", result.detail(), "the detail carries nothing of the value"),
+                    () -> assertEquals(List.of(), entries(parent), "neither a clone nor a staging directory is made"));
         }
 
         @Test

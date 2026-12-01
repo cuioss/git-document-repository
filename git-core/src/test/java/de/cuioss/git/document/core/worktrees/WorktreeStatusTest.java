@@ -31,6 +31,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeStatus;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -54,6 +55,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * {@code worktreeSha} reads. The working trees are prepared with JGit's porcelain API in the test, never through the
  * operations under test. Names and contents are generated; {@code .git/info/exclude} is git's own layout.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("WorktreeStatus")
 class WorktreeStatusTest {

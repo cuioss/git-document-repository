@@ -18,9 +18,10 @@ package de.cuioss.git.document.core;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -68,14 +69,27 @@ import org.jspecify.annotations.Nullable;
  * The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
  * Moving a reference to the new commit is the caller's step (GDR-CORE-5).
  * <p>
- * The paths of the edits are checked with one strictness on every host: a JGit {@link ObjectChecker} with
- * {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so a
- * tree written on Linux checks out on Windows and macOS too; JGit 7.8.0 {@code SystemReader.checkPath} would apply the
- * checks of the running platform only. Two edits whose paths are equal when compared after Unicode normalization
- * (form NFC) and without case, or of which one is a directory of the other's path, are refused: JGit 7.8.0
- * {@code DirCacheEditor} keeps only one of two equal paths, and a tree holding two names that differ in case or only
- * in their composition cannot be checked out on a file system that folds them, such as HFS+, which stores names
- * decomposed.
+ * The path a {@link TreeEdit.Put} creates is checked with one strictness on every host: a JGit {@link ObjectChecker}
+ * with {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so
+ * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.0 {@code SystemReader.checkPath} would apply
+ * the checks of the running platform only. A put that overwrites an existing entry whose name is invalid on one of the
+ * platforms is refused as well, since the put names the created name. The path a {@link TreeEdit.Delete} removes is
+ * checked with a plain {@link ObjectChecker} only, the rules JGit 7.8.0 applies on every host (an empty segment,
+ * {@code .}, {@code ..}, {@code .git} and {@code git~1} in any case), so a name that is valid on Linux and invalid on
+ * Windows, such as {@code aux.txt}, {@code trailing.} or {@code a:b}, which another writer left in the tree, can be
+ * deleted. {@link TreeEdit} has no rename, so no other edit creates a name.
+ * <p>
+ * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
+ * no full Unicode case folding: two edits with equal paths are
+ * refused, and so are two edits of which one is a directory of the other's path, except a delete of a directory of a
+ * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.0 {@code DirCacheEditor} applies
+ * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
+ * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
+ * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
+ * too (a put of {@code README} onto a tree holding {@code readme}); this comparison runs on every write against the
+ * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.0 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
+ * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
+ * them, such as HFS+, which stores names decomposed.
  * <p>
  * Code of the caller runs on the caller's contract: an unchecked exception of the {@link CommitSigning#signer()}
  * other than a {@link JGitInternalException} propagates unchanged, as does a {@code null} the caller passes.
@@ -105,11 +119,14 @@ public final class InCoreWriter {
      * <ul>
      * <li>{@link GitOutcome#OK}: the commit was written; the value is its full 40-digit id;</li>
      * <li>{@link GitOutcome#NOT_FOUND}: a parent is no full commit id or no commit of the repository (the id of an
-     * annotated tag included, even one that points at a commit), or an edit names an invalid path on any of Linux,
-     * Windows and macOS (detail {@code edits: invalid path}), a path another edit names too, also when compared
-     * after Unicode normalization (form NFC) and without case ({@code edits: duplicate path}), or a path of which
-     * another edit's path is a directory, compared the same way ({@code edits: overlapping path}); the detail names the field ({@code parents} or {@code edits}) and the
-     * reason. Nothing is written;</li>
+     * annotated tag included, even one that points at a commit), or an edit names an invalid path (detail
+     * {@code edits: invalid path}): a put a path invalid on any of Linux, Windows and macOS, a delete a path JGit
+     * refuses on every host; or a path another edit names too, also when compared after Unicode normalization (form
+     * NFC) and without case, or a put a path that equals an entry or a directory of the first parent's tree in that
+     * comparison but is spelled differently, or two puts that name one directory, or one path, in two spellings
+     * ({@code edits: duplicate path}); or a path of which another edit's path is a directory, compared the same way,
+     * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
+     * names the field ({@code parents} or {@code edits}) and the reason. Nothing is written;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a tree of the first parent holding a path JGit
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a tree too large to be read in one
      * piece ({@code LargeObjectException}), or an invalid {@code gpg.format} of the configuration when the commit is
@@ -141,10 +158,14 @@ public final class InCoreWriter {
         if (invalidEdits.isPresent()) {
             return GitResult.of(GitOutcome.NOT_FOUND, invalidEdits.get());
         }
-        return writeTree(repository, parentIds, metadata, (reader, inserter, firstParentTree) -> {
+        return writeCommit(repository, parentIds, metadata, (reader, inserter, firstParentTree) -> {
             DirCache tree = firstParentTree == null ? DirCache.newInCore() : DirCache.read(reader, firstParentTree);
+            Optional<String> collision = checkAgainstTree(tree, treeEdits);
+            if (collision.isPresent()) {
+                return GitResult.of(GitOutcome.NOT_FOUND, collision.get());
+            }
             applyEdits(tree, treeEdits, inserter);
-            return tree.writeTree(inserter);
+            return GitResult.ok(tree.writeTree(inserter));
         });
     }
 
@@ -184,6 +205,16 @@ public final class InCoreWriter {
         if (!parentIds.stream().allMatch(GitIdentity::isFullCommitId)) {
             return GitResult.of(GitOutcome.NOT_FOUND, PARENTS + ": not a full commit id");
         }
+        return writeCommit(repository, parentIds, metadata,
+                (reader, inserter, firstParentTree) -> GitResult.ok(source.write(reader, inserter, firstParentTree)));
+    }
+
+    /**
+     * Parses the parents, builds the tree, then signs, inserts and flushes the commit; the shared body of both
+     * {@code write} variants, whose parent ids are already checked to be full commit ids.
+     */
+    private static GitResult<String> writeCommit(Repository repository, List<String> parentIds,
+            CommitMetadata metadata, TreeBuilder builder) {
         try (ObjectReader reader = repository.newObjectReader();
              RevWalk walk = new RevWalk(reader);
              ObjectInserter inserter = repository.newObjectInserter()) {
@@ -196,7 +227,7 @@ public final class InCoreWriter {
                 parentCommits.add(parent.get());
             }
             @Nullable ObjectId firstParentTree = parentCommits.isEmpty() ? null : parentCommits.getFirst().getTree();
-            GitResult<ObjectId> tree = sourceTree(source, reader, inserter, firstParentTree);
+            GitResult<ObjectId> tree = buildTree(builder, reader, inserter, firstParentTree);
             if (!tree.isOk()) {
                 return JGitRepositoryOperations.withoutValue(tree);
             }
@@ -219,55 +250,138 @@ public final class InCoreWriter {
     }
 
     /**
-     * Calls the source for the commit's tree. An {@link InvalidPathException} or a {@link LargeObjectException} of the
-     * source is {@link GitOutcome#FAILED}, its detail the exception class only; an {@link IOException} and every other
-     * unchecked exception propagate to the caller.
+     * Calls the builder for the commit's tree. An {@link InvalidPathException} or a {@link LargeObjectException} of the
+     * builder, of a {@link TreeSource} or of JGit reading the first parent's tree, is {@link GitOutcome#FAILED}, its
+     * detail the exception class only; an {@link IOException} and every other unchecked exception propagate to the
+     * caller.
      *
-     * @return the id of the inserted tree, or the failure
-     * @throws IOException if the source fails to read or insert an object
+     * @return the id of the inserted tree, or the outcome that prevented it
+     * @throws IOException if the builder fails to read or insert an object
      */
-    private static GitResult<ObjectId> sourceTree(TreeSource source, ObjectReader reader, ObjectInserter inserter,
+    private static GitResult<ObjectId> buildTree(TreeBuilder builder, ObjectReader reader, ObjectInserter inserter,
             @Nullable ObjectId firstParentTree) throws IOException {
         try {
-            return GitResult.ok(source.write(reader, inserter, firstParentTree));
+            return builder.build(reader, inserter, firstParentTree);
         } catch (InvalidPathException | LargeObjectException e) {
             return JGitRepositoryOperations.failure(e);
         }
     }
 
     /**
-     * Checks every path of the edits before anything is written: each path with a strict {@link ObjectChecker}, the
-     * checks for Windows and macOS included on every host, and the paths against each other, compared after Unicode
-     * normalization and without case: a path named twice, or a path that is a directory of another edit's path, is
-     * refused. The comparison key is the path in normalization form NFC, then in lower case, so the NFC and the NFD
-     * spelling of one name collide as they do on HFS+, which stores names decomposed; the edit keeps its own path.
+     * Checks every path of the edits before anything is read or written: the path of a {@link TreeEdit.Put} with a
+     * strict {@link ObjectChecker}, the checks for Windows and macOS included on every host, the path of a
+     * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.0 applies on
+     * every host; then the paths against each other, compared after Unicode normalization and without case: a path
+     * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
+     * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
+     * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
+     * {@link #comparisonKey(String)}, so the NFC and the NFD spelling of one name collide as they do on HFS+, which
+     * stores names decomposed; the edit keeps its own path. The comparison with the first parent's tree follows when
+     * that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<TreeEdit> edits) {
-        ObjectChecker checker = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
-        Set<String> seen = new HashSet<>();
+        ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+        ObjectChecker plain = new ObjectChecker();
+        Map<String, Boolean> deletedByKey = new HashMap<>();
         for (TreeEdit edit : edits) {
+            boolean delete = edit instanceof TreeEdit.Delete;
             try {
-                checker.checkPath(edit.path());
+                (delete ? plain : strict).checkPath(edit.path());
             } catch (CorruptObjectException e) {
                 return Optional.of(EDITS + ": invalid path");
             }
-            if (!seen.add(comparisonKey(edit.path()))) {
+            if (deletedByKey.putIfAbsent(comparisonKey(edit.path()), delete) != null) {
                 return Optional.of(EDITS + ": duplicate path");
             }
         }
-        for (String path : seen) {
+        for (Map.Entry<String, Boolean> edit : deletedByKey.entrySet()) {
+            String path = edit.getKey();
+            boolean put = !edit.getValue();
             for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-                if (seen.contains(path.substring(0, slash))) {
+                Boolean directoryDeleted = deletedByKey.get(path.substring(0, slash));
+                if (directoryDeleted != null && !(put && directoryDeleted)) {
                     return Optional.of(EDITS + ": overlapping path");
+                }
+            }
+        }
+        return checkSpellings(new HashMap<>(), edits);
+    }
+
+    /**
+     * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the names already known per
+     * comparison key: a name whose key is known under another spelling is refused as {@code edits: duplicate path}.
+     * The puts add their own names, so two puts below one directory spelled two ways ({@code Docs/x} and
+     * {@code docs/y}) are refused, also when a delete of a directory admits both ({@code a} deleted with
+     * {@code a/Docs/x} and {@code a/docs/y}); two puts below one directory in the same spelling stay valid. A delete's
+     * spelling is not compared, since a delete creates no name.
+     */
+    private static Optional<String> checkSpellings(Map<String, Set<String>> spellingsByKey, List<TreeEdit> edits) {
+        for (TreeEdit edit : edits) {
+            if (edit instanceof TreeEdit.Put put) {
+                for (String name : prefixes(put.path())) {
+                    Set<String> spellings = spellingsByKey.computeIfAbsent(comparisonKey(name),
+                            key -> new HashSet<>());
+                    spellings.add(name);
+                    if (spellings.size() > 1) {
+                        return Optional.of(EDITS + ": duplicate path");
+                    }
                 }
             }
         }
         return Optional.empty();
     }
 
-    /** The key two edit paths are compared by: normalization form NFC, then lower case. */
+    /**
+     * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the entries and directories of
+     * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
+     * under another spelling is refused as {@code edits: duplicate path}. A tree that already holds two spellings of
+     * one key refuses a put of either.
+     */
+    private static Optional<String> checkAgainstTree(DirCache tree, List<TreeEdit> edits) {
+        if (tree.getEntryCount() == 0 || edits.stream().noneMatch(TreeEdit.Put.class::isInstance)) {
+            return Optional.empty();
+        }
+        Map<String, Set<String>> spellingsByKey = new HashMap<>();
+        for (int index = 0; index < tree.getEntryCount(); index++) {
+            for (String name : prefixes(tree.getEntry(index).getPathString())) {
+                spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name);
+            }
+        }
+        return checkSpellings(spellingsByKey, edits);
+    }
+
+    /** Every directory of the path, from the outermost, and then the path itself. */
+    private static List<String> prefixes(String path) {
+        List<String> names = new ArrayList<>();
+        for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
+            names.add(path.substring(0, slash));
+        }
+        names.add(path);
+        return names;
+    }
+
+    /**
+     * The key two edit paths are compared by, in three steps: the path in normalization form NFD, so a composed letter
+     * and its decomposed spelling reach the same code points before case is considered; each code point mapped to
+     * upper case and back to lower case with {@link Character#toUpperCase(int)} and
+     * {@link Character#toLowerCase(int)}; and the result in normalization form NFC, so the key is the same for every
+     * spelling that folds alike. Normalizing before the fold matters: in NFC the capital {@code I} with a combining dot
+     * above composes to U+0130 and the small {@code i} with it stays two code points, so they would get different keys.
+     * <p>
+     * {@code String.toLowerCase} is not used: it applies context-sensitive mappings, such as the Final_Sigma rule that
+     * lower-cases a capital sigma at the end of a word to the final small sigma, so {@code ΑΣ} and {@code ασ}, which
+     * differ only in case, would get different keys and both be written. The round trip through upper case also
+     * gives the final small sigma {@code ς} and the small sigma {@code σ} one key.
+     * <p>
+     * This is a simple fold per code point, not a full Unicode case folding: a spelling that needs the full case
+     * folding, one that folds a code point to several (such as the sharp s {@code ß} and {@code ss}), is not detected.
+     */
     private static String comparisonKey(String path) {
-        return Normalizer.normalize(path, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        String decomposed = Normalizer.normalize(path, Normalizer.Form.NFD);
+        StringBuilder folded = new StringBuilder(decomposed.length());
+        decomposed.codePoints().forEach(
+                codePoint -> folded.appendCodePoint(Character.toLowerCase(Character.toUpperCase(codePoint))));
+        return Normalizer.normalize(folded, Normalizer.Form.NFC);
     }
 
     /**
@@ -362,6 +476,17 @@ public final class InCoreWriter {
          * @throws IOException if reading or inserting an object fails
          */
         ObjectId write(ObjectReader reader, ObjectInserter inserter, @Nullable ObjectId firstParentTree)
+                throws IOException;
+    }
+
+    /**
+     * Builds the tree of a commit inside {@code writeCommit}: the id of the inserted tree, or the outcome that ends
+     * the write before the commit is written.
+     */
+    @FunctionalInterface
+    private interface TreeBuilder {
+
+        GitResult<ObjectId> build(ObjectReader reader, ObjectInserter inserter, @Nullable ObjectId firstParentTree)
                 throws IOException;
     }
 }

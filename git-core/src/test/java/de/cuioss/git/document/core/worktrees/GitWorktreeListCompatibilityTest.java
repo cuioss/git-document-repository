@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.Constants;
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
  * library. The porcelain keys ({@code worktree}, {@code HEAD}, {@code branch}, {@code detached}, {@code locked},
  * {@code prunable}) are git's own vocabulary.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("git worktree list compatibility")
 class GitWorktreeListCompatibilityTest {
@@ -137,14 +139,16 @@ class GitWorktreeListCompatibilityTest {
     }
 
     @Test
-    @DisplayName("GDR-CORE-12: the branch-name guard refuses every name git refuses as a branch or reads as another "
-            + "name")
+    @DisplayName("GDR-CORE-12: the branch-name guard of an addition refuses every name git refuses as a branch or reads "
+            + "as another name; a release applies the reference-name rule only")
     void branchNameGuardAgreesWithGit(@LocalRepository Repository source) throws Exception {
         assumeTrue(gitInstalled(), "a git binary is installed");
         var main = JGitWorktreeOperationsTest.mainTree(source, temp);
         var operations = new JGitWorktreeOperations();
         var guarded = JGitWorktreeOperationsTest.guardedBranchNames();
-        var gitRefused = guarded.subList(0, 3);
+        var gitRefused = new ArrayList<>(guarded.subList(0, 3));
+        // a name JGit refuses as a reference name as well, so the release refuses it too
+        gitRefused.add(JGitWorktreeOperationsTest.name() + ".." + JGitWorktreeOperationsTest.name());
         var at = guarded.get(3);
         var beyondGit = guarded.get(4);
         var valid = JGitWorktreeOperationsTest.name();
@@ -152,29 +156,51 @@ class GitWorktreeListCompatibilityTest {
         var checks = new ArrayList<Executable>();
         for (String branch : gitRefused) {
             var readAsGiven = gitReadsBranchAsGiven(main.root(), branch);
+            var added = addition(operations, main, branch);
             var released = operations.releaseBranchReservation(main.root(), branch);
             checks.add(() -> assertFalse(readAsGiven, "git refuses " + branch));
-            checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, released.outcome(),
-                    "the guard refuses " + branch));
+            checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, added, "the addition refuses " + branch));
+            checks.add(() -> assertEquals(releaseOutcome(branch), released.outcome(),
+                    "the release refuses " + branch + " only when it is no valid reference name"));
         }
         // git accepts @ as a branch name, but reads @ as HEAD, here the checked-out branch (gitrevisions(7))
         var atRead = run(List.of("-C", main.root().toString(), "rev-parse", "--symbolic-full-name", at));
+        var atAdded = addition(operations, main, at);
         var atReleased = operations.releaseBranchReservation(main.root(), at);
         checks.add(() -> assertEquals(Optional.of(Constants.R_HEADS + main.branch()),
                 atRead.filter(r -> r.exitCode() == 0).map(r -> r.output().strip()),
                 "git reads @ as the checked-out branch, not as a branch named @"));
-        checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, atReleased.outcome(), "the guard refuses @"));
+        checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, atAdded, "the addition refuses @"));
+        checks.add(() -> assertEquals(GitOutcome.NOT_FOUND, atReleased.outcome(),
+                "the release lets @, a valid reference name, pass to the reservation lookup"));
         var beyondReadAsGiven = gitReadsBranchAsGiven(main.root(), beyondGit);
+        var beyondAdded = addition(operations, main, beyondGit);
         var beyondReleased = operations.releaseBranchReservation(main.root(), beyondGit);
         var validReadAsGiven = gitReadsBranchAsGiven(main.root(), valid);
         var validReleased = operations.releaseBranchReservation(main.root(), valid);
         checks.add(() -> assertTrue(beyondReadAsGiven, "git accepts a name starting refs/ as given"));
-        checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, beyondReleased.outcome(),
-                "the guard refuses a name starting refs/ beyond git"));
+        checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, beyondAdded,
+                "the addition refuses a name starting refs/ beyond git"));
+        checks.add(() -> assertEquals(GitOutcome.NOT_FOUND, beyondReleased.outcome(),
+                "the release lets a name starting refs/ pass to the reservation lookup"));
         checks.add(() -> assertTrue(validReadAsGiven, "git accepts a plain name as given"));
         checks.add(() -> assertEquals(GitOutcome.NOT_FOUND, validReleased.outcome(),
-                "the guard lets a plain name pass to the reservation lookup"));
+                "the release lets a plain name pass to the reservation lookup"));
         assertAll(checks);
+    }
+
+    /** The outcome of a release of a name without a reservation: refused exactly when JGit refuses the reference. */
+    private static GitOutcome releaseOutcome(String branch) {
+        return Repository.isValidRefName(Constants.R_HEADS + branch) ? GitOutcome.NOT_FOUND
+                : GitOutcome.REFUSED_BY_POLICY;
+    }
+
+    /** The outcome of an addition of a working tree on the new branch, at a fresh target below the main root. */
+    private static GitOutcome addition(JGitWorktreeOperations operations, JGitWorktreeOperationsTest.MainTree main,
+            String branch) {
+        return operations.worktreeAdd(WorktreeAddInput.builder().root(main.root())
+                .path(main.root().resolve(JGitWorktreeOperationsTest.name())).branch(branch).createBranch(true)
+                .startPoint(Constants.HEAD).build()).outcome();
     }
 
     /**

@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -209,6 +210,53 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      */
     private static final String REMOTE_STALE_OLD_VALUE = "incorrect old value provided";
 
+    /**
+     * The message of a reference update an older native Git remote could not make: Git 2.49.0
+     * {@code builtin/receive-pack.c} commits every command of a non-atomic push in its own transaction and answers a
+     * failed commit, a reference that no longer holds the old value or whose lock another writer holds, with
+     * {@code ng <ref> failed to update ref} ({@code execute_commands_non_atomic}, tag {@code v2.49.0}); Git 2.56.1
+     * {@code update()} still answers a generic failure of {@code ref_transaction_update} with the same text (tag
+     * {@code v2.56.1}).
+     */
+    private static final String REMOTE_FAILED_TO_UPDATE_REF = "failed to update ref";
+
+    /**
+     * The message of a non-atomic push whose one batched reference transaction a native Git remote could not commit:
+     * Git 2.56.1 {@code builtin/receive-pack.c} {@code execute_commands_non_atomic} answers every command of the failed
+     * commit with {@code failed to update refs}, which the reftable backend causes when another writer holds the lock of
+     * its stack ({@code refs/reftable-backend.c} {@code prepare_transaction_update}, {@code cannot lock references} as a
+     * sideband error line only; tag {@code v2.56.1}).
+     */
+    private static final String REMOTE_FAILED_TO_UPDATE_REFS = "failed to update refs";
+
+    /**
+     * The message of a reference update a native Git remote rejected because the reference exists although the update
+     * expected none, or because another writer holds its lock: Git 2.56.1 {@code refs.c}
+     * {@code ref_transaction_error_msg} words {@code REF_TRANSACTION_ERROR_CREATE_EXISTS} so, which the files backend
+     * reports for a {@code .lock} file that already exists ({@code refs/files-backend.c} {@code lock_raw_ref},
+     * {@code EEXIST}) and the reftable backend for a reference created while the update expected none
+     * ({@code refs/reftable-backend.c} {@code prepare_single_update}; tag {@code v2.56.1}).
+     */
+    private static final String REMOTE_REFERENCE_EXISTS = "reference already exists";
+
+    /**
+     * The message of a reference update a native Git remote rejected because the reference it expected at the old value
+     * no longer exists: Git 2.56.1 {@code refs.c} {@code ref_transaction_error_msg} words
+     * {@code REF_TRANSACTION_ERROR_NONEXISTENT_REF} so ({@code refs/reftable-backend.c} {@code prepare_single_update},
+     * {@code reference is missing but expected}; tag {@code v2.56.1}).
+     */
+    private static final String REMOTE_REFERENCE_MISSING = "reference does not exist";
+
+    /**
+     * The messages of a refused update that, on a leased push, mean a lost race on the remote reference, each compared
+     * whole: JGit's {@link #REMOTE_LOCK_FAILURE} and native Git's {@link #REMOTE_STALE_OLD_VALUE},
+     * {@link #REMOTE_FAILED_TO_UPDATE_REF}, {@link #REMOTE_FAILED_TO_UPDATE_REFS}, {@link #REMOTE_REFERENCE_EXISTS} and
+     * {@link #REMOTE_REFERENCE_MISSING}.
+     */
+    static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
+            REMOTE_FAILED_TO_UPDATE_REF, REMOTE_FAILED_TO_UPDATE_REFS, REMOTE_REFERENCE_EXISTS,
+            REMOTE_REFERENCE_MISSING);
+
     /** A remote refusing a want by its object id: JGit's {@code UploadPack} or a remote reporting it absent. */
     private static final Pattern WANT_REFUSED =
             Pattern.compile("(?i)\\bwant [0-9a-f]{40}(?:[0-9a-f]{24})? not (?:valid|found)\\b");
@@ -275,6 +323,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The URL is refused as {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL} before anything is
+     * created when it cannot be stored as an origin ({@link #storedOrigin(URIish)}): among them the two shapes JGit
+     * 7.8.0 {@link URIish} parses as a local path although they start like an authority, an upper-case scheme followed
+     * by {@code //} ({@code HTTPS://user:secret@host/repo.git}) and a value starting with {@code //} (the POSIX or UNC
+     * form {@code //server/share/repo.git}). Both are refused under a local-only {@link RemotePolicy} as well, which
+     * admits local paths; the refusal of the {@code //} form is the owner's decision.
+     */
     @Override
     public GitResult<RepositoryInfo> cloneIfMissing(CloneInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
@@ -378,9 +436,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * local-file pattern keeps the whole value literally as the path, so a {@code #}, a {@code ?} or a {@code %} is part
      * of a file name there, and cutting at the first {@code #} or {@code ?} or percent-decoding the path through
      * {@link URIish#setRawPath(String)} would store and clone another directory.
+     * <p>
+     * Two shapes that JGit 7.8.0 {@link URIish} parses as a local path without a host are no origin, so
+     * {@link #cloneIfMissing(CloneInput)} ends them {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL}
+     * even under a local-only {@link RemotePolicy}, which would admit a local path: an upper-case scheme followed by
+     * {@code //}, such as {@code HTTPS://user:secret@host/repo.git} (any scheme that is not all lower case), and a value
+     * starting with {@code //}, such as the POSIX or UNC form {@code //server/share/repo.git}. Both start like an
+     * authority, so user information in them would be part of the path. The refusal of the {@code //} form is the
+     * owner's decision: that form is not accepted as a local path.
      *
      * @param parsed the caller's URL
-     * @return the origin; empty for a URL that JGit parsed as a local path although it starts like an authority (see
+     * @return the origin; empty for a URL that JGit parsed as a local path although it starts like an authority, an
+     *         upper-case scheme followed by {@code //} or a value starting with {@code //} (see
      *         {@link #display(URIish)}), whose user information is part of the path and cannot be told apart from it,
      *         and empty for an explicit port {@code 0}, which JGit 7.8.0 {@link URIish#setPort(int)} would turn into
      *         the default port, a port the caller did not give
@@ -954,11 +1021,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Whether the message of a refused update is one of the two wordings of a lost race on the remote reference: JGit's
-     * {@link #REMOTE_LOCK_FAILURE} or native Git's {@link #REMOTE_STALE_OLD_VALUE}, each compared whole.
+     * Whether the message of a refused update is one of the wordings of a lost race on the remote reference
+     * ({@link #LOST_RACE_MESSAGES}), compared whole and with its case.
      */
     private static boolean lostRace(@Nullable String message) {
-        return REMOTE_LOCK_FAILURE.equals(message) || REMOTE_STALE_OLD_VALUE.equals(message);
+        return message != null && LOST_RACE_MESSAGES.contains(message);
     }
 
     /**
@@ -977,11 +1044,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * with that text as the message. A native Git remote words the same lost race as {@link #REMOTE_STALE_OLD_VALUE}:
      * its {@code receive-pack} updates the reference expecting the old id the push sent and, when the reference no
      * longer holds it, answers {@code ng <ref> incorrect old value provided} (observed with Git 2.56.1, the files
-     * backend; the ids reach the client only as a sideband error line). Both messages are compared whole, as
-     * {@code getMessage()} returns them. Such an update is {@link GitOutcome#LEASE_REFUSED}, like a lease the
+     * backend; the ids reach the client only as a sideband error line). Native Git words other lost races, and the
+     * same race in other versions and backends, as {@link #REMOTE_FAILED_TO_UPDATE_REF} (Git 2.49.0),
+     * {@link #REMOTE_FAILED_TO_UPDATE_REFS} (Git 2.56.1, the reftable backend's stack held by another writer),
+     * {@link #REMOTE_REFERENCE_EXISTS} (Git 2.56.1, a reference lock held by another writer on the files backend, or a
+     * reference created meanwhile) and {@link #REMOTE_REFERENCE_MISSING} (Git 2.56.1, a reference deleted meanwhile);
+     * their sources are named at each constant. Every message of {@link #LOST_RACE_MESSAGES} is compared whole, as
+     * {@code getMessage()} returns it. Such an update is {@link GitOutcome#LEASE_REFUSED}, like a lease the
      * advertisement already refused; every other refusal, among them a protected branch, a refusing hook, a push that is
-     * no fast-forward and a refused delete, stays {@link GitOutcome#REJECTED}, and so does either message on a plain
-     * push, which carries no lease.
+     * no fast-forward and a refused delete, stays {@link GitOutcome#REJECTED}, and so does every one of these messages on
+     * a plain push, which carries no lease. The text cannot tell a stale lock left by an ended writer from a live one, so
+     * a stale lock on the remote is {@link GitOutcome#LEASE_REFUSED} as well.
      *
      * @param update             the update of the pushed reference
      * @param advertised         the remote reference the push saw; {@code null} if the remote had none

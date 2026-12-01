@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -60,6 +61,7 @@ import de.cuioss.git.document.core.worktrees.WorktreeOperations.CommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -104,6 +106,7 @@ import org.junit.jupiter.api.io.TempDir;
  * rewritten onto the fixtures. Names, contents and identities are generated; reference prefixes, hook names,
  * configuration keys and the administration layout are git's own vocabulary and kept as literals.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("JGitWorktreeOperations")
@@ -627,7 +630,8 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-12: a branch name JGit accepts but git does not read as that branch is refused")
+        @DisplayName("GDR-CORE-12: a branch name JGit accepts but git does not read as that branch is refused for an "
+                + "addition, and only looked up by a release")
         void gitBranchNamesRefused(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
             // JGit 7.8.0 Repository.isValidRefName accepts each of them under refs/heads/
@@ -653,7 +657,8 @@ class JGitWorktreeOperationsTest {
                     () -> assertTrue(added.stream().allMatch(r -> "branch: not a valid branch name".equals(r.detail())),
                             "the addition's detail names the field only"),
                     () -> assertAll(released.stream().<Executable>map(r -> () -> assertEquals(
-                            GitOutcome.REFUSED_BY_POLICY, r.outcome(), "the release is refused: " + r.detail()))),
+                            GitOutcome.NOT_FOUND, r.outcome(),
+                            "the release applies the reference-name rule only and looks the name up: " + r.detail()))),
                     () -> assertTrue(paths.stream().noneMatch(Files::exists), "no target is claimed"),
                     () -> assertEquals(before, after, "nothing in the main working tree or its git directory changes"),
                     () -> assertEquals(1, listed(main).size(), "no working tree is created"));
@@ -1117,6 +1122,127 @@ class JGitWorktreeOperationsTest {
                     () -> assertFalse(Files.exists(main.admin(Objects.requireNonNull(reused.name()))),
                             "the prunable record's administration directory is deleted"),
                     () -> assertTrue(Files.isRegularFile(kept), "the directory that reuses the path is kept"));
+        }
+    }
+
+    @Nested
+    @DisplayName("path segments that cannot be resolved")
+    class UnresolvableSegments {
+
+        /**
+         * The exception class a symbolic-link loop (ELOOP) is reported as: a plain {@code FileSystemException} on
+         * JDK 25.0.3, the subclass {@code FileSystemLoopException} on JDK 27 (observed in CI run 46521514973).
+         */
+        private static final List<String> LOOP_CLASSES = List.of("FileSystemException", "FileSystemLoopException");
+
+        /** Whether the default file system has POSIX permissions and symbolic links, as these tests need. */
+        private static boolean posix() {
+            return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
+        }
+
+        /**
+         * A symbolic link that points at itself, so resolving any path through it ends in a loop; the test is skipped
+         * through an assumption where the file system creates no symbolic link.
+         */
+        private Path loop(MainTree main) {
+            var link = main.root().resolve(name());
+            return symbolicLink(link, link);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a removal through a symbolic-link loop fails with the exception class, nothing removed")
+        void removalThroughLoopFails(@LocalRepository Repository source) throws Exception {
+            assumeTrue(posix(), "symbolic links on a POSIX file system");
+            var main = mainTree(source, temp);
+            var worktree = added(main, name());
+            var target = loop(main).resolve(name());
+            var before = tree(main.root());
+
+            var result = operations.worktreeRemove(main.root(), target);
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure, not a missing path"),
+                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
+                            "the detail is the exception class, FileSystemException (JDK 25.0.3) or"
+                                    + " FileSystemLoopException (JDK 27), but was " + result.detail()),
+                    () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
+                    () -> assertTrue(Files.isDirectory(worktree.path()), "the linked working tree is kept"),
+                    () -> assertEquals(2, listed(main).size(), "the linked working tree stays registered"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an addition whose target lies behind a symbolic-link loop fails, nothing claimed")
+        void additionThroughLoopFails(@LocalRepository Repository source) throws Exception {
+            assumeTrue(posix(), "symbolic links on a POSIX file system");
+            var main = mainTree(source, temp);
+            var branch = name();
+            var target = loop(main).resolve(name());
+            var before = tree(main.root());
+
+            var result = operations.worktreeAdd(onNewBranch(main, target, branch));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure"),
+                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
+                            "the detail is the class of the unresolved segment, before any claim,"
+                                    + " FileSystemException (JDK 25.0.3) or FileSystemLoopException (JDK 27),"
+                                    + " but was " + result.detail()),
+                    () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
+                    () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                    () -> assertEquals(List.of(), reservations(main), "no branch is reserved"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a removal or an addition below a directory without access fails, nothing changed")
+        void inaccessibleDirectoryFails(@LocalRepository Repository source) throws Exception {
+            assumeTrue(posix(), "POSIX permissions");
+            var main = mainTree(source, temp);
+            var worktree = added(main, name());
+            var closed = Files.createDirectories(main.root().resolve(name()));
+            var branch = name();
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
+            try {
+                // the superuser bypasses the permissions, so the denial must actually take effect
+                assumeTrue(!Files.isExecutable(closed), "the permissions deny access to this user");
+
+                var removed = operations.worktreeRemove(main.root(), closed.resolve(name()));
+                var addedResult = operations.worktreeAdd(onNewBranch(main, closed.resolve(name()), branch));
+
+                assertAll(
+                        () -> assertEquals(GitOutcome.FAILED, removed.outcome(), "the denied removal is a failure"),
+                        () -> assertEquals("AccessDeniedException", removed.detail(),
+                                "the removal detail is the exception class"),
+                        () -> assertEquals(GitOutcome.FAILED, addedResult.outcome(), "the denied addition is a failure"),
+                        () -> assertEquals("AccessDeniedException", addedResult.detail(),
+                                "the addition detail is the exception class"),
+                        () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                        () -> assertTrue(Files.isDirectory(worktree.path()), "the linked working tree is kept"),
+                        () -> assertEquals(2, listed(main).size(), "no working tree is added or removed"));
+            } finally {
+                Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwx------"));
+            }
+            try (Stream<Path> entries = Files.list(closed)) {
+                assertEquals(0, entries.count(), "nothing is created in the directory without access");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a missing segment and a segment below a file still resolve as missing")
+        void missingSegmentStillResolves(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var missing = main.root().resolve(name()).resolve(name());
+            var belowFile = main.root().resolve(main.files().getFirst()).resolve(name());
+
+            var missingResult = operations.worktreeRemove(main.root(), missing);
+            var belowFileResult = operations.worktreeRemove(main.root(), belowFile);
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.WORKTREE_NOT_FOUND, missingResult.outcome(),
+                            "a missing path is no registered working tree"),
+                    () -> assertEquals(missing.toString(), missingResult.detail(), "the detail names the path"),
+                    () -> assertEquals(GitOutcome.WORKTREE_NOT_FOUND, belowFileResult.outcome(),
+                            "a path below a file is missing, not a failure"),
+                    () -> assertEquals(belowFile.toString(), belowFileResult.detail(), "the detail names the path"));
         }
     }
 
@@ -1664,17 +1790,54 @@ class JGitWorktreeOperationsTest {
             var hostile = "../../../" + escape;
             Files.writeString(temp.resolve(escape), content());
             var held = LinkedWorktrees.reserveBranch(commonDir(main), Constants.R_HEADS + name()).orElseThrow();
+            var doubleDot = name() + ".." + name();
             var before = tree(temp);
 
             var result = operations.releaseBranchReservation(main.root(), hostile);
+            var doubleDotResult = operations.releaseBranchReservation(main.root(), doubleDot);
 
             var detail = Objects.requireNonNull(result.detail(), "a refusal has a detail");
             assertAll(
                     () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the branch name is refused"),
                     () -> assertEquals("branch: not a valid branch name", detail, "the detail names the field only"),
                     () -> assertFalse(detail.contains(escape), "the detail does not carry the caller's name"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, doubleDotResult.outcome(),
+                            "a name with two consecutive dots is refused"),
+                    () -> assertFalse(Repository.isValidRefName(Constants.R_HEADS + doubleDot),
+                            "JGit refuses the name with two consecutive dots"),
                     () -> assertTrue(Files.exists(held), "another reservation is kept"),
                     () -> assertEquals(before, tree(temp), "no file is deleted in or outside the common directory"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a reservation for a name only an addition refuses, HEAD or one starting refs/, is "
+                + "released")
+        void addOnlyRefusedNamesReleased(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var refsName = Constants.R_REFS + name();
+            // reservations as another tool or an earlier version could have left them for these names
+            var headReservation = LinkedWorktrees.reserveBranch(commonDir(main), Constants.R_HEADS + Constants.HEAD)
+                    .orElseThrow();
+            var refsReservation = LinkedWorktrees.reserveBranch(commonDir(main), Constants.R_HEADS + refsName)
+                    .orElseThrow();
+
+            var head = operations.releaseBranchReservation(main.root(), Constants.HEAD);
+            var refs = operations.releaseBranchReservation(main.root(), refsName);
+            var headAdded = operations.worktreeAdd(onNewBranch(main, main.root().resolve(name()), Constants.HEAD));
+            var refsAdded = operations.worktreeAdd(onNewBranch(main, main.root().resolve(name()), refsName));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, head.outcome(), "the reservation for HEAD is released"),
+                    () -> assertEquals(Constants.R_HEADS + Constants.HEAD, head.value(), "the full name is reported"),
+                    () -> assertEquals(GitOutcome.OK, refs.outcome(), "the reservation for a refs/ name is released"),
+                    () -> assertEquals(Constants.R_HEADS + refsName, refs.value(), "the full name is reported"),
+                    () -> assertFalse(Files.exists(headReservation), "the reservation for HEAD is deleted"),
+                    () -> assertFalse(Files.exists(refsReservation), "the reservation for the refs/ name is deleted"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, headAdded.outcome(),
+                            "an addition still refuses HEAD"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, refsAdded.outcome(),
+                            "an addition still refuses a name starting refs/"),
+                    () -> assertEquals(List.of(), reservations(main), "no reservation is left"));
         }
 
         @Test
@@ -2017,6 +2180,54 @@ class JGitWorktreeOperationsTest {
                     () -> assertSame(unchecked, reported, "the first failure is reported"),
                     () -> assertArrayEquals(new Throwable[]{checked}, Objects.requireNonNull(reported).getSuppressed(),
                             "the later failure is added as suppressed"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: the rollback runs the target release, the branch deletion and the reservation release "
+                + "although each step before throws unchecked")
+        void rollBackRunsEveryStep(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var calls = new ArrayList<String>();
+            var targetFailure = new IllegalStateException(name());
+            var branchFailure = new UncheckedIOException(new IOException(name()));
+            var reservationFailure = new IllegalArgumentException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            RuntimeException thrown;
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseTarget() {
+                        calls.add("releaseTarget");
+                        throw targetFailure;
+                    }
+
+                    @Override
+                    void deleteCreatedBranch() {
+                        calls.add("deleteCreatedBranch");
+                        throw branchFailure;
+                    }
+
+                    @Override
+                    void releaseReservation() {
+                        calls.add("releaseReservation");
+                        throw reservationFailure;
+                    }
+                };
+                thrown = assertThrows(RuntimeException.class, attempt::rollBack,
+                        "the rollback reports its first failure");
+            }
+
+            var reported = thrown;
+            assertAll(
+                    () -> assertEquals(List.of("releaseTarget", "deleteCreatedBranch", "releaseReservation"), calls,
+                            "every step runs, in order, although each one before it threw"),
+                    () -> assertSame(targetFailure, reported, "the first failure is thrown"),
+                    () -> assertArrayEquals(new Throwable[]{branchFailure, reservationFailure}, reported.getSuppressed(),
+                            "the later failures are added as suppressed, in order"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_INCOMPLETE.resolveIdentifierString());
         }
 
         @Test

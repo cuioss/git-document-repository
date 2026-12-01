@@ -52,6 +52,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -116,6 +117,7 @@ import org.junit.jupiter.api.Test;
  * while {@code DfsRefUpdate} compares it with no id at all, so on the in-memory fixture the updater's guarded batch
  * decides, and a wrong expected id or a target moved in between must still be a lost race there.
  */
+@HermeticGitConfiguration
 @EnableGeneratorController
 @DisplayName("ReferenceUpdater (GDR-CORE-5)")
 class ReferenceUpdaterTest {
@@ -1169,6 +1171,43 @@ class ReferenceUpdaterTest {
                             "the reference file outside the git directory is neither created nor written"),
                     () -> assertEquals(lockBefore, contentOf(outsideLock),
                             "no lock file is created outside the git directory"),
+                    () -> assertEquals(before, filesBelow(root), "no file of the repository changed"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-5: HEAD and a name of one component are refused before anything is read or written")
+        void oneComponentNamesRefused(@LocalRepository Repository repository) throws Exception {
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            var initial = TestCommits.commitOn(repository, branch);
+            // both names exist and resolve to the commit, so without the name check every call would act on them:
+            // HEAD is symbolic to the branch, the other name is a loose reference file directly in the git directory
+            relink(repository, Constants.HEAD, branch);
+            var single = TestCommits.name();
+            var root = directoryOf(repository).toPath();
+            Files.writeString(root.resolve(single), initial.name() + "\n");
+            var before = filesBelow(root);
+            var headBefore = contentOf(root.resolve(Constants.HEAD));
+            var singleBefore = contentOf(root.resolve(single));
+            var operation = new Recording();
+            var source = new RecordingSource();
+            var refused = GitResult.<String>of(GitOutcome.REFUSED_BY_POLICY, "refName: not a valid reference name");
+
+            List<GitResult<String>> results = new ArrayList<>();
+            for (String name : List.of(Constants.HEAD, single)) {
+                results.add(updater.compareAndSwap(repository, name, metadata(), operation, 2));
+                results.add(updater.compareAndSwapTree(repository, name, metadata(), source, 2));
+                results.add(updater.compareAndDelete(repository, name, initial.name(), 2));
+            }
+
+            assertAll(
+                    () -> assertEquals(List.of(refused, refused, refused, refused, refused, refused), results,
+                            "compareAndSwap, compareAndSwapTree and compareAndDelete refuse both names"),
+                    () -> assertTrue(operation.treeIds().isEmpty(), "the operation is never called"),
+                    () -> assertTrue(source.treeIds().isEmpty(), "the source is never called"),
+                    () -> assertEquals(headBefore, contentOf(root.resolve(Constants.HEAD)), "HEAD is unchanged"),
+                    () -> assertEquals(singleBefore, contentOf(root.resolve(single)),
+                            "the one-component reference is unchanged"),
+                    () -> assertEquals(initial, refId(repository, branch), "the branch HEAD points at is unchanged"),
                     () -> assertEquals(before, filesBelow(root), "no file of the repository changed"));
         }
 

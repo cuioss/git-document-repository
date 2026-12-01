@@ -55,6 +55,7 @@ import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+@HermeticGitConfiguration
 @DisplayName("Local remote fixture")
 @EnableGeneratorController
 class LocalRemoteExtensionTest {

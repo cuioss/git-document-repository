@@ -167,7 +167,10 @@ switch-over:
 * *Hardening.* `CapabilityRefusedException` is a top-level class instead of a class nested in `RefusingFS`; every
   repository the operations open or create is built on `RefusingFS`.
 * *Operations.* `open` accepts the git directory of a bare repository; `init` is a method of its own; the bare clone
-  of a remote (`cloneIfMissing`) is new; `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
+  of a remote (`cloneIfMissing`) is new, and refuses `REFUSED_BY_POLICY` with the detail `not a URL` a URL whose origin
+  cannot be stored without its user information, an upper-case scheme followed by `//` and a value starting with `//`
+  (the POSIX and UNC form `//server/share/repo.git`, not accepted by the owner's decision) included, also under a
+  local-only policy (xref:../specification/git-core.adoc#GDR-CORE-3[GDR-CORE-3]); `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
   7.8.0 ignores the destination of a fetch refspec whose source is an object id (`FetchProcess.expandSingle`); the
   operations log through `CuiLogger`.
 * *Reading a file.* `readFile` reads a blob of at most 16 MiB
@@ -183,8 +186,11 @@ switch-over:
   meets these outcomes besides the ones the table below maps: `REFUSED_BY_POLICY` for a reference name JGit's
   `Repository.isValidRefName` rejects, before any file is touched; `REJECTED` with the detail `refName: name conflict`
   for a reference that does not exist and overlaps an existing one, and for a reference at no commit, never retried as a
-  lost race; `NOT_FOUND` for edits whose paths are invalid on any of Linux, Windows and macOS, repeated without regard to
-  case, or of which one is a directory of the other; and `FAILED` for a stored tree JGit cannot take in (a path such as
+  lost race; `NOT_FOUND` for edits of which a put creates a path invalid on any of Linux, Windows and macOS or a delete
+  names a path JGit refuses on every host, whose paths are repeated without regard to case (NFC-normalised and folded
+  simply per code point, not a full Unicode case folding), also a directory two puts
+  spell differently and a put path the parent tree holds under another spelling, or of which one is a directory of the
+  other, except a deleted directory of a put path; and `FAILED` for a stored tree JGit cannot take in (a path such as
   `.GIT`, a tree too large to be read in one piece) and for an invalid `gpg.format` of a signed commit. An exception of
   the client's own `TreeOperation` or `Signer` propagates unchanged.
 
@@ -197,8 +203,10 @@ switch-over:
 |`UNKNOWN_REVISION`, `PATH_NOT_FOUND` |`NOT_FOUND`; a commit the remote does not serve in `fetchCommit` is `UNSERVED`
 |`REJECTED_NON_FAST_FORWARD` |`REJECTED`, also for the remote's other refusals
 |`REJECTED_LEASE` |`LEASE_REFUSED`, also for a leased push that lost a race after the advertisement, which the remote
-answers with `failed to lock` (a JGit remote) or `incorrect old value provided` (a native Git remote) (xref:../specification/git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the facade maps it like a
-refused lease
+answers with one of the recognised texts, compared whole: `failed to lock` (a JGit remote), or
+`incorrect old value provided`, `failed to update refs`, `reference already exists`, `reference does not exist` or
+`failed to update ref` (a native Git remote), a stale lock on the remote included
+(xref:../specification/git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the facade maps it like a refused lease
 |`REMOTE_ORIGIN_MISMATCH`, `CAPABILITY_MISSING` |`REFUSED_BY_POLICY`; the detail names the remote or the capability
 |`GIT_IDENTITY_AMBIGUOUS` |`AMBIGUOUS`
 |`GIT_IDENTITY_MISMATCH` |`IDENTITY_MISMATCH`
@@ -230,11 +238,15 @@ the libraries demand it (xref:../specification/git-core.adoc#working-trees[`git-
   (xref:../specification/git-core.adoc#GDR-CORE-15[GDR-CORE-15]).
 * *Guards.* `worktreeAdd` refuses a bare root `PATH_REFUSED`, since its root is the git directory, and guards the
   branch name more strictly than the source: besides the reference names JGit refuses, `HEAD`, `@`, a leading `-`, a
-  component ending `.lock` and a name starting `refs/` end `REFUSED_BY_POLICY`, for an addition as for
-  `releaseBranchReservation`.
+  component ending `.lock` and a name starting `refs/` end `REFUSED_BY_POLICY`, for an addition only.
+  `releaseBranchReservation` refuses only a name for which `refs/heads/<branch>` is no valid reference name by JGit
+  7.8.0 `Repository.isValidRefName`, which refuses `.lock` at the end of the whole name (so on both paths) but not an
+  inner component ending `.lock`; a reservation left for `HEAD`, `@`, a leading `-` or a `refs/` name can be released.
 * *Removal.* `worktreeRemove` ends `WORKTREE_NOT_FOUND`, no longer `IDENTITY_MISMATCH`, for a repository at the root
   that is not the registered working tree, compares the registered paths as real paths and removes a prunable working
-  tree by its administration directory only.
+  tree by its administration directory only. A path segment that cannot be resolved, a directory without access or a
+  symbolic-link loop, is no longer taken as missing: it ends `worktreeRemove` (and the target guard of `worktreeAdd`)
+  `FAILED` with the exception class.
 * *Commit.* `commit` refuses a present `pre-commit`, `commit-msg` or `post-commit` hook before anything is staged, does
   not stage the root of a linked working tree inside the committing one, and writes the `HEAD` reflog entry of a
   commit in a linked working tree to that working tree's own log; a reflog entry that cannot be written keeps the

@@ -54,6 +54,7 @@ import org.junit.jupiter.api.extension.TestInstancePostProcessor;
  * {@link LocalRemoteExtension} states for {@code Lifecycle.PER_CLASS}: one instance, created once in the context of
  * the class, whose constructor fixture lives for the whole class.
  */
+@HermeticGitConfiguration
 @DisplayName("Fixtures under the per-class lifecycle")
 class PerClassLifecycleTest {
 
