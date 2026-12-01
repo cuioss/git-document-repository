@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -718,6 +719,125 @@ class StageOperationsTest {
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete puts a path back with the mode the draft held, executable or symbolic link")
+    void refusedOperationKeepsModeOfRestoredPath(@Remote LocalRemote remote) {
+        var key = document();
+        var tool = directory(key) + "tool.sh";
+        var link = directory(key) + "latest";
+        var executable = new TreeEdit.Put(tool, bytes("#!/bin/sh\n"), TreeEdit.Mode.EXECUTABLE_FILE);
+        var symlink = new TreeEdit.Put(link, bytes("narrative"), TreeEdit.Mode.SYMLINK);
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+            value(fixture.writer().draft(AUTHOR, key, List.of(executable, symlink), "Autosave"));
+
+            var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(tool, bytes("changed\n")), new TreeEdit.Put(link, bytes("x")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Optional.of(executable), draftPut(fixture, key, tool),
+                            "the executable file put back with its content and its mode"),
+                    () -> assertEquals(Optional.of(symlink), draftPut(fixture, key, link),
+                            "the symbolic link put back with its target and its mode"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a later draft write that changes only the mode of a staged path is not overwritten")
+    void laterModeChangeIsNotOverwritten(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var tool = directory(key) + "tool.sh";
+        var later = new TreeEdit.Put(tool, bytes("staged\n"), TreeEdit.Mode.EXECUTABLE_FILE);
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(later), "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(tool, bytes("staged\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Optional.of(later), draftPut(fixture, key, tool),
+                            "the same content with the later mode kept, not deleted as the call staged it"),
+                    () -> assertEquals(Map.of("finding", "x"), partInDraft(fixture, key, "assessment"),
+                            "the staged part the later write left alone restored, no completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete deletes a path its edits added that neither the draft nor the branch held")
+    void refusedOperationDeletesAddedPath(@Remote LocalRemote remote) {
+        var key = document();
+        var added = directory(key) + "added.txt";
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        try (var fixture = open(remote)) {
+
+            var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertEquals(Optional.empty(), draftPut(fixture, key, added), "the added path deleted"),
+                    () -> assertEquals(Map.of("finding", "x"), partInDraft(fixture, key, "assessment"),
+                            "the part of the tip, no completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a refused complete whose every staged path a later draft write changed restores none")
+    void laterWriteOfEveryPathSkipsRestore(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var added = directory(key) + "added.txt";
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var laterDocument = DocumentTransitionsTest.data("A later title", "owner", "draft");
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(
+                    new TreeEdit.Put(directory(key) + "assessment.yaml", part("assessment", Map.of("finding", "later"))),
+                    new TreeEdit.Put(documentPath, laterDocument), new TreeEdit.Put(added, bytes("later\n"))),
+                    "Autosave"));
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
+                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            result, "the predecessor reopened by the rival is open on the new tip"),
+                    () -> assertEquals(Map.of("finding", "later"), partInDraft(fixture, key, "assessment"),
+                            "the later part kept"),
+                    () -> assertEquals(Optional.of(new TreeEdit.Put(documentPath, laterDocument)),
+                            draftPut(fixture, key, documentPath), "the later document file kept"),
+                    () -> assertEquals(Optional.of(new TreeEdit.Put(added, bytes("later\n"))),
+                            draftPut(fixture, key, added), "the later file kept"));
+        }
+    }
+
+    /** A file of the author's draft in the writer's clone with its mode, empty when the draft holds none. */
+    private static Optional<TreeEdit.Put> draftPut(Fixture fixture, DocumentKey key, String path) {
+        return new CloneReader(fixture.bareClone()).file(value(StoreReferences.draft(AUTHOR.pseudonym(), key)),
+                path);
     }
 
     /** A full blob id that no file of a fixture has. */
