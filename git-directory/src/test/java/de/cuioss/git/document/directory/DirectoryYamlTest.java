@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -141,6 +142,38 @@ class DirectoryYamlTest {
                 () -> assertEquals("not UTF-8", notUtf8.detail(), "the problem"),
                 () -> assertEquals(StoreOutcome.MALFORMED, tooLarge.outcome(), "too large"),
                 () -> assertEquals("larger than 1048576 bytes", tooLarge.detail(), "the bound"));
+    }
+
+    /** The numbers whose exponent lies beyond the range of an {@code int}. */
+    static Stream<Arguments> hugeExponents() {
+        return Stream.of(
+                Arguments.of("1e2147483648", "2147483648"),
+                Arguments.of("1e-2147483649", "2147483649"),
+                Arguments.of("1.5e2147483649", "2147483649"),
+                Arguments.of("-1.5E+9999999999", "9999999999"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("hugeExponents")
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the int range is MALFORMED with its position, never its text")
+    void shouldRefuseHugeExponent(String number, String exponent) {
+        var result = DirectoryYaml.read(("- id: a\n  size: " + number + "\n").getBytes(UTF_8));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused, not thrown"),
+                () -> assertEquals("line 2, column 9: " + DirectoryYaml.NUMBER_OUT_OF_RANGE, result.detail(),
+                        "the position and the problem"),
+                () -> assertFalse(String.valueOf(result.detail()).contains(exponent), "no content in the detail"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: the numbers at the bounds of the reader are still read")
+    void shouldReadNumbersAtBounds() {
+        var root = value(DirectoryYaml.read("- 1e2147483647\n- 0x7fffffffffffffff\n- 0o17\n- 99999999999999999999\n"
+                .getBytes(UTF_8)));
+
+        assertEquals(List.of(new BigDecimal("1e2147483647"), Long.MAX_VALUE, 15L,
+                new BigInteger("99999999999999999999")), root, "the accepted numbers and their types");
     }
 
     @Test

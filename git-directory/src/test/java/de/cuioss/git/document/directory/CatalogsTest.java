@@ -24,11 +24,14 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +48,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,6 +90,21 @@ class CatalogsTest {
             - id: billing
               name: Billing
               owner: payments
+            """;
+
+    /** The system billing with a nested mapping and sequence, null values at several levels included. */
+    private static final String NESTED_SYSTEMS = """
+            - id: billing
+              name: Billing
+              owner: payments
+              details:
+                note: null
+                tags:
+                  - first
+                  - null
+                  - nested:
+                      deep: value
+                      empty: null
             """;
 
     private static final String STANDARD_SCHEMA = """
@@ -353,6 +372,99 @@ class CatalogsTest {
                     () -> assertFalse(beforeFetch, "not visible before the fetch"),
                     () -> assertTrue(resolves(catalogs, "role", "architect"), "visible after the fetch"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "GIT_DIRECTORY-1"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: the nested mappings and sequences of a published entry are unmodifiable at every level")
+    void shouldPublishUnmodifiableNestedValues(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("catalog/systems.yaml", NESTED_SYSTEMS);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+        Map<String, @Nullable Object> deepest = new LinkedHashMap<>();
+        deepest.put("deep", "value");
+        deepest.put("empty", null);
+        List<@Nullable Object> tags = Arrays.asList("first", null, Map.of("nested", deepest));
+        Map<String, @Nullable Object> details = new LinkedHashMap<>();
+        details.put("note", null);
+        details.put("tags", tags);
+        Map<String, @Nullable Object> expected = new LinkedHashMap<>();
+        expected.put("owner", "payments");
+        expected.put("details", details);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var billing = value(catalogs.entry("system:billing"));
+            Map<?, ?> mapping = assertInstanceOf(Map.class, billing.fields().get("details"));
+            List<?> sequence = assertInstanceOf(List.class, mapping.get("tags"));
+            Map<?, ?> inSequence = assertInstanceOf(Map.class, sequence.get(2));
+            Map<?, ?> innermost = assertInstanceOf(Map.class, inSequence.get("nested"));
+
+            assertAll(
+                    () -> assertThrows(UnsupportedOperationException.class, () -> mapping.put(null, null),
+                            "put on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> mapping.remove("note"),
+                            "remove on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, mapping::clear,
+                            "clear on the nested mapping"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> sequence.add(null),
+                            "add on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> sequence.set(0, null),
+                            "set on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, sequence::removeFirst,
+                            "remove on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, sequence::clear,
+                            "clear on the nested sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> inSequence.put(null, null),
+                            "put on the mapping in the sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> innermost.put(null, null),
+                            "put on the mapping in the mapping in the sequence"),
+                    () -> assertThrows(UnsupportedOperationException.class, innermost::clear,
+                            "clear on the innermost mapping"),
+                    () -> assertTrue(mapping.containsKey("note") && mapping.get("note") == null,
+                            "a null value of a mapping stays"),
+                    () -> assertNull(sequence.get(1), "a null element of a sequence stays"),
+                    () -> assertTrue(innermost.containsKey("empty") && innermost.get("empty") == null,
+                            "a null value of the innermost mapping stays"),
+                    () -> assertEquals(expected, billing.fields(), "the fields, in order"),
+                    () -> assertEquals(expected, value(catalogs.entry("system:billing")).fields(),
+                            "a second read returns the unchanged values"),
+                    () -> assertEquals(billing, value(catalogs.entry("system:billing")), "an equal entry"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a number with an exponent beyond the int range makes its catalog unreadable, naming no value")
+    void shouldRefuseNumberWithHugeExponent(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put("catalog/systems.yaml", SYSTEMS + "  size: 1e2147483648\n");
+        files.put("catalog/standards/iso-27001.yaml", ISO + "size: 1e-2147483649\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var system = catalogs.resolve("system", "billing");
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "the list-file catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, system.detail(), "the detail names no value"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(),
+                            "the directory catalog is unreadable"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog stays readable"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog stays readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "line 4, column 9"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
         }
     }
 

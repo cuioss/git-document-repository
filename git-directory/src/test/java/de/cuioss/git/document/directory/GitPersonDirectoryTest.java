@@ -57,7 +57,16 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
+import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -250,6 +259,90 @@ class GitPersonDirectoryTest {
                     () -> assertEquals(bound, answered, "the bound entry wins, not the held pseudonym"),
                     () -> assertNotEquals(created, answered, "the pseudonym created meanwhile is not returned"),
                     () -> assertEquals(bound, again, "and stays the answer"));
+        }
+    }
+
+    /**
+     * Writes a commit onto {@code main} of a repository whose one file names a blob the repository does not hold, so
+     * that reading the file fails.
+     */
+    private static void commitMissingBlobOnMain(Repository repository, String path) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache tree = DirCache.newInCore();
+            DirCacheBuilder builder = tree.builder();
+            var entry = new DirCacheEntry(path);
+            entry.setFileMode(FileMode.REGULAR_FILE);
+            entry.setObjectId(ObjectId.fromString("0123456789abcdef0123456789abcdef01234567"));
+            builder.add(entry);
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "");
+            commit.setTreeId(tree.writeTree(inserter));
+            commit.setParentId(repository.exactRef(MainTip.MAIN).getObjectId());
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(MainTip.MAIN);
+            update.setNewObjectId(id);
+            update.setForceUpdate(true);
+            var result = update.update();
+            assertTrue(result == RefUpdate.Result.FORCED || result == RefUpdate.Result.FAST_FORWARD,
+                    () -> "the unreadable tip is written: " + result);
+        }
+    }
+
+    @Test
+    // the window between the subscription and the first read of attach cannot be reached through the public API, so
+    // the test uses the package-private seam from(tree, newPseudonym, afterSubscribe), which changes no public contract
+    @DisplayName("GDR-DIR-2: a failed attach leaves no published index, even one a commit of main published meanwhile")
+    void shouldLeaveNoIndexAfterFailedAttach(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        String bound = new Pseudonyms().next();
+        AtomicReference<Runnable> afterSubscribe = new AtomicReference<>(() -> {
+        });
+        AtomicReference<StoreResult<PersonEntry>> publishedMeanwhile = new AtomicReference<>();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> afterSubscribe.getAndSet(() -> {
+                }).run()));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            afterSubscribe.set(() -> {
+                try {
+                    // a commit of main the subscription reads and publishes before the first read of attach
+                    commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+                    value(opened.writer().fetch());
+                    publishedMeanwhile.set(persons.entry(bound));
+                    // then a tip of main the first read cannot read
+                    commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+
+            var failed = persons.attach(opened.writer(), opened.repository());
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            var holders = persons.holders(TEAM, ROLE);
+
+            commitOnMain(opened.repository(), Map.of(path(bound), bound(hash(subject), word())));
+            var again = persons.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertTrue(publishedMeanwhile.get().isOk(),
+                            () -> "the commit of main was published before the first read failed: "
+                                    + publishedMeanwhile.get().outcome()),
+                    () -> assertFalse(failed.isOk(), "the attach fails with the first read"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym as unattached"),
+                    () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, pseudonym.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "entry as unattached"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, holders.outcome(), "holders as unattached"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.outcome()),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "and reads the entries again"));
         }
     }
 

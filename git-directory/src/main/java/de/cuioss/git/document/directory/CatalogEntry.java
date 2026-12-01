@@ -15,8 +15,10 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -42,7 +44,9 @@ public record CatalogEntry(String catalog, String id, String name, @Nullable Str
 @Nullable String parent, Map<String, @Nullable Object> fields) {
 
     /**
-     * Checks the components and copies the fields into an unmodifiable map.
+     * Checks the components and copies the fields into an unmodifiable map; every nested mapping and sequence is copied
+     * into an unmodifiable one as well, in the order of the source, so a published entry cannot be changed at any
+     * nesting level. A {@code null} value stays allowed.
      *
      * @param catalog     the catalog
      * @param id          the id
@@ -57,7 +61,32 @@ public record CatalogEntry(String catalog, String id, String name, @Nullable Str
         Objects.requireNonNull(catalog, "catalog");
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(name, "name");
-        fields = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(fields, "fields")));
+        fields = unmodifiableCopy(Objects.requireNonNull(fields, "fields"));
+    }
+
+    /** Copies a mapping, its values copied by {@link #unmodifiableValue(Object)}, into an unmodifiable map in order. */
+    private static <K> Map<K, @Nullable Object> unmodifiableCopy(Map<K, ? extends @Nullable Object> source) {
+        Map<K, @Nullable Object> copy = new LinkedHashMap<>();
+        source.forEach((key, value) -> copy.put(key, unmodifiableValue(value)));
+        return Collections.unmodifiableMap(copy);
+    }
+
+    /**
+     * Copies a value of the JSON data model: a mapping or a sequence into an unmodifiable one, recursively and in
+     * order; a scalar and {@code null} are immutable and stay as they are.
+     */
+    private static @Nullable Object unmodifiableValue(@Nullable Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return unmodifiableCopy(map);
+        }
+        if (value instanceof List<?> list) {
+            List<@Nullable Object> copy = new ArrayList<>(list.size());
+            for (Object item : list) {
+                copy.add(unmodifiableValue(item));
+            }
+            return Collections.unmodifiableList(copy);
+        }
+        return value;
     }
 
     /**

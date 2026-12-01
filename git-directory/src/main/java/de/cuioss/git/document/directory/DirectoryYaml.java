@@ -65,8 +65,9 @@ import org.snakeyaml.engine.v2.scanner.StreamReader;
  * The reader refuses, as {@link StoreOutcome#MALFORMED}, everything outside the JSON data model and every bound: content
  * that is not UTF-8, more than {@value #MAX_FILE_BYTES} bytes, an anchor, an alias, an explicit tag, a key that is not a
  * string, a duplicate key, an infinite number or not-a-number, a number written with more than
- * {@value #MAX_NUMBER_LENGTH} characters, more than {@value #MAX_DEPTH} nested mappings and sequences, more than one
- * document, a document without a value, a root that is a scalar, and text that is not well-formed YAML. A detail names
+ * {@value #MAX_NUMBER_LENGTH} characters, a number whose exponent lies beyond the range of an {@code int}, more than
+ * {@value #MAX_DEPTH} nested mappings and sequences, more than one document, a document without a value, a root that
+ * is a scalar, and text that is not well-formed YAML. A detail names
  * the position (line and column, counted from 1) and the problem, never the content (GDR-NFR-3). The reader holds no
  * state.
  */
@@ -85,6 +86,9 @@ final class DirectoryYaml {
     private static final ScalarResolver RESOLVER = new CoreScalarResolver(false);
 
     private static final String UNKNOWN_POSITION = "unknown position";
+
+    /** The problem of a number the reader cannot represent, an exponent beyond the range of an {@code int}. */
+    static final String NUMBER_OUT_OF_RANGE = "a number the reader cannot represent";
 
     private static final LoadSettings SETTINGS = LoadSettings.builder().setUseMarks(true)
             .setCodePointLimit(MAX_FILE_BYTES).build();
@@ -212,31 +216,53 @@ final class DirectoryYaml {
             if (text.length() > MAX_NUMBER_LENGTH) {
                 throw new Refusal(event, "a number of more than " + MAX_NUMBER_LENGTH + " characters");
             }
-            return Tag.INT.equals(tag) ? integer(text) : decimal(text, event);
+            return Tag.INT.equals(tag) ? integer(text, event) : decimal(text, event);
         }
         return text;
     }
 
-    /** Converts an integer of the core schema: decimal, octal with {@code 0o} or hexadecimal with {@code 0x}. */
-    private static Object integer(String text) {
+    /**
+     * Converts an integer of the core schema: decimal, octal with {@code 0o} or hexadecimal with {@code 0x}; a text
+     * {@link BigInteger} cannot parse is refused at the position of the scalar, never with the text.
+     */
+    private static Object integer(String text, ScalarEvent event) {
         BigInteger value;
-        if (text.startsWith("0o")) {
-            value = new BigInteger(text.substring(2), 8);
-        } else if (text.startsWith("0x")) {
-            value = new BigInteger(text.substring(2), 16);
-        } else {
-            value = new BigInteger(text);
+        try {
+            if (text.startsWith("0o")) {
+                value = new BigInteger(text.substring(2), 8);
+            } else if (text.startsWith("0x")) {
+                value = new BigInteger(text.substring(2), 16);
+            } else {
+                value = new BigInteger(text);
+            }
+        } catch (NumberFormatException e) {
+            throw new Refusal(event, NUMBER_OUT_OF_RANGE);
         }
         return value.bitLength() < Long.SIZE ? (Object) value.longValueExact() : value;
     }
 
-    /** Converts a float of the core schema; an infinity and not-a-number are refused. */
+    /**
+     * Converts a float of the core schema; an infinity and not-a-number are refused, and so is a number
+     * {@link BigDecimal} cannot represent, an exponent beyond the range of an {@code int} for example, at the position
+     * of the scalar and never with the text.
+     */
     private static BigDecimal decimal(String text, ScalarEvent event) {
         String lower = text.toLowerCase(Locale.ROOT);
         if (lower.contains("inf") || lower.contains("nan")) {
             throw new Refusal(event, "a number outside the JSON data model");
         }
-        return new BigDecimal(text);
+        BigDecimal value;
+        try {
+            value = new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new Refusal(event, NUMBER_OUT_OF_RANGE);
+        }
+        // an exponent just beyond the int range, 1e2147483648 for example, still parses, to a scale that cannot be
+        // negated, so that arithmetic on the value fails later; it is refused as well
+        if (value.scale() == Integer.MIN_VALUE) {
+            throw new Refusal(event, NUMBER_OUT_OF_RANGE);
+        }
+        return value;
     }
 
     /** Renders the position of a mark, counted from 1. */

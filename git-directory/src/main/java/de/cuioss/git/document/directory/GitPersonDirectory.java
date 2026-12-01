@@ -103,6 +103,12 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The published index, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable PersonIndex> index = new AtomicReference<>();
 
+    /**
+     * Runs in {@link #attach(StoreWriter, Repository)} between the subscription and the first read; nothing outside a
+     * test, which uses it to move {@code main} in that window.
+     */
+    private final Runnable afterSubscribe;
+
     /** The clone the directory reads; {@code null} until attached. */
     private @Nullable Repository clone;
 
@@ -114,11 +120,19 @@ public final class GitPersonDirectory implements PersonDirectory {
     public GitPersonDirectory() {
         this.configuration = null;
         this.newPseudonym = new Pseudonyms()::next;
+        this.afterSubscribe = GitPersonDirectory::nothingAfterSubscribe;
     }
 
-    private GitPersonDirectory(DirectoryConfiguration configuration, Supplier<String> newPseudonym) {
+    private GitPersonDirectory(DirectoryConfiguration configuration, Supplier<String> newPseudonym,
+            Runnable afterSubscribe) {
         this.configuration = configuration;
         this.newPseudonym = newPseudonym;
+        this.afterSubscribe = afterSubscribe;
+    }
+
+    /** The default of {@link #afterSubscribe}: nothing runs between the subscription and the first read. */
+    private static void nothingAfterSubscribe() {
+        // outside a test nothing runs in the window between the subscription and the first read
     }
 
     /**
@@ -142,12 +156,29 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return as {@link #from(Map)}
      */
     static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym) {
+        return from(tree, newPseudonym, GitPersonDirectory::nothingAfterSubscribe);
+    }
+
+    /**
+     * Builds the provider from the configuration, unattached, with the source of its new pseudonyms and what runs in
+     * {@link #attach(StoreWriter, Repository)} between the subscription and the first read; the seam of a test that
+     * moves {@code main} in that window.
+     *
+     * @param tree           the root of the configuration
+     * @param newPseudonym   the source of a new pseudonym held in memory
+     * @param afterSubscribe what runs after the subscription and before the first read of an attach
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym,
+            Runnable afterSubscribe) {
         Objects.requireNonNull(newPseudonym, "newPseudonym");
+        Objects.requireNonNull(afterSubscribe, "afterSubscribe");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
-        return DirectoryResult.ok(new GitPersonDirectory(Objects.requireNonNull(configuration.value()), newPseudonym));
+        return DirectoryResult.ok(new GitPersonDirectory(Objects.requireNonNull(configuration.value()), newPseudonym,
+                afterSubscribe));
     }
 
     /**
@@ -184,11 +215,15 @@ public final class GitPersonDirectory implements PersonDirectory {
             this.clone = clone;
         }
         CommitListener.Subscription subscription = writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh());
+        afterSubscribe.run();
         StoreResult<PersonIndex> first = load();
         if (!first.isOk()) {
             subscription.close();
+            // a commit of main between the subscription and the failed first read may have published an index: a
+            // failed attachment leaves no published state
             synchronized (this) {
                 this.clone = null;
+                this.index.set(null);
             }
             return DirectoryResult.passOn(first);
         }
@@ -283,7 +318,12 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
         // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
         // bound entry always wins and the held pseudonym it replaces is dropped
-        Optional<String> boundMeanwhile = Objects.requireNonNull(index.get()).pseudonymOf(subjectHash);
+        // a failed attach running meanwhile resets the index: the instance then answers as an unattached one
+        PersonIndex latest = index.get();
+        if (latest == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        Optional<String> boundMeanwhile = latest.pseudonymOf(subjectHash);
         if (boundMeanwhile.isPresent()) {
             heldInMemory.remove(subjectHash, held);
             return StoreResult.ok(boundMeanwhile.get());
