@@ -50,8 +50,9 @@ import org.jspecify.annotations.Nullable;
  * the save ends with that result and never with a failure of the step. For a kind whose workflow declares stages
  * (GDR-FORMS-5) the step applies the {@link StageChecks} of the save against the tip of every attempt before the data
  * are validated: a {@code complete} or {@code reopen} writes the part of its stage as the attempt holds it, with the
- * draft's edits (the tip's part when the attempt holds none), with {@value Stages#COMPLETION} added or removed, refused when the stage does not apply, is (not) completed, has an open
- * predecessor ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
+ * draft's edits (the tip's part when the attempt holds none), with {@value Stages#COMPLETION} added or removed,
+ * refused when the stage does not apply, is (not) completed, has an open predecessor
+ * ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
  * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
  * When the transition leaves the initial state or releases, an open applicable stage refuses it with
  * {@link FormsOutcome#STAGES_OPEN} naming the open stages, before {@code required}, which then keeps only the missing
