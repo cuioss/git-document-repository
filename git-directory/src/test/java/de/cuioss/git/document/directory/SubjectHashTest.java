@@ -53,7 +53,7 @@ class SubjectHashTest {
 
     @RepeatedTest(10)
     @DisplayName("GDR-DIR-2: the hash is the lowercase-hex SHA-256 of authority, a line feed and subject")
-    void shouldHashAuthorityLineFeedSubject() throws NoSuchAlgorithmException {
+    void shouldHashAuthorityLineFeedSubject() throws Exception {
         String authority = Generators.nonEmptyStrings().next().replace("\n", "");
         String subject = Generators.nonEmptyStrings().next();
 
@@ -116,7 +116,7 @@ class SubjectHashTest {
 
     @Test
     @DisplayName("GDR-DIR-2: a valid surrogate pair still hashes")
-    void shouldHashValidSurrogatePair() throws NoSuchAlgorithmException {
+    void shouldHashValidSurrogatePair() throws Exception {
         TypedGenerator<String> texts = GitGenerators.distinctTexts();
         String authority = texts.next() + "😀";
         String subject = texts.next() + "😀";
@@ -126,7 +126,7 @@ class SubjectHashTest {
 
     @Test
     @DisplayName("GDR-DIR-2: a subject with a line feed is accepted")
-    void shouldAcceptSubjectWithLineFeed() throws NoSuchAlgorithmException {
+    void shouldAcceptSubjectWithLineFeed() throws Exception {
         TypedGenerator<String> texts = GitGenerators.distinctTexts();
         String authority = texts.next();
         String subject = texts.next() + "\n" + texts.next();

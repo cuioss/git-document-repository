@@ -95,7 +95,7 @@ class DirectoryConfigurationTest {
         assertAll(
                 () -> assertEquals(persons, configuration.personsRepository(), "directory.persons.repository"),
                 () -> assertEquals(List.of(new DirectoryConfiguration.Catalog("systems", file, null, schema),
-                        new DirectoryConfiguration.Catalog("standards", null, directory, schema)),
+                                new DirectoryConfiguration.Catalog("standards", null, directory, schema)),
                         configuration.catalogs(), "the catalogs in configuration order"));
     }
 
@@ -133,8 +133,8 @@ class DirectoryConfigurationTest {
                 Arguments.of("the name team", withCatalogs(alias, List.of(catalog("name", "team", "file", "a.yaml",
                         "schema", schema))), "directory.catalogs[0].name: a name of a built-in catalog", planted),
                 Arguments.of("a duplicate name", withCatalogs(alias, List.of(
-                                catalog("name", planted, "file", "a.yaml", "schema", schema),
-                                catalog("name", planted, "file", "b.yaml", "schema", schema))),
+                        catalog("name", planted, "file", "a.yaml", "schema", schema),
+                        catalog("name", planted, "file", "b.yaml", "schema", schema))),
                         "directory.catalogs[1].name: duplicate name", planted),
                 Arguments.of("both file and directory", withCatalogs(alias, List.of(catalog("name", "a", "file",
                         "a.yaml", "directory", "a", "schema", schema))),

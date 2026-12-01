@@ -139,7 +139,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: every catalog resolves its entries, a retired one included; an unknown id or catalog not")
-    void shouldResolveEntriesOfEveryCatalog(@Remote LocalRemote remote) throws IOException {
+    void shouldResolveEntriesOfEveryCatalog(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var catalogs = catalogs(alias);
@@ -160,7 +160,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-4: a reference resolves to its entry in role, team and the application catalogs")
-    void shouldResolveReferencesToEntries(@Remote LocalRemote remote) throws IOException {
+    void shouldResolveReferencesToEntries(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var catalogs = catalogs(alias);
@@ -188,7 +188,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-4: an unknown entry or catalog is NOT_FOUND, a reference outside the form MALFORMED")
-    void shouldRefuseUnknownAndMalformedReferences(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseUnknownAndMalformedReferences(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var catalogs = catalogs(alias);
@@ -216,7 +216,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a list file with a duplicate id makes its catalog MALFORMED and leaves the others readable")
-    void shouldRefuseMalformedCatalog(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseMalformedCatalog(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(CatalogSnapshot.ROLES, ROLES + "- id: auditor\n  name: Second auditor\n");
         commitOnMain(remote.repository(), files);
@@ -239,7 +239,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a team naming itself as its parent makes the team catalog MALFORMED")
-    void shouldRefuseTeamNamingItselfAsParent(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseTeamNamingItselfAsParent(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n");
         commitOnMain(remote.repository(), files);
@@ -262,7 +262,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a team whose parent is no team of the catalog makes the team catalog MALFORMED")
-    void shouldRefuseTeamWithParentOutsideCatalog(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseTeamWithParentOutsideCatalog(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:unknown\n");
         commitOnMain(remote.repository(), files);
@@ -283,7 +283,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: an application entry that violates the schema of its catalog refuses its file")
-    void shouldRefuseEntryViolatingSchema(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseEntryViolatingSchema(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put("catalog/systems.yaml", SYSTEMS + "- id: ledger\n  name: Ledger\n");
         files.put("catalog/standards/nist.yaml", "id: nist\nname: NIST\nversion: 2\n");
@@ -305,7 +305,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a repository without catalog files has empty role and team catalogs")
-    void shouldReadMissingFilesAsEmpty(@Remote LocalRemote remote) throws IOException {
+    void shouldReadMissingFilesAsEmpty(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         var catalogs = value(Catalogs.from(tree(directory(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID)));
@@ -335,7 +335,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a commit pushed to the remote is visible after the writer fetched it")
-    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws IOException {
+    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var catalogs = catalogs(alias);
@@ -358,7 +358,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a writer of another repository is refused, and a second attach as well")
-    void shouldRefuseForeignWriterAndSecondAttach(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseForeignWriterAndSecondAttach(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var catalogs = catalogs(alias);

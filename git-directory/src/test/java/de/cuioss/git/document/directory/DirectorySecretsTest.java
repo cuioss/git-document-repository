@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -122,7 +121,7 @@ class DirectorySecretsTest {
 
     @Test
     @DisplayName("GDR-NFR-3: the person directory git names no subject, name or e-mail address")
-    void shouldNotDiscloseSecretsOfThePersonDirectory(@Remote LocalRemote remote) throws IOException {
+    void shouldNotDiscloseSecretsOfThePersonDirectory(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         String authority = secrets.next();
         String subject = secrets.next();
@@ -144,7 +143,7 @@ class DirectorySecretsTest {
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                List.of(persons))) {
+                     List.of(persons))) {
             var attach = persons.attach(opened.writer(), opened.repository());
             assertTrue(attach.isOk(), () -> "attached: " + attach.detail());
 
@@ -180,7 +179,7 @@ class DirectorySecretsTest {
 
     @Test
     @DisplayName("GDR-NFR-3: the catalogs and the configuration name no configured value and no looked-up id")
-    void shouldNotDiscloseSecretsOfCatalogsAndConfiguration(@Remote LocalRemote remote) throws IOException {
+    void shouldNotDiscloseSecretsOfCatalogsAndConfiguration(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.ROLES, "- id: auditor\n  name: Auditor\n  "
                 + secrets.next() + ": " + secrets.next() + "\n", CatalogSnapshot.TEAMS,
                 "- id: payments\n  name: Payments\n"));

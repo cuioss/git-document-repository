@@ -33,7 +33,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.module.ModuleDescriptor;
-import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -113,7 +112,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: the entries are read at attach; a bound pair gets the pseudonym of its entry")
-    void shouldReadEntriesAtAttach(@Remote LocalRemote remote) throws IOException {
+    void shouldReadEntriesAtAttach(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         String bound = pseudonyms.next();
         String unbound = pseudonyms.next();
@@ -140,7 +139,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: an unknown pair gets a new valid pseudonym, held in memory and stable across calls")
-    void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws IOException {
+    void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         var persons = directoryOf(directory(alias));
@@ -164,7 +163,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: an authority or subject with an unpaired surrogate is MALFORMED, never one pseudonym with its look-alike")
-    void shouldRefuseUnpairedSurrogate(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseUnpairedSurrogate(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         var persons = directoryOf(directory(alias));
@@ -188,7 +187,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: the entries are read again after a fetch that moved main")
-    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws IOException {
+    void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         var persons = directoryOf(directory(alias));
@@ -216,7 +215,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: an entry bound while pseudonym() runs wins over the pseudonym held meanwhile")
-    void shouldPreferEntryBoundDuringPseudonym(@Remote LocalRemote remote) throws IOException {
+    void shouldPreferEntryBoundDuringPseudonym(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         String subject = word();
@@ -256,7 +255,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: directory.persons.repository names another repository than directory.repository")
-    void shouldReadPersonsRepository(@Remote LocalRemote remote) throws IOException {
+    void shouldReadPersonsRepository(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();
         commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
         var directoryAlias = word();
@@ -275,7 +274,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: directory.persons.repository defaults to directory.repository")
-    void shouldDefaultToDirectoryRepository(@Remote LocalRemote remote) throws IOException {
+    void shouldDefaultToDirectoryRepository(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var directoryAlias = word();
         var personsAlias = word();
@@ -301,7 +300,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: a malformed entry is left out and logged; the others are read")
-    void shouldLeaveOutMalformedEntry(@Remote LocalRemote remote) throws IOException {
+    void shouldLeaveOutMalformedEntry(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         String good = pseudonyms.next();
         String noName = pseudonyms.next();
@@ -338,7 +337,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: of two entries with one subject hash the first in path order holds it")
-    void shouldKeepFirstOfDuplicateSubjectHash(@Remote LocalRemote remote) throws IOException {
+    void shouldKeepFirstOfDuplicateSubjectHash(@Remote LocalRemote remote) throws Exception {
         String first = "p-00000000000000000000000001";
         String second = "p-00000000000000000000000002";
         String subject = word();
@@ -360,7 +359,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: before attach every read is UNAVAILABLE, a pseudonym outside the form MALFORMED")
-    void shouldBeUnavailableBeforeAttach(@Remote LocalRemote remote) throws IOException {
+    void shouldBeUnavailableBeforeAttach(@Remote LocalRemote remote) throws Exception {
         var persons = directoryOf(directory(word()));
 
         assertAll(
@@ -390,7 +389,7 @@ class GitPersonDirectoryTest {
 
     @Test
     @DisplayName("GDR-DIR-2: save, saveUnbound, unbound, bind and erase are REFUSED naming PLAN-16 and push nothing")
-    void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws IOException {
+    void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
         var alias = word();
@@ -438,7 +437,7 @@ class GitPersonDirectoryTest {
     // on the class path ServiceLoader reads META-INF/services only, and the module registers through its provides
     // directive alone, as git-timestamp does; the compiled descriptor is therefore checked instead
     @DisplayName("GDR-DIR-2: the module provides the unconfigured instance with id git to ServiceLoader")
-    void shouldBeProvidedToServiceLoader() throws IOException, URISyntaxException {
+    void shouldBeProvidedToServiceLoader() throws Exception {
         ModuleDescriptor descriptor;
         Path classes = Path.of(GitPersonDirectory.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         try (InputStream in = Files.newInputStream(classes.resolve("module-info.class"))) {
@@ -448,8 +447,8 @@ class GitPersonDirectoryTest {
 
         assertAll(
                 () -> assertTrue(descriptor.provides().stream()
-                        .anyMatch(provides -> PersonDirectory.class.getName().equals(provides.service())
-                                && provides.providers().equals(List.of(GitPersonDirectory.class.getName()))),
+                                .anyMatch(provides -> PersonDirectory.class.getName().equals(provides.service())
+                                        && provides.providers().equals(List.of(GitPersonDirectory.class.getName()))),
                         () -> "provides: " + descriptor.provides()),
                 () -> assertEquals(GitPersonDirectory.PROVIDER_ID, unconfigured.id(), "the id"),
                 () -> assertEquals(StoreOutcome.UNAVAILABLE, unconfigured.holders(TEAM, ROLE).outcome(),

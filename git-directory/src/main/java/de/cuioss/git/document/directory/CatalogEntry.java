@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public record CatalogEntry(String catalog, String id, String name, @Nullable String description, boolean retired,
-        @Nullable String parent, Map<String, @Nullable Object> fields) {
+@Nullable String parent, Map<String, @Nullable Object> fields) {
 
     /**
      * Checks the components and copies the fields into an unmodifiable map.

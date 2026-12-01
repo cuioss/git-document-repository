@@ -98,12 +98,12 @@ class PersonResolutionTest {
 
     @Test
     @DisplayName("GDR-DIR-4: a pseudonym resolves to its entry, bound and unbound alike")
-    void shouldResolveBoundAndUnboundEntries(@Remote LocalRemote remote) throws IOException {
+    void shouldResolveBoundAndUnboundEntries(@Remote LocalRemote remote) throws Exception {
         var alias = word();
         var persons = configured(remote, files(), alias);
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                List.of(persons))) {
+                     List.of(persons))) {
             value(persons.attach(opened.writer(), opened.repository()));
 
             assertAll(
@@ -118,12 +118,12 @@ class PersonResolutionTest {
 
     @Test
     @DisplayName("GDR-DIR-4: an erased pseudonym resolves to a former member with the recorded memberships")
-    void shouldResolveErasedPseudonymToFormerMember(@Remote LocalRemote remote) throws IOException {
+    void shouldResolveErasedPseudonymToFormerMember(@Remote LocalRemote remote) throws Exception {
         var alias = word();
         var persons = configured(remote, files(), alias);
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                List.of(persons))) {
+                     List.of(persons))) {
             value(persons.attach(opened.writer(), opened.repository()));
 
             assertEquals(new PersonEntry.FormerMember(ERASED, Set.of(new Membership(PAYMENTS, CHAMPION))),
@@ -133,12 +133,12 @@ class PersonResolutionTest {
 
     @Test
     @DisplayName("GDR-DIR-4: holders returns exactly the pseudonyms holding the role in the team, no former member")
-    void shouldResolveHolders(@Remote LocalRemote remote) throws IOException {
+    void shouldResolveHolders(@Remote LocalRemote remote) throws Exception {
         var alias = word();
         var persons = configured(remote, files(), alias);
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                List.of(persons))) {
+                     List.of(persons))) {
             value(persons.attach(opened.writer(), opened.repository()));
 
             assertAll(
@@ -152,14 +152,14 @@ class PersonResolutionTest {
 
     @Test
     @DisplayName("GDR-DIR-4: a malformed erasures.yaml is logged and read as empty")
-    void shouldReadMalformedErasuresAsEmpty(@Remote LocalRemote remote) throws IOException {
+    void shouldReadMalformedErasuresAsEmpty(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: yesterday\n  memberships: []\n");
         var alias = word();
         var persons = configured(remote, files, alias);
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                List.of(persons))) {
+                     List.of(persons))) {
             value(persons.attach(opened.writer(), opened.repository()));
 
             assertAll(
