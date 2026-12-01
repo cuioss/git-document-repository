@@ -246,3 +246,20 @@ All nine are plan-marshall component lessons; none concerns a module of this rep
 | `plan-25-...-007.md` | `plan-marshall:execution-context` (line-locate without Grep) | `libraries-initial-implementation-148.md` |
 | `plan-25-...-008.md` | `plan-marshall:phase-6-finalize` (re-fire after a loop-back) | `libraries-initial-implementation-149.md` |
 | `plan-25-...-009.md` | `plan-marshall:phase-3-outline` (per-file assessments, deep lane) | `libraries-initial-implementation-150.md` |
+
+## Drain of 2026-12-01 (PLAN-29): 16 candidate lessons
+
+Eight concern this repository's `git-forms` and are three local lessons (aggregated by cluster; the first also relates to `2026-11-25-08-005`). Eight are plan-marshall component lessons: three new messages filed into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (151 to 153, untracked there) and four recurrences folded into earlier messages of the PLAN-25 drain by `inbox amend` (revision 1: the earlier body kept, a "Recurrence" section added). The next message number is 154.
+
+| Local inbox message (archived) | Disposition | Target |
+|---|---|---|
+| `plan-29-...-001.md`, `-002.md`, `-003.md`, `-007.md` | promoted, one lesson | local `2026-12-01-09-001` (`git-forms`: a duplicate-check key over repository identities uses the admission policy's parser and normalises only what the policy treats as equal) |
+| `plan-29-...-004.md`, `-006.md` | promoted, one lesson | local `2026-12-01-09-002` (`git-forms`: a resume path re-applies the release-time checks, a failed read is never collapsed into absent) |
+| `plan-29-...-005.md`, `-008.md` | promoted, one lesson | local `2026-12-01-09-003` (`git-forms`: a test probe asserts the bound it reports was observed and the exact failure type) |
+| `plan-29-...-009.md`, `-010.md` | promoted, one message | `libraries-initial-implementation-151.md` (`plan-marshall:manage-architecture`, `plan-marshall:manage-findings`: invented flags and verbs) |
+| `plan-29-...-011.md` | folded (recurrence) | `libraries-initial-implementation-147.md` amended (`--number` of `get-deliverable`) |
+| `plan-29-...-012.md` | folded (recurrence) | `libraries-initial-implementation-142.md` amended (review-bot wait backgrounded at 180 s) |
+| `plan-29-...-013.md` | promoted | `libraries-initial-implementation-152.md` (`plan-marshall:phase-5-execute`: a `no_overlap` baseline drift ends the envelope) |
+| `plan-29-...-014.md` | folded (recurrence) | `libraries-initial-implementation-148.md` amended (`Grep` denied: state it up front) |
+| `plan-29-...-015.md` | folded (recurrence) | `libraries-initial-implementation-149.md` amended (loop-back re-fires every gate; report the delta scope) |
+| `plan-29-...-016.md` | promoted | `libraries-initial-implementation-153.md` (`plan-marshall:plan-marshall`: `--step-id` on `record-dispatch-boundary`) |
