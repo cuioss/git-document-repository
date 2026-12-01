@@ -1,0 +1,376 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+
+
+import de.cuioss.git.document.core.JGitRepositoryOperations;
+import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.SigningKeySource;
+import de.cuioss.git.document.store.StoreConfiguration;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreProviders;
+import de.cuioss.git.document.store.StoreRepository;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.TechnicalUser;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.test.generator.Generators;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
+import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Test helper of {@code git-directory}, not a test class: the shared configuration map of the store and the directory,
+ * a commit of given files onto {@code main} of a {@code git-testing} local remote, and a {@link StoreWriter} opened over
+ * that remote with a test signing key source and the providers {@link StoreProviders#select} chose, together with the
+ * JGit repository of the writer's bare clone. The test doubles of {@code git-store} are not published, so the signing
+ * key source and the person directory that knows nobody are repeated here.
+ */
+final class DirectoryFixtures {
+
+    /** The id of the test signing key source, the value of {@code signing.key-source}. */
+    static final String SIGNING_ID = "test-keys";
+
+    /** The id of the test person directory that knows nobody. */
+    static final String EMPTY_DIRECTORY_ID = "test-directory";
+
+    /** The SSH key type of Ed25519 (RFC 8709, 4). */
+    private static final String KEY_TYPE = "ssh-ed25519";
+
+    /** The length of a raw Ed25519 public key. */
+    private static final int KEY_LENGTH = 32;
+
+    private DirectoryFixtures() {
+        // static helpers only
+    }
+
+    /** A generated word of lower-case letters, fit for an alias, a name or an id. */
+    static String word() {
+        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
+    }
+
+    /** The value of a success of the store, failing the test with the outcome and the detail otherwise. */
+    static <V> V value(StoreResult<V> result) {
+        assertTrue(result.isOk(), () -> "accepted: " + result.outcome() + " " + result.detail());
+        return Objects.requireNonNull(result.value(), "a success carries its value");
+    }
+
+    /** The value of a success of {@code git-directory}, failing the test with the outcome and the detail otherwise. */
+    static <V> V value(DirectoryResult<V> result) {
+        assertTrue(result.isOk(), () -> "accepted: " + result.outcome() + " " + result.detail());
+        return Objects.requireNonNull(result.value(), "a success carries its value");
+    }
+
+    /**
+     * The shared configuration map: the keys the store needs, and the section {@code directory} with
+     * {@code persons.provider} added.
+     *
+     * @param directory       the section {@code directory} without {@code persons.provider}
+     * @param personsProvider the id of the person directory the store selects
+     * @return the configuration map
+     */
+    static Map<String, Object> tree(Map<String, ?> directory, String personsProvider) {
+        Map<String, Object> section = new LinkedHashMap<>(directory);
+        Map<String, Object> persons = new LinkedHashMap<>();
+        if (section.get("persons") instanceof Map<?, ?> given) {
+            given.forEach((key, value) -> persons.put((String) key, value));
+        }
+        persons.put("provider", personsProvider);
+        section.put("persons", persons);
+        Map<String, Object> tree = new LinkedHashMap<>();
+        tree.put("save", Map.of("max-attempts", 3));
+        tree.put("drafts", Map.of("expiry", "P30D"));
+        tree.put("fetch", Map.of("interval", "PT10M"));
+        tree.put("signing", Map.of("key-source", SIGNING_ID, "key", word()));
+        tree.put("directory", section);
+        return tree;
+    }
+
+    /**
+     * The section {@code directory} with the directory's repository only.
+     *
+     * @param alias the alias of the directory's repository
+     * @return the section
+     */
+    static Map<String, Object> directory(String alias) {
+        Map<String, Object> section = new LinkedHashMap<>();
+        section.put("repository", alias);
+        return section;
+    }
+
+    /**
+     * Writes a commit holding exactly the files onto {@code main} of a repository, its parent the current tip of
+     * {@code main}, if any.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param files      the content of every file by its repository-relative path, nested paths included
+     * @return the id of the commit
+     */
+    static ObjectId commitOnMain(Repository repository, Map<String, String> files) throws IOException {
+        Map<String, byte[]> content = new TreeMap<>();
+        files.forEach((path, text) -> content.put(path, text.getBytes(UTF_8)));
+        return commitBytesOnMain(repository, content);
+    }
+
+    /**
+     * Writes a commit holding exactly the files, given as bytes, onto {@code main} of a repository.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @return the id of the commit
+     */
+    static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
+                builder.add(entry);
+            }
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "");
+            commit.setTreeId(index.writeTree(inserter));
+            @Nullable Ref main = repository.exactRef(MainTip.MAIN);
+            if (main != null) {
+                commit.setParentId(main.getObjectId());
+            }
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(MainTip.MAIN);
+            update.setNewObjectId(id);
+            update.setForceUpdate(true);
+            var result = update.update();
+            assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
+                    || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
+            return id;
+        }
+    }
+
+    /**
+     * The opened writer of a repository and the JGit repository of its bare clone.
+     *
+     * @param writer     the writer
+     * @param repository the repository of the writer's bare clone
+     */
+    record Opened(StoreWriter writer, Repository repository) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            repository.close();
+            writer.close();
+        }
+    }
+
+    /**
+     * Opens a writer over a local remote under an alias, with the providers selected among the test signing key source
+     * and the given person directories.
+     *
+     * @param remote      the local remote
+     * @param alias       the alias of the repository
+     * @param tree        the shared configuration map
+     * @param temp        a temporary directory for the bare clone
+     * @param directories the candidate person directories
+     * @return the writer and the repository of its clone
+     */
+    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
+            List<? extends PersonDirectory> directories) throws IOException {
+        StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+        StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
+                directories));
+        var storeRepository = new StoreRepository(alias, remote.uri().toString(), word(), null);
+        var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+        Path gitDir = temp.resolve(alias + "-" + word() + ".git");
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
+        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+        return new Opened(writer, clone);
+    }
+
+    /**
+     * Opens a writer over a local remote with the person directory that knows nobody as the only candidate.
+     *
+     * @param remote the local remote
+     * @param alias  the alias of the repository
+     * @param tree   the shared configuration map, whose {@code directory.persons.provider} is
+     *               {@value #EMPTY_DIRECTORY_ID}
+     * @param temp   a temporary directory for the bare clone
+     * @return the writer and the repository of its clone
+     */
+    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp) throws IOException {
+        return open(remote, alias, tree, temp, List.of(emptyDirectory()));
+    }
+
+    /**
+     * Creates a signing key source over a newly generated Ed25519 key pair; it accepts any key reference.
+     *
+     * @return the source
+     */
+    static SigningKeySource signing() {
+        try {
+            return new Ed25519Source(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("every Java platform from Java 15 on provides Ed25519", e);
+        }
+    }
+
+    /**
+     * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}.
+     *
+     * @return the directory
+     */
+    static PersonDirectory emptyDirectory() {
+        return new EmptyDirectory();
+    }
+
+    /** A signing key source over one Ed25519 key pair. */
+    private static final class Ed25519Source implements SigningKeySource {
+
+        private final KeyPair keys;
+        private final String publicKeyLine;
+
+        Ed25519Source(KeyPair keys) {
+            this.keys = keys;
+            byte[] encoded = keys.getPublic().getEncoded();
+            // the X.509 SubjectPublicKeyInfo of an Ed25519 key ends with the 32 key bytes (RFC 8410, 4)
+            byte[] raw = Arrays.copyOfRange(encoded, encoded.length - KEY_LENGTH, encoded.length);
+            var blob = new ByteArrayOutputStream();
+            writeString(blob, KEY_TYPE.getBytes(US_ASCII));
+            writeString(blob, raw);
+            this.publicKeyLine = KEY_TYPE + " " + Base64.getEncoder().encodeToString(blob.toByteArray()) + " test";
+        }
+
+        private static void writeString(ByteArrayOutputStream out, byte[] value) {
+            out.writeBytes(ByteBuffer.allocate(Integer.BYTES).putInt(value.length).array());
+            out.writeBytes(value);
+        }
+
+        @Override
+        public String id() {
+            return SIGNING_ID;
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            try {
+                var signature = Signature.getInstance("Ed25519");
+                signature.initSign(keys.getPrivate());
+                signature.update(data);
+                return StoreResult.ok(signature.sign());
+            } catch (GeneralSecurityException e) {
+                return StoreResult.of(StoreOutcome.REFUSED, "the test source cannot sign");
+            }
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return StoreResult.ok(publicKeyLine);
+        }
+    }
+
+    /** A person directory over the operator's own source that knows nobody. */
+    private static final class EmptyDirectory implements PersonDirectory {
+
+        private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
+
+        @Override
+        public String id() {
+            return EMPTY_DIRECTORY_ID;
+        }
+
+        @Override
+        public StoreResult<String> pseudonym(String authority, String subject) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
+        }
+
+        @Override
+        public StoreResult<PersonEntry> entry(String pseudonym) {
+            return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
+        }
+
+        @Override
+        public StoreResult<List<String>> holders(String team, String role) {
+            return StoreResult.ok(List.of());
+        }
+
+        @Override
+        public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<String> bind(String pseudonym, String authority, String subject) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<String> erase(String pseudonym) {
+            return StoreResult.of(StoreOutcome.MANAGED_BY_SOURCE, NOT_SUPPORTED);
+        }
+    }
+}
