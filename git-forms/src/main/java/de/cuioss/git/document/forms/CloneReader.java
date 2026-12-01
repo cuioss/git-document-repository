@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 
 import de.cuioss.git.document.core.TreeEdit;
@@ -41,7 +42,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The read side of the bare clone of a writer for {@link DocumentTransitions} (GDR-FORMS-5): whether a reference
  * exists and the commit it points at, a file of that commit or of a commit given by its id, the release tags of a
- * document, the file the draft started from, and a saved commit read as the attempt of a save, whose
+ * document and the one of its highest version, whether a commit is in the history of another, the file the draft
+ * started from, and a saved commit read as the attempt of a save, whose
  * {@link SaveStep.Attempt#mode(String)} reports the mode of a regular, executable or symbolic-link file and no mode for
  * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger than {@link OutputCheck#MAX_FILE_BYTES},
  * is a {@link ReadFailure}. A reader serves the thread of one transition.
@@ -116,6 +118,52 @@ final class CloneReader {
             throw new ReadFailure(e);
         }
         return targets;
+    }
+
+    /**
+     * The object the release tag of the highest version of a document or entry points at in the clone, as the last
+     * fetch mirrored it: of the references {@link #releaseTagTargets(DocumentKey)} reads, the one whose
+     * {@link StoreReferences#releaseVersion(DocumentKey, String)} is highest.
+     *
+     * @param key the document or entry
+     * @return the full object id, or empty when the key has no release tag
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> latestReleaseTagTarget(DocumentKey key) {
+        int highest = 0;
+        @Nullable String latest = null;
+        try {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.releaseTags(key))) {
+                ObjectId id = ref.getObjectId();
+                OptionalInt version = StoreReferences.releaseVersion(key, ref.getName());
+                if (id != null && version.isPresent() && version.getAsInt() > highest) {
+                    highest = version.getAsInt();
+                    latest = id.name();
+                }
+            }
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+        return Optional.ofNullable(latest);
+    }
+
+    /**
+     * Whether a commit is a given commit or one of its ancestors: {@link RevWalk#isMergedInto} of JGit 7.8.1 (checked
+     * against its source), which peels an annotated tag to its commit and answers {@code true} for the commit itself.
+     *
+     * @param tipCommitId the full id of the commit whose history is searched, or of an annotated tag of it
+     * @param commitId    the full id of the commit looked for
+     * @return whether {@code commitId} is {@code tipCommitId} or reachable from it
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    boolean contains(String tipCommitId, String commitId) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            RevCommit tip = walk.parseCommit(ObjectId.fromString(tipCommitId));
+            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+            return walk.isMergedInto(commit, tip);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
     }
 
     /**

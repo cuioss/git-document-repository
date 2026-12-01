@@ -788,7 +788,7 @@ class DocumentTransitionsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-4: a save whose draft puts a fragment one byte over 16 MiB ends with nothing committed")
+    @DisplayName("GDR-FORMS-4: a save whose draft puts a fragment one byte over 16 MiB ends FAILED, nothing committed")
     void fragmentOverTheBlobLimit(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -800,9 +800,11 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
 
+            var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
+                    () -> "not performed: " + result.outcome() + " " + result.detail());
             assertAll(
-                    () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
-                            () -> "not performed: " + result.outcome()),
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            notPerformed.outcome(), "the passed-on FAILED of the bounded blob read of the store"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing committed"));
         }
     }

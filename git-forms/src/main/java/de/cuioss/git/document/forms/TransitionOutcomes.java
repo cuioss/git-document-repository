@@ -26,6 +26,7 @@ import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The results of {@link DocumentTransitions} that end a transition without performing it, and the name of an outcome
@@ -115,10 +116,13 @@ final class TransitionOutcomes {
      * moved on since ({@link de.cuioss.git.document.store.Release#branchMovedOn()}): the state the transition saved is
      * not released (GDR-FORMS-5).
      *
+     * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), under which the
+     *                     caller performs the transition again; {@code null} when the save allocated none
      * @return {@link FormsOutcome#SAVED_NOT_RELEASED} with {@link DocumentTransitions#SAVED_NOT_RELEASED_DETAIL}
      */
-    static Result savedNotReleased() {
-        return new Result.NotPerformed(FormsOutcome.SAVED_NOT_RELEASED, DocumentTransitions.SAVED_NOT_RELEASED_DETAIL);
+    static Result savedNotReleased(@Nullable DocumentKey allocatedKey) {
+        return new Result.NotPerformed(FormsOutcome.SAVED_NOT_RELEASED, DocumentTransitions.SAVED_NOT_RELEASED_DETAIL,
+                allocatedKey);
     }
 
     /**
@@ -138,8 +142,21 @@ final class TransitionOutcomes {
      * @return its outcome, passed on, and its detail
      */
     static Result passOn(StoreResult<?> result) {
+        return passOn(result, null);
+    }
+
+    /**
+     * The result of a non-success of the store after a save, passed on with the key of the running number that save
+     * allocated, so the caller performs the transition again under that key (GDR-FORMS-9).
+     *
+     * @param result       the non-success
+     * @param allocatedKey the key of the running number the save of this call allocated; {@code null} when it
+     *                     allocated none
+     * @return its outcome, passed on, its detail and the allocated key
+     */
+    static Result passOn(StoreResult<?> result, @Nullable DocumentKey allocatedKey) {
         return new Result.NotPerformed(new FormsResult.PassedOn(result.outcome()),
-                Objects.requireNonNull(result.detail()));
+                Objects.requireNonNull(result.detail()), allocatedKey);
     }
 
     /**

@@ -16,15 +16,20 @@
 package de.cuioss.git.document.forms;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -34,13 +39,18 @@ import org.jspecify.annotations.Nullable;
  * layout, the codec and the output check of the kind, the resolution of link targets of the application, and the
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
- * transition, the release transition a retry resumes with the commit it releases, and the step of a save, which gets the layout and the numbering of a numbered kind for a new entry whose
+ * transition, the release transition a retry resumes with the commit it releases, decided by commit ancestry for a
+ * per-document key and against the release of the highest version for a numbered one and resumed only when its
+ * saved state was entered from the transition's {@code from}, and the step of a save, which
+ * gets the layout and the numbering of a numbered kind for a new entry whose
  * key is the ULID of its draft, GDR-FORMS-9).
  */
 final class TransitionContext {
 
     private final Definition definition;
+    private final Repository repository;
     private final CloneReader clone;
+    private final RepositoryReader reader = new RepositoryReader();
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
@@ -57,6 +67,7 @@ final class TransitionContext {
      */
     TransitionContext(Repository repository, Definition definition, LinkTargets links) {
         this.clone = new CloneReader(repository);
+        this.repository = repository;
         this.definition = definition;
         this.layout = new DocumentLayout(definition.kind(), definition.schema());
         this.codec = new YamlDocumentCodec(definition.schema());
@@ -171,36 +182,117 @@ final class TransitionContext {
     /**
      * The commit a resumed release releases, when the clone shows the release of the saved state not complete: the tip
      * of the local target branch of the key, whose file of the document or entry carries the {@code to} of the
-     * transition as its state, unless a release tag of the key points at a commit whose file is byte for byte the file
-     * of that tip. The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag
-     * of a failed release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that
-     * moved since.
+     * transition as its state, unless a release of the key already holds that tip.
+     * <p>
+     * For a per-document key the release is complete when a release tag of the key points at a commit that has the tip
+     * in its history ({@link CloneReader#contains}): the store writes a release commit with the saved tip as its second
+     * parent, or onto an absent {@code main} as its only parent, so the release of the saved state is decided by commit
+     * ancestry. A cycle that returns to data byte-identical to an earlier release, such as {@code approved} to
+     * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is released again.
+     * <p>
+     * For a numbered key the release commit has only {@code main} as its parent, so it does not name the saved commit;
+     * the release is complete when the file of the release tag of the highest version is byte for byte the file of the
+     * tip, older tags being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version
+     * still reads as released, until the store records the released source commit.
+     * <p>
+     * The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag of a failed
+     * release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that moved since.
+     * This method only locates the tip: its data, which a later save in the {@code to} state may have changed, are
+     * checked as a release checks them, {@code required} included, before the release
+     * ({@link TransitionSave#resumeRelease}).
      *
      * @param key          the document or entry
      * @param documentPath the path of its file
      * @param release      the transition on {@code release} that is resumed
-     * @return the full id of the tip to release, or empty when there is no target branch, its tip holds no file of the
-     *         document or entry or one in another state, or a release tag already holds that file
+     * @return {@link FormsOutcome#OK} with the full id of the tip to release, or with empty when there is no target
+     *         branch, its tip holds no file of the document or entry or one in another state, or a release of the key
+     *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
+     *         state that cannot be read, which ends the resumed release with that outcome passed on (GDR-FORMS-5)
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a tagged commit the clone does not
      *                                 hold included
      */
-    Optional<String> unreleasedTip(DocumentKey key, String documentPath, Transition release) {
+    FormsResult<Optional<String>> unreleasedTip(DocumentKey key, String documentPath, Transition release) {
         Optional<String> tip = clone.tip(StoreReferences.target(key));
         if (tip.isEmpty()) {
-            return Optional.empty();
+            return FormsResult.ok(Optional.empty());
         }
         Optional<byte[]> saved = clone.readAt(tip.get(), documentPath);
-        FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, initialState());
-        if (saved.isEmpty() || !state.isOk() || !release.to().equals(state.value())) {
-            return Optional.empty();
+        if (saved.isEmpty()) {
+            return FormsResult.ok(Optional.empty());
         }
+        FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, initialState());
+        if (!state.isOk()) {
+            return new FormsResult<>(state.outcome(), null, state.detail());
+        }
+        if (!release.to().equals(state.value())) {
+            return FormsResult.ok(Optional.empty());
+        }
+        boolean released = definition.kind().isNumbered()
+                ? latestReleaseHolds(key, documentPath, saved.get())
+                : anyReleaseContains(key, tip.get());
+        return FormsResult.ok(released ? Optional.empty() : tip);
+    }
+
+    /**
+     * Whether the saved state of a resumed release was entered through that release transition (GDR-FORMS-5): the
+     * trailing run of commits of the target branch whose file holds the {@code to} of the transition was entered from
+     * its {@code from}. The newest commit that changed the file to another state must hold {@code from}; when every
+     * commit that changed the file holds {@code to}, the file was created in that state, and the absent file before it
+     * counts as the initial state. The commits are read with
+     * {@link RepositoryReader#history(Repository, String, String, int)} from the tip, as {@link Deadlines} reads the
+     * entering of a state, in pages of {@value Deadlines#FIRST_PAGE} commits that double while the run goes on.
+     *
+     * @param tipCommitId  the full id of the tip of the target branch, which holds the file in the {@code to} state
+     * @param documentPath the path of the file of the document or entry
+     * @param release      the transition on {@code release} that is resumed
+     * @return {@link FormsOutcome#OK} with whether the run was entered from {@code from}; the passed-on outcome of a
+     *         history that cannot be read; the result of {@link TransitionStep#readState} for a version of the file
+     *         whose state cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading a version of the file
+     */
+    FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition release) {
+        int limit = Deadlines.FIRST_PAGE;
+        while (true) {
+            GitResult<List<CommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
+            if (!history.isOk()) {
+                return FormsResult.passOn(StoreResult.passOn(history));
+            }
+            List<CommitInfo> commits = Objects.requireNonNull(history.value());
+            for (CommitInfo changed : commits) {
+                FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
+                        documentPath, initialState());
+                if (!state.isOk()) {
+                    return new FormsResult<>(state.outcome(), null, state.detail());
+                }
+                if (!release.to().equals(state.value())) {
+                    return FormsResult.ok(release.from().equals(state.value()));
+                }
+            }
+            if (commits.size() < limit || limit > Integer.MAX_VALUE / 2) {
+                return FormsResult.ok(release.from().equals(initialState()));
+            }
+            limit *= 2;
+        }
+    }
+
+    /** Whether a release tag of a per-document key points at a commit that has the tip in its history. */
+    private boolean anyReleaseContains(DocumentKey key, String tipCommitId) {
         for (String tagged : clone.releaseTagTargets(key)) {
-            Optional<byte[]> released = clone.readAt(tagged, documentPath);
-            if (released.isPresent() && Arrays.equals(released.get(), saved.get())) {
-                return Optional.empty();
+            if (clone.contains(tagged, tipCommitId)) {
+                return true;
             }
         }
-        return tip;
+        return false;
+    }
+
+    /** Whether the file of the release tag of the highest version of a numbered key is byte for byte the saved file. */
+    private boolean latestReleaseHolds(DocumentKey key, String documentPath, byte[] saved) {
+        Optional<String> latest = clone.latestReleaseTagTarget(key);
+        if (latest.isEmpty()) {
+            return false;
+        }
+        Optional<byte[]> released = clone.readAt(latest.get(), documentPath);
+        return released.isPresent() && Arrays.equals(released.get(), saved);
     }
 
     /**

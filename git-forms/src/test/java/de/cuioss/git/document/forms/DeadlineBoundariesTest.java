@@ -29,12 +29,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
@@ -65,7 +67,8 @@ import org.junit.jupiter.api.io.TempDir;
  * The deadlines of GDR-FORMS-6 at the requirement level, over a real {@link StoreIndex} of a {@code git-testing} local
  * remote: each rule form, {@code within}, {@code review-interval} and {@code field}, exactly at, one millisecond before
  * and one millisecond after its due instant; a state left and entered again later restarts {@code within}; a save that
- * keeps the state keeps the instant it was entered; a {@code review-interval} is due at its second occurrence; and
+ * keeps the state keeps the instant it was entered; a {@code review-interval} is due at its second occurrence and, asked
+ * about at or near the end of the range of {@link Instant}, at its latest occurrence that exists; and
  * {@link Deadlines#due} writes nothing to the clone.
  * <p>
  * The history of each document is written onto its working branch on the remote with fixed commit times, the instants
@@ -144,7 +147,8 @@ class DeadlineBoundariesTest {
         }
     }
 
-    private static ObjectId commitAt(Repository repository, String ref, Map<String, byte[]> files, Instant at,
+    /** Writes a commit holding exactly the files onto a reference, forcing it, authored and committed at the instant. */
+    static ObjectId commitAt(Repository repository, String ref, Map<String, byte[]> files, Instant at,
             ObjectId parent) {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
@@ -247,6 +251,41 @@ class DeadlineBoundariesTest {
                         "one millisecond before the second occurrence, the first is the latest"),
                 () -> assertEquals(listed(key, "approved", interval(), second), results.get(5),
                         "one millisecond after the second occurrence"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-6: a review-interval P1D near the end of the range is due at its latest occurrence that exists")
+    void reviewIntervalNearTheEndOfTheRange() {
+        var daily = new Deadline.ReviewInterval(Period.ofDays(1));
+        // a multiple of a Period is an int, so the latest occurrence that exists is entered + Integer.MAX_VALUE days
+        var latest = T.plus(Duration.ofDays(Integer.MAX_VALUE));
+        var beyondTheLatest = Instant.parse("+6000000-01-01T00:00:00Z");
+        var occurrence = T.plus(Duration.ofDays(1_800_000_000L));
+
+        assertAll(
+                () -> assertEquals(Optional.of(latest), Deadlines.dueInstant(daily, T, Map.of(), Instant.MAX),
+                        "at Instant.MAX, the latest occurrence that exists"),
+                () -> assertEquals(Optional.of(latest), Deadlines.dueInstant(daily, T, Map.of(), beyondTheLatest),
+                        "beyond the year 5.9 million, the latest occurrence that exists"),
+                () -> assertEquals(Optional.of(occurrence), Deadlines.dueInstant(daily, T, Map.of(), occurrence),
+                        "exactly at an occurrence whose bisection passes the range of int"),
+                () -> assertEquals(Optional.of(occurrence.minus(Duration.ofDays(1))),
+                        Deadlines.dueInstant(daily, T, Map.of(), occurrence.minusMillis(1)),
+                        "one millisecond before it, the occurrence before"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-6: at Instant.MAX a review-interval P1Y is listed at its latest occurrence over the index")
+    void reviewIntervalAtInstantMax(@Remote LocalRemote remote) {
+        var key = document();
+        history(remote, key, version("review", T.minus(Duration.ofDays(1))), version("approved", T));
+        // the latest year an OffsetDateTime holds is 999,999,999
+        var latest = Instant.parse("+999999999-03-10T08:30:00Z");
+
+        var results = dueAt(remote, Instant.MAX);
+
+        assertEquals(listed(key, "approved", interval(), latest), results.getFirst(),
+                "the due deadline is listed, not dropped");
     }
 
     @Test

@@ -8,8 +8,8 @@
 documents on top of `git-store`, on which alone it depends. It holds the kinds of documents as configuration
 (<<GDR-FORMS-1>>), schema validation (<<GDR-FORMS-2>>), the data layout with the codecs of the YAML data and the
 counter file (<<GDR-FORMS-3>>), the generated output with its check (<<GDR-FORMS-4>>), the workflow with its
-transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines per state computed from the index
-(<<GDR-FORMS-6>>), the identity verification per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
+transitions over the mechanisms of the store (<<GDR-FORMS-5>>), the deadlines per state computed from the index and
+the history of the state (<<GDR-FORMS-6>>), the identity verification per transition (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
 the running numbers allocated on the first save (<<GDR-FORMS-9>>), with
 its closed outcome list `FormsOutcome`, its result `FormsResult` and its log messages
 (xref:general.adoc#GDR-GEN-3[GDR-GEN-3], xref:general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
@@ -63,12 +63,14 @@ exercised by the tests; javac still compiles and checks `module-info.java`.
 The code of `git-forms` holds no `@SuppressWarnings`, its tests included: `YamlReader.readMapping` returns the root of
 a document whose root must be a mapping typed as the reader builds it, so `FormSchema.parse` and
 `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml` with every key checked
-as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Four
+as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Six
 markers remain, each `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the
 build from narrowing a broad catch:
 
 * on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
   it starts throws, an assertion failure or a `StackOverflowError`, to the test;
+* on the `catch (Throwable thrown)` of `NestingDepthTest.thrownBy`, a test helper that returns what a probe of the
+  validator throws, a `StackOverflowError` included, as the measured outcome;
 * on the `catch (RuntimeException e)` of `SchemaValidator.prepare`: the validator signals a schema it refuses not only
   by its own `JsonSchemaException` types but also by exceptions of the JDK, for example the `IllegalArgumentException`
   the constructor of its `PatternEvaluator` throws for a `pattern` that is not a string and the
@@ -79,6 +81,9 @@ build from narrowing a broad catch:
   step isolation of the store (<<GDR-FORMS-5>>), so a callback of those checks, such as a `CatalogResolver`, that
   throws ends the transition with the passed-on `FAILED` naming the class only, as the store ends a save whose step
   throws;
+* on the `catch (RuntimeException e)` of `TransitionSave.checkResumed`, which runs the release-time checks on the saved
+  tip of a resumed release, likewise outside the step isolation of the store (<<GDR-FORMS-5>>), with the same
+  result for a callback that throws;
 * on the `catch (RuntimeException | Error e)` of `TransitionRunner.verify`, which isolates the `IdentityVerifier` of
   the application (<<GDR-FORMS-7>>): a `VirtualMachineError` is rethrown by a catch before it, and every other failure
   of the verifier ends the transition as a result, never as a throw.
@@ -136,8 +141,25 @@ of kinds with the keys of the example:
   registry of `git-store`.
 * No two kinds may have the same pair of `repository` and `collection`, whatever the numbering of either; the
   repository is compared by its physical repository, the remote the registry holds for the alias
-  (`StoreRepository.remote()`, compared as registered), so two aliases of one remote with one collection are refused
-  as well, the registry itself accepting two aliases of one remote. The
+  (`StoreRepository.remote()`), in a normalised form derived from JGit's `URIish`, the parser the registry and
+  `RemotePolicy.permits` read a remote with, never from `java.net.URI`, so a remote `java.net.URI` rejects, such as one
+  with a space in its path, is normalised like any other. A local repository, a plain path or a `file` URL without a
+  host, is one repository with its `file` URL: `/repos/x` and `file:///repos/x` are the same repository. A plain path
+  is taken literally, as Git takes a local path: JGit 7.8.1 matches it with its pattern `LOCAL_FILE` and does not
+  unescape it, so a `#` or a `?` in it is part of the path and `/repos/a#b` and `/repos/a` are two repositories, while
+  the path of a `file` URL is unescaped. No whitespace is stripped from a remote, as the registry holds it verbatim and
+  `URIish` trims nothing: `/repos/x` and `/repos/x ` (a trailing space) are two repositories
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+  7.8.1, `URIish`]). Every other remote is normalised as follows: the scp-like `host:path`, which `URIish` parses with
+  no scheme, read as `ssh://host/path`, the scheme and the host lower-cased (the scheme before parsing, since `URIish`
+  recognises a scheme in lower case only), the user dropped, the default port of the scheme (80, 443, 22, 9418 for
+  `http`, `https`, `ssh`, `git`) dropped, and the path of an `http` or `https` URL cut at its first `?` or `#`. In
+  every form a trailing `/` and `.git` are removed from the path, and the path is compared case-insensitively. So two
+  aliases of one remote with one collection are refused as well, however each spells the remote, the registry itself
+  accepting two aliases of one remote. The case-insensitive path is the safe direction: two remotes a case-sensitive server tells
+  apart are refused as one namespace, which costs a configuration a rename, whereas the opposite error would let two
+  kinds share the branches of one repository. The refusal names the key path, never the remote
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). The
   collection names the branches of its kind (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]): two kinds with one pair
   would share one branch namespace, and a numbered collection's branch `refs/heads/x` would conflict with the document
   branches `refs/heads/x/<ulid>` of a per-document collection of the same name, since a reference cannot have a value
@@ -718,15 +740,46 @@ verified when the transition was verified:
 
 The saved state left in place is released by performing the transition again, the resume rule. Its `from` is no
 longer the current state, so the lookup fails; when the workflow has a transition of that name with the mechanism
-`release` whose `to` is the current state (`Workflow.transition(name)` finds it by name alone), and the clone shows its
-release not complete, the transition is resumed. To read that, the writer fetches first (`StoreWriter.fetch`, a
-failed fetch passed on), so the clone mirrors the remote's branches and release tags and holds no local tag of a
-failed release attempt the remote never accepted. The release is complete when a release tag of the key points at a
-commit whose file of the document or entry (`document.yaml` or the entry file) is byte for byte the file on the tip of
-the target branch; without a target branch, without that file on its tip, or with a file whose `state` is not the
-`to` of the transition, nothing is resumed. A resumed
-transition is verified once more, as every perform of a transition that requires identity verification is
-(<<GDR-FORMS-7>>), and then runs only `StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
+`release` whose `to` is the current state (`Workflow.transition(name)` finds it by name alone), the identity
+verification of that transition runs first, once, when it requires one (<<GDR-FORMS-7>>), before the fetch and before
+anything is written; a refusal ends the call as on every perform. Then, when the clone shows its release not complete
+and its saved state entered through that transition, the transition is resumed. To read that, the writer fetches
+(`StoreWriter.fetch`, a failed fetch passed on), so the clone mirrors the remote's branches and release tags and holds
+no local tag of a failed release attempt the remote never accepted. The saved state was entered through the
+transition when the trailing run of commits of the target branch whose file holds `to` was entered from its `from`:
+the newest commit that changed the file to another state holds `from`, read with `RepositoryReader.history` of
+`git-core` from the tip as <<GDR-FORMS-6>> reads the entering of a state, and an absent file, before the commit that
+created it or after one that deleted it, counts as the initial state. A state reached by another transition, for
+example a `save` from another state to the `to` of the release, is therefore not resumed and stays
+`TRANSITION_REFUSED`; a version of the file whose state cannot be read, the file on the tip of the target branch
+included, or a history that cannot be read, ends the call with that outcome passed on. Without a target branch,
+without the file of the document or entry (`document.yaml` or the entry file) on its tip, or with a readable file whose
+`state` is not the `to` of the transition, nothing is resumed. Otherwise completeness is decided per kind of key:
+
+* For a per-document key, by commit ancestry: the release is complete when a release tag of the key points at a commit
+  that has the tip of the working branch in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a
+  release commit with the saved tip as its second parent, or onto an absent `main` as its only parent
+  (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
+  file content is not compared. A cycle back to data byte-identical to an earlier release, such as `revise` and
+  `submit` and an `approve` with unchanged data whose release failed, is therefore a new saved commit and is resumed
+  and released as the next version.
+* For a numbered key, whose release commit has `main` as its only parent and so does not name the saved commit, by
+  the file: the release is complete when the entry file of the release tag of the highest version of the key is byte
+  for byte the entry file on the tip of the collection branch; the older tags are ignored, so data changed back to
+  that of an earlier, lower version is resumed. The remaining limit: a cycle whose entry file is byte-identical to that
+  of the highest version still reads as released and is not resumed, until the store records the released source
+  commit.
+
+A resumed
+transition, verified once before the fetch as above and never a second time, first applies the release-time checks to
+the data of the tip, which the resumed path saves nothing for and so runs no step for: the file of the document or
+entry on the tip is taken as it is, joined with its parts through the same data path as a step, validated, its link
+fields checked and `required` checked as for every transition on `release` (<<GDR-FORMS-2>>). A save in the `to` state
+after the failed release can have changed the tip without touching `document.yaml`, the file the entering of the state
+is read from: a workflow with a `save` of `approved` to `approved` can remove a required field of a split part. Such a
+tip ends the call with the outcome and the findings a release of that tip through a save returns
+(`MANDATORY_FIELDS_MISSING` for a missing required field), and nothing is written. A tip that passes runs only
+`StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state write, no draft and none of the caller's edits. The release fetches first,
 so a branch that moved since the clone was read is refused by the pin with nothing written. Each failure of the first
 release (`UNREACHABLE`, a lease lost on every attempt, `REJECTED`, an `INCOMPLETE` tag push, `REFUSED` of the signing
 key source, the `CONFLICT` of the pin) is thus repaired by a retry, or ends with the passed-on failure and nothing
@@ -762,7 +815,10 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data as `
 `Performed` with the commit the transition wrote (the draft commit, the save commit or the release commit), the key of
 the document or entry after the transition (<<GDR-FORMS-9>>) and the `Release` of a release; `Refused` with the `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations
 or JSON Pointers as data; `Conflicting` with the conflicting paths of the save; and `NotPerformed` with
-`TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on.
+`TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` or the outcome of the store or of Git passed on,
+and with `allocatedKey`, the key of the running number the save of this call allocated when that save succeeded and
+its release failed or released no saved state (<<GDR-FORMS-9>>), `null` for every other result; `NotPerformed` keeps
+its constructor of outcome and detail, which passes `null`.
 A step refusal of the save,
 `REFUSED` without text in `git-store`, is mapped to what the step captured on that attempt, a fresh capture per
 attempt. A detail names a path of the document, a reference or the problem, never a data value, a pseudonym or an
@@ -775,7 +831,8 @@ outcome only (`git-forms/doc/LogMessages.adoc`).
 
 * A workflow must declare deadlines per state: `within` (due after entering the state), `review-interval` (due
   periodically while in the state) or `field` (due at the date of a data field).
-* The library must list the documents whose deadline is due at or before a given instant, computed from the index.
+* The library must list the documents whose deadline is due at or before a given instant, computed from the index and
+  the history of the state of each document.
 * Deadlines must not be stored as separate data.
 
 Further forms of a deadline rule are an open question of
@@ -793,7 +850,9 @@ the entry of the indexed target branch of the key (the working branch of a docum
 entry), else that of `main`, as `DocumentTransitions` reads it (<<GDR-FORMS-5>>); the deadlines of that state are
 `Workflow.deadlines(state)`.
 
-The instant a document entered its current state is the commit time of the oldest commit of the trailing run of
+The instant a document entered its current state comes from the history of that state, not from the index: an entry of
+the index holds what the contributor kept from the file at one commit, the state and the named fields, and so cannot
+hold when the state was entered. That instant is the commit time of the oldest commit of the trailing run of
 commits that changed its file and whose file holds that state, read with `RepositoryReader.history` of `git-core` from
 the commit the index holds for the source (`StoreIndex.commitId`). A save that keeps the state, a self-loop for example,
 continues the run; a state left and entered again starts a new one,
@@ -812,11 +871,17 @@ The rules, inclusive at the bound (a deadline due at `at` is due):
   neither form gives no deadline.
 
 A `java.time.Period` is added in UTC, as calendar months and days of an `OffsetDateTime` at `ZoneOffset.UTC`, so `P1M`
-from 31 January ends on the last day of February; a `java.time.Duration` is added to the instant. An amount whose sum
-leaves the range of `Instant` gives no deadline. Nothing is stored and nothing is written: `due` reads the index and the
+from 31 January ends on the last day of February; a `java.time.Duration` is added to the instant. A `within` whose sum
+leaves the range of `Instant` gives no deadline, and so does a `review-interval` whose first occurrence leaves it. An
+occurrence `entered + k * interval` that leaves that range, or whose multiple of a `Period` leaves the range of `int`,
+lies after every instant of the range and so counts as after `at`: the search for the latest occurrence at or before
+`at` ends on the latest occurrence that exists, and a due `review-interval` is never dropped, however close `at` lies
+to the end of the range. Nothing is stored and nothing is written: `due` reads the index and the
 clone only, writes no file, reference or object, and keeps nothing between calls. A document whose file cannot be read
 ends the call with the passed-on `MALFORMED` (`deadlines: <id>: the file cannot be read`), a history that cannot be
-read with its Git outcome passed on; never an exception. A detail names the key and the problem, never a data value or a
+read with its Git outcome passed on; never an exception. The first such failure ends the whole listing, by the
+operator's decision: one unreadable document yields no partial list, so a caller never takes an incomplete listing for
+a complete one. A detail names the key and the problem, never a data value or a
 pseudonym (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-7]
@@ -862,7 +927,9 @@ declares `verify-identity: false` on every transition, or passes a verifier of i
 * *The call.* `DocumentTransitions.perform` calls the verifier exactly once for a transition whose `verifyIdentity` is
   set, right after the lookup of the transition and before anything is written, outside every lock of the store, so
   the verifier may take the time a renewed authentication of the user takes. A transition resumed by the resume rule
-  of <<GDR-FORMS-5>> is verified once more. The verifier is never called for a transition that does not require it.
+  of <<GDR-FORMS-5>> is verified once more, as every perform is: once the resumable release transition is found, its
+  verifier is called before the fetch of the writer and before anything is written, and the resumed release is not
+  verified a second time. The verifier is never called for a transition that does not require it.
 * *The three results.* The enum `VerificationResult` decides: `VERIFIED` performs the transition; `NOT_VERIFIED` ends
   it as `IDENTITY_NOT_VERIFIED` with the detail `identity: not verified`; `UNAVAILABLE`, a verifier that could not
   decide, for example because the service it asks cannot be reached, ends it with the passed-on `UNAVAILABLE` of the
@@ -990,3 +1057,10 @@ tags are `refs/tags/<collection>/<number>/v<n>`, and `DocumentTransitions.Result
 the key of the document or entry after the transition, which after the first save of a new entry is the key of its
 running number, the key the caller uses from then on. A key that already carries a running number, an entry saved
 before, is saved under it and allocates nothing.
+
+When that save succeeded and the release after it failed, or released no saved state (`SAVED_NOT_RELEASED`), the
+number is allocated and committed all the same, so `DocumentTransitions.Result.NotPerformed` carries it in its
+component `allocatedKey`, the key of the running number the save of this call allocated; it is `null` for every other
+result, a failed save included. The caller performs the transition again under that key, not under the ULID of the
+draft: the entry is then in the `to` state of the release transition on the collection branch, so the retry resumes
+the release (<<GDR-FORMS-5>>), releases the entry under its number and allocates no second number.

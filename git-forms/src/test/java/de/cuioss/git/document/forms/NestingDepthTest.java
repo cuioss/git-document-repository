@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -53,7 +55,9 @@ import org.junit.jupiter.api.function.Executable;
  * no content (GDR-GEN-3, GDR-NFR-3); a value 100,000 levels deep, a value that contains itself, and a chain of 100,000
  * schemas, is refused without an {@link Error}, a value built in memory with the documented
  * {@link IllegalArgumentException}. The limit holds in block style as in flow style and for a schema of real
- * sub-schemas, and {@code required} ends in a result for data at the limit under a chain at the bound at every level.
+ * sub-schemas, and {@code required} ends in a result on the default stack for data at the limit under a chain of 127
+ * schemas at every level, while {@code validate} overflows it there, the reported finding L3-10 pinned until its
+ * decision is taken.
  * {@link DocumentLayout} copies only the top level and needs no check, which the layout pin holds.
  * <p>
  * The key of the data is generated; the limit, the reasons and the shape of the schemas are the contract and kept as
@@ -199,6 +203,19 @@ class NestingDepthTest {
         }
     }
 
+    /** What an executable throws, a {@link StackOverflowError} included, or {@code null} when it returns. */
+    private static @Nullable Throwable thrownBy(Executable executable) {
+        try {
+            executable.execute();
+            return null;
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (Throwable thrown) {
+            // the overflow of the library is the measured outcome, so it is caught and returned
+            return thrown;
+        }
+    }
+
     private static void assertRefusedText(String key, String detail) {
         assertAll(
                 () -> assertTrue(detail.matches("line \\d+, column \\d+: " + TEXT_REFUSAL), () -> "the limit: " + detail),
@@ -312,6 +329,80 @@ class NestingDepthTest {
             onDefaultStack(() -> assertEquals(
                     new ValidationResult.MandatoryFieldsMissing(List.of(("/" + key).repeat(LIMIT))),
                     validator.required(schema, data), "required walks the product of depth and chain"));
+        }
+
+        /**
+         * The finding L3-10, reported with the decision it needs and pinned here until it is taken: {@code validate}
+         * of data nested 128 levels under a chain of 127 schemas at every level overflows the default stack inside
+         * {@code dev.harrel:json-schema} 1.9.1, whose evaluation recurses once per schema and per level. Fixing it
+         * needs a decision of the owner (a bound on the product of depth and chain at parse time, a larger stack for
+         * the validation, or a change of the library), so this test turns red when the decision is implemented and is
+         * replaced then. It also reports the longest chain that still validates at that depth, the figure for the
+         * decision.
+         */
+        @Test
+        @DisplayName("GDR-FORMS-2: validate at 128 levels under a chain of 127 at each level overflows the default stack")
+        void validateDepthTimesChainOverflows() throws Throwable {
+            var key = KEYS.next();
+            var data = mappingChain(key, LIMIT);
+            var overflowing = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1))
+                    .value(), "the chain of 127 is accepted");
+            AtomicReference<@Nullable Throwable> atTheBound = new AtomicReference<>();
+            AtomicReference<Optional<Probe>> longestValid = new AtomicReference<>(Optional.empty());
+
+            onDefaultStack(() -> {
+                atTheBound.set(thrownBy(() -> validator.validate(overflowing, data)));
+                longestValid.set(longestChainThatValidates(key, data));
+            });
+
+            var probe = longestValid.get().orElseThrow(
+                    () -> new AssertionError("no chain shorter than " + (LIMIT - 1) + " validates on the default stack"));
+            System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
+                    + "chain that validates is %d%n", LIMIT, LIMIT - 1, probe.chain());
+            assertAll(
+                    () -> assertInstanceOf(StackOverflowError.class, atTheBound.get(),
+                            "the overflow inside the library, reported with the decision it needs"),
+                    () -> assertInstanceOf(ValidationResult.Valid.class, probe.result(),
+                            "the probe of the returned chain validated the data"),
+                    () -> assertTrue(probe.chain() < LIMIT - 1, "a shorter chain validates"));
+        }
+
+        /**
+         * A probe that validated: the length of the chain of schemas and the result of {@code validate}.
+         *
+         * @param chain  the number of schemas of the chain at each level
+         * @param result the result of the validation of the data under that chain
+         */
+        private record Probe(int chain, ValidationResult result) {
+        }
+
+        /**
+         * The longest chain of schemas, of at least 1, whose validation of the data returns on the current thread, with
+         * its result; empty when no probe returned, so a caller never takes an untested length for a lower bound. Only
+         * a {@link StackOverflowError} lowers the probe: any other throwable of a probe fails the test.
+         */
+        private Optional<Probe> longestChainThatValidates(String key, Map<String, @Nullable Object> data) {
+            @Nullable Probe valid = null;
+            int returned = 0;
+            int overflowing = LIMIT - 1;
+            while (overflowing - returned > 1) {
+                int middle = returned + (overflowing - returned) / 2;
+                var schema = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, middle))
+                        .value(), "a chain within the bound is accepted");
+                AtomicReference<@Nullable ValidationResult> result = new AtomicReference<>();
+                @Nullable Throwable thrown = thrownBy(() -> result.set(validator.validate(schema, data)));
+                if (thrown == null) {
+                    returned = middle;
+                    valid = new Probe(middle, Objects.requireNonNull(result.get(), "a returned validation"));
+                } else {
+                    int chain = middle;
+                    assertInstanceOf(StackOverflowError.class, thrown,
+                            () -> "only a stack overflow lowers the probe, the chain of " + chain + " schemas threw "
+                                    + thrown);
+                    overflowing = middle;
+                }
+            }
+            return Optional.ofNullable(valid);
         }
 
         @Test
