@@ -60,8 +60,13 @@ of `main` that delivers no new commit, a rewind to a commit already delivered or
 start, or a deletion of `main`, calls no listener and does not refresh: the catalogs and the person index stay those
 of the former tip until the next commit of `main`, and every read is answered from them. A rewind needs a force-push,
 which the protection of `main` on the Git server rules out (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
-protected on the Git server so that only the technical user may push to it and nobody may force-push"); this module
-relies on the same protection refusing a deletion of `main`. Each read is published whole as an immutable value, and a
+protected on the Git server so that only the technical user may push to it and nobody may force-push"). A deletion
+of `main` is no force-push, and GDR-STORE-6 does not state it; this specification therefore requires of the Git
+server, as its own requirement, that it also refuse deleting `main` for everyone but the technical user. The protected
+branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion
+(xref:../concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection], the
+sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; this
+specification does not check the other servers. Each read is published whole as an immutable value, and a
 read that fails keeps the previous one (`GIT_DIRECTORY-102`); an attach whose first read fails subscribes nothing and
 leaves no published state, the value a commit of `main` published in the meantime included, so every read returns
 `UNAVAILABLE` again and a later attach on the same instance may succeed. A resolution, `CatalogResolver.resolve` included, reads

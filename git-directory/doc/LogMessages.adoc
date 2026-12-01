@@ -23,12 +23,12 @@ Debug and trace messages carry no identifier and are not listed.
 |ID |Component |Message |Description
 |GIT_DIRECTORY-1 |GIT_DIRECTORY |Loaded the catalogs of repository %s at commit %s: %s catalogs
 |Logged when the catalogs were read from the tip of `main` of the directory's repository
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]), at `attach` and after every fetch that moved
-`main`: the repository alias, the full commit id and the number of catalogs.
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]), at `attach` and whenever the store delivers a
+new commit of `main`: the repository alias, the full commit id and the number of catalogs.
 |GIT_DIRECTORY-2 |GIT_DIRECTORY |Loaded the person directory of repository %s at commit %s: %s entries, %s erased pseudonyms
 |Logged when the person directory `git` was read from the tip of `main` of the persons' repository
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and after every fetch that moved
-`main`: the repository alias, the full commit id, the number of entries and the number of erased pseudonyms.
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and whenever the store delivers a
+new commit of `main`: the repository alias, the full commit id, the number of entries and the number of erased pseudonyms.
 |===
 
 == WARN Level (100-199)
@@ -46,7 +46,7 @@ is read as empty: the repository alias, the repository-relative path and the rul
 file. For an entry file of a catalog directory whose name is no id, which may be a person's name or e-mail address,
 the path is replaced by `<directory>/(file name is no id)`.
 |GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, keeping the previous state: %s
-|Logged when a re-read after a fetch failed: the repository alias, what was read (`catalogs` or `person directory`) and
+|Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or `person directory`) and
 the class name of the failure; the previous state stays in use.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
