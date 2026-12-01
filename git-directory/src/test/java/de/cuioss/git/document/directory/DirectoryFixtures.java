@@ -244,6 +244,32 @@ final class DirectoryFixtures {
     }
 
     /**
+     * Moves {@code main} of a repository back to an earlier commit, a rewind no commit is added by.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param commit     the earlier commit {@code main} is set to
+     */
+    static void rewindMain(Repository repository, ObjectId commit) throws IOException {
+        RefUpdate update = repository.updateRef(MainTip.MAIN);
+        update.setNewObjectId(commit);
+        update.setForceUpdate(true);
+        var result = update.update();
+        assertTrue(result == RefUpdate.Result.FORCED, () -> "main is rewound: " + result);
+    }
+
+    /**
+     * Deletes {@code main} of a repository.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     */
+    static void deleteMain(Repository repository) throws IOException {
+        RefUpdate update = repository.updateRef(MainTip.MAIN);
+        update.setForceUpdate(true);
+        var result = update.delete();
+        assertTrue(result == RefUpdate.Result.FORCED, () -> "main is deleted: " + result);
+    }
+
+    /**
      * The opened writer of a repository and the JGit repository of its bare clone.
      *
      * @param writer     the writer

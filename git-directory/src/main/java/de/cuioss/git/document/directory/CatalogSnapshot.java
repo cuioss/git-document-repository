@@ -118,6 +118,14 @@ final class CatalogSnapshot {
 
     private static final SchemaValidator VALIDATOR = new SchemaValidator();
 
+    /**
+     * The validation of every application entry in production: {@link SchemaValidator#validate(FormSchema, Map)} and
+     * {@link SchemaValidator#required(FormSchema, Map)} both valid.
+     */
+    static final EntryValidation SCHEMA_VALIDATION = (schema, entry) ->
+            VALIDATOR.validate(schema, entry) instanceof ValidationResult.Valid
+                    && VALIDATOR.required(schema, entry) instanceof ValidationResult.Valid;
+
     private final @Nullable String commitId;
     private final Map<String, Map<String, CatalogEntry>> readable;
     private final Set<String> unreadableCatalogs;
@@ -145,10 +153,29 @@ final class CatalogSnapshot {
      */
     static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
             @Nullable CatalogSnapshot previous) throws IOException {
+        return read(tip, configuration, alias, previous, SCHEMA_VALIDATION);
+    }
+
+    /**
+     * Reads every catalog from a tip as {@link #read(MainTip, DirectoryConfiguration, String, CatalogSnapshot)} does,
+     * with a given validation of the application entries; the seam of a test whose validation fails with an unchecked
+     * exception, which no data the reader accepts provokes in the validator of {@code git-forms}.
+     *
+     * @param tip           the tip of {@code main} of the directory's repository
+     * @param configuration the configuration, with the application catalogs
+     * @param alias         the alias of the directory's repository, for the log
+     * @param previous      the snapshot read before, or {@code null} for none
+     * @param validation    the validation of every application entry against the schema of its catalog
+     * @return the snapshot
+     * @throws IOException if a blob cannot be read
+     */
+    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
+            @Nullable CatalogSnapshot previous, EntryValidation validation) throws IOException {
+        Objects.requireNonNull(validation, "validation");
         Map<String, Map<String, CatalogEntry>> readable = new LinkedHashMap<>();
         Set<String> unreadable = new HashSet<>();
         Map<String, Map<String, String>> sources = new HashMap<>();
-        var reader = new Reader(tip, alias, readable, unreadable, sources, previous);
+        var reader = new Reader(tip, alias, readable, unreadable, sources, previous, validation);
         reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
         reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
@@ -239,6 +266,20 @@ final class CatalogSnapshot {
         return "CatalogSnapshot[commitId=" + commitId + ", catalogs=" + catalogCount() + "]";
     }
 
+    /** The validation of an application entry against the schema of its catalog, {@code required} included. */
+    @FunctionalInterface
+    interface EntryValidation {
+
+        /**
+         * Tells whether an application entry matches the schema of its catalog.
+         *
+         * @param schema the schema of the catalog
+         * @param entry  the entry, a value of the data model
+         * @return whether the entry matches, {@code required} included
+         */
+        boolean valid(FormSchema schema, Map<String, @Nullable Object> entry);
+    }
+
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
         ROLE, TEAM, APPLICATION
@@ -253,16 +294,18 @@ final class CatalogSnapshot {
         private final Set<String> unreadableCatalogs;
         private final Map<String, Map<String, String>> sources;
         private final @Nullable CatalogSnapshot previous;
+        private final EntryValidation validation;
 
         Reader(MainTip tip, String alias, Map<String, Map<String, CatalogEntry>> readable,
                 Set<String> unreadableCatalogs, Map<String, Map<String, String>> sources,
-                @Nullable CatalogSnapshot previous) {
+                @Nullable CatalogSnapshot previous, EntryValidation validation) {
             this.tip = tip;
             this.alias = alias;
             this.readable = readable;
             this.unreadableCatalogs = unreadableCatalogs;
             this.sources = sources;
             this.previous = previous;
+            this.validation = validation;
         }
 
         /** Reads a catalog of a list file, or reuses it when the file is unchanged. */
@@ -330,7 +373,7 @@ final class CatalogSnapshot {
                     String at = "[" + index + "]";
                     CatalogEntry entry;
                     try {
-                        entry = checkedEntry(items.get(index), catalog, shape, schema, at);
+                        entry = checkedEntry(items.get(index), catalog, shape, schema, at, validation);
                     } catch (Skipped skipped) {
                         LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
                         continue;
@@ -400,7 +443,8 @@ final class CatalogSnapshot {
                     return;
                 }
                 try {
-                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root");
+                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root",
+                            validation);
                     if (!fileName.equals(entry.id())) {
                         throw new Refused("the root." + ID_KEY + ": not the file name");
                     }
@@ -503,7 +547,7 @@ final class CatalogSnapshot {
          * reported.
          */
         private static CatalogEntry checkedEntry(@Nullable Object value, String catalog, Shape shape,
-                @Nullable FormSchema schema, String at) {
+                @Nullable FormSchema schema, String at, EntryValidation validation) {
             Map<String, @Nullable Object> keys = checkKeys(value, shape, at);
             String id = checkId(keys, at);
             String name = checkName(keys, at);
@@ -512,7 +556,7 @@ final class CatalogSnapshot {
             @Nullable String parent = shape == Shape.TEAM ? checkParent(keys, at) : null;
             Map<String, @Nullable Object> fields = new LinkedHashMap<>();
             if (shape == Shape.APPLICATION) {
-                validate(Objects.requireNonNull(schema), keys, at);
+                validate(validation, Objects.requireNonNull(schema), keys, at);
                 fields.putAll(applicationFields(keys));
             }
             return new CatalogEntry(catalog, id, name, description, retired, parent, fields);
@@ -625,19 +669,18 @@ final class CatalogSnapshot {
         }
 
         /** Validates an application entry against the schema of its catalog, {@code required} included. */
-        private static void validate(FormSchema schema, Map<String, @Nullable Object> entry, String at) {
-            ValidationResult validation;
-            ValidationResult required;
+        private static void validate(EntryValidation validation, FormSchema schema,
+                Map<String, @Nullable Object> entry, String at) {
+            boolean valid;
             try {
-                validation = VALIDATOR.validate(schema, entry);
-                required = VALIDATOR.required(schema, entry);
+                valid = validation.valid(schema, entry);
             } catch (RuntimeException e) {
                 // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
                 // for a value outside its data model or an arithmetic failure for a number it cannot compute with.
                 // The exception is not carried, because its text could hold a value.
                 throw new Refused(at + ": outside the data model of the schema validation");
             }
-            if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {
+            if (!valid) {
                 throw new Refused(at + ": does not match the schema of the catalog");
             }
         }

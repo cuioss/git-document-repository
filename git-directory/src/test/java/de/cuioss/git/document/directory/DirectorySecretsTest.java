@@ -15,9 +15,11 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +37,7 @@ import java.util.TreeMap;
 import java.util.logging.LogRecord;
 
 
+import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -46,6 +50,9 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -175,6 +182,95 @@ class DirectorySecretsTest {
         }
 
         assertNoSecret();
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the write paths login, create, bind, saveUnbound, save, confirm and erase name no subject, name, e-mail address or subject hash")
+    void shouldNotDiscloseSecretsOfTheWritePaths(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+        var memberships = Set.of(new Membership(TEAM, ROLE));
+        String authority = secrets.next();
+        String subject = secrets.next();
+        String bindingAuthority = secrets.next();
+        String bindingSubject = secrets.next();
+        List<String> subjectHashes = List.of(value(SubjectHash.of(authority, subject)),
+                value(SubjectHash.of(bindingAuthority, bindingSubject)));
+        var administrator = Author.of(new Pseudonyms().next());
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+
+            var required = persons.login(authority, subject);
+            assertEquals(DirectoryOutcome.ENTRY_REQUIRED, required.outcome(), "no entry yet");
+            detail(required.detail());
+            var created = persons.create(authority, subject, secrets.next(), memberships, attestation());
+            String bound = value(created);
+            detail(created.detail());
+            rendering(created);
+            var login = persons.login(authority, subject);
+            assertEquals(bound, value(login), "the created entry logs in");
+            detail(login.detail());
+            rendering(login);
+
+            var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships);
+            String unbound = value(prefilled);
+            detail(prefilled.detail());
+            rendering(prefilled);
+            var saved = persons.save(administrator, attestation(),
+                    new PersonEntry.Member(unbound, secrets.next(), memberships));
+            value(saved);
+            detail(saved.detail());
+            var binding = persons.bind(unbound, bindingAuthority, bindingSubject, secrets.next(), memberships,
+                    attestation());
+            assertEquals(unbound, value(binding), "the prefilled entry is bound");
+            detail(binding.detail());
+            rendering(binding);
+            var confirmed = persons.confirm(bound, Author.of(bound), attestation());
+            value(confirmed);
+            detail(confirmed.detail());
+            rendering(confirmed);
+            var erased = persons.erase(unbound, administrator, attestation());
+            value(erased);
+            detail(erased.detail());
+            rendering(erased);
+
+            detail(persons.create(secrets.next(), secrets.next(), secrets.next() + "\uD800", memberships,
+                    attestation()).detail());
+            detail(persons.bind(bound, secrets.next(), secrets.next(), secrets.next(), memberships, attestation())
+                    .detail());
+            detail(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(bound, secrets.next(), memberships)).detail());
+            detail(persons.confirm(unbound, administrator, attestation()).detail());
+            detail(persons.erase(unbound, administrator, attestation()).detail());
+            rendering(persons);
+        }
+
+        List<String> commitMessages = commitMessages(remote.repository());
+        produced.addAll(commitMessages);
+        assertNoSecret();
+        List<String> texts = new ArrayList<>(produced);
+        texts.addAll(logTexts());
+        for (String subjectHash : subjectHashes) {
+            for (String text : texts) {
+                assertFalse(text.contains(subjectHash), () -> "a subject hash in: " + text);
+            }
+        }
+        assertTrue(commitMessages.size() > 5, () -> "every write committed: " + commitMessages.size());
+    }
+
+    /** The full messages of every commit reachable from {@code main} of a repository. */
+    private static List<String> commitMessages(Repository repository) throws IOException {
+        List<String> messages = new ArrayList<>();
+        try (var walk = new RevWalk(repository)) {
+            walk.markStart(walk.parseCommit(repository.exactRef(MainTip.MAIN).getObjectId()));
+            for (RevCommit commit : walk) {
+                messages.add(commit.getFullMessage());
+            }
+        }
+        return messages;
     }
 
     @Test

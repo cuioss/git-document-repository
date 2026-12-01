@@ -17,8 +17,10 @@ package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.rewindMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -906,6 +908,130 @@ class CatalogsTest {
                     () -> assertTrue(resolves(catalogs, "system", "billing"), "the other catalogs stay readable"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "catalog/standards: more than " + CatalogSnapshot.MAX_ENTRY_FILES + " entry files"));
+        }
+    }
+
+    @Test
+    // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
+    // package-private seam CatalogSnapshot.read(tip, configuration, alias, previous, validation)
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a failure of the validator refuses only its catalog, logged without the exception text")
+    void shouldRefuseOnlyCatalogWhoseValidationFails(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var planted = word();
+        var configuration = value(DirectoryConfiguration.from(tree(section(alias),
+                DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+        var tip = value(MainTip.read(remote.repository()));
+
+        var snapshot = CatalogSnapshot.read(tip, configuration, alias, null, (schema, entry) -> {
+            if ("billing".equals(entry.get("id"))) {
+                throw new IllegalStateException(planted);
+            }
+            return CatalogSnapshot.SCHEMA_VALIDATION.valid(schema, entry);
+        });
+        var system = snapshot.resolve("system", "billing");
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "the catalog of the failure is unreadable"),
+                () -> assertEquals(CatalogSnapshot.UNREADABLE, system.detail(), "the detail names no value"),
+                () -> assertTrue(value(snapshot.resolve("standard", "iso-27001")), "the other application catalog"),
+                () -> assertTrue(value(snapshot.resolve("role", "auditor")), "the role catalog"),
+                () -> assertTrue(value(snapshot.resolve("team", "payments")), "the team catalog"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "GIT_DIRECTORY-101: Refused in repository " + alias),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[0]: outside the data model of the schema validation"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, planted),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "IllegalStateException"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a rewind of main delivers no refresh and leaves the published catalogs until the next commit")
+    void shouldKeepCatalogsAfterRewindOfMain(@Remote LocalRemote remote) throws Exception {
+        var first = commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var changed = files();
+            changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            commitOnMain(remote.repository(), changed);
+            value(opened.writer().fetch());
+            var published = catalogs.snapshot();
+
+            rewindMain(remote.repository(), first);
+            value(opened.writer().fetch());
+            var afterRewind = catalogs.snapshot();
+            boolean architectAfterRewind = resolves(catalogs, "role", "architect");
+            var next = files();
+            next.put(CatalogSnapshot.ROLES, ROLES + "- id: builder\n  name: Builder\n");
+            commitOnMain(remote.repository(), next);
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterRewind, "the rewind publishes nothing"),
+                    () -> assertTrue(architectAfterRewind, "the rewound commit is still served"),
+                    () -> assertTrue(resolves(catalogs, "role", "builder"), "the next commit refreshes"),
+                    () -> assertFalse(resolves(catalogs, "role", "architect"), "and replaces the rewound state"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a deletion of main delivers no refresh and leaves the published catalogs until the next commit")
+    void shouldKeepCatalogsAfterDeletionOfMain(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var published = catalogs.snapshot();
+
+            deleteMain(remote.repository());
+            value(opened.writer().fetch());
+            var afterDeletion = catalogs.snapshot();
+            boolean auditorAfterDeletion = resolves(catalogs, "role", "auditor");
+            var next = files();
+            next.put(CatalogSnapshot.ROLES, ROLES + "- id: builder\n  name: Builder\n");
+            commitOnMain(remote.repository(), next);
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterDeletion, "the deletion publishes nothing"),
+                    () -> assertTrue(auditorAfterDeletion, "the deleted tip is still served"),
+                    () -> assertTrue(resolves(catalogs, "role", "builder"), "the next commit refreshes"));
+        }
+    }
+
+    @Test
+    // a late delivery of the earlier commit is simulated through the package-private seam refresh()
+    @DisplayName("GDR-DIR-1: of two refreshes the later commit wins, and a late refresh never brings back the earlier one")
+    void shouldKeepLaterCommitOfTwoRefreshes(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var earlier = files();
+            earlier.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            commitOnMain(remote.repository(), earlier);
+            value(opened.writer().fetch());
+            var later = files();
+            later.put(CatalogSnapshot.ROLES, ROLES + "- id: builder\n  name: Builder\n");
+            var laterId = commitOnMain(remote.repository(), later);
+            value(opened.writer().fetch());
+            var published = catalogs.snapshot();
+
+            catalogs.refresh();
+
+            assertAll(
+                    () -> assertEquals(laterId.name(), Objects.requireNonNull(published).commitId(),
+                            "the later commit is published"),
+                    () -> assertSame(published, catalogs.snapshot(), "a late refresh publishes nothing"),
+                    () -> assertTrue(resolves(catalogs, "role", "builder"), "the later commit is served"),
+                    () -> assertFalse(resolves(catalogs, "role", "architect"), "the earlier one never again"));
         }
     }
 

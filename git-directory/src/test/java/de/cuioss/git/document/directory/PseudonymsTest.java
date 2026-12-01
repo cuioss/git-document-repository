@@ -16,13 +16,18 @@
 package de.cuioss.git.document.directory;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.security.SecureRandom;
 import java.util.HashSet;
+import java.util.Random;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -43,6 +48,9 @@ class PseudonymsTest {
 
     private static final int COUNT = 1000;
 
+    /** The seed of the fixed-seed source the source check must reject. */
+    private static final long FIXED_SEED = 42L;
+
     @Test
     @DisplayName("GDR-DIR-2: every generated pseudonym matches the form and 1000 of them are distinct")
     void shouldGenerateDistinctPseudonymsOfTheForm() {
@@ -57,6 +65,28 @@ class PseudonymsTest {
         }
 
         assertEquals(COUNT, generated.size(), "distinct");
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: the production generator draws from a SecureRandom")
+    void shouldDrawFromSecureRandom() {
+        assertDoesNotThrow(() -> assertDrawsFromSecureRandom(new Pseudonyms()), "the production source");
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: the source check fails for a generator over a fixed-seed Random")
+    void shouldDetectFixedSeedRandom() {
+        var pseudonyms = new Pseudonyms(new Random(FIXED_SEED));
+
+        assertAll(
+                () -> assertThrows(AssertionError.class, () -> assertDrawsFromSecureRandom(pseudonyms),
+                        "a fixed-seed Random is no SecureRandom"),
+                () -> assertTrue(Pseudonyms.isValid(pseudonyms.next()), "the seam still yields the form"));
+    }
+
+    /** Asserts that a generator draws its pseudonyms from a {@link SecureRandom}. */
+    private static void assertDrawsFromSecureRandom(Pseudonyms pseudonyms) {
+        assertInstanceOf(SecureRandom.class, pseudonyms.source(), "the source of the pseudonyms");
     }
 
     @Test

@@ -16,16 +16,11 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -37,6 +32,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * GDR-DIR-2: the subject hash is the SHA-256 over the UTF-8 bytes of authority, a line feed and subject in lowercase
@@ -46,22 +43,35 @@ import org.junit.jupiter.api.Test;
 @DisplayName("SubjectHash: GDR-DIR-2")
 class SubjectHashTest {
 
-    private static String expected(String authority, String subject) throws NoSuchAlgorithmException {
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest((authority + "\n" + subject).getBytes(UTF_8));
-        return HexFormat.of().formatHex(hash);
+    /*
+     * The known-answer vectors below were computed once outside the code under test, as the lowercase-hex SHA-256 of
+     * the UTF-8 bytes of authority, a line feed and subject (Python hashlib), and are written here as literals.
+     */
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', textBlock = """
+            an issuer URL     | https://idp.example.org | user-1  | 58aceda1c12e52d1ec350553617827d42450e04f9764d3cf5b1b236f38ba66d0
+            single characters | a                       | b       | 7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78
+            non-ASCII letters | münchen                 | straße  | 98e342c1d525339fd324ed312395e0c2eafee47d05ac61c54377366e42676cba
+            """)
+    @DisplayName("GDR-DIR-2: the hash is the lowercase-hex SHA-256 of authority, a line feed and subject")
+    void shouldHashAuthorityLineFeedSubject(String vector, String authority, String subject, String expected) {
+        String hash = value(SubjectHash.of(authority, subject));
+
+        assertAll(
+                () -> assertEquals(expected, hash, "the known answer"),
+                () -> assertTrue(SubjectHash.FORM.matcher(hash).matches(), "64 lowercase hex digits"));
     }
 
     @RepeatedTest(10)
-    @DisplayName("GDR-DIR-2: the hash is the lowercase-hex SHA-256 of authority, a line feed and subject")
-    void shouldHashAuthorityLineFeedSubject() {
+    @DisplayName("GDR-DIR-2: every hash of a generated pair has the form of 64 lowercase hex digits")
+    void shouldHashGeneratedPairsInTheForm() {
         String authority = Generators.nonEmptyStrings().next().replace("\n", "");
         String subject = Generators.nonEmptyStrings().next();
 
         String hash = value(SubjectHash.of(authority, subject));
 
-        assertAll(
-                () -> assertEquals(expected(authority, subject), hash, "the SHA-256"),
-                () -> assertTrue(SubjectHash.FORM.matcher(hash).matches(), "64 lowercase hex digits"));
+        assertTrue(SubjectHash.FORM.matcher(hash).matches(), "64 lowercase hex digits");
     }
 
     @Test
@@ -116,32 +126,29 @@ class SubjectHashTest {
 
     @Test
     @DisplayName("GDR-DIR-2: a valid surrogate pair still hashes")
-    void shouldHashValidSurrogatePair() throws Exception {
-        TypedGenerator<String> texts = GitGenerators.distinctTexts();
-        String authority = texts.next() + "😀";
-        String subject = texts.next() + "😀";
-
-        assertEquals(expected(authority, subject), value(SubjectHash.of(authority, subject)), "the hash");
+    void shouldHashValidSurrogatePair() {
+        assertEquals("996b288faa8ef4a05c830db1849692db584272c0652621ccad96fbc98c51e086",
+                value(SubjectHash.of("issuer😀", "subject😀")), "the known answer");
     }
 
     @Test
     @DisplayName("GDR-DIR-2: a subject with a line feed is accepted")
-    void shouldAcceptSubjectWithLineFeed() throws Exception {
-        TypedGenerator<String> texts = GitGenerators.distinctTexts();
-        String authority = texts.next();
-        String subject = texts.next() + "\n" + texts.next();
-
-        assertEquals(expected(authority, subject), value(SubjectHash.of(authority, subject)), "the hash");
+    void shouldAcceptSubjectWithLineFeed() {
+        assertEquals("acaab4d3021e39bdb460b25637a4815d345642dcfd1282e00bfbc7985f182ebf",
+                value(SubjectHash.of("issuer", "line\nfeed")), "the known answer");
     }
 
     @Test
     @DisplayName("GDR-DIR-2: pairs that give one concatenation without the separator give different hashes")
     void shouldSeparatePairs() {
-        TypedGenerator<String> texts = GitGenerators.distinctTexts();
-        String first = texts.next();
-        String second = texts.next();
+        String joinedAuthority = value(SubjectHash.of("ab", "x"));
+        String joinedSubject = value(SubjectHash.of("a", "bx"));
 
-        assertNotEquals(value(SubjectHash.of(first + second, "x")), value(SubjectHash.of(first, second + "x")),
-                "the line feed separates authority and subject");
+        assertAll(
+                () -> assertEquals("a377a0bdbb8996854de8077511658e7717c47bd65de93c343d0e2e3645ae367d", joinedAuthority,
+                        "the known answer of ab and x"),
+                () -> assertEquals("b9f5e2e307cf828c07044db69ff96e9567310c414c93e340e3616406e4fb6fe3", joinedSubject,
+                        "the known answer of a and bx"),
+                () -> assertNotEquals(joinedAuthority, joinedSubject, "the line feed separates authority and subject"));
     }
 }

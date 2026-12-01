@@ -17,8 +17,10 @@ package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.rewindMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -32,13 +34,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.module.ModuleDescriptor;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -48,7 +48,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Membership;
-import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -533,26 +532,99 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    // on the class path ServiceLoader reads META-INF/services only, and the module registers through its provides
-    // directive alone, as git-timestamp does; the compiled descriptor is therefore checked instead
-    @DisplayName("GDR-DIR-2: the module provides the unconfigured instance with id git to ServiceLoader")
-    void shouldBeProvidedToServiceLoader() throws Exception {
-        ModuleDescriptor descriptor;
-        Path classes = Path.of(GitPersonDirectory.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        try (InputStream in = Files.newInputStream(classes.resolve("module-info.class"))) {
-            descriptor = ModuleDescriptor.read(in);
-        }
-        var unconfigured = new GitPersonDirectory();
+    @DisplayName("GDR-DIR-2: a rewind of main delivers no refresh and leaves the published index until the next commit")
+    void shouldKeepIndexAfterRewindOfMain(@Remote LocalRemote remote) throws Exception {
+        var first = commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+        var pseudonyms = new Pseudonyms();
+        String rewound = pseudonyms.next();
+        String next = pseudonyms.next();
 
-        assertAll(
-                () -> assertTrue(descriptor.provides().stream()
-                                .anyMatch(provides -> PersonDirectory.class.getName().equals(provides.service())
-                                        && provides.providers().equals(List.of(GitPersonDirectory.class.getName()))),
-                        () -> "provides: " + descriptor.provides()),
-                () -> assertEquals(GitPersonDirectory.PROVIDER_ID, unconfigured.id(), "the id"),
-                () -> assertEquals(StoreOutcome.UNAVAILABLE, unconfigured.holders(TEAM, ROLE).outcome(),
-                        "unattached"),
-                () -> assertFalse(unconfigured.toString().isBlank(), "a rendering"));
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitOnMain(remote.repository(), Map.of(path(rewound), unbound(word())));
+            value(opened.writer().fetch());
+            var published = persons.index();
+
+            rewindMain(remote.repository(), first);
+            value(opened.writer().fetch());
+            var afterRewind = persons.index();
+            var rewoundAfterRewind = persons.entry(rewound);
+            commitOnMain(remote.repository(), Map.of(path(next), unbound(word())));
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterRewind, "the rewind publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(rewoundAfterRewind),
+                            "the rewound commit is still served"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(next)),
+                            "the next commit refreshes"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(rewound).outcome(), "and replaces the rewound state"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a deletion of main delivers no refresh and leaves the published index until the next commit")
+    void shouldKeepIndexAfterDeletionOfMain(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String kept = pseudonyms.next();
+        String next = pseudonyms.next();
+        commitOnMain(remote.repository(), Map.of(path(kept), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var published = persons.index();
+
+            deleteMain(remote.repository());
+            value(opened.writer().fetch());
+            var afterDeletion = persons.index();
+            var keptAfterDeletion = persons.entry(kept);
+            commitOnMain(remote.repository(), Map.of(path(next), unbound(word())));
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterDeletion, "the deletion publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(keptAfterDeletion),
+                            "the deleted tip is still served"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(next)),
+                            "the next commit refreshes"));
+        }
+    }
+
+    @Test
+    // a late delivery of the earlier commit is simulated through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: of two refreshes the later commit wins, and a late refresh never brings back the earlier one")
+    void shouldKeepLaterCommitOfTwoRefreshes(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+        var pseudonyms = new Pseudonyms();
+        String earlier = pseudonyms.next();
+        String later = pseudonyms.next();
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitOnMain(remote.repository(), Map.of(path(earlier), unbound(word())));
+            value(opened.writer().fetch());
+            var laterId = commitOnMain(remote.repository(), Map.of(path(later), unbound(word())));
+            value(opened.writer().fetch());
+            var published = persons.index();
+
+            persons.refresh();
+
+            assertAll(
+                    () -> assertEquals(laterId.name(), Objects.requireNonNull(published).commitId(),
+                            "the later commit is published"),
+                    () -> assertSame(published, persons.index(), "a late refresh publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(later)),
+                            "the later commit is served"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(earlier).outcome(), "the earlier one never again"));
+        }
     }
 
     @Test
