@@ -274,9 +274,9 @@ public final class InCoreWriter {
      * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
      * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
      * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
-     * the path in normalization form NFC, then in lower case per code point, so the NFC and the NFD spelling of one name collide as
-     * they do on HFS+, which stores names decomposed; the edit keeps its own path. The comparison with the first
-     * parent's tree follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
+     * the path in normalization form NFC, then in lower case per code point, so the NFC and the NFD spelling of one
+     * name collide as they do on HFS+, which stores names decomposed; the edit keeps its own path. The comparison with
+     * the first parent's tree follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<TreeEdit> edits) {
         ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
@@ -366,7 +366,7 @@ public final class InCoreWriter {
      * lower-cases a capital sigma at the end of a word to the final small sigma, so {@code ΑΣ} and {@code ασ}, which
      * differ only in case, would get different keys and both be written. The round trip through upper case also
      * gives the final small sigma {@code ς} and the small sigma {@code σ} one key, as the upper-case table of a
-     * case-insensitive file system does. The per-code-point mapping depends on no neighbouring character.
+     * case-insensitive file system does.
      */
     private static String comparisonKey(String path) {
         String normalized = Normalizer.normalize(path, Normalizer.Form.NFC);
