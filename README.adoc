@@ -48,6 +48,10 @@ validation, data layout, YAML codec in schema order. Depends on `git-store` only
 |The RFC 3161 anchor provider `rfc3161`: timestamp tokens from an external timestamp authority and their verification
 against the configured trusted certificates, on its own DER/CMS reader and writer, with the HTTPS client of
 `cui-http` 3.2 for the transport. Optional; depends on `git-store` only.
+
+|`git-directory`
+|Catalogs of roles, teams and application entries, the read side of the default person directory `git`, and the
+resolution of catalog references and pseudonyms. Optional; depends on `git-forms` only.
 |===
 
 `git-core` holds the repository part taken over from its first client: hardening, remote policy, identity, results,
@@ -68,15 +72,19 @@ file layout of a document and the YAML codec that writes its data in schema orde
 links follow. `git-timestamp` holds the anchor provider `rfc3161` of the store: it obtains an RFC 3161 timestamp token
 for a release or checkpoint commit from the configured authority and verifies a stored token, with its own DER/CMS
 reader and writer on the JDK; its one further dependency is `cui-http` 3.2, whose HTTPS client, shared across the JVM,
-carries the requests to the authority. The remaining aspect module, `git-directory`, follows as the
-document store needs it.
+carries the requests to the authority. `git-directory` holds the directory of the store: the catalogs of roles, teams
+and application entries, read from the directory's repository and used by `git-forms` to check catalog links, and the
+read side of the default person directory `git`, which resolves an authority and a subject to a pseudonym, a pseudonym
+to its entry or former member, and a role in a team to the pseudonyms holding it; both read the tip of `main` and read
+it again whenever it moves. Its write operations (first login, confirmation, erasure, prefilled entries) follow.
 
 The build guards the layering and the consumer closure of `git-core`: a module that declares a dependency on another module outside the module graph fails
 the build, and so does a compile or runtime artifact outside the closure a consumer of `git-core` alone receives or a
 direct compile or runtime dependency of `git-core` outside JSpecify, JGit and `cui-java-tools`, optional or not.
 `git-core` ships the GraalVM native-image metadata for what its code paths reach of JGit: one class and one
 translation bundle, JGit's `JGitText`; `git-store` relies on it, `git-timestamp` ships none because neither its own
-code nor the part of `cui-http` it uses needs any, and `git-forms` ships the resource metadata of its JSON Schema validator (see
+code nor the part of `cui-http` it uses needs any, `git-directory` ships none and relies on that of `git-forms`, and
+`git-forms` ships the resource metadata of its JSON Schema validator (see
 link:doc/specification/general.adoc[General Requirements], GDR-GEN-1 and GDR-NFR-4).
 
 === Maven Coordinates

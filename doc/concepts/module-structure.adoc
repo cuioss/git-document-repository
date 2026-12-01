@@ -31,7 +31,7 @@ The repository `git-document-repository` is a multi-module Maven reactor under
 the group `de.cuioss` with the parent `cui-java-parent`. Its modules are released together and consumed separately,
 so every consumer takes only what it needs. The code is licensed under the Apache License 2.0.
 
-image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: existing modules solid, planned modules dashed",align=center]
+image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
 
 [cols="1,3,1"]
 |===
@@ -73,7 +73,8 @@ Stores, The Anchor])
 |`git-directory` (optional)
 |Directory of persons, catalogs of roles and teams, catalogs an application declares
 (xref:directory-and-catalogs.adoc[Directory and Catalogs])
-|planned
+|implemented: catalogs, read side of the person directory `git`, reference resolution; first login, confirmation,
+erasure and prefilled entries planned
 |===
 
 The first two modules are the extended JGit functionality with its helper classes. The others are the aspects of

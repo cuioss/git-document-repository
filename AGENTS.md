@@ -30,9 +30,10 @@ released together and consumed separately.
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, release with tag, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
+| `git-directory` | Catalogs of roles, teams and application entries, the read side of the person directory `git`, reference resolution (optional) | `git-forms` |
 
-Planned but not yet created: `git-directory` (see
-`doc/concepts/module-structure.adoc` for the order and the dependency graph).
+Every module of `doc/concepts/module-structure.adoc` exists; the first login, the confirmation, the erasure and the
+prefilled entries of `git-directory` are planned (PLAN-16).
 
 **Current state:** `git-testing` exports `de.cuioss.git.document.testing` with the transport-credential generator
 (`GitCredentialGenerator`, `GitGenerators`), the distinct-value generator `DistinctTextGenerator` (through
@@ -190,23 +191,44 @@ before parsing. Its one third-party dependency beyond `cui-java-tools` is `de.cu
 of 2026-11-30, version managed by `cui-java-parent`) for the HTTPS client; RFC 3161 stays its own DER/CMS code.
 Its tests run on the class path against an in-process authority on the JDK `HttpsServer` and the `git-testing`
 fixtures, and `ProductionTransportTest` runs the production transport path in a child JVM with its own trust store.
+`git-directory` exports `de.cuioss.git.document.directory` with the closed outcome list `DirectoryOutcome`, the result
+`DirectoryResult` (whose outcome is a `DirectoryOutcome` or a non-success store outcome passed on as
+`DirectoryResult.PassedOn`) and the `LogRecord` holder `GitDirectoryLogMessages`; the catalogs of GDR-DIR-1 as
+`Catalogs`, the `CatalogResolver` of `git-forms`, with `CatalogEntry` and the resolution of a reference
+`<catalog>:<id>` (GDR-DIR-4); and the read side of the person directory `git` (GDR-DIR-2) as `GitPersonDirectory`, the
+default `PersonDirectory` of `git-store`, with the resolution of a pseudonym to its entry or former member and of a role
+in a team to its holders (GDR-DIR-4). Both are built by `from` from the shared configuration map, unattached, and
+attached to the writer of their repository and its bare clone, after which they read the tip of `main` and read it again
+through a `CommitListener` whenever it moves; a read is published whole and answered from memory. The write operations
+of `GitPersonDirectory` (`save`, `saveUnbound`, `unbound`, `bind`, `erase`) answer `REFUSED` until PLAN-16. Behind them
+lie the package-private `DirectoryConfiguration` (`directory.repository`, `directory.persons.repository`,
+`directory.catalogs`), `DirectoryYaml` (bounded YAML with a root sequence, on `org.snakeyaml:snakeyaml-engine`, declared
+directly), `MainTip` (the tip of `main`, every blob read after a size check), `CatalogSnapshot`, `SubjectHash`
+(SHA-256 over authority, a line feed and subject), `Pseudonyms` (Crockford base32 over `SecureRandom`) and
+`PersonIndex`. The module provides `GitPersonDirectory` to `ServiceLoader` through `provides` only; the instance it
+creates is unconfigured. Its tests run on the class path against the `git-testing` fixtures, `DirectorySecretsTest`
+covering GDR-NFR-3.
 Add an `exports` directive together with the first
 public class of a package: javac rejects exporting a package that contains only `package-info.java`.
 
 The build guards GDR-GEN-1 (`doc/specification/general.adoc`) with the `maven-enforcer-plugin` that `cui-parent-pom`
 already binds: the execution `module-layering` of the root `pom.xml` bans every reactor dependency outside the module
-graph (`git-store` appends the edge `git-core`, `git-forms` and `git-timestamp` each the edge `git-store`), the execution `consumer-isolation` of
+graph (`git-store` appends the edge `git-core`, `git-forms` and `git-timestamp` each the edge `git-store`,
+`git-directory` the edge `git-forms`), the execution `consumer-isolation` of
 `git-core/pom.xml` bans every compile or runtime artifact outside the closure a consumer of `git-core` alone receives,
 and the execution `direct-dependency-isolation` of `git-core/pom.xml` bans every declared compile or runtime dependency
 outside JSpecify, JGit and `cui-java-tools`, whatever its `optional` flag (the transitive path of `consumer-isolation`
 filters optional dependencies).
-`DomainTermAbsenceTest` in each module (`git-core`, `git-testing`, `git-store`, `git-forms` and `git-timestamp`) asserts that no public type carries
+`DomainTermAbsenceTest` in each module (`git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp` and
+`git-directory`) asserts that no public type carries
 a domain term. `git-core` ships native-image metadata (`reflect-config.json`, `resource-config.json` under
 `META-INF/native-image/de.cuioss/git-core/`, checked by `NativeImageMetadataTest`) for the one JGit translation class
 and bundle it reaches (`JGitText`), its worktrees package included; `git-store` ships none and relies on that of `git-core`; `git-forms` ships
 `resource-config.json` only, for the bundle and the meta-schema its JSON Schema validator loads; `git-timestamp` ships
 none, since its code uses no reflection, resource or resource bundle of its own, and cui-http 3.2 ships none and the package
-`de.cuioss.http.client.handler` it uses needs none either (GDR-NFR-4).
+`de.cuioss.http.client.handler` it uses needs none either; `git-directory` ships none, since its code uses no
+reflection, resource or resource bundle of its own and the schema resources it validates with are covered by the
+metadata of `git-forms` (GDR-NFR-4).
 
 ## Build
 
@@ -236,7 +258,7 @@ These follow the conventions of the foundation code that moves into this reposit
 - Logging with `CuiLogger` and a `LogRecord` holder per module.
 - Tests: JUnit 5, `cui-test-generator` for test data, EasyMock for test doubles.
 - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone must pull none of
-  the dependencies of `git-store`, `git-forms` or `git-timestamp`.
+  the dependencies of `git-store`, `git-forms`, `git-timestamp` or `git-directory`.
 - **Never add a dependency without the owner's approval**, JGit included.
 - A new module adds its allowed reactor edges to the `module-layering` rule: one `<include>` per edge of the module
   graph, in its own POM (see `git-store/pom.xml`).

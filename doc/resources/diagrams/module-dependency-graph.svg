@@ -2,7 +2,8 @@
 <!--
   Graph diagram: acyclic, layered dependency graph. Arrows carry the dependency
   direction, which is load-bearing here (graph standard, reads/writes case).
-  Box convention: solid = module exists, dashed = module planned (legend top right).
+  Box convention: every box is a module that exists, drawn solid; no module is planned,
+  so the diagram carries no legend. Draw a planned module dashed and add the legend back.
   theme-handling: A (theme-neutral)
   see pm-documents:ref-svg-diagrams/standards/theme-handling.md
 -->
@@ -10,7 +11,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Module dependency graph of git-document-repository</title>
-  <desc  id="desc">Six modules in four layers. Five modules exist and are drawn solid: git-core, which includes the working-tree operations, git-testing, git-store, git-forms and git-timestamp. One module is planned and drawn dashed: git-directory. git-timestamp and git-directory are optional modules a consumer may leave out. git-store depends on git-core. git-forms and git-timestamp depend on git-store. git-directory depends on git-forms. git-testing depends on no module of the reactor and is consumed in test scope.</desc>
+  <desc  id="desc">Six modules in four layers, all of which exist and are drawn solid: git-core, which includes the working-tree operations, git-testing, git-store, git-forms, git-timestamp and git-directory. No module is planned. git-timestamp and git-directory are optional modules a consumer may leave out. git-store depends on git-core. git-forms and git-timestamp depend on git-store. git-directory depends on git-forms. git-testing depends on no module of the reactor and is consumed in test scope.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -18,24 +19,16 @@
     </marker>
     <style>
       .sub        { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
-      .sub-l      { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; }
       .item-b     { font-size: 12px; fill: #6e7681; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-anchor: middle; font-weight: 700; }
       .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
       .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
-      .planned    { stroke: #6e7681; stroke-width: 1.2; fill: none; stroke-dasharray: 5 4; }
       .arrow      { stroke: #6e7681; stroke-width: 1.5; fill: none; }
       .arrow-fill { fill: #6e7681; }
     </style>
   </defs>
 
-  <!-- legend -->
-  <rect class="stroke"  x="656" y="44" width="28" height="16" rx="4" ry="4"/>
-  <text x="696" y="56" class="sub-l">exists</text>
-  <rect class="planned" x="656" y="72" width="28" height="16" rx="4" ry="4"/>
-  <text x="696" y="84" class="sub-l">planned</text>
-
   <!-- layer 1 -->
-  <rect class="planned" x="150" y="40" width="160" height="60" rx="6" ry="6"/>
+  <rect class="stroke" x="150" y="40" width="160" height="60" rx="6" ry="6"/>
   <text x="230" y="62" class="item-b">git-directory</text>
   <text x="230" y="78" class="sub">catalogs · persons</text>
   <text x="230" y="92" class="sub">optional module</text>
