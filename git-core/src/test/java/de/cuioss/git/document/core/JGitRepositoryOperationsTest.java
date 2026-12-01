@@ -921,7 +921,9 @@ class JGitRepositoryOperationsTest {
         @Test
         @DisplayName("GDR-CORE-7: the recognised wordings of a lost race are exactly the ones the lease tests push")
         void lostRaceWordingsAreTheRecognisedSet() {
-            assertEquals(Set.copyOf(LOST_RACE_WORDINGS), JGitRepositoryOperations.LOST_RACE_MESSAGES,
+            var recognised = JGitRepositoryOperations.LOST_RACE_MESSAGES;
+
+            assertEquals(Set.copyOf(LOST_RACE_WORDINGS), recognised,
                     "every recognised wording is pushed by lostRaceWordingOnRemote, and no other is recognised");
         }
 

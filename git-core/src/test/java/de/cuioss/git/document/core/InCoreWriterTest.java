@@ -851,7 +851,7 @@ class InCoreWriterTest {
 
         @Test
         @DisplayName("GDR-CORE-4: a put that differs from a name of the parent's tree only in case is a duplicate")
-        void putCaseFoldsOntoParentName(@InMemory Repository repository) throws Exception {
+        void putCaseFoldsOntoParentName(@InMemory Repository repository) {
             var existing = TestCommits.name();
             var existingContent = content();
             var parent = writeRoot(repository, Map.of(existing, existingContent));

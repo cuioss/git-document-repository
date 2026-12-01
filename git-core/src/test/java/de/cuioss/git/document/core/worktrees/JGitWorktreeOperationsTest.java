@@ -1140,11 +1140,13 @@ class JGitWorktreeOperationsTest {
             return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
         }
 
-        /** A symbolic link that points at itself, so resolving any path through it ends in a loop. */
-        private Path loop(MainTree main) throws IOException {
+        /**
+         * A symbolic link that points at itself, so resolving any path through it ends in a loop; the test is skipped
+         * through an assumption where the file system creates no symbolic link.
+         */
+        private Path loop(MainTree main) {
             var link = main.root().resolve(name());
-            Files.createSymbolicLink(link, link);
-            return link;
+            return symbolicLink(link, link);
         }
 
         @Test
