@@ -199,7 +199,8 @@ fixtures, and `ProductionTransportTest` runs the production transport path in a 
 default `PersonDirectory` of `git-store`, with the resolution of a pseudonym to its entry or former member and of a role
 in a team to its holders (GDR-DIR-4). Both are built by `from` from the shared configuration map, unattached, and
 attached to the writer of their repository and its bare clone, after which they read the tip of `main` and read it again
-through a `CommitListener` whenever it moves; a read is published whole and answered from memory. The write operations
+through a `CommitListener` whenever a new commit of `main` is delivered (a rewind or deletion of `main` delivers none
+and leaves the published value until the next commit); a read is published whole and answered from memory. The write operations
 of `GitPersonDirectory` (`save`, `saveUnbound`, `unbound`, `bind`, `erase`) answer `REFUSED` until PLAN-16. Behind them
 lie the package-private `DirectoryConfiguration` (`directory.repository`, `directory.persons.repository`,
 `directory.catalogs`), `DirectoryYaml` (bounded YAML with a root sequence, on `org.snakeyaml:snakeyaml-engine`, declared

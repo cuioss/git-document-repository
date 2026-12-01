@@ -26,6 +26,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -54,7 +56,8 @@ import org.jspecify.annotations.Nullable;
  * with {@link SchemaValidator} of {@code git-forms}, the keyword {@code required} included; the id of an entry file must
  * be its file name. A missing file or directory is an empty catalog. A file that breaks a rule, a duplicate id or an
  * entry that violates its schema included, makes its catalog unreadable and is logged as {@code GIT_DIRECTORY-101} with
- * the path and the rule, never a value.
+ * the path and the rule, never a value; for an entry file whose name is no id the path is replaced by the directory and
+ * {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail address.
  */
 final class CatalogSnapshot {
 
@@ -93,8 +96,12 @@ final class CatalogSnapshot {
     /** The keys of a role. */
     private static final Set<String> ROLE_KEYS = Set.of(ID_KEY, NAME, DESCRIPTION, RETIRED);
 
-    /** The keys of a team. */
-    private static final Set<String> TEAM_KEYS = Set.of(ID_KEY, NAME, DESCRIPTION, RETIRED, PARENT);
+    /** The keys of a team: those of a role and {@code parent}, derived so that the two cannot drift. */
+    private static final Set<String> TEAM_KEYS = Stream.concat(ROLE_KEYS.stream(), Stream.of(PARENT))
+            .collect(Collectors.toUnmodifiableSet());
+
+    /** The text logged in place of the path of an entry file whose name is no id, since the name may be a value. */
+    static final String NOT_AN_ID_FILE = "(file name is no id)";
 
     private static final SchemaValidator VALIDATOR = new SchemaValidator();
 
@@ -274,10 +281,12 @@ final class CatalogSnapshot {
                     continue;
                 }
                 String fileName = path.substring(prefix.length(), path.length() - YAML.length());
+                if (!ID.matcher(fileName).matches()) {
+                    // The name may be a person's name or an e-mail address, so the log names a fixed text instead.
+                    refuse(catalog, prefix + NOT_AN_ID_FILE, "the file name: not an id of the form " + ID.pattern());
+                    return;
+                }
                 try {
-                    if (!ID.matcher(fileName).matches()) {
-                        throw new Refused("the file name: not an id of the form " + ID.pattern());
-                    }
                     CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root");
                     if (!fileName.equals(entry.id())) {
                         throw new Refused("the root." + ID_KEY + ": not the file name");
@@ -462,9 +471,9 @@ final class CatalogSnapshot {
                 validation = VALIDATOR.validate(schema, entry);
                 required = VALIDATOR.required(schema, entry);
             } catch (RuntimeException e) {
-                // defence in depth: a failure of the validator, an IllegalArgumentException for a value outside its
-                // data model or an ArithmeticException of a number it cannot compute with, refuses only this catalog;
-                // the exception is not carried, since its text could hold a value
+                // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
+                // for a value outside its data model or an arithmetic failure for a number it cannot compute with.
+                // The exception is not carried, because its text could hold a value.
                 throw new Refused(at + ": outside the data model of the schema validation");
             }
             if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {

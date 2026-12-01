@@ -43,7 +43,8 @@ person's name or e-mail address, the path is replaced by `persons/(file name is 
 |GIT_DIRECTORY-101 |GIT_DIRECTORY |Refused in repository %s the file %s: %s
 |Logged when a file was refused as a whole, a catalog file that makes its catalog unreadable or an `erasures.yaml` that
 is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
-file.
+file. For an entry file of a catalog directory whose name is no id, which may be a person's name or e-mail address,
+the path is replaced by `<directory>/(file name is no id)`.
 |GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, keeping the previous state: %s
 |Logged when a re-read after a fetch failed: the repository alias, what was read (`catalogs` or `person directory`) and
 the class name of the failure; the previous state stays in use.

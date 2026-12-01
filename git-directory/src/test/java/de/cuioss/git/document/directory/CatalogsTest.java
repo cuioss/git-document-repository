@@ -328,6 +328,79 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: an entry file whose name is no id is logged with a fixed text, never its name")
+    void shouldLogNoNameOfEntryFileThatIsNoId(@Remote LocalRemote remote) throws Exception {
+        var local = word();
+        var domain = word();
+        var files = files();
+        files.put("catalog/standards/" + local + "@" + domain + ".com.yaml", ISO);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(), "the directory catalog is unreadable"),
+                    () -> assertEquals(CatalogSnapshot.UNREADABLE, standard.detail(), "the detail names no value"),
+                    () -> assertTrue(resolves(catalogs, "system", "billing"), "the other catalogs stay readable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "catalog/standards/" + CatalogSnapshot.NOT_AN_ID_FILE),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, local),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, domain));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: an entry file whose name is an id is logged with its path when it is refused")
+    void shouldLogPathOfRefusedEntryFileWithIdName(@Remote LocalRemote remote) throws Exception {
+        var name = word();
+        var files = files();
+        files.put("catalog/standards/" + name + ".yaml", ISO);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var standard = catalogs.resolve("standard", "iso-27001");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, standard.outcome(), "the directory catalog is unreadable"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "catalog/standards/" + name + ".yaml"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "the root.id: not the file name"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a team accepts the common keys of a role, description and retired included, and parent")
+    void shouldAcceptCommonKeysOfRoleForTeam(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS
+                + "- id: platform\n  name: Platform\n  description: Runs the platform\n  retired: true\n"
+                + "  parent: team:payments\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var platform = value(catalogs.entry("team:platform"));
+
+            assertEquals(new CatalogEntry("team", "platform", "Platform", "Runs the platform", true, "team:payments",
+                    Map.of()), platform, "a team with every common key and a parent");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: a repository without catalog files has empty role and team catalogs")
     void shouldReadMissingFilesAsEmpty(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));

@@ -183,8 +183,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Attaches the provider to the writer of the persons' repository: reads the tip of {@code main} of its clone once,
-     * publishes the entries, and subscribes to {@code main} so that every fetch, save or release that moves its tip
-     * reads them again.
+     * publishes the entries, and subscribes to {@code main} so that every new commit of {@code main} the store delivers
+     * after a fetch, save or release reads them again. A move of {@code main} that delivers no commit, a rewind or a
+     * deletion, does not refresh, so the published entries stay until the next commit of {@code main}.
      *
      * @param writer the writer of the repository {@code directory.persons.repository} names
      * @param clone  the JGit repository of the writer's bare clone

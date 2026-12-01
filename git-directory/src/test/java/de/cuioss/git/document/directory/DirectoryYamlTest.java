@@ -174,8 +174,15 @@ class DirectoryYamlTest {
     @Test
     @DisplayName("GDR-DIR-1: the numbers at the bounds of the reader are still read, the first beyond them is refused")
     void shouldReadNumbersAtBounds() {
-        var root = value(DirectoryYaml.read(("- 1e1000\n- 1e-1000\n- 1.5e1000\n- 0.001e1003\n- 0x7fffffffffffffff\n"
-                + "- 0o17\n- 99999999999999999999\n").getBytes(UTF_8)));
+        var root = value(DirectoryYaml.read("""
+                - 1e1000
+                - 1e-1000
+                - 1.5e1000
+                - 0.001e1003
+                - 0x7fffffffffffffff
+                - 0o17
+                - 99999999999999999999
+                """.getBytes(UTF_8)));
 
         assertAll(
                 () -> assertEquals(List.of(new BigDecimal("1e1000"), new BigDecimal("1e-1000"),

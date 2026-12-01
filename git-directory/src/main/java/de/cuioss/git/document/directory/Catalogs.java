@@ -117,8 +117,9 @@ public final class Catalogs implements CatalogResolver {
 
     /**
      * Attaches the catalogs to the writer of the directory's repository: reads the tip of {@code main} of its clone once,
-     * publishes the catalogs, and subscribes to {@code main} so that every fetch, save or release that moves its tip
-     * reads them again.
+     * publishes the catalogs, and subscribes to {@code main} so that every new commit of {@code main} the store delivers
+     * after a fetch, save or release reads them again. A move of {@code main} that delivers no commit, a rewind or a
+     * deletion, does not refresh, so the published catalogs stay until the next commit of {@code main}.
      *
      * @param writer the writer of the repository {@code directory.repository} names
      * @param clone  the JGit repository of the writer's bare clone

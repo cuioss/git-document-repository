@@ -54,7 +54,14 @@ unattached. The application passes the provider to `StoreProviders.select` as a 
 `attach(StoreWriter, Repository)` to the writer of its repository (`directory.repository` for the catalogs,
 `directory.persons.repository` for the persons) and the JGit repository of that writer's bare clone; a writer of
 another alias is refused. The attach reads the tip of `main` once and subscribes a `CommitListener` to `main` that
-reads it again whenever a fetch, save or release moves it; each read is published whole as an immutable value, and a
+reads it again whenever the store delivers a new commit of `main`, after a save, release or fetch
+(xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10]: the listener is called with each new commit of the branch). A move
+of `main` that delivers no new commit, a rewind to a commit already delivered or to an ancestor of the subscription's
+start, or a deletion of `main`, calls no listener and does not refresh: the catalogs and the person index stay those
+of the former tip until the next commit of `main`, and every read is answered from them. A rewind needs a force-push,
+which the protection of `main` on the Git server rules out (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
+protected on the Git server so that only the technical user may push to it and nobody may force-push"); this module
+relies on the same protection refusing a deletion of `main`. Each read is published whole as an immutable value, and a
 read that fails keeps the previous one (`GIT_DIRECTORY-102`); an attach whose first read fails subscribes nothing and
 leaves no published state, the value a commit of `main` published in the meantime included, so every read returns
 `UNAVAILABLE` again and a later attach on the same instance may succeed. A resolution, `CatalogResolver.resolve` included, reads
@@ -95,7 +102,9 @@ The layout of the files is the module's own, since the data layout of `git-forms
   schema of its catalog, `required` included.
 * A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
   rule, a duplicate id or an entry that violates its schema included, makes its catalog unreadable: a resolution in
-  it returns `MALFORMED`, and the file is logged with its path and the rule, never a value (`GIT_DIRECTORY-101`).
+  it returns `MALFORMED`, and the file is logged with its path and the rule, never a value (`GIT_DIRECTORY-101`); when
+  the file name of an entry is no id, the path is replaced by the directory and a fixed text, because such a name may
+  be a person's name or e-mail address, as <<GDR-DIR-2>> states for the person entries.
 * The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because
   the schema validation evaluates `multipleOf` through `BigDecimal.remainder`, whose cost grows with the exponent and
   which fails for an exponent near the range of an `int`: a number written with more than 100 characters, which keeps
@@ -140,8 +149,9 @@ The layout of the files is the module's own, since the data layout of `git-forms
   letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over
   128 random bits from `SecureRandom`, never derived from authority or subject.
 
-At start and after every fetch that moves `main` of the persons' repository the provider reads the entries into
-memory, indexed by subject hash and by pseudonym.
+At start and after every fetch that delivers a new commit of `main` of the persons' repository the provider reads the
+entries into memory, indexed by subject hash and by pseudonym; a move of `main` that delivers no new commit does not
+refresh (see <<wiring>>).
 
 The read side reads every file `persons/<pseudonym>.yaml` directly below `persons/` whose file name is a pseudonym:
 `subject-hash` (64 lowercase hex digits) and `confirmed` (an ISO 8601 calendar date) present together for a bound
