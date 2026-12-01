@@ -257,7 +257,9 @@ public final class DocumentTransitions {
      * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
      * as by every save. The operation is never released. When its save saves nothing, refused, conflicting or
      * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
-     * operation wrote, except at a path a later draft write of the author changed meanwhile.
+     * operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
+     * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
+     * a draft write that lands between them is not detected.
      *
      * @param author      the author: the owner of the draft, the author of the commit and, by its pseudonym, the
      *                    {@code by} of the completion
@@ -290,8 +292,9 @@ public final class DocumentTransitions {
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
      * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
-     * released. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort and
-     * never at a path a later draft write of the author changed.
+     * released. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
+     * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
+     * (see {@link #complete}).
      *
      * @param author      the author: the owner of the draft and the author of the commit
      * @param attestation what the caller attests about the author, as for {@link #perform}

@@ -970,10 +970,12 @@ the draft held at every path the operation wrote, else the file of the branch, w
 regular file, an executable file or a symbolic link, read before the draft write), and deletes a path that held none,
 so the part, its `completion` and the edits of the call leave no change in the draft, and a draft the call created
 holds none. Draft writes take no lock against a running save, so the author may write the draft again while the
-operation runs; the restore never overwrites such a write. When the draft's tip is still the commit the operation
+operation runs; the restore does not overwrite a write it sees. When the draft's tip is still the commit the operation
 wrote, every path is restored; otherwise a path is restored only when the draft still holds exactly what the operation
 staged there, the same content with the same mode, and a path a later write of the author changed, in its content or
-its mode, is left as that write left it; a draft that no longer exists is not written again.
+its mode, is left as that write left it; a draft that no longer exists is not written again. The check and the write
+of the restore are not atomic, because the store has no compare-and-swap on a draft, so a draft write of the author
+that lands between them is not detected and is overwritten.
 That restore is best effort, a draft write like any other: a failed read or write leaves the draft as it is, and the
 result of the operation is reported either way. An operation that ends before its draft is written, such as one whose
 draft part cannot be decoded (the passed-on `MALFORMED` naming the part file), writes nothing. So a refused operation

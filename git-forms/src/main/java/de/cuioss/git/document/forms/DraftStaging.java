@@ -140,16 +140,16 @@ final class DraftStaging {
      * puts back, at the paths the draft write of {@link #draftWithState} changed, the file the draft held before it,
      * else the file of the branch of the key, with its content and its mode (regular, executable or symbolic link), and
      * deletes a path that held none. So the staged part with {@value Stages#COMPLETION} added or removed, the file of
-     * the document or entry and the caller's edits of the call leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
-     * and a draft the call created holds no change. The draft's changes are those since the commit it started from, so
-     * the two commits leave none.
+     * the document or entry and the caller's edits of the call leave no change behind: the next save or stage
+     * operation of the author sees the draft as it was before the call, and a draft the call created holds no change.
+     * The draft's changes are those since the commit it started from, so the two commits leave none.
      * <p>
      * Draft writes take no lock against a running save, so the author may have written the draft again meanwhile, an
-     * autosave for example. The restore never overwrites such a write: when the tip of the draft is still the commit the
-     * call wrote, every path is restored; otherwise a path is restored only when the draft still holds exactly what the
-     * call staged there, the same content with the same mode, and a path a later write changed, its content or its
-     * mode, is left as that write left it. A draft that no longer exists is not written again. The restore is best
-     * effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the result of the
+     * autosave for example. The restore does not overwrite a write it sees: when the tip of the draft is still the
+     * commit the call wrote, every path is restored; otherwise a path is restored only when the draft still holds
+     * exactly what the call staged there, the same content with the same mode, and a path a later write changed, its
+     * content or its mode, is left as that write left it. A draft that no longer exists is not written again. The
+     * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the result of the
      * operation is reported either way; what happened is returned, never thrown. The check and the write are not
      * atomic, so a draft write that lands between them is not detected. A transition that is no stage operation
      * restores nothing.
