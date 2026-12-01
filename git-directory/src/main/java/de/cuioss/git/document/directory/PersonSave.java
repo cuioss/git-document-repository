@@ -77,7 +77,31 @@ final class PersonSave {
         ENTRY_EXISTS,
 
         /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
-        AUTHOR_UNBOUND
+        AUTHOR_UNBOUND,
+
+        /** The entry to confirm is unbound on the tip. */
+        ENTRY_UNBOUND,
+
+        /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
+        ERASURES_NOT_A_SEQUENCE
+    }
+
+    /**
+     * The edit of an erasure that appends its item to {@code erasures.yaml} of the tip of the attempt: the file is read
+     * on every attempt and the earlier items are kept byte for byte, so two erasures saved one after the other, a
+     * concurrent one re-applied included, never overwrite each other.
+     *
+     * @param tip  the view of the tip of the attempt
+     * @param item the item, as {@link PersonYaml#erasureItem} emits it
+     * @return the decision: the edit of {@code erasures.yaml}, or the refusal
+     *         {@link Reason#ERASURES_NOT_A_SEQUENCE}
+     */
+    static Decision appendErasure(TipView tip, byte[] item) {
+        byte @Nullable [] appended = PersonYaml.appendErasure(tip.content(PersonIndex.ERASURES).orElse(null), item);
+        if (appended == null) {
+            return new Refuse(Reason.ERASURES_NOT_A_SEQUENCE, null);
+        }
+        return new Proceed(List.of(new TreeEdit.Put(PersonIndex.ERASURES, appended)));
     }
 
     /** What the check of a save decides about one attempt. */

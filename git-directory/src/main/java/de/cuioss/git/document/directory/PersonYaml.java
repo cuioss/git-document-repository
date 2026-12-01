@@ -17,18 +17,23 @@ package de.cuioss.git.document.directory;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The canonical form of what the person directory {@code git} writes: a person entry {@code persons/<pseudonym>.yaml}
- * and an item of {@code erasures.yaml}. Every string is a double-quoted YAML scalar, escaped so that
+ * and an item of {@code erasures.yaml}, together with the update of {@code confirmed} in an entry file and the
+ * appending of an item to {@code erasures.yaml}. Every string is a double-quoted YAML scalar, escaped so that
  * {@link DirectoryYaml} reads back exactly the value written; the memberships are written in ascending order of team and
  * role, so one entry has one form. The keys are those {@link PersonIndex} reads: {@code subject-hash} and
  * {@code confirmed} for a bound entry only, then {@code name}, {@code memberships} and {@code since}.
@@ -37,6 +42,9 @@ final class PersonYaml {
 
     private static final Comparator<Membership> ORDER = Comparator.comparing(Membership::team)
             .thenComparing(Membership::role);
+
+    /** A top-level line {@code confirmed:} of an entry file, without its line feed. */
+    private static final Pattern CONFIRMED_LINE = Pattern.compile("(?m)^confirmed:[^\\r\\n]*");
 
     private PersonYaml() {
     }
@@ -78,6 +86,77 @@ final class PersonYaml {
         text.append("  date: ").append(quoted(date.toString())).append('\n');
         appendMemberships(text, memberships, "  ");
         return text.toString().getBytes(UTF_8);
+    }
+
+    /**
+     * Sets {@code confirmed} of a bound entry (GDR-DIR-5): the one top-level line {@code confirmed:} of the file is
+     * replaced, so every further key the operator added stays as written; a file without exactly one such line, a flow
+     * mapping for example, is emitted anew in the canonical form of {@link #entry}.
+     *
+     * @param content the content of the entry file, read as the bound entry {@code entry}
+     * @param entry   the entry the content holds, bound
+     * @param today   the date of the confirmation
+     * @return the content of the entry file with {@code confirmed} today, in UTF-8
+     */
+    static byte[] confirmed(byte[] content, PersonIndex.Entry entry, LocalDate today) {
+        String text = new String(content, UTF_8);
+        Matcher lines = CONFIRMED_LINE.matcher(text);
+        int count = 0;
+        while (lines.find()) {
+            count++;
+        }
+        if (count == 1) {
+            return CONFIRMED_LINE.matcher(text)
+                    .replaceFirst(Matcher.quoteReplacement("confirmed: " + quoted(today.toString())))
+                    .getBytes(UTF_8);
+        }
+        return entry(entry.subjectHash(), today, entry.member().name(), entry.member().memberships(), entry.since());
+    }
+
+    /**
+     * Appends an item to the content of {@code erasures.yaml}: the earlier items are kept byte for byte, and a missing
+     * line feed at the end is added before the item.
+     *
+     * @param erasures the content of {@code erasures.yaml}, or {@code null} when the tip holds none
+     * @param item     the item, as {@link #erasureItem} emits it
+     * @return the new content, or {@code null} when the existing content is not a block sequence at its root, so that
+     *         the item cannot be appended as its next element
+     */
+    static byte @Nullable [] appendErasure(byte @Nullable [] erasures, byte[] item) {
+        if (erasures == null) {
+            return item.clone();
+        }
+        if (!isBlockSequence(erasures)) {
+            return null;
+        }
+        var appended = new ByteArrayOutputStream(erasures.length + item.length + 1);
+        appended.writeBytes(erasures);
+        if (erasures.length > 0 && erasures[erasures.length - 1] != '\n') {
+            appended.write('\n');
+        }
+        appended.writeBytes(item);
+        return appended.toByteArray();
+    }
+
+    /**
+     * Tells whether a file is empty of content or holds a block sequence at its root: its first line that is neither
+     * blank, nor a comment, nor a document marker starts a sequence entry with {@code -}, and the file reads as a
+     * sequence.
+     */
+    private static boolean isBlockSequence(byte[] content) {
+        String text = new String(content, UTF_8);
+        for (String line : text.split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("%") || "---".equals(trimmed)) {
+                continue;
+            }
+            if (!line.startsWith("-") || !(trimmed.length() == 1 || Character.isWhitespace(trimmed.charAt(1)))) {
+                return false;
+            }
+            StoreResult<Object> read = DirectoryYaml.read(content);
+            return read.isOk() && read.value() instanceof List<?>;
+        }
+        return true;
     }
 
     /** Appends the key {@code memberships} with its sequence, indented below the given prefix. */

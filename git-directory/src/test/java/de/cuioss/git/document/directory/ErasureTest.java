@@ -1,0 +1,321 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.LogRecord;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-6: the erasure of a person from the person directory {@code git} against a {@code git-testing} local remote:
+ * one commit authored by the administrator deletes the entry and appends its item to {@code erasures.yaml}, the earlier
+ * items kept byte for byte; the history is not rewritten, so the earlier version of the entry stays reachable; the
+ * pseudonym resolves to the former member with the recorded memberships; the next login of the same pair gets a new
+ * pseudonym; two concurrent erasures both land; and no detail, log or commit message names the name, the subject or the
+ * subject hash (GDR-NFR-3).
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
+@DisplayName("Erasure: GDR-DIR-6")
+class ErasureTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final String TEAM = "team:payments";
+    private static final String ROLE = "role:security-champion";
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+    /** An earlier item of {@code erasures.yaml}, with a comment and without a final line feed. */
+    private static final String EARLIER_ITEMS = "# erased persons\n- pseudonym: p-00000000000000000000000009\n"
+            + "  date: 2026-01-01\n  memberships: []";
+    /** How long a concurrent erasure may take before the test fails. */
+    private static final long TIMEOUT_SECONDS = 60;
+
+    @TempDir
+    Path temp;
+
+    private static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    private static String hash(String subject) {
+        return value(SubjectHash.of(AUTHORITY, subject));
+    }
+
+    /** The content of a bound entry holding the membership of the test. */
+    private static String bound(String subject, String name) {
+        return "subject-hash: " + hash(subject) + "\nconfirmed: 2026-11-18\nname: " + name + "\nmemberships:\n"
+                + "  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
+    }
+
+    /** An administrator whose pseudonym names no entry. */
+    private static Author administrator() {
+        return Author.of(new Pseudonyms().next());
+    }
+
+    /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
+    private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened)
+            throws IOException {
+        Map<String, Object> tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
+        var clone = openPersons(remote, alias, tree, temp, persons);
+        opened.add(clone);
+        value(persons.attach(clone.writer(), clone.repository()));
+        return persons;
+    }
+
+    /** The blob id of a file of a commit, or the zero id when the commit holds none there. */
+    private static ObjectId blobOf(Repository repository, ObjectId commitId, String path) throws IOException {
+        try (var revWalk = new RevWalk(repository);
+             var walk = TreeWalk.forPath(repository, path, revWalk.parseCommit(commitId).getTree())) {
+            return walk == null ? ObjectId.zeroId() : walk.getObjectId(0);
+        }
+    }
+
+    /** Every text the logs captured: the messages and their parameters. */
+    private static List<String> logTexts() {
+        List<String> texts = new ArrayList<>();
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+            texts.add(String.valueOf(logRecord.getMessage()));
+            if (logRecord.getParameters() != null) {
+                for (Object parameter : logRecord.getParameters()) {
+                    texts.add(String.valueOf(parameter));
+                }
+            }
+        }
+        return texts;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: one commit deletes the entry and appends its item; the history keeps the earlier version")
+    void shouldEraseInOneCommit(@Remote LocalRemote remote) throws Exception {
+        String erased = new Pseudonyms().next();
+        String subject = word();
+        String name = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(erased), bound(subject, name));
+        files.put(PersonIndex.ERASURES, EARLIER_ITEMS);
+        ObjectId before = commitOnMain(remote.repository(), files);
+        var alias = word();
+        var administrator = administrator();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            ObjectId entryBlob = blobOf(remote.repository(), mainCommit(remote.repository()), path(erased));
+
+            var result = persons.erase(erased, administrator, attestation());
+            RevCommit commit = mainCommit(remote.repository());
+            String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
+            var entry = value(persons.entry(erased));
+            List<String> texts = new ArrayList<>(logTexts());
+            texts.add(String.valueOf(result.detail()));
+            texts.add(commit.getFullMessage());
+
+            assertAll(
+                    () -> assertEquals(erased, value(result), "erased"),
+                    () -> assertEquals(before, commit.getParent(0).getId(), "one commit on the former tip"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(erased)).isEmpty(), "the entry is deleted"),
+                    () -> assertTrue(erasures.startsWith(EARLIER_ITEMS + "\n"), "the earlier items are kept"),
+                    () -> assertTrue(erasures.contains("- pseudonym: \"" + erased + "\"\n  date: \"" + TODAY + "\"\n"),
+                            () -> "the item is appended: " + erasures),
+                    () -> assertTrue(remote.repository().getObjectDatabase().has(entryBlob),
+                            "the earlier version of the entry stays reachable"),
+                    () -> assertEquals(entryBlob, blobOf(remote.repository(), commit.getParent(0), path(erased)),
+                            "the history is not rewritten"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), entry,
+                            "the former member with the recorded memberships"),
+                    () -> assertEquals(administrator.pseudonym(), commit.getAuthorIdent().getName(),
+                            "the administrator authors the erasure"),
+                    () -> assertEquals(List.of(administrator.pseudonym()), commit.getFooterLines("Actor"),
+                            "the administrator is the Actor"),
+                    () -> assertTrue(commit.getFullMessage().contains(erased), "the message names the pseudonym"),
+                    () -> texts.forEach(text -> assertAll(
+                            () -> assertFalse(text.contains(name), () -> "the name in: " + text),
+                            () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),
+                            () -> assertFalse(text.contains(hash(subject)), () -> "the subject hash in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: after the erasure the same authority and subject log in again under a new, unlinked pseudonym")
+    void shouldGiveNewPseudonymAfterErasure(@Remote LocalRemote remote) throws Exception {
+        String erased = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(erased), bound(subject, word())));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var loginBefore = persons.login(AUTHORITY, subject);
+
+            value(persons.erase(erased, administrator(), attestation()));
+            var loginAfter = persons.login(AUTHORITY, subject);
+            String next = value(persons.pseudonym(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertEquals(erased, value(loginBefore), "bound before"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, loginAfter.outcome(),
+                            "an entry is required again"),
+                    () -> assertNotEquals(erased, next, "a new pseudonym"),
+                    () -> assertTrue(Pseudonyms.isValid(next), "of the form"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(next).outcome(),
+                            "nothing links it to the erased entry"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: two concurrent erasures of different entries on two instances both land in erasures.yaml")
+    void shouldKeepBothConcurrentErasures(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String first = pseudonyms.next();
+        String second = pseudonyms.next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(first), bound(word(), word()));
+        files.put(path(second), bound(word(), word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            var one = attached(remote, alias, opened);
+            var two = attached(remote, alias, opened);
+            Author firstAdministrator = administrator();
+            Author secondAdministrator = administrator();
+            Attestation firstAttestation = attestation();
+            Attestation secondAttestation = attestation();
+            var start = new CountDownLatch(1);
+            Future<DirectoryResult<String>> erasedFirst = executor.submit(() -> {
+                start.await();
+                return one.erase(first, firstAdministrator, firstAttestation);
+            });
+            Future<DirectoryResult<String>> erasedSecond = executor.submit(() -> {
+                start.await();
+                return two.erase(second, secondAdministrator, secondAttestation);
+            });
+            start.countDown();
+            var firstResult = erasedFirst.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            var secondResult = erasedSecond.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
+            value(opened.get(0).writer().fetch());
+
+            assertAll(
+                    () -> assertEquals(first, value(firstResult), "the first erasure"),
+                    () -> assertEquals(second, value(secondResult), "the second erasure"),
+                    () -> assertTrue(erasures.contains("pseudonym: \"" + first + "\""), "the first item"),
+                    () -> assertTrue(erasures.contains("pseudonym: \"" + second + "\""), "the second item"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(first)).isEmpty(), "first deleted"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(second)).isEmpty(), "second deleted"),
+                    () -> assertEquals(new PersonEntry.FormerMember(first, MEMBERSHIPS), value(one.entry(first)),
+                            "the first is a former member"),
+                    () -> assertEquals(new PersonEntry.FormerMember(second, MEMBERSHIPS), value(one.entry(second)),
+                            "the second is a former member"));
+        } finally {
+            executor.shutdownNow();
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasures.yaml that is no block sequence refuses the erasure, a missing entry is NOT_FOUND")
+    void shouldRefuseErasure(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(entry), bound(word(), word()));
+        files.put(PersonIndex.ERASURES, "[]\n");
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var flow = persons.erase(entry, administrator(), attestation());
+            var missing = persons.erase(new Pseudonyms().next(), administrator(), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), flow.outcome(),
+                            "a flow sequence"),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_DETAIL, flow.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            missing.outcome(), "a missing entry"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(new String(remote.repository().open(blobOf(remote.repository(),
+                            mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8)
+                            .equals("[]\n"), "erasures.yaml unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+}

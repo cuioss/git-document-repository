@@ -444,6 +444,23 @@ final class PersonIndex {
     }
 
     /**
+     * Returns the bound entries due for their periodic confirmation (GDR-DIR-5).
+     *
+     * @param dueBefore the first date that is not due: an entry confirmed before it is listed
+     * @return the pseudonyms in ascending order, possibly none
+     */
+    List<String> unconfirmed(LocalDate dueBefore) {
+        return members.values().stream()
+                .filter(entry -> {
+                    LocalDate confirmed = entry.confirmed();
+                    return confirmed != null && confirmed.isBefore(dueBefore);
+                })
+                .map(entry -> entry.member().pseudonym())
+                .sorted()
+                .toList();
+    }
+
+    /**
      * Returns what this index parsed of an entry file, when its blob id is the given one; the reuse of a save step that
      * reads the same file on a tip.
      *

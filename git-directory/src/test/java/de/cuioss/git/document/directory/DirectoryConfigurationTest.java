@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.time.Period;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +74,18 @@ class DirectoryConfigurationTest {
         assertAll(
                 () -> assertEquals(alias, configuration.repository(), "directory.repository"),
                 () -> assertEquals(alias, configuration.personsRepository(), "the default of the persons' repository"),
-                () -> assertEquals(List.of(), configuration.catalogs(), "no application catalog"));
+                () -> assertEquals(List.of(), configuration.catalogs(), "no application catalog"),
+                () -> assertNull(configuration.confirmationInterval(),
+                        "an absent directory.confirmation-interval disables the confirmation"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: directory.confirmation-interval is read as an ISO 8601 period")
+    void shouldReadConfirmationInterval() {
+        var configuration = value(DirectoryConfiguration.from(Map.of("directory", Map.of("repository", word(),
+                "confirmation-interval", "P1Y"))));
+
+        assertEquals(Period.ofYears(1), configuration.confirmationInterval(), "the interval");
     }
 
     @Test
@@ -154,7 +166,19 @@ class DirectoryConfigurationTest {
                 Arguments.of("a control character", withCatalogs(alias, List.of(catalog("name", "a", "file", planted
                         + "\n", "schema", schema))), "directory.catalogs[0].file: not a relative path", planted),
                 Arguments.of("a path not a string", withCatalogs(alias, List.of(catalog("name", "a", "file", 7L,
-                        "schema", schema))), "directory.catalogs[0].file: not a non-blank string", planted));
+                        "schema", schema))), "directory.catalogs[0].file: not a non-blank string", planted),
+                Arguments.of("a confirmation interval outside ISO 8601", Map.of("directory", Map.of("repository",
+                        alias, "confirmation-interval", "P" + planted)),
+                        "directory.confirmation-interval: not an ISO 8601 period", planted),
+                Arguments.of("a zero confirmation interval", Map.of("directory", Map.of("repository", alias,
+                        "confirmation-interval", "P0D")), "directory.confirmation-interval: not an ISO 8601 period",
+                        planted),
+                Arguments.of("a negative confirmation interval", Map.of("directory", Map.of("repository", alias,
+                        "confirmation-interval", "P-1M")), "directory.confirmation-interval: not an ISO 8601 period",
+                        planted),
+                Arguments.of("a confirmation interval not a string", Map.of("directory", Map.of("repository", alias,
+                        "confirmation-interval", 365L)), "directory.confirmation-interval: not an ISO 8601 period",
+                        planted));
     }
 
     @ParameterizedTest(name = "{0}")
