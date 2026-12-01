@@ -461,6 +461,30 @@ class FirstLoginTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-3: bind of an entry it cannot edit in place replaces the memberships it owns, a key nested in one included")
+    void shouldBindEntryReplacingOwnedMemberships(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        // a flow mapping cannot be edited line by line; the nested key lies inside the memberships bind owns
+        String flow = "{name: \"" + word() + "\", memberships: [{team: \"" + TEAM + "\", role: \"" + ROLE
+                + "\", grade: 3}], since: \"" + SINCE + "\"}\n";
+        commitOnMain(remote.repository(), Map.of(path(chosen), flow));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
+                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
+                            "the bound entry resolves"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: bind changes only the keys it owns and keeps every key and comment the operator added")
     void shouldKeepOperatorKeysOnBind(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();

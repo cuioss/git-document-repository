@@ -205,6 +205,60 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry whose canonical form would drop a key nested in a membership or a comment; one without either is rewritten")
+    void shouldRefuseConfirmationThatWouldDropNestedKeyOrComment(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String nested = pseudonyms.next();
+        String commented = pseudonyms.next();
+        String plain = pseudonyms.next();
+        String start = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
+                + ", name: \"" + word() + "\", memberships: [";
+        // flow mappings cannot be edited line by line; confirm does not own the memberships
+        String withNestedKey = start + "{team: \"t\", role: \"r\", grade: 3}], since: \"2020-01-01\"}\n";
+        String withComment = start + "{team: \"t\", role: \"r\"}], since: \"2020-01-01\"} # kept by the operator\n";
+        String withoutExtra = start + "{team: \"u\", role: \"r\"}, {team: \"t\", role: \"r\"}], since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(nested), withNestedKey);
+        files.put(path(commented), withComment);
+        files.put(path(plain), withoutExtra);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var refusedNested = persons.confirm(nested, Author.of(nested), attestation());
+            var refusedComment = persons.confirm(commented, Author.of(commented), attestation());
+            var notWritten = mainCommit(remote.repository()).getId();
+            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+            String plainFile = fileOnMain(remote.repository(), path(plain)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refusedNested.outcome(),
+                            "the nested key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refusedNested.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refusedComment.outcome(),
+                            "the comment would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refusedComment.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, notWritten, "nothing pushed"),
+                    () -> assertEquals(withNestedKey, fileOnMain(remote.repository(), path(nested)).orElse(""),
+                            "the entry with the nested key is unchanged"),
+                    () -> assertEquals(withComment, fileOnMain(remote.repository(), path(commented)).orElse(""),
+                            "the entry with the comment is unchanged"),
+                    () -> assertTrue(persons.entry(nested).isOk(), "the entry with the nested key stays readable"),
+                    () -> assertTrue(persons.entry(commented).isOk(), "the entry with the comment stays readable"),
+                    () -> assertEquals(plain, value(rewritten), "an entry the canonical form keeps whole"),
+                    () -> assertTrue(plainFile.contains("confirmed: \"" + TODAY + "\""),
+                            () -> "is rewritten with today: " + plainFile));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: an interval reaching before the earliest date lists no entry and confirming still works")
     void shouldStayTotalForIntervalBeyondEarliestDate(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();

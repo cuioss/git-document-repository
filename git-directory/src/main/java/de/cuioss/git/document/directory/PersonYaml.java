@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -97,8 +98,9 @@ final class PersonYaml {
      * before the next key of the canonical order the file holds, so every further key and every comment the operator
      * added stays (GDR-DIR-2). A file this cannot edit line by line, a flow mapping or an owned key written twice for
      * example, or whose edited form would not read back as the entry with every other key unchanged, is emitted anew in
-     * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no key but those of
-     * an entry and no comment. Otherwise nothing is emitted, so the caller refuses the write rather than drop a key or a
+     * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no comment, and no
+     * key the operation does not own differs in the canonical form at any depth, a key the operator added at the top
+     * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the write rather than drop a key or a
      * comment the operator added. The size of the result is not bounded here; the caller checks it against
      * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
@@ -114,25 +116,23 @@ final class PersonYaml {
                 || readsBack(content, edited, entry, owned))) {
             return edited;
         }
-        if (!canonicalKeepsAll(content)) {
-            return null;
+        byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member().name(),
+                entry.member().memberships(), entry.since());
+        if (canonical.length > DirectoryYaml.MAX_FILE_BYTES || canonicalKeepsAll(content, canonical, entry, owned)) {
+            return canonical;
         }
-        return entry(entry.subjectHash(), entry.confirmed(), entry.member().name(), entry.member().memberships(),
-                entry.since());
+        return null;
     }
 
     /**
-     * Tells whether the canonical form of an entry loses nothing of a file: the file reads as a mapping of the keys of
-     * an entry only and holds no {@code #}, so no comment, which the reading does not report, can be in it. A {@code #}
-     * inside a value counts as well, which refuses the rare file that only looks like it holds a comment.
+     * Tells whether the canonical form of an entry loses nothing of a file: the file holds no {@code #}, so no comment,
+     * which the reading does not report, can be in it, and the canonical form reads back as the entry with every key
+     * the operation does not own unchanged at any depth, a key nested in an item of the memberships included. A
+     * {@code #} inside a value counts as well, which refuses the rare file that only looks like it holds a comment.
      */
-    private static boolean canonicalKeepsAll(byte[] content) {
-        if (new String(content, UTF_8).indexOf('#') >= 0) {
-            return false;
-        }
-        StoreResult<Object> read = DirectoryYaml.read(content);
-        return read.isOk() && read.value() instanceof Map<?, ?> keys
-                && keys.keySet().stream().allMatch(key -> key instanceof String name && Key.named(name) != null);
+    private static boolean canonicalKeepsAll(byte[] content, byte[] canonical, PersonIndex.Entry entry,
+            Set<Key> owned) {
+        return new String(content, UTF_8).indexOf('#') < 0 && readsBack(content, canonical, entry, owned);
     }
 
     /** The edited text, or {@code null} when the file cannot be edited line by line. */
@@ -194,7 +194,8 @@ final class PersonYaml {
 
     /**
      * Tells whether an edited file reads back as the entry and holds every key that is not owned with the value the
-     * original file holds.
+     * original file holds, compared at every depth; the items of a sequence at the top level are compared as a set,
+     * since the order of the memberships, which the canonical form sorts, carries nothing.
      */
     private static boolean readsBack(byte[] original, byte[] edited, PersonIndex.Entry entry, Set<Key> owned) {
         if (!PersonIndex.parse(edited, entry.member().pseudonym()).equals(Optional.of(entry))) {
@@ -206,13 +207,17 @@ final class PersonYaml {
                 || !(after.value() instanceof Map<?, ?> written)) {
             return false;
         }
-        Map<Object, Object> others = new HashMap<>(kept);
-        Map<Object, Object> writtenOthers = new HashMap<>(written);
+        return others(kept, owned).equals(others(written, owned));
+    }
+
+    /** The keys of a read file that are not owned, each sequence among their values as the set of its items. */
+    private static Map<Object, Object> others(Map<?, ?> read, Set<Key> owned) {
+        Map<Object, Object> others = new HashMap<>();
+        read.forEach((key, value) -> others.put(key, value instanceof List<?> items ? new HashSet<>(items) : value));
         for (Key key : owned) {
             others.remove(key.yamlName);
-            writtenOthers.remove(key.yamlName);
         }
-        return others.equals(writtenOthers);
+        return others;
     }
 
     /**

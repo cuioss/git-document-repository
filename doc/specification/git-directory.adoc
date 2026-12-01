@@ -257,7 +257,8 @@ The first login is completed by the attested methods `create(authority, subject,
 under the pseudonym held in memory; `bind` writes the subject hash, the name, the memberships and `confirmed` today into
 the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
 added stay; a file that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
-form only when that form loses nothing of it, the file holding no key but those of an entry and no comment; otherwise
+form only when that form loses nothing of it, the file holding no comment and no key, at any depth, that the operation
+does not own and the canonical form would drop or change, a key inside an item of the memberships included; otherwise
 the write is `REFUSED` with a fixed detail that names no key and no value, and nothing is written (operator's decision
 on CodeRabbit finding 1c36c1 of pull request 102: refuse rather than drop a key). The same holds for `save` and
 `confirm` (<<GDR-DIR-5>>, <<GDR-DIR-7>>). An entry file that would be larger than the 1 MiB the reading reads, the kept
@@ -307,7 +308,8 @@ sets `confirmed` of a bound entry to today in one commit on `main`, authored by 
 administrator, and keeps every other line of the file. Its save step checks on every attempt that the entry exists and
 is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, and a confirmed file that would be larger
 than the 1 MiB the reading reads `MALFORMED`, nothing written. A file that cannot be edited line by line and whose
-canonical form would drop a further key or a comment is `REFUSED`, nothing written (<<GDR-DIR-3>>).
+canonical form would drop a comment or a further key at any depth, one inside an item of the memberships `confirm`
+does not own included, is `REFUSED`, nothing written (<<GDR-DIR-3>>).
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure

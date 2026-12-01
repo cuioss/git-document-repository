@@ -224,6 +224,30 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: the administrator's save of an entry it cannot edit in place replaces the memberships it owns, a key nested in one included")
+    void shouldSaveEntryReplacingOwnedMemberships(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        // a flow mapping cannot be edited line by line; the nested key lies inside the memberships the save owns
+        String flow = "{name: \"" + word() + "\", memberships: [{team: \"" + TEAM + "\", role: \"" + ROLE
+                + "\", grade: 3}], since: \"2026-11-17\"}\n";
+        commitOnMain(remote.repository(), Map.of(path(pseudonym), flow));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var saved = recorded(persons.save(administrator(), attestation(),
+                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+
+            assertAll(
+                    () -> assertEquals(CHANGED, value(saved).memberships(), "saved with the new memberships"),
+                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, CHANGED),
+                            value(persons.entry(pseudonym)), "the saved entry resolves with the new memberships"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: a prefilled entry beyond the most entry files the reading takes is REFUSED; a change of an existing entry is not")
     void shouldRefuseEntryBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
