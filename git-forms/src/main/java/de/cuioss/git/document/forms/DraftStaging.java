@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 final class DraftStaging {
 
     /** The message of the draft commit that restores the draft of a stage operation that was not performed. */
-    static final String RESTORE_MESSAGE = "Restore the draft of a stage operation that was not performed";
+    private static final String RESTORE_MESSAGE = "Restore the draft of a stage operation that was not performed";
 
     private final StoreWriter writer;
     private final TransitionContext context;
