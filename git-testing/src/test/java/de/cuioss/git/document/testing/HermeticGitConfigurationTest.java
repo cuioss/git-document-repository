@@ -189,7 +189,10 @@ class HermeticGitConfigurationTest {
 
     @Test
     @DisplayName("Should restore the stored reader when Jupiter closes the store without an afterEach")
-    @SuppressWarnings("deprecation") // CloseableResource is the store type closed with auto-closing switched off
+    // deprecation: CloseableResource is the store type closed with auto-closing switched off.
+    // java:S2093: the test closes the stored value in the middle of the block and asserts the state after that
+    // close, so a try-with-resources would close it only after the assertions and remove what the test proves.
+    @SuppressWarnings({"deprecation", "java:S2093"})
     void shouldRestoreReaderWhenStoreCloses() {
         var original = SystemReader.getInstance();
         var host = new SystemReader.Delegate(original);
