@@ -292,11 +292,14 @@ public final class DocumentLayout {
      * @param document the decoded content of {@value #DOCUMENT_FILE}
      * @param files    the files of the document by repository-relative path
      * @param codec    the codec of the kind
-     * @return the joined data, or empty when a part cannot be decoded or the join is refused
-     * @throws IllegalStateException if the kind is numbered
+     * @return the joined data, the data of an entry as they are for a numbered kind, which has no parts; empty when a
+     *         part cannot be decoded or the join is refused
      */
-    Optional<Map<String, @Nullable Object>> joinFiles(String ulid, Map<String, ?> document, Map<String, byte[]> files,
-            YamlDocumentCodec codec) {
+    Optional<Map<String, @Nullable Object>> joinFiles(String ulid, Map<String, @Nullable Object> document,
+            Map<String, byte[]> files, YamlDocumentCodec codec) {
+        if (kind.isNumbered()) {
+            return Optional.of(document);
+        }
         Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
         for (String property : schema.splitProperties()) {
             FormsResult<String> path = part(ulid, property);

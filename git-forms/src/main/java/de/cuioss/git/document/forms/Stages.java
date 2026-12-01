@@ -122,13 +122,18 @@ public final class Stages {
      * @throws NullPointerException if {@code data} is {@code null}
      */
     public List<String> openStages(Map<String, ?> data) {
+        return openStages(definition.workflow().stages(), data);
+    }
+
+    /** The names of the open stages among {@code stages} on the data, in the order given; shared with {@link StageChecks}. */
+    static List<String> openStages(List<Stage> stages, Map<String, ?> data) {
         Objects.requireNonNull(data, "data");
         List<String> open = new ArrayList<>();
-        status(data).forEach((name, status) -> {
-            if (status == StageStatus.OPEN) {
-                open.add(name);
+        for (Stage stage : stages) {
+            if (status(stage, data) == StageStatus.OPEN) {
+                open.add(stage.name());
             }
-        });
+        }
         return List.copyOf(open);
     }
 
@@ -142,10 +147,15 @@ public final class Stages {
      * @throws NullPointerException if an argument is {@code null}
      */
     public List<String> openPredecessors(Stage stage, Map<String, ?> data) {
+        return openPredecessors(definition.workflow().stages(), stage, data);
+    }
+
+    /** The names of the open predecessors of {@code stage} among {@code stages}; shared with {@link StageChecks}. */
+    static List<String> openPredecessors(List<Stage> stages, Stage stage, Map<String, ?> data) {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(data, "data");
         List<String> open = new ArrayList<>();
-        for (Stage candidate : definition.workflow().stages()) {
+        for (Stage candidate : stages) {
             if (stage.after().contains(candidate.name()) && status(candidate, data) == StageStatus.OPEN) {
                 open.add(candidate.name());
             }
@@ -183,8 +193,7 @@ public final class Stages {
             if (!(state instanceof String current)) {
                 return Entry.unreadable();
             }
-            Optional<Map<String, @Nullable Object>> joined = definition.kind().isNumbered() ? Optional.of(data)
-                    : layout.joinFiles(key.id(), data, document.files(), codec);
+            Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
             return joined.map(values -> new Entry(current, status(values))).orElseGet(Entry::unreadable);
         };
     }

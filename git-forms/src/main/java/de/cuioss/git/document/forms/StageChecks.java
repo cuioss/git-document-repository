@@ -123,7 +123,7 @@ final class StageChecks {
             if (status == StageStatus.COMPLETED) {
                 return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_ALREADY_COMPLETED);
             }
-            List<String> open = openPredecessors(stage, tipData);
+            List<String> open = Stages.openPredecessors(kit.stages(), stage, tipData);
             if (!open.isEmpty()) {
                 return FormsResult.of(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open));
             }
@@ -192,13 +192,7 @@ final class StageChecks {
      * @return the names of the open stages, in workflow order; empty when none is open
      */
     List<String> openStages(Map<String, @Nullable Object> values) {
-        List<String> open = new ArrayList<>();
-        for (Stage stage : kit.stages()) {
-            if (Stages.status(stage, values) == StageStatus.OPEN) {
-                open.add(stage.name());
-            }
-        }
-        return open;
+        return Stages.openStages(kit.stages(), values);
     }
 
     /**
@@ -228,17 +222,6 @@ final class StageChecks {
     /** Whether a JSON Pointer lies in a part, given by the pointer of its property. */
     private static boolean inPart(String pointer, String part) {
         return pointer.equals(part) || pointer.startsWith(part + "/");
-    }
-
-    /** The open predecessors of a stage on the data: those of its {@code after} that are open, in workflow order. */
-    private List<String> openPredecessors(Stage stage, Map<String, @Nullable Object> data) {
-        List<String> open = new ArrayList<>();
-        for (Stage candidate : kit.stages()) {
-            if (stage.after().contains(candidate.name()) && Stages.status(candidate, data) == StageStatus.OPEN) {
-                open.add(candidate.name());
-            }
-        }
-        return open;
     }
 
     /** Whether a narrative fragment of a stage differs between the tip and the attempt, byte for byte. */

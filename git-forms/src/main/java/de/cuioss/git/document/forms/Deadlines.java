@@ -158,24 +158,12 @@ public final class Deadlines {
             if (!conditional) {
                 return new Entry(current, kept, Set.of());
             }
-            Optional<Map<String, @Nullable Object>> joined = joined(key, data, document.files());
+            Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
             if (joined.isEmpty()) {
                 return Entry.unreadable();
             }
             return new Entry(current, kept, notHolding(joined.get()));
         };
-    }
-
-    /**
-     * The data of a document joined with its parts, or the data of an entry as they are; empty when a part cannot be
-     * decoded or the join is refused.
-     */
-    private Optional<Map<String, @Nullable Object>> joined(DocumentKey key, Map<String, @Nullable Object> data,
-            Map<String, byte[]> files) {
-        if (definition.kind().isNumbered()) {
-            return Optional.of(data);
-        }
-        return layout.joinFiles(key.id(), data, files, codec);
     }
 
     /** The positions in the workflow of the deadlines whose {@code when} does not hold for the data. */
