@@ -47,7 +47,13 @@ import org.jspecify.annotations.Nullable;
  * that fails refuses the attempt with its outcome passed on. The links are checked on every attempt, so a re-applied
  * attempt sees the index as it is then. Data that, joined with their parts, are nested deeper than the nesting limit of
  * the data model refuse the attempt as the passed-on {@link StoreOutcome#MALFORMED} ({@link DocumentLayout#join}), so
- * the save ends with that result and never with a failure of the step. On success it returns the edit of the file
+ * the save ends with that result and never with a failure of the step. For a kind whose workflow declares stages
+ * (GDR-FORMS-5) the step applies the {@link StageChecks} of the save against the tip of every attempt before the data
+ * are validated: a {@code complete} or {@code reopen} writes the part of its stage from the tip's part with
+ * {@value Stages#COMPLETION} added or removed, refused when the stage does not apply, is (not) completed, has an open
+ * predecessor ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
+ * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
+ * On success it returns the edit of the file
  * and, for a kind with a template, the output regenerated from exactly these data and the fragments of the attempt:
  * the output ({@value DocumentLayout#OUTPUT_FILE} of a document, {@code <collection>/<number>.adoc} of an entry) is the
  * one file of the layout that is never merged, so stale or foreign content at its path is replaced by every save. On a
@@ -91,6 +97,7 @@ final class TransitionStep implements SaveStep {
     private final String documentPath;
     private final Map<String, @Nullable Object> base;
     private final @Nullable Allocation allocation;
+    private final @Nullable StageChecks stageChecks;
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
@@ -110,13 +117,15 @@ final class TransitionStep implements SaveStep {
      * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
      * @param allocation   the layout and numbering of a numbered kind when {@code unit} is the ULID of a new entry,
      *                     which receives its running number on every attempt; {@code null} otherwise
+     * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
+     *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
      */
-    // package-private, built at one site: the nine values are the independent inputs of one save, and a holder for
+    // package-private, built at one site: the ten values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
     TransitionStep(Transition transition, String initialState, FormSchema schema, OutputCheck output,
             LinkTargets links, String unit, String documentPath, Map<String, @Nullable Object> base,
-            @Nullable Allocation allocation) {
+            @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.transition = transition;
         this.initialState = initialState;
         this.schema = schema;
@@ -128,6 +137,7 @@ final class TransitionStep implements SaveStep {
         this.documentPath = documentPath;
         this.base = base;
         this.allocation = allocation;
+        this.stageChecks = stageChecks;
     }
 
     @Override
@@ -160,10 +170,36 @@ final class TransitionStep implements SaveStep {
         }
         byte[] content = Objects.requireNonNull(written.value());
         @Nullable Allocation numbering = allocation;
-        if (numbering == null) {
-            return checkedEdits(new Overlay(attempt, documentPath, content), content, unit, documentPath, List.of());
+        if (numbering != null) {
+            return allocate(attempt, numbering, content);
         }
-        return allocate(attempt, numbering, content);
+        @Nullable StageChecks checks = stageChecks;
+        if (checks == null) {
+            return checkedEdits(new Overlay(attempt, documentPath, content, null), content, unit, documentPath,
+                    List.of(), null);
+        }
+        return staged(attempt, checks, content);
+    }
+
+    /**
+     * Continues an attempt of a document of a kind with stages (GDR-FORMS-5): reads the data of the tip, writes the part
+     * of the stage of a {@code complete} or {@code reopen} from the part of the tip, and checks the attempt against the
+     * tip with the stage checks before the data are validated.
+     */
+    private Outcome staged(Attempt attempt, StageChecks checks, byte[] content) {
+        FormsResult<Map<String, @Nullable Object>> tip = checks.tipData(attempt);
+        if (!tip.isOk()) {
+            return refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null);
+        }
+        Map<String, @Nullable Object> tipData = Objects.requireNonNull(tip.value());
+        FormsResult<Optional<TreeEdit.Put>> operated = checks.operate(tipData);
+        if (!operated.isOk()) {
+            return refuse(operated.outcome(), Objects.requireNonNull(operated.detail()), null);
+        }
+        TreeEdit.@Nullable Put part = Objects.requireNonNull(operated.value()).orElse(null);
+        List<TreeEdit> further = part == null ? List.of() : List.of(part);
+        return checkedEdits(new Overlay(attempt, documentPath, content, part), content, unit, documentPath, further,
+                new StagePass(checks, tipData, attempt));
     }
 
     /**
@@ -187,7 +223,8 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
         }
         byte[] saved = content.get();
-        return checkedEdits(new Overlay(attempt, documentPath, saved), saved, unit, documentPath, List.of());
+        return checkedEdits(new Overlay(attempt, documentPath, saved, null), saved, unit, documentPath, List.of(),
+                null);
     }
 
     /**
@@ -223,8 +260,8 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        Outcome outcome = checkedEdits(new Overlay(attempt, entryPath, content), content, assigned, entryPath,
-                List.of(new TreeEdit.Delete(documentPath), new TreeEdit.Put(counterPath, COUNTER.encode(next))));
+        Outcome outcome = checkedEdits(new Overlay(attempt, entryPath, content, null), content, assigned, entryPath,
+                List.of(new TreeEdit.Delete(documentPath), new TreeEdit.Put(counterPath, COUNTER.encode(next))), null);
         if (outcome instanceof Edits) {
             allocated = assigned;
         }
@@ -287,15 +324,25 @@ final class TransitionStep implements SaveStep {
      * @param written the content of the file of the document or entry
      * @param name    the ULID of the document or the running number of the entry the edits are written under
      * @param path    the path of the file of the document or entry the edits write
-     * @param further the further edits of an allocation, none otherwise
+     * @param further the further edits of an allocation or the part a stage operation writes, none otherwise
+     * @param staged  the stage checks of the attempt against its tip, applied before the validation; {@code null} for
+     *                a kind without stages and for the checks of a saved commit
      */
     private Outcome checkedEdits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
-            List<TreeEdit> further) {
+            List<TreeEdit> further, @Nullable StagePass staged) {
         FormsResult<Map<String, @Nullable Object>> data = output.data(files, name);
         if (!data.isOk()) {
             return refuse(data.outcome(), Objects.requireNonNull(data.detail()), null);
         }
         Map<String, @Nullable Object> values = Objects.requireNonNull(data.value());
+        if (staged != null) {
+            Optional<ValidationResult> stageFindings = staged.checks().check(staged.tipData(), values,
+                    staged.attempt());
+            if (stageFindings.isPresent()) {
+                ValidationResult findings = stageFindings.get();
+                return refuse(findings.outcome(), findings.detail().orElseThrow(), findings);
+            }
+        }
         SchemaValidator.Evaluation evaluation = validator.evaluate(schema, values);
         ValidationResult validation = evaluation.validation();
         if (!(validation instanceof ValidationResult.Valid)) {
@@ -420,22 +467,44 @@ final class TransitionStep implements SaveStep {
     record Allocation(DocumentLayout layout, Numbering numbering) {
     }
 
-    /** The files of an attempt, with the file of the document or entry replaced by the content the step writes. */
+    /**
+     * The stage checks of one attempt: the checks of the save, the data of the tip and the attempt.
+     *
+     * @param checks  the stage checks of the save
+     * @param tipData the data of the tip of the attempt, joined with its parts
+     * @param attempt the attempt
+     */
+    private record StagePass(StageChecks checks, Map<String, @Nullable Object> tipData, Attempt attempt) {
+    }
+
+    /**
+     * The files of an attempt, with the file of the document or entry replaced by the content the step writes, and the
+     * part of a stage operation by the part the step writes.
+     */
     private static final class Overlay implements OutputCheck.DocumentFiles {
 
         private final Attempt attempt;
         private final String path;
         private final byte[] content;
+        private final TreeEdit.@Nullable Put part;
 
-        Overlay(Attempt attempt, String path, byte[] content) {
+        Overlay(Attempt attempt, String path, byte[] content, TreeEdit.@Nullable Put part) {
             this.attempt = attempt;
             this.path = path;
             this.content = content;
+            this.part = part;
         }
 
         @Override
         public Optional<byte[]> content(String requested) {
-            return path.equals(requested) ? Optional.of(content.clone()) : attempt.content(requested);
+            if (path.equals(requested)) {
+                return Optional.of(content.clone());
+            }
+            TreeEdit.@Nullable Put written = part;
+            if (written != null && written.path().equals(requested)) {
+                return Optional.of(written.content());
+            }
+            return attempt.content(requested);
         }
 
         @Override

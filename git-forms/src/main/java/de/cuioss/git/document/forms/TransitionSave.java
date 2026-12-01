@@ -36,7 +36,10 @@ import org.jspecify.annotations.Nullable;
  * writes the caller's edits as a draft; {@code save} and {@code release} write the draft with the state through
  * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
  * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} checks the saved
- * state of the tip as a release does and only releases it ({@link #resumeRelease}). Every save and release passes the
+ * state of the tip as a release does and only releases it ({@link #resumeRelease}). A stage operation, {@code complete}
+ * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
+ * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
+ * save; it is never released. Every save and release passes the
  * store the attestation of
  * {@link TransitionCall#commitAttestation()}, marked as verified when the transition was verified.
  */

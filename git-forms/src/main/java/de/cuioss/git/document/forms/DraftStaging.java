@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The draft of a transition on {@code save} or {@code release} before its save: the file the draft started from, the
  * base of the merge of {@link StateMerge}, and the draft of the caller's edits with the file of the document or entry
- * carrying the state the transition goes to.
+ * carrying the state the transition goes to, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of
+ * the stage with {@value Stages#COMPLETION} added or removed.
  */
 final class DraftStaging {
 
@@ -96,6 +97,13 @@ final class DraftStaging {
             return TransitionOutcomes.readFailed(e);
         }
         List<TreeEdit> edits = new ArrayList<>(split.others);
+        TransitionCall.@Nullable StageOperation operation = call.stageOperation();
+        if (operation != null) {
+            @Nullable Result staged = stagePart(call, operation, draftRef, edits);
+            if (staged != null) {
+                return staged;
+            }
+        }
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         if (content.isPresent()) {
             StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
@@ -112,13 +120,56 @@ final class DraftStaging {
     }
 
     /**
-     * Reads the file of the document or entry from the draft of the author, else from the branch of the key.
+     * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5): the part as the draft of the
+     * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
+     * change; a caller's edit of the part is replaced, because the step writes the part from the part of the tip on
+     * every attempt.
+     *
+     * @param call      the stage operation
+     * @param operation the operation and its stage
+     * @param draftRef  the full name of the draft reference
+     * @param edits     the edits of the draft, to which the part is added
+     * @return {@code null} when the part was staged, otherwise the result that ends the operation: the failed read of
+     *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded
+     */
+    private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
+            List<TreeEdit> edits) {
+        Stage stage = operation.stage();
+        String partPath = context.partPath(call.key(), stage);
+        edits.removeIf(edit -> edit.path().equals(partPath));
+        Optional<byte[]> content;
+        try {
+            content = draftContent(draftRef, call.key(), partPath);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        YamlDocumentCodec partCodec = context.codec().part(stage.part());
+        Map<String, @Nullable Object> part = new LinkedHashMap<>();
+        if (content.isPresent()) {
+            StoreResult<Map<String, @Nullable Object>> decoded = partCodec.decode(content.get());
+            if (!decoded.isOk()) {
+                return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                        partPath + ": " + decoded.detail());
+            }
+            part.putAll(Objects.requireNonNull(decoded.value()));
+        }
+        if (operation.operation() == TransitionCall.Operation.COMPLETE) {
+            part.put(Stages.COMPLETION, call.completion());
+        } else {
+            part.remove(Stages.COMPLETION);
+        }
+        edits.add(new TreeEdit.Put(partPath, partCodec.encode(part)));
+        return null;
+    }
+
+    /**
+     * Reads a file of the document or entry from the draft of the author, else from the branch of the key.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private Optional<byte[]> draftContent(String draft, DocumentKey key, String documentPath) {
+    private Optional<byte[]> draftContent(String draft, DocumentKey key, String path) {
         CloneReader clone = context.reader();
-        return clone.read(clone.exists(draft) ? draft : context.branchOf(key), documentPath);
+        return clone.read(clone.exists(draft) ? draft : context.branchOf(key), path);
     }
 
     /**

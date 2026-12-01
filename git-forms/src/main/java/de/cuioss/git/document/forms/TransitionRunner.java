@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -43,8 +44,10 @@ import org.jspecify.annotations.Nullable;
  * {@link TransitionContext#enteredFrom}), the one call of the {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed release before the
  * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
- * resumed release as a release checks its data, {@code required} included, before it releases it. Every result is
- * logged as
+ * resumed release as a release checks its data, {@code required} included, before it releases it. It runs a
+ * {@code complete} or {@code reopen} of a stage the same way ({@link #operate}): the current state, the lookup of the
+ * stage, the one call of the verifier when the stage requires it for the operation, and the save of the self-loop of the
+ * current state. Every result is logged as
  * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
  * under the logger of {@link DocumentTransitions}.
  */
@@ -113,13 +116,62 @@ final class TransitionRunner {
     }
 
     /**
+     * Runs a {@code complete} or {@code reopen} of a stage (GDR-FORMS-5), see {@link DocumentTransitions#complete} and
+     * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
+     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the one call of the verifier when the stage declares
+     * {@code verify-identity} for the operation, before anything is written, then the save of the self-loop of the
+     * current state on {@code save} named after the operation, whose step writes the part of the stage. Logged with
+     * the mechanism {@code save}.
+     *
+     * @param caller    the author, the attestation and the key of the call
+     * @param stageName the name of the stage
+     * @param change    the edits of other files, the expected blob ids and the message of the call
+     * @param operation {@code complete} or {@code reopen}
+     * @return the result of the operation, logged
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    Result operate(Caller caller, String stageName, Change change, TransitionCall.Operation operation) {
+        DocumentKey key = caller.key();
+        context.requireCollection(key);
+        String documentPath = context.documentPath(key);
+        FormsResult<String> current;
+        try {
+            current = context.currentState(key, documentPath);
+        } catch (ReadFailure e) {
+            return report(NO_MECHANISM, TransitionOutcomes.readFailed(e));
+        }
+        if (!current.isOk()) {
+            return report(NO_MECHANISM, TransitionOutcomes.notPerformed(current));
+        }
+        Optional<Stage> found = context.stage(stageName);
+        if (found.isEmpty()) {
+            return report(NO_MECHANISM, TransitionOutcomes.stageNotInWorkflow());
+        }
+        Stage stage = found.get();
+        String state = Objects.requireNonNull(current.value());
+        boolean verify = operation.verifyIdentity(stage);
+        var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify);
+        String mechanism = Mechanism.SAVE.fileName();
+        if (verify) {
+            @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(),
+                    caller.author().pseudonym(), key, selfLoop, stage.name()));
+            if (refusal != null) {
+                return report(mechanism, refusal);
+            }
+        }
+        var call = new TransitionCall(caller.author(), caller.attestation(), verify, key, selfLoop, change,
+                documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
+        return report(mechanism, save.perform(call));
+    }
+
+    /**
      * Who performs a transition on what, before the transition is known.
      *
      * @param author      the author
      * @param attestation what the caller attests about the author
      * @param key         the document or entry
      */
-    private record Caller(Author author, Attestation attestation, DocumentKey key) {
+    record Caller(Author author, Attestation attestation, DocumentKey key) {
     }
 
     /** How the lookup of a transition in the current state ended: a transition to run, or a result that ends it. */
@@ -181,7 +233,7 @@ final class TransitionRunner {
         boolean verified = false;
         if (release.verifyIdentity()) {
             @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(),
-                    caller.author().pseudonym(), caller.key(), release));
+                    caller.author().pseudonym(), caller.key(), release, null));
             if (refusal != null) {
                 return new Ended(release.mechanism().fileName(), refusal);
             }
@@ -232,7 +284,8 @@ final class TransitionRunner {
         String mechanism = allowed.mechanism().fileName();
         boolean verified = resolution.verified();
         if (allowed.verifyIdentity() && !verified) {
-            @Nullable Result refusal = verify(new VerificationRequest(attestation, author.pseudonym(), key, allowed));
+            @Nullable Result refusal = verify(new VerificationRequest(attestation, author.pseudonym(), key, allowed,
+                    null));
             if (refusal != null) {
                 return report(mechanism, refusal);
             }

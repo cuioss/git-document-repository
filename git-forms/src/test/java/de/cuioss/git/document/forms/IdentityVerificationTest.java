@@ -464,9 +464,66 @@ class IdentityVerificationTest {
             assertAll(
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, byAuthor.outcome(), "the author refused"),
                     () -> performed(byReviewer),
-                    () -> assertEquals(List.of(new VerificationRequest(ATTESTATION, "p-author", key, expected),
-                                    new VerificationRequest(ATTESTATION, "p-reviewer", key, expected)), requests,
-                            "the attestation, the pseudonym, the key and the transition"));
+                    () -> assertEquals(List.of(new VerificationRequest(ATTESTATION, "p-author", key, expected, null),
+                                    new VerificationRequest(ATTESTATION, "p-reviewer", key, expected, null)), requests,
+                            "the attestation, the pseudonym, the key, the transition and no stage"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a stage operation that requires verification calls the verifier once, before any write")
+    void stageOperationIsVerified(@Remote LocalRemote remote) {
+        var key = document();
+        var working = StageOperationsTest.seed(remote, key, Map.of("relevant", true), null, null);
+        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, StageOperationsTest.definition(true),
+                new TestSigning(Integer.MAX_VALUE), verifier)) {
+            verifier.observe(fixture, remote);
+            value(fixture.writer().fetch());
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Complete triage"));
+
+            var selfLoop = new Transition("complete", "draft", "draft", Mechanism.SAVE, true);
+            assertAll(
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.IDENTITY_NOT_VERIFIED,
+                            "identity: not verified"), result, "refused by the verifier"),
+                    () -> assertEquals(List.of(new VerificationRequest(ATTESTATION, "p-author", key, selfLoop,
+                            "triage")), verifier.requests, "once, the self-loop on save named complete, the stage"),
+                    () -> assertEquals(List.of(Optional.empty()), verifier.draftsAtCall, "no draft at the call"),
+                    () -> assertEquals(List.of(Optional.of(working)), verifier.targetsAtCall,
+                            "the working branch untouched at the call"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a stage operation without the declaration never calls the verifier; a declared one needs one")
+    void stageOperationWithoutDeclaration(@Remote LocalRemote remote) {
+        var key = document();
+        StageOperationsTest.seed(remote, key, StageOperationsTest.completed(Map.of("relevant", true)), null, null);
+        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        var definition = StageOperationsTest.definition(true);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
+                verifier)) {
+            value(fixture.writer().fetch());
+
+            var reopened = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Reopen triage"));
+            var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
+            var writer = fixture.writer();
+            var bareClone = fixture.bareClone();
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> new DocumentTransitions(writer, bareClone, definition, links, null));
+
+            assertAll(
+                    () -> performed(reopened),
+                    () -> assertEquals(List.of(), verifier.requests, "reopen of triage requires no verification"),
+                    () -> assertEquals("verifier: the stage triage requires identity verification and no verifier "
+                            + "was passed", refused.getMessage(), "the stage is named"));
         }
     }
 

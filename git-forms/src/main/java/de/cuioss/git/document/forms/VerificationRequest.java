@@ -20,22 +20,27 @@ import java.util.Objects;
 
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.DocumentKey;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What {@link IdentityVerifier#verifyIdentity} decides on: the transition a user asked for and what the caller attested
  * about that user (GDR-FORMS-7).
  * <p>
- * The attestation is the one the caller passed to {@link DocumentTransitions#perform}, unchanged; an application that
- * implements {@link Attestation} with a type of its own reads its values back from it. {@code git-forms} interprets
- * none of the components.
+ * The attestation is the one the caller passed to {@link DocumentTransitions#perform},
+ * {@link DocumentTransitions#complete} or {@link DocumentTransitions#reopen}, unchanged; an application that implements
+ * {@link Attestation} with a type of its own reads its values back from it. For an operation on a stage the transition
+ * is the self-loop of the current state on {@link Mechanism#SAVE} named {@code complete} or {@code reopen}, and
+ * {@code stage} names the stage. {@code git-forms} interprets none of the components.
  *
  * @param attestation the attestation the caller passed for the transition
  * @param pseudonym   the pseudonym of the author of the transition
  * @param key         the document or entry of the transition, the key the caller passed
  * @param transition  the transition: its name, the state it leaves, the state it enters and its mechanism
+ * @param stage       the name of the stage of a {@code complete} or {@code reopen}; {@code null} for a transition
  * @since 0.1
  */
-public record VerificationRequest(Attestation attestation, String pseudonym, DocumentKey key, Transition transition) {
+public record VerificationRequest(Attestation attestation, String pseudonym, DocumentKey key, Transition transition,
+        @Nullable String stage) {
 
     /**
      * Checks the components.
@@ -44,7 +49,8 @@ public record VerificationRequest(Attestation attestation, String pseudonym, Doc
      * @param pseudonym   the pseudonym of the author
      * @param key         the document or entry
      * @param transition  the transition
-     * @throws NullPointerException if a component is {@code null}
+     * @param stage       the name of the stage, or {@code null} for a transition
+     * @throws NullPointerException if a component other than {@code stage} is {@code null}
      */
     public VerificationRequest {
         Objects.requireNonNull(attestation, "attestation");
