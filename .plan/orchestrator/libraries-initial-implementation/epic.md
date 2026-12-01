@@ -137,6 +137,7 @@ Out of scope: `doc/app/` (CISOs-Friend), which gets its own orchestrator epic, a
   rule, WS-01): PLAN-20's one major and four minor defects and its test, fixture and document residue. **Held back from `next` until the operator
   releases it**; later `git-core` and `git-testing` leftovers fold into it until it is launched. It declares `AGENTS.md`, `general.adoc` and the
   `git-core` and `git-testing` directories, so the gate puts it to the operator against any plan in flight that declares them.
+  **SHIPPED 2026-12-01 (PR #94, `8f939ca`, `landings/PLAN-24.md`)**: the `git-core` and `git-testing` leftovers of PLAN-20 and the lost-lease wordings landed; no `git-core` plan is staged now.
 - PLAN-14 — gained deliverable 5 on 2026-11-24 (PLAN-23's `git-forms` leftovers: the pointer-string amplification of `DataNode`, the unbounded
   `holdsRequired` chain, the hexadecimal digit drift and the residue), five deliverables, below ten; it stays blocked on PLAN-13. It gained
   deliverable 6 the same day (the step-up switch `step-up.enabled` and single-factor `step-up.amr` values of GDR-FORMS-7, from the Audit Notary request
@@ -361,6 +362,14 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   into 142, 147, 148 and 149 (`lessons-moved.md` § "Drain of 2026-12-01 (PLAN-29)"; the next number is 154). **Landing:** one read-only level-3 leaf, the orchestrator re-reading the points marked in the report; no blocker, no
   major; the layer-3 minors, the layer-2 test weaknesses and the Done-when evidence gap are in Open Defects and need the operator's word to be staged; PLAN-27 does not fit them by content, so none was folded. The review-gate numbers
   were re-read (0 threads, 8 body findings against the landing's `unknown`, handled not re-verified; every record predates the merge), the Sonar read was not repeated (undecidable on a merged pull request). The row is `shipped` and stamped.
+- 2026-12-01 — **Landing PLAN-24 (PR #94, `8f939ca`) analysed and reconciled** (the operator's word "analyze land and emit", second round; `landings/PLAN-24.md`): the inbox held twenty-six messages (twenty-five candidate lessons, one landing,
+  `landing-check` `complete: false`; PLAN-24 merged at 09:11Z, after the PLAN-29 drain, and its messages reached `main` through the land PR #96 unconsumed). **Lessons:** nine concern this repository's `git-core` and `git-testing` and are five
+  local lessons (`2026-12-01-09-004` the case fold, `-005` the spec test for repeated constants, `-006` the narrowed rule and the new failure point, `-007` the host-dependent tests, `-008` the copies of a narrowed rule; related messages aggregated by cluster);
+  fifteen are plan-marshall tooling lessons: seven new messages (154 `git-workflow commit`, 155 an undeclared-file fix blocks the functional review, 156 `weakened_test` on a parameterized test, 157 one owner per shared file, 158 survey and
+  footprint, 159 the verification command copied verbatim, 160 `architecture-refresh` on untouched modules) and five recurrences folded by `inbox amend` (142 revision 2, 147 revision 2, 149 revision 2, 151, 153); one message (023, the pre-commit
+  rewrites) became a Watch (`lessons-moved.md` § "Drain of 2026-12-01 (PLAN-24)"; the next number is 161). **Landing:** one read-only level-3 leaf, the orchestrator re-reading the points marked in the report; no blocker, no major; one narrative
+  claim is not borne out (the worktree-commit staged-index fix was not made, the limit is documented as an owner decision), recorded in the lesson body and Open Defects; the layer-3 minors need the operator's word to be staged, none was folded (no
+  `git-core` plan is staged). The review-gate numbers were re-read (0 threads against `unknown`, 1 body finding, handled not re-verified), the Sonar read was not repeated. The row is `shipped` and stamped.
 
 ## Open Defects
 
@@ -424,6 +433,7 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   fail (the Done-when clause and deliverable 3(c) contradict), the hermetic fixture has one user, `AGENTS.md` omits `READ_FILE_LIMIT_BYTES`.
   — routed to PLAN-24 (deliverables 1 and 2), the new container plan for `git-core` and `git-testing`, under the routing rule on 2026-11-24
   (no staged plan edits those modules); open until PLAN-24 ships.
+  **Resolved by PLAN-24's landing (2026-12-01, PR #94, `landings/PLAN-24.md`)**: the `Delete` portability, the parent-tree check, `canonical`, the release of a reservation, the `HEAD` and one-component refusals, the rollback wiring, the https clone test, the hermetic fixture list, `READ_FILE_LIMIT_BYTES` in `AGENTS.md` and the lost-lease wordings are fixed with tests; `//server/share` and the `Integer.MAX_VALUE` note are records; 2(g) is partly met (the reader's size is bounded, its depth is not), 2(f) is a prose recipe.
 - Incomplete landings (PLAN-11 `plan-11-store-anchoring-signed-012.md` and PLAN-20 `plan-20-leftover-fixes-2-021.md`: both miss `effort` and the three review
   numbers (`unknown`: no finalize step records them); PLAN-11's `review-gate` re-read is undecidable (CodeRabbit "Minor comments: 1") and its Sonar read is
   undecidable (`head_revision_unavailable`, analysis revision `4db53c7`); PLAN-20's `review-gate` re-read is decidable (0 unresolved threads, 13 review-body
@@ -556,6 +566,19 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   is missing is not shown to be covered; L2-4 `DeadlinesTest.historyWalkCost` measures a replica of the paging loop (re-read 570-580); L2-5 the retired-entry assertion of `TypedLinkCheckTest` 322 asks the fixture's own map (re-read);
   L2-6 `NotPerformed` gained a component (a consumer note for Audit-Notary); L2-7 `System.out` in three tests may draw a Sonar S106. The two Sonar-relevant leftovers belong with the open suppression item.
   **PLAN-28's L3-3 is resolved** by this landing (`TransitionRunner.resume`, re-read).
+- **PLAN-24's landing** (2026-12-01): `landing-check` reports `complete: false`, missing `effort`, `unresolved_review_threads`, `review_body_findings_total` and `review_body_findings_handled` (`unknown`: no finalize step records them). Re-read: 0 threads, 1 body finding against `unknown`, handled not
+  re-verified; the Sonar `0` read by the lane at `76f648a` was not re-read (undecidable on a merged pull request). The functional review was closed by an operator override (the `HermeticGitConfigurationExtension` pre-construct callback) and a `weakened_test`
+  finding was accepted as a false positive; CodeRabbit's review was not renewed at the final head (account quota).
+- **PLAN-24's layer-3, layer-2 and layer-1 findings** (2026-12-01, `landings/PLAN-24.md`; no blocker, no major, **awaiting the operator's word to stage**; no `git-core` plan is staged, PLAN-24 shipped): `git-core` — **L2-1** the lane's narrative that a worktree
+  commit no longer stages the index before an unresolvable-path failure is not borne out: `commit()` is unchanged (`git add` runs before `unstageLinkedRoots`, re-read) and the staged index of a failed commit is an owner-accepted limit in `git-core.adoc` 925-933,
+  untested (**L3-4**); **L3-1** `checkAgainstTree` ignores the deletes of the same write, so a case-only change takes a delete-only and a put-only commit (re-read); **L3-2** the fold maps the dotless `ı` onto `i` (false duplicate, re-read), depends on the
+  JDK's Unicode tables and its cost is unmeasured; **L3-3** the `Delete(a)` exemption compares by key, not by spelling (not shown); **L3-5** one unreadable registered worktree now fails every add, remove and commit (re-read); **L3-6** `failed to update ref` is
+  treated as a lost race although the documents say Git answers a generic failure with it, so a permanent failure can be retried up to `save.max-attempts` (re-read); **L3-7** the new JGit claims name 7.8.0 while the pom resolves 7.8.1 (joins PLAN-25 L3-4);
+  layer 2: 2(g) bounds the reader's size, not its depth, 2(f) is a prose recipe, `releaseOutcome` uses the production predicate as its oracle, the loop tests assert JDK exception class names and `inaccessibleDirectoryFails` can skip silently,
+  `LostRaceSpecificationTest` misses the `RepositoryOperations` Javadoc, the stale-lock sentence and `AGENTS.md` and needs the repository tree, three methods lost `private`/`final` for a test, `git~1` has no merger test; `git-store` — **L2-9** the
+  `ExplicitSave` 590 comment names two causes of `LEASE_REFUSED` for six wordings (re-read); `git-testing` — **L3-8** the exported extension now needs JUnit Jupiter 5.12 or later at the consumer (not shown). Layer 1: the Done-when asks for a failing-at-base test
+  for items the spec allows as a record (the same shape as PLAN-25 and PLAN-29), the owner decisions are evidenced by the documents' own sentences only and the stale-lock limit carries no owner date.
+- **AGENTS.md says "CI builds on Java 21 and 25"** (225) while `.github/project.yml` 15 sets `java-versions: ["21","25","27"]` (2026-12-01, re-read both); the JDK 27 build failed two new PLAN-24 tests. The sentence is this repository's, the matrix is the owner's: needs the operator's word on which one changes.
 
 ## Watches
 
@@ -618,3 +641,8 @@ L3-5 Unicode line and direction controls are not refused, L3-7 the `---` divider
   `corpus surfaces` at each module-creating landing. PLAN-07 has landed: `git-store/` resolves from `a558afd` on.
 > ↪ Relocated to `settled.md` § "Watches retired — the leftovers of PLAN-18, the merge authorisation, the draft reference names, the per-attempt hook, the PLAN-22 rebase" — the per-attempt hook of PLAN-09 and the PLAN-22 rebase over PLAN-13 (both retired)
 - **PLAN-17's Sonar issue java:S2143 needs a manual dismissal** (2026-11-25): key `AaIN1JmnF1H5L5GKrffy`, INFO, `TimeStampTokens` (`java.util.Date` is forced by `X509Certificate.checkValidity(Date)` and `PKIXParameters.setDate(Date)`; the leaf confirmed it by reading). Sonar refused the `falsepositive` transition twice with HTTP 400 and no reason (a plan-marshall defect, filed as `-089`), so it stays open on SonarCloud until the operator dismisses it on the page or the permission is fixed. PLAN-26 reads the count at its head. Retire when dismissed.
+- **`-Ppre-commit` may rewrite files no plan changed** (2026-12-01, an unverified lead from PLAN-24's message 023, `landings/PLAN-24.md`): the execute agent of PLAN-24 reports that every `verify -Ppre-commit` run rewrote `JGitRepositoryOperationsTest`, `NativeImageMetadataTest` and five `git-store`
+  tests and reverted them by hand, which suggests `main` is not at the fixed point of the configured OpenRewrite recipes (or a recipe is not idempotent). The orchestrator runs no implementation build, so this is not verified here. Settle by one `./mvnw -Ppre-commit clean verify -DskipTests` chore
+  PR on a clean `main` (the operator's word), or pin the recipe; retire when a second run on `main` rewrites nothing.
+- **Generated descriptors under `.plan/project-architecture` are a shared hotspot** (2026-12-01, recurrence): PLAN-24's `architecture-refresh` committed descriptors of untouched modules and conflicted with PLAN-25's on four files (the operator dropped the commit); PLAN-25's landing carried five such files no deliverable explained. Filed as plan-marshall lesson message 160; the empty
+  `skills_by_profile` watch stays. Retire when a landing no longer carries descriptors of untouched modules.

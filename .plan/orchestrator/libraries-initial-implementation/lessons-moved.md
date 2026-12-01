@@ -263,3 +263,28 @@ Eight concern this repository's `git-forms` and are three local lessons (aggrega
 | `plan-29-...-014.md` | folded (recurrence) | `libraries-initial-implementation-148.md` amended (`Grep` denied: state it up front) |
 | `plan-29-...-015.md` | folded (recurrence) | `libraries-initial-implementation-149.md` amended (loop-back re-fires every gate; report the delta scope) |
 | `plan-29-...-016.md` | promoted | `libraries-initial-implementation-153.md` (`plan-marshall:plan-marshall`: `--step-id` on `record-dispatch-boundary`) |
+
+## Drain of 2026-12-01 (PLAN-24): 25 candidate lessons
+
+Nine messages concern this repository's `git-core` and `git-testing` and are five local lessons (aggregated by cluster). Fifteen are plan-marshall component lessons: seven new messages filed into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (154 to 160, untracked there) and five recurrences folded into earlier messages by `inbox amend` (142 and 147 and 149 to revision 2, 151 and 153 to revision 1). One message became a Watch. The next message number is 161. The body of local lesson `2026-12-01-09-006` was corrected after the landing analysis: the lane's message says the staged-index defect was fixed, the merged code did not change `commit()` and the limit is recorded as an owner decision.
+
+| Local inbox message (archived) | Disposition | Target |
+|---|---|---|
+| `plan-24-...-001.md` | promoted | local `2026-12-01-09-004` (`git-core`: the case fold and its Unicode traps) |
+| `plan-24-...-009.md` | promoted | local `2026-12-01-09-005` (`git-core`: a specification test for a constant repeated in several documents) |
+| `plan-24-...-010.md`, `-014.md` | promoted, one lesson | local `2026-12-01-09-006` (`git-core`: a narrowed rule or a new failure point drops what the old behaviour enforced) |
+| `plan-24-...-004.md`, `-011.md` | promoted, one lesson | local `2026-12-01-09-007` (`git-core`: host-dependent tests, the `symbolicLink` helper, the exception family, the CI JDK) |
+| `plan-24-...-012.md`, `-015.md`, `-020.md` | promoted, one lesson | local `2026-12-01-09-008` (`git-core`: the copies of a narrowed rule in `general.adoc`, `pm-mcp-core.adoc` and tests) |
+| `plan-24-...-005.md` | promoted | `libraries-initial-implementation-154.md` (`plan-marshall:workflow-integration-git`: `git-workflow commit` with nothing staged) |
+| `plan-24-...-003.md` | promoted | `libraries-initial-implementation-155.md` (`plan-marshall:phase-6-finalize`: a review-bot fix to an undeclared file) |
+| `plan-24-...-013.md` | promoted | `libraries-initial-implementation-156.md` (`plan-marshall:phase-6-finalize`: `weakened_test` on a parameterized test) |
+| `plan-24-...-016.md`, `-019.md` | promoted, one message | `libraries-initial-implementation-157.md` (`plan-marshall:phase-3-outline`: one owner per shared file) |
+| `plan-24-...-017.md`, `-021.md` | promoted, one message | `libraries-initial-implementation-158.md` (`plan-marshall:phase-3-outline`, `phase-5-execute`: survey population and footprint) |
+| `plan-24-...-018.md` | promoted | `libraries-initial-implementation-159.md` (`plan-marshall:phase-3-outline`: the verification command verbatim) |
+| `plan-24-...-022.md` | promoted | `libraries-initial-implementation-160.md` (`plan-marshall:phase-6-finalize`: `architecture-refresh` of untouched modules) |
+| `plan-24-...-002.md` | folded (recurrence) | `libraries-initial-implementation-149.md` amended, revision 2 |
+| `plan-24-...-006.md` | folded (recurrence) | `libraries-initial-implementation-147.md` amended, revision 2 |
+| `plan-24-...-007.md`, `-008.md` | folded (recurrence) | `libraries-initial-implementation-151.md` amended, revision 1 |
+| `plan-24-...-024.md` | folded (recurrence) | `libraries-initial-implementation-142.md` amended, revision 2 (the measured 180 s ceiling) |
+| `plan-24-...-025.md` | folded (recurrence) | `libraries-initial-implementation-153.md` amended, revision 1 |
+| `plan-24-...-023.md` | discarded onto a Watch | `epic.md` Watches: `-Ppre-commit` may rewrite files no plan changed |
