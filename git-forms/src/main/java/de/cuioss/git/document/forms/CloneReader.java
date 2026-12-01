@@ -42,9 +42,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The read side of the bare clone of a writer for {@link DocumentTransitions} (GDR-FORMS-5): whether a reference
  * exists and the commit it points at, a file of that commit, also with its mode, or of a commit given by its id, the
- * release tags of a
- * document and the one of its highest version, whether a commit is in the history of another, the file the draft
- * started from, and a saved commit read as the attempt of a save, whose
+ * release tags of a document and the one of its highest version, whether a commit is in the history of another, the
+ * file the draft started from, and a saved commit read as the attempt of a save, whose
  * {@link SaveStep.Attempt#mode(String)} reports the mode of a regular, executable or symbolic-link file and no mode for
  * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger than {@link OutputCheck#MAX_FILE_BYTES},
  * is a {@link ReadFailure}. A reader serves the thread of one transition.
@@ -176,14 +175,22 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, and for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
     Optional<byte[]> read(String ref, String path) {
-        Ref found;
+        ObjectId commit = commitOf(ref);
+        return commit == null ? Optional.empty() : read(commit, path);
+    }
+
+    /**
+     * The object a reference points at, {@code null} when the reference is absent.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private @Nullable ObjectId commitOf(String ref) {
         try {
-            found = repository.exactRef(ref);
+            Ref found = repository.exactRef(ref);
+            return found == null ? null : found.getObjectId();
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
-        ObjectId commit = found == null ? null : found.getObjectId();
-        return commit == null ? Optional.empty() : read(commit, path);
     }
 
     /**
@@ -198,13 +205,7 @@ final class CloneReader {
      *                     {@link OutputCheck#MAX_FILE_BYTES}
      */
     Optional<TreeEdit.Put> file(String ref, String path) {
-        Ref found;
-        try {
-            found = repository.exactRef(ref);
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-        ObjectId commit = found == null ? null : found.getObjectId();
+        ObjectId commit = commitOf(ref);
         if (commit == null) {
             return Optional.empty();
         }

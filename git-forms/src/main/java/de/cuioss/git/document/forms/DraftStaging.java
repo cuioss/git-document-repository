@@ -86,8 +86,7 @@ final class DraftStaging {
      * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation
      * the files the draft held at every written path are read with their modes before the write, and the draft commit
      * the write made and the content and mode it staged at every path are recorded, so that {@link #restore} can put
-     * the earlier files back
-     * when the operation is not performed, at the paths no later draft write changed.
+     * the earlier files back when the operation is not performed, at the paths no later draft write changed.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
@@ -140,9 +139,8 @@ final class DraftStaging {
      * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5): one more draft commit
      * puts back, at the paths the draft write of {@link #draftWithState} changed, the file the draft held before it,
      * else the file of the branch of the key, with its content and its mode (regular, executable or symbolic link), and
-     * deletes a path that held none. So the staged part with
-     * {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call
-     * leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
+     * deletes a path that held none. So the staged part with {@value Stages#COMPLETION} added or removed, the file of
+     * the document or entry and the caller's edits of the call leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
      * and a draft the call created holds no change. The draft's changes are those since the commit it started from, so
      * the two commits leave none.
      * <p>
@@ -150,11 +148,11 @@ final class DraftStaging {
      * autosave for example. The restore never overwrites such a write: when the tip of the draft is still the commit the
      * call wrote, every path is restored; otherwise a path is restored only when the draft still holds exactly what the
      * call staged there, the same content with the same mode, and a path a later write changed, its content or its
-     * mode, is left as that write left it. A draft that no longer exists
-     * is not written again. The restore is best effort: a failed read of the clone or a failed draft write leaves the
-     * draft as it is, and the result of the operation is reported either way; what happened is returned, never thrown.
-     * The check and the write are not atomic, so a draft write that lands between them is not detected. A transition
-     * that is no stage operation restores nothing.
+     * mode, is left as that write left it. A draft that no longer exists is not written again. The restore is best
+     * effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the result of the
+     * operation is reported either way; what happened is returned, never thrown. The check and the write are not
+     * atomic, so a draft write that lands between them is not detected. A transition that is no stage operation
+     * restores nothing.
      *
      * @param call    the stage operation that was not performed
      * @param drafted the draft its call wrote
@@ -204,7 +202,7 @@ final class DraftStaging {
             last.put(edit.path(), edit);
         }
         CloneReader clone = context.reader();
-        String heldRef = clone.exists(draftRef) ? draftRef : context.branchOf(key);
+        String heldRef = heldRef(draftRef, key);
         List<PathRestore> restore = new ArrayList<>(last.size());
         for (TreeEdit edit : last.values()) {
             Optional<TreeEdit.Put> held = clone.file(heldRef, edit.path());
@@ -271,8 +269,12 @@ final class DraftStaging {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     private Optional<byte[]> draftContent(String draft, DocumentKey key, String path) {
-        CloneReader clone = context.reader();
-        return clone.read(clone.exists(draft) ? draft : context.branchOf(key), path);
+        return context.reader().read(heldRef(draft, key), path);
+    }
+
+    /** The reference that holds the files of the author: the draft when it exists, else the branch of the key. */
+    private String heldRef(String draft, DocumentKey key) {
+        return context.reader().exists(draft) ? draft : context.branchOf(key);
     }
 
     /**
