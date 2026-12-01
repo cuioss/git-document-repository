@@ -252,9 +252,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     public GitPersonDirectory() {
         this.configuration = null;
         this.newPseudonym = new Pseudonyms()::next;
-        this.afterSubscribe = GitPersonDirectory::nothingAfterSubscribe;
+        this.afterSubscribe = GitPersonDirectory::nothingInWindow;
         this.clock = Clock.systemUTC();
-        this.afterFailedRead = GitPersonDirectory::nothingAfterFailedRead;
+        this.afterFailedRead = GitPersonDirectory::nothingInWindow;
     }
 
     private GitPersonDirectory(DirectoryConfiguration configuration, Supplier<String> newPseudonym,
@@ -266,14 +266,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         this.afterFailedRead = afterFailedRead;
     }
 
-    /** The default of {@link #afterSubscribe}: nothing runs between the subscription and the first read. */
-    private static void nothingAfterSubscribe() {
-        // outside a test nothing runs in the window between the subscription and the first read
-    }
-
-    /** The default of {@link #afterFailedRead}: nothing runs between a failed read and the stale mark. */
-    private static void nothingAfterFailedRead() {
-        // outside a test nothing runs in the window between a failed read and the stale mark
+    /** The default of {@link #afterSubscribe} and {@link #afterFailedRead}: nothing runs in the window. */
+    private static void nothingInWindow() {
+        // outside a test nothing runs between the subscription and the first read, or a failed read and its stale mark
     }
 
     /**
@@ -297,7 +292,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return as {@link #from(Map)}
      */
     static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym) {
-        return from(tree, newPseudonym, GitPersonDirectory::nothingAfterSubscribe);
+        return from(tree, newPseudonym, GitPersonDirectory::nothingInWindow);
     }
 
     /**
@@ -327,7 +322,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     static DirectoryResult<GitPersonDirectory> from(Map<String, ?> tree, Supplier<String> newPseudonym,
             Runnable afterSubscribe, Clock clock) {
-        return from(tree, newPseudonym, afterSubscribe, clock, GitPersonDirectory::nothingAfterFailedRead);
+        return from(tree, newPseudonym, afterSubscribe, clock, GitPersonDirectory::nothingInWindow);
     }
 
     /**
