@@ -249,6 +249,20 @@ class ConditionTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-6: a literal of each number class of the data model is read, a Double is refused")
+        void numberLiterals() {
+            assertAll(
+                    () -> assertEquals(new Condition.Equals("/a", 1L), condition(field("/a", 1L)), "a Long"),
+                    () -> assertEquals(new Condition.Equals("/a", 1), condition(field("/a", 1)), "an Integer"),
+                    () -> assertEquals(new Condition.Equals("/a", BigInteger.ONE), condition(field("/a",
+                            BigInteger.ONE)), "a BigInteger"),
+                    () -> assertEquals(new Condition.Equals("/a", new BigDecimal("1.5")), condition(field("/a",
+                            new BigDecimal("1.5"))), "a BigDecimal"),
+                    () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                            PATH + ".equals: not a scalar")), read(field("/a", 1.5d)), "a Double, outside the model"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-6: a null value of in is refused, never a NullPointerException")
         void nullValueOfIn() {
             Map<String, Object> in = new LinkedHashMap<>();

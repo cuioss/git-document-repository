@@ -15,8 +15,6 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -97,14 +95,15 @@ final class ConditionReader {
     }
 
     /**
-     * Whether a value is a scalar a condition may compare with: a string, a boolean or a number of the data model.
+     * Whether a value is a scalar a condition may compare with: a string, a boolean or a number of the data model, the
+     * numbers being exactly those {@link DataNode#canonicalNumber(Object)} gives a canonical form, so a condition
+     * literal accepts the numbers document data accepts. {@code null}, a list and a mapping are no such scalar.
      *
      * @param value the value
      * @return whether it is such a scalar
      */
     static boolean isScalar(@Nullable Object value) {
-        return value instanceof String || value instanceof Boolean || value instanceof Long || value instanceof Integer
-                || value instanceof BigInteger || value instanceof BigDecimal;
+        return value instanceof String || value instanceof Boolean || DataNode.canonicalNumber(value) != null;
     }
 
     /** One reading of a condition, counting its nodes. */

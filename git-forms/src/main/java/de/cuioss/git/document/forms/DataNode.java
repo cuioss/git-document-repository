@@ -231,7 +231,8 @@ final class DataNode implements JsonNode {
 
     /**
      * The canonical form of a number of the data model, or {@code null} for any other value: equal numbers have equal
-     * canonical forms whatever their notation, so the conditions of GDR-FORMS-6 compare numbers by it as well.
+     * canonical forms whatever their notation, so the conditions of GDR-FORMS-6 compare numbers by it as well and
+     * accept as a number literal exactly a value it gives a form ({@link ConditionReader#isScalar(Object)}).
      */
     static @Nullable BigDecimal canonicalNumber(@Nullable Object value) {
         return switch (value) {
