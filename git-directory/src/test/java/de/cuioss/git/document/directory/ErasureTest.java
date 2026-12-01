@@ -318,4 +318,48 @@ class ErasureTest {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
     }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasure whose item would push erasures.yaml past the reader's bound is refused")
+    void shouldRefuseErasureBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String formerlyErased = new Pseudonyms().next();
+        String subject = word();
+        String name = word();
+        String earlier = "- pseudonym: " + formerlyErased + "\n  date: 2026-01-01\n  memberships: []\n";
+        // a comment fills the file up to a few bytes below the bound, so it reads, but no further item fits
+        String padding = "#" + "x".repeat(DirectoryYaml.MAX_FILE_BYTES - earlier.length() - 16) + "\n";
+        String erasures = earlier + padding;
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(entry), bound(subject, name));
+        files.put(PersonIndex.ERASURES, erasures);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var full = persons.erase(entry, administrator(), attestation());
+            List<String> texts = new ArrayList<>(logTexts());
+            texts.add(String.valueOf(full.detail()));
+
+            assertAll(
+                    () -> assertTrue(erasures.length() <= DirectoryYaml.MAX_FILE_BYTES, "the file reads before"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), full.outcome(),
+                            "the erasure is refused"),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_FULL_DETAIL, full.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(new PersonEntry.FormerMember(formerlyErased, Set.of()),
+                            value(persons.entry(formerlyErased)), "the earlier erasure still resolves"),
+                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member,
+                            "the entry is kept"),
+                    () -> texts.forEach(text -> assertAll(
+                            () -> assertFalse(text.contains(name), () -> "the name in: " + text),
+                            () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),
+                            () -> assertFalse(text.contains(hash(subject)), () -> "the subject hash in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
 }

@@ -83,23 +83,37 @@ final class PersonSave {
         ENTRY_UNBOUND,
 
         /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
-        ERASURES_NOT_A_SEQUENCE
+        ERASURES_NOT_A_SEQUENCE,
+
+        /**
+         * {@code erasures.yaml} with the item would be larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the
+         * reading leaves out whole, so that every former member would stop resolving.
+         */
+        ERASURES_TOO_LARGE
     }
 
     /**
      * The edit of an erasure that appends its item to {@code erasures.yaml} of the tip of the attempt: the file is read
      * on every attempt and the earlier items are kept byte for byte, so two erasures saved one after the other, a
-     * concurrent one re-applied included, never overwrite each other.
+     * concurrent one re-applied included, never overwrite each other. The appended file stays within the bound
+     * {@value DirectoryYaml#MAX_FILE_BYTES} of the reading, so it always reads.
      *
      * @param tip  the view of the tip of the attempt
      * @param item the item, as {@link PersonYaml#erasureItem} emits it
-     * @return the decision: the edit of {@code erasures.yaml}, or the refusal
+     * @return the decision: the edit of {@code erasures.yaml}, or the refusal {@link Reason#ERASURES_TOO_LARGE} or
      *         {@link Reason#ERASURES_NOT_A_SEQUENCE}
      */
     static Decision appendErasure(TipView tip, byte[] item) {
-        byte @Nullable [] appended = PersonYaml.appendErasure(tip.content(PersonIndex.ERASURES).orElse(null), item);
+        byte @Nullable [] erasures = tip.content(PersonIndex.ERASURES).orElse(null);
+        if (erasures != null && erasures.length > DirectoryYaml.MAX_FILE_BYTES) {
+            return new Refuse(Reason.ERASURES_TOO_LARGE, null);
+        }
+        byte @Nullable [] appended = PersonYaml.appendErasure(erasures, item);
         if (appended == null) {
             return new Refuse(Reason.ERASURES_NOT_A_SEQUENCE, null);
+        }
+        if (appended.length > DirectoryYaml.MAX_FILE_BYTES) {
+            return new Refuse(Reason.ERASURES_TOO_LARGE, null);
         }
         return new Proceed(List.of(new TreeEdit.Put(PersonIndex.ERASURES, appended)));
     }

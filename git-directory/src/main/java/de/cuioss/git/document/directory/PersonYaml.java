@@ -110,7 +110,8 @@ final class PersonYaml {
 
     /**
      * Appends an item to the content of {@code erasures.yaml}: the earlier items are kept byte for byte, and a missing
-     * line feed at the end is added before the item.
+     * line feed at the end is added before the item. The size of the result is not bounded here; the caller checks it
+     * against {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
      * @param erasures the content of {@code erasures.yaml}, or {@code null} when the tip holds none
      * @param item     the item, as {@link #erasureItem} emits it

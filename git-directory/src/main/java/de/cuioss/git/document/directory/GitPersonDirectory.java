@@ -145,6 +145,13 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of an erasure whose {@code erasures.yaml} holds no block sequence at its root. */
     static final String ERASURES_DETAIL = PersonIndex.ERASURES + ": not a block sequence";
 
+    /**
+     * The detail of an erasure whose item would make {@code erasures.yaml} larger than the reader reads, so that every
+     * former member would stop resolving.
+     */
+    static final String ERASURES_FULL_DETAIL = PersonIndex.ERASURES + ": larger than "
+            + DirectoryYaml.MAX_FILE_BYTES + " bytes with the item";
+
     private static final CuiLogger LOGGER = new CuiLogger(GitPersonDirectory.class);
 
     /** What a failed read is logged as. */
@@ -1074,6 +1081,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_BOUND_DETAIL));
             case ERASURES_NOT_A_SEQUENCE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     ERASURES_DETAIL));
+            case ERASURES_TOO_LARGE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
+                    ERASURES_FULL_DETAIL));
             case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_BOUND_DETAIL));
         };
@@ -1170,8 +1179,10 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@value #NO_ENTRY} for an entry that is missing, before the save or deleted meanwhile; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #ERASURES_DETAIL} or
      *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #AUTHOR_UNBOUND_DETAIL}; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or
-     *         while stale; or the passed-on outcome of a save that failed or conflicted
+     *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ERASURES_FULL_DETAIL} when the item would make
+     *         {@code erasures.yaml} larger than the reading reads, so the stored file stays readable; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save
+     *         that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> erase(String pseudonym, Author administrator, Attestation attestation) {
@@ -1277,7 +1288,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ERASURES_NOT_A_SEQUENCE ->
+            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ERASURES_NOT_A_SEQUENCE,
+                    ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };
     }
