@@ -289,7 +289,12 @@ the other's path, such as a put of `a` and a put of `a/b` (`edits: overlapping p
 a word. One overlap is allowed: a delete of a path that is a directory of a put's path, such as a delete of `a` with a
 put of `a/b`; `DirCacheEditor` applies the delete of the file `a` and the put of `a/b` without losing either edit, the
 file replaced by the directory. Every other overlap, a put of `a` with a put or a delete of `a/b` included, stays
-refused. The puts are also compared with the first parent's tree: a put whose path, or a directory of it, equals an
+refused. The puts are also compared with each other by spelling: every directory of a put's path, and the path itself,
+must be spelled alike in every put that reaches its comparison key, so two puts that name one directory in two
+spellings, such as a put of `Docs/x` with a put of `docs/y`, are refused (`edits: duplicate path`), also when a delete
+of the file `a` admits a put of `a/Docs/x` and one of `a/docs/y`; two puts below one directory in the same spelling,
+such as `a/x` and `a/y`, stay valid. A delete creates no name, so its spelling is not compared. The puts are also
+compared with the first parent's tree: a put whose path, or a directory of it, equals an
 entry or a directory of that tree in the same comparison but is spelled differently, such as a put of `README` onto a
 tree holding `readme` or of `Docs/x` onto a tree holding `docs/y`, is refused (`edits: duplicate path`). This comparison
 runs on every write against the tree that write reads, so in a compare-and-swap (<<GDR-CORE-5>>) on every attempt
@@ -308,8 +313,8 @@ is signed before it is inserted through
 The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
 Moving a reference to the commit is <<GDR-CORE-5>>, which writes no reflog. The outcomes: `OK` with the full id of the
 commit; `NOT_FOUND` when a parent is no full commit id or no commit of the repository, or an edit names an invalid
-path (a put by the strict check, a delete by the plain one), a repeated path or a put path the first parent's tree
-holds under another spelling, or an overlapping path other than a deleted directory of a put path, the detail naming
+path (a put by the strict check, a delete by the plain one), a repeated path, a directory or path two puts spell
+differently or a put path the first parent's tree holds under another spelling, or an overlapping path other than a deleted directory of a put path, the detail naming
 the field (`parents` or `edits`) and nothing being written; `FAILED`
 for an I/O or a signing failure, the detail naming the exception class. `FAILED` also covers three failures JGit
 raises unchecked, each named by its class only:

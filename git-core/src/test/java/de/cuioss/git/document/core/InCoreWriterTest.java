@@ -731,6 +731,44 @@ class InCoreWriterTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory spelled two ways are a duplicate, nothing is written")
+        void directoryInTwoSpellings(@InMemory Repository repository) {
+            var directory = TestCommits.name();
+            // e with acute accent: one code point (NFC) and e followed by the combining acute accent (NFD)
+            var composed = directory + "é";
+            var decomposed = directory + "é";
+            var content = distinctContent();
+            List<List<TreeEdit>> twoSpellings = List.of(
+                    List.of(put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
+                            put(directory + "/" + TestCommits.name(), "lower-" + content)),
+                    List.of(put(composed + "/" + TestCommits.name(), content),
+                            put(decomposed + "/" + TestCommits.name(), "decomposed-" + content)),
+                    List.of(put(directory + "/" + TestCommits.name(), content),
+                            put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name() + "/"
+                                    + TestCommits.name(), "deeper-" + content)));
+
+            assertAll(twoSpellings.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
+                    writer.write(repository, List.of(), metadata(), edits), "edits: duplicate path", content)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: two puts below one directory in the same spelling are written")
+        void directoryInOneSpelling(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var first = directory + "/" + TestCommits.name();
+            var second = directory + "/" + TestCommits.name();
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(), metadata(),
+                    List.of(put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "both puts are written below the one directory");
+        }
+
+        @Test
         @DisplayName("GDR-CORE-4: a path that is a directory of another edit's path is refused, nothing is written")
         void overlappingPaths(@InMemory Repository repository) {
             var directory = TestCommits.name();
@@ -916,6 +954,39 @@ class InCoreWriterTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the delete and the put are written"),
                     () -> assertEquals(Map.of(below, content), files(repository, commit),
                             "the tree holds the put below the deleted file only"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: puts below a deleted file that spell one directory two ways are a duplicate")
+        void deleteOfDirectoryOfPutsInTwoSpellings(@InMemory Repository repository) {
+            var file = TestCommits.name();
+            var directory = TestCommits.name();
+            var parent = writeRoot(repository, Map.of(file, content()));
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+                    put(file + "/" + directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
+                    put(file + "/" + directory + "/" + TestCommits.name(), "lower-" + content)));
+
+            NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: puts below a deleted file in one spelling replace the file by a directory")
+        void deleteOfDirectoryOfPutsInOneSpelling(@InMemory Repository repository) throws Exception {
+            var file = TestCommits.name();
+            var first = file + "/" + TestCommits.name();
+            var second = file + "/" + TestCommits.name();
+            var parent = writeRoot(repository, Map.of(file, content()));
+            var firstContent = "first-" + content();
+            var secondContent = "second-" + content();
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+                    put(first, firstContent), put(second, secondContent)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            assertEquals(Map.of(first, firstContent, second, secondContent), files(repository, commit),
+                    "the tree holds both puts below the deleted file");
         }
 
         @Test

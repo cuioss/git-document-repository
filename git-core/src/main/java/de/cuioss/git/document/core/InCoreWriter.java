@@ -84,10 +84,11 @@ import org.jspecify.annotations.Nullable;
  * The paths are compared after Unicode normalization (form NFC) and without case: two edits with equal paths are
  * refused, and so are two edits of which one is a directory of the other's path, except a delete of a directory of a
  * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.0 {@code DirCacheEditor} applies
- * as a file replaced by a directory). A put whose path, or a directory of it, equals an entry or a directory of the
- * first parent's tree in this comparison but is spelled differently is refused too (a put of {@code README} onto a tree
- * holding {@code readme}); this comparison runs on every write against the tree that write reads, so in a
- * compare-and-swap on every attempt. JGit 7.8.0 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
+ * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
+ * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
+ * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
+ * too (a put of {@code README} onto a tree holding {@code readme}); this comparison runs on every write against the
+ * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.0 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
  * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
  * them, such as HFS+, which stores names decomposed.
  * <p>
@@ -123,10 +124,10 @@ public final class InCoreWriter {
      * {@code edits: invalid path}): a put a path invalid on any of Linux, Windows and macOS, a delete a path JGit
      * refuses on every host; or a path another edit names too, also when compared after Unicode normalization (form
      * NFC) and without case, or a put a path that equals an entry or a directory of the first parent's tree in that
-     * comparison but is spelled differently ({@code edits: duplicate path}); or a path of which another edit's path is a
-     * directory, compared the same way, unless the directory is a delete's path and the other a put's path
-     * ({@code edits: overlapping path}). The detail names the field ({@code parents} or {@code edits}) and the reason.
-     * Nothing is written;</li>
+     * comparison but is spelled differently, or two puts that name one directory, or one path, in two spellings
+     * ({@code edits: duplicate path}); or a path of which another edit's path is a directory, compared the same way,
+     * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
+     * names the field ({@code parents} or {@code edits}) and the reason. Nothing is written;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a tree of the first parent holding a path JGit
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a tree too large to be read in one
      * piece ({@code LargeObjectException}), or an invalid {@code gpg.format} of the configuration when the commit is
@@ -273,10 +274,11 @@ public final class InCoreWriter {
      * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.0 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
-     * path of a delete and the other path that of a put. The comparison key is the path in normalization form NFC, then
-     * in lower case, so the NFC and the NFD spelling of one name collide as they do on HFS+, which stores names
-     * decomposed; the edit keeps its own path. The comparison with the first parent's tree follows when that tree is
-     * read ({@link #checkAgainstTree(DirCache, List)}).
+     * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
+     * they share included, under two spellings are refused ({@link #checkPutSpellings(List)}). The comparison key is
+     * the path in normalization form NFC, then in lower case, so the NFC and the NFD spelling of one name collide as
+     * they do on HFS+, which stores names decomposed; the edit keeps its own path. The comparison with the first
+     * parent's tree follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<TreeEdit> edits) {
         ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
@@ -300,6 +302,31 @@ public final class InCoreWriter {
                 Boolean directoryDeleted = deletedByKey.get(path.substring(0, slash));
                 if (directoryDeleted != null && !(put && directoryDeleted)) {
                     return Optional.of(EDITS + ": overlapping path");
+                }
+            }
+        }
+        return checkPutSpellings(edits);
+    }
+
+    /**
+     * Compares the puts among themselves by spelling: every directory of a {@link TreeEdit.Put}'s path, and the path
+     * itself, must be spelled the same in every put that reaches its comparison key, so two puts below one directory
+     * spelled two ways ({@code Docs/x} and {@code docs/y}) are refused as {@code edits: duplicate path}, also when a
+     * delete of a directory admits both ({@code a} deleted with {@code a/Docs/x} and {@code a/docs/y}). Two puts below
+     * one directory in the same spelling stay valid. A delete's spelling is not compared, since a delete creates no
+     * name.
+     */
+    private static Optional<String> checkPutSpellings(List<TreeEdit> edits) {
+        Map<String, String> spellingByKey = new HashMap<>();
+        for (TreeEdit edit : edits) {
+            if (edit instanceof TreeEdit.Put put) {
+                List<String> names = new ArrayList<>();
+                forEachPrefix(put.path(), names::add);
+                for (String name : names) {
+                    String spelling = spellingByKey.putIfAbsent(comparisonKey(name), name);
+                    if (spelling != null && !spelling.equals(name)) {
+                        return Optional.of(EDITS + ": duplicate path");
+                    }
                 }
             }
         }
