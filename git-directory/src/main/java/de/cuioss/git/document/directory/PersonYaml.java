@@ -53,6 +53,18 @@ final class PersonYaml {
     /** A line that starts a top-level key of a block mapping, the key a plain name; group 1 is the name. */
     private static final Pattern TOP_LEVEL_KEY = Pattern.compile("([A-Za-z][A-Za-z0-9_-]*):(?:[ \\t]|\\r?\\n|$)");
 
+    /** U+2028, the line separator. */
+    private static final char LINE_SEPARATOR = (char) 0x2028;
+
+    /** U+2029, the paragraph separator. */
+    private static final char PARAGRAPH_SEPARATOR = (char) 0x2029;
+
+    /** U+FEFF, the byte order mark. */
+    private static final char BYTE_ORDER_MARK = (char) 0xFEFF;
+
+    /** U+FFFE, the lower of the two non-characters U+FFFE and U+FFFF, the highest values of a {@code char}. */
+    private static final char NON_CHARACTER_FFFE = (char) 0xFFFE;
+
     private PersonYaml() {
     }
 
@@ -107,6 +119,24 @@ final class PersonYaml {
     private static byte @Nullable [] editedInPlace(String text, PersonIndex.Entry entry, Set<Key> owned) {
         String terminated = text.isEmpty() || text.endsWith("\n") ? text : text + "\n";
         List<Chunk> chunks = chunks(terminated);
+        @Nullable Map<Key, Integer> positions = positions(chunks);
+        if (positions == null || positions.isEmpty()) {
+            return null;
+        }
+        Map<Integer, StringBuilder> inserted = insertions(positions, chunks.size(), entry, owned);
+        var edited = new StringBuilder(terminated.length());
+        for (int index = 0; index < chunks.size(); index++) {
+            appendInserted(edited, inserted, index);
+            Chunk chunk = chunks.get(index);
+            Key key = chunk.key();
+            edited.append(key != null && owned.contains(key) ? block(key, entry) : chunk.text());
+        }
+        appendInserted(edited, inserted, chunks.size());
+        return edited.toString().getBytes(UTF_8);
+    }
+
+    /** The index of the chunk of every key of the entry, or {@code null} when a key is written twice. */
+    private static @Nullable Map<Key, Integer> positions(List<Chunk> chunks) {
         Map<Key, Integer> positions = new EnumMap<>(Key.class);
         for (int index = 0; index < chunks.size(); index++) {
             Key key = chunks.get(index).key();
@@ -114,30 +144,32 @@ final class PersonYaml {
                 return null;
             }
         }
-        if (positions.isEmpty()) {
-            return null;
-        }
+        return positions;
+    }
+
+    /**
+     * The blocks of the owned keys the file lacks, by the index of the chunk they go before: that of the next key of the
+     * canonical order the file holds, or the end.
+     */
+    private static Map<Integer, StringBuilder> insertions(Map<Key, Integer> positions, int end,
+            PersonIndex.Entry entry, Set<Key> owned) {
         Map<Integer, StringBuilder> inserted = new HashMap<>();
         for (Key key : Key.values()) {
             if (owned.contains(key) && !positions.containsKey(key)) {
                 int anchor = Arrays.stream(Key.values()).filter(next -> next.ordinal() > key.ordinal())
-                        .map(positions::get).filter(Objects::nonNull).findFirst().orElse(chunks.size());
+                        .map(positions::get).filter(Objects::nonNull).findFirst().orElse(end);
                 inserted.computeIfAbsent(anchor, at -> new StringBuilder()).append(block(key, entry));
             }
         }
-        var edited = new StringBuilder(terminated.length());
-        for (int index = 0; index <= chunks.size(); index++) {
-            StringBuilder before = inserted.get(index);
-            if (before != null) {
-                edited.append(before);
-            }
-            if (index < chunks.size()) {
-                Chunk chunk = chunks.get(index);
-                Key key = chunk.key();
-                edited.append(key != null && owned.contains(key) ? block(key, entry) : chunk.text());
-            }
+        return inserted;
+    }
+
+    /** Appends the blocks inserted before the chunk of an index, if any. */
+    private static void appendInserted(StringBuilder edited, Map<Integer, StringBuilder> inserted, int index) {
+        StringBuilder before = inserted.get(index);
+        if (before != null) {
+            edited.append(before);
         }
-        return edited.toString().getBytes(UTF_8);
     }
 
     /**
@@ -170,29 +202,37 @@ final class PersonYaml {
      * part of it, so the replacement of a block keeps them.
      */
     private static List<Chunk> chunks(String text) {
-        List<Chunk> chunks = new ArrayList<>();
-        @Nullable StringBuilder block = null;
-        @Nullable Key blockKey = null;
-        var trailing = new StringBuilder();
+        var chunker = new Chunker();
         for (String line : text.split("(?<=\n)")) {
-            Matcher keyLine = TOP_LEVEL_KEY.matcher(line);
-            if (block != null && isBlankOrComment(line)) {
-                trailing.append(line);
-                continue;
-            }
-            if (block != null && isBelow(line)) {
-                block.append(trailing).append(line);
-                trailing.setLength(0);
-                continue;
-            }
-            if (block != null) {
-                chunks.add(new Chunk(blockKey, block.toString()));
-                if (!trailing.isEmpty()) {
-                    chunks.add(new Chunk(null, trailing.toString()));
-                    trailing.setLength(0);
+            chunker.accept(line);
+        }
+        return chunker.finish();
+    }
+
+    /** The splitting of {@link #chunks}, one line at a time: the open block and the blank or comment lines below it. */
+    private static final class Chunker {
+
+        private final List<Chunk> chunks = new ArrayList<>();
+        private final StringBuilder trailing = new StringBuilder();
+        private @Nullable StringBuilder block;
+        private @Nullable Key blockKey;
+
+        /** Takes the next line, with its line feed. */
+        void accept(String line) {
+            StringBuilder open = block;
+            if (open != null) {
+                if (isBlankOrComment(line)) {
+                    trailing.append(line);
+                    return;
                 }
-                block = null;
+                if (isBelow(line)) {
+                    open.append(trailing).append(line);
+                    trailing.setLength(0);
+                    return;
+                }
+                close(open);
             }
+            Matcher keyLine = TOP_LEVEL_KEY.matcher(line);
             if (keyLine.lookingAt()) {
                 block = new StringBuilder(line);
                 blockKey = Key.named(keyLine.group(1));
@@ -200,13 +240,25 @@ final class PersonYaml {
                 chunks.add(new Chunk(null, line));
             }
         }
-        if (block != null) {
-            chunks.add(new Chunk(blockKey, block.toString()));
+
+        /** The chunks of every line taken, the open block closed. */
+        List<Chunk> finish() {
+            StringBuilder open = block;
+            if (open != null) {
+                close(open);
+            }
+            return chunks;
+        }
+
+        /** Adds the open block and the lines that end it as chunks. */
+        private void close(StringBuilder open) {
+            chunks.add(new Chunk(blockKey, open.toString()));
             if (!trailing.isEmpty()) {
                 chunks.add(new Chunk(null, trailing.toString()));
+                trailing.setLength(0);
             }
+            block = null;
         }
-        return chunks;
     }
 
     /** Tells whether a line belongs to the block above it: indented, or an entry of a sequence at the start. */
@@ -302,8 +354,10 @@ final class PersonYaml {
      *
      * @param erasures the content of {@code erasures.yaml}, or {@code null} when the tip holds none
      * @param item     the item, as {@link #erasureItem} emits it
-     * @return the new content, or {@code null} when the existing content is not a block sequence at its root, so that
-     *         the item cannot be appended as its next element
+     * @return the new content, or {@code null} when the existing content is not a block sequence at its root, or the
+     *         content with the item, being within that bound, would not read as one block sequence (a file ending with
+     *         a document-end marker, after which the item would start a second document), so that the item cannot be
+     *         appended as its next element
      */
     static byte @Nullable [] appendErasure(byte @Nullable [] erasures, byte[] item) {
         if (erasures == null) {
@@ -318,7 +372,17 @@ final class PersonYaml {
             appended.write('\n');
         }
         appended.writeBytes(item);
-        return appended.toByteArray();
+        byte[] content = appended.toByteArray();
+        if (content.length <= DirectoryYaml.MAX_FILE_BYTES && !readsAsSequence(content)) {
+            return null;
+        }
+        return content;
+    }
+
+    /** Tells whether a content reads as one YAML document whose root is a sequence. */
+    private static boolean readsAsSequence(byte[] content) {
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        return read.isOk() && read.value() instanceof List<?>;
     }
 
     /**
@@ -336,8 +400,7 @@ final class PersonYaml {
             if (!line.startsWith("-") || !(trimmed.length() == 1 || Character.isWhitespace(trimmed.charAt(1)))) {
                 return false;
             }
-            StoreResult<Object> read = DirectoryYaml.read(content);
-            return read.isOk() && read.value() instanceof List<?>;
+            return readsAsSequence(content);
         }
         return true;
     }
@@ -383,8 +446,8 @@ final class PersonYaml {
     }
 
     private static boolean escaped(char c) {
-        return c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == ' ' || c == ' ' || c == '﻿'
-                || c == '￾' || c == '￿';
+        return c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == LINE_SEPARATOR || c == PARAGRAPH_SEPARATOR
+                || c == BYTE_ORDER_MARK || c >= NON_CHARACTER_FFFE;
     }
 
     /**
@@ -395,15 +458,19 @@ final class PersonYaml {
      * @return whether it holds one
      */
     static boolean hasUnpairedSurrogate(String text) {
-        for (int index = 0; index < text.length(); index++) {
+        int index = 0;
+        while (index < text.length()) {
             char c = text.charAt(index);
+            if (Character.isLowSurrogate(c)) {
+                return true;
+            }
             if (Character.isHighSurrogate(c)) {
                 if (index + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(index + 1))) {
                     return true;
                 }
+                index += 2;
+            } else {
                 index++;
-            } else if (Character.isLowSurrogate(c)) {
-                return true;
             }
         }
         return false;

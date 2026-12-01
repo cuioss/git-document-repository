@@ -39,6 +39,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
@@ -90,8 +91,11 @@ class ErasureTest {
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     /** An earlier item of {@code erasures.yaml}, with a comment and without a final line feed. */
-    private static final String EARLIER_ITEMS = "# erased persons\n- pseudonym: p-00000000000000000000000009\n"
-            + "  date: 2026-01-01\n  memberships: []";
+    private static final String EARLIER_ITEMS = """
+            # erased persons
+            - pseudonym: p-00000000000000000000000009
+              date: 2026-01-01
+              memberships: []""";
     /** How long a concurrent erasure may take before the test fails. */
     private static final long TIMEOUT_SECONDS = 60;
 
@@ -311,9 +315,46 @@ class ErasureTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
                             missing.outcome(), "a missing entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(new String(remote.repository().open(blobOf(remote.repository(),
-                            mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8)
-                            .equals("[]\n"), "erasures.yaml unchanged"));
+                    () -> assertEquals("[]\n", new String(remote.repository().open(blobOf(remote.repository(),
+                            mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8),
+                            "erasures.yaml unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasures.yaml ending with a document-end marker refuses the erasure and keeps the entry")
+    void shouldRefuseErasureAfterDocumentEndMarker(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String formerlyErased = new Pseudonyms().next();
+        String earlier = "- pseudonym: " + formerlyErased + "\n  date: 2026-01-01\n  memberships: []\n";
+        String ended = earlier + "...\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(entry), bound(word(), word()));
+        files.put(PersonIndex.ERASURES, ended);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        byte[] item = PersonYaml.erasureItem(entry, TODAY, MEMBERSHIPS);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var refused = persons.erase(entry, administrator(), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a second document would follow the marker"),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member, "the entry is kept"),
+                    () -> assertEquals(new PersonEntry.FormerMember(formerlyErased, Set.of()),
+                            value(persons.entry(formerlyErased)), "the earlier erasure still resolves"),
+                    () -> assertEquals(earlier + new String(item, UTF_8),
+                            new String(Objects.requireNonNull(PersonYaml.appendErasure(earlier.getBytes(UTF_8), item)),
+                                    UTF_8),
+                            "a file without the marker still appends byte for byte"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
