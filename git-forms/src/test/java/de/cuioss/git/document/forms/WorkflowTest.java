@@ -206,7 +206,7 @@ class WorkflowTest {
 
             assertAll(
                     () -> assertEquals(new Condition.Equals("/triage/relevant", true),
-                            workflow.deadlines().get(0).when(), "a field condition"),
+                            workflow.deadlines().getFirst().when(), "a field condition"),
                     () -> assertEquals(new Condition.Any(List.of(new Condition.In("/severity", List.of("high", "low")),
                                     new Condition.All(List.of(new Condition.Equals("/a~1b", value))))),
                             workflow.deadlines().get(1).when(), "any and all with in"),

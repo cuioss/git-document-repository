@@ -441,7 +441,7 @@ class ExplicitSaveTest {
                 List<Integer> between = IntStream.range(1, attempts).boxed().toList();
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
-                                target + ": lease refused on every attempt (" + attempts + ")"), result,
+                                        target + ": lease refused on every attempt (" + attempts + ")"), result,
                                 "rejected after the last attempt"),
                         () -> assertEquals(between, fixture.pause().calls(),
                                 "one pause between two attempts, none after the last"),
@@ -460,7 +460,7 @@ class ExplicitSaveTest {
             var pause = RecordingLeasePause.interruptedAt(1);
 
             try (var fixture = open(remote, configuration(null, ATTEMPTS), user(null), TestKeys.ed25519().source(),
-                    pause)) {
+                         pause)) {
                 var draft = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
                 fixture.operations().failPushTo(target, refusals(ATTEMPTS));
 

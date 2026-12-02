@@ -149,7 +149,7 @@ class StagesTest {
 
         assertAll(
                 () -> assertEquals(new Stages.Entry("review", Map.of("triage", StageStatus.COMPLETED, "assessment",
-                        StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN)), entry,
+                                StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN)), entry,
                         "the state and the statuses, no other data"),
                 () -> assertEquals(List.of("triage", "assessment", "response"),
                         List.copyOf(Objects.requireNonNull(entry).status().keySet()), "in workflow order"),

@@ -273,7 +273,7 @@ class ConcurrentWritersTest {
 
         assertAll(
                 () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
-                        boundary.target() + ": lease refused on every attempt (10)"), boundary.result(),
+                                boundary.target() + ": lease refused on every attempt (10)"), boundary.result(),
                         "rejected after the last attempt"),
                 () -> assertEquals(BOUNDARY_ATTEMPTS, boundary.pushes(), "one push per attempt, ten in all"),
                 () -> assertEquals(boundary.start(), boundary.remoteTip(), "the remote branch is unchanged"));

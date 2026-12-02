@@ -188,7 +188,7 @@ final class PersonIndex {
         String erasuresBlobId = tip.blobId(ERASURES);
         Map<String, PersonEntry.FormerMember> formerMembers = previous != null
                 && Objects.equals(previous.erasuresBlobId, erasuresBlobId) ? previous.formerMembers
-                        : erasures(tip, alias);
+                : erasures(tip, alias);
         return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, formerMembers, parsed,
                 erasuresBlobId));
     }
@@ -537,7 +537,7 @@ final class PersonIndex {
      * @param member      the entry as the person directory returns it
      */
     record Entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, LocalDate since,
-            PersonEntry.Member member) {
+    PersonEntry.Member member) {
 
         /**
          * Tells whether the entry is bound to a subject.

@@ -678,7 +678,7 @@ class FirstLoginTest {
         String otherSubject = word();
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(boundEntry), bound(hash(otherSubject), word()),
                 path(otherTeam), "name: " + word() + "\nmemberships:\n  - team: team:other\n    role: " + ROLE
-                        + "\nsince: " + SINCE + "\n"));
+                + "\nsince: " + SINCE + "\n"));
         var alias = word();
         var persons = directoryOf(alias);
         String subject = word();
@@ -790,7 +790,7 @@ class FirstLoginTest {
                     () -> first.create(AUTHORITY, subject, name, MEMBERSHIPS, firstAttestation),
                     () -> second.create(AUTHORITY, subject, name, MEMBERSHIPS, secondAttestation));
             created.forEach(this::recorded);
-            String winner = value(created.get(0));
+            String winner = value(created.getFirst());
             List<String> files = entryFiles(remote.repository());
 
             assertAll(
@@ -829,7 +829,7 @@ class FirstLoginTest {
             long succeeded = bound.stream().filter(DirectoryResult::isOk).count();
             @Nullable DirectoryResult<String> refused = bound.stream().filter(result -> !result.isOk()).findFirst()
                     .orElse(null);
-            String winningSubject = bound.get(0).isOk() ? firstSubject : secondSubject;
+            String winningSubject = bound.getFirst().isOk() ? firstSubject : secondSubject;
             String file = fileOnMain(remote.repository(), path(chosen)).orElse("");
 
             assertAll(

@@ -200,7 +200,7 @@ class DirectorySecretsTest {
         var administrator = Author.of(new Pseudonyms().next());
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                persons)) {
+                     persons)) {
             value(persons.attach(opened.writer(), opened.repository()));
 
             var required = persons.login(authority, subject);

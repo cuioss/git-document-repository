@@ -295,7 +295,7 @@ final class StageChecks {
      * @param output    the output check of the kind, whose data path joins the tip with its parts
      */
     record Kit(List<Stage> stages, FormSchema schema, SchemaValidator validator, DocumentLayout layout,
-            YamlDocumentCodec codec, OutputCheck output) {
+    YamlDocumentCodec codec, OutputCheck output) {
     }
 
     /** The files of the tip of an attempt, read for its data; the data path lists no directory. */

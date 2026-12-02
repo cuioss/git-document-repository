@@ -430,7 +430,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         try {
             afterSubscribe.run();
             return load();
-        } catch (RuntimeException e) {
+        }
+        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        catch (RuntimeException e) {
             return unexpected(e);
         }
     }
@@ -450,7 +452,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         StoreResult<PersonIndex> read;
         try {
             read = load();
-        } catch (RuntimeException e) {
+        }
+        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        catch (RuntimeException e) {
             read = unexpected(e);
         }
         if (read.isOk()) {
@@ -564,7 +568,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             return;
         }
         awaited = commitId;
-        LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT,
+        /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
+        /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT,
                 MainTip.MAIN + ": lacks the saved commit " + commitId);
     }
 
@@ -1569,7 +1574,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, ENTRY_NOT_EDITABLE,
-                    TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
+                TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };
     }

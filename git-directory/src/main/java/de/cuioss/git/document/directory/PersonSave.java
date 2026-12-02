@@ -505,16 +505,16 @@ final class PersonSave {
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
                     .toList(), path -> {
-                        String blobId = tip.blobId(path);
-                        if (blobId == null) {
-                            return OptionalLong.empty();
-                        }
-                        try {
-                            return blobSize(tip.repository(), ObjectId.fromString(blobId));
-                        } catch (IOException e) {
-                            throw new UncheckedIOException(e);
-                        }
-                    }, index);
+                String blobId = tip.blobId(path);
+                if (blobId == null) {
+                    return OptionalLong.empty();
+                }
+                try {
+                    return blobSize(tip.repository(), ObjectId.fromString(blobId));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }, index);
         }
 
         /**

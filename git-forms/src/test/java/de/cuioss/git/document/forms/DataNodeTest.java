@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 
 
+import com.sun.management.ThreadMXBean;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import dev.harrel.jsonschema.JsonNode;
@@ -340,7 +341,7 @@ class DataNodeTest {
         @DisplayName("GDR-FORMS-2: validating a map-of-maps document allocates less than one pointer string per value")
         void mapOfMapsValidationAllocation() {
             // the JDK's own counter of the bytes a thread allocated, so no further dependency
-            var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
             assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled(),
                     "the JVM measures the allocation per thread");
             var validator = new SchemaValidator();
@@ -354,7 +355,8 @@ class DataNodeTest {
             var result = validator.validate(schema, data);
             long allocated = threads.getCurrentThreadAllocatedBytes() - before;
 
-            System.out.printf("L3-3 map-of-maps validation (%d x %d values, keys of %d characters): %d bytes "
+            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
+            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/System.out.printf("L3-3 map-of-maps validation (%d x %d values, keys of %d characters): %d bytes "
                     + "allocated, eager pointers at least %d bytes%n", OUTER, INNER, OUTER_KEY_LENGTH, allocated,
                     eagerPointers);
             assertAll(

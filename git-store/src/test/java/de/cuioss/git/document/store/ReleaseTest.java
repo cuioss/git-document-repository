@@ -975,7 +975,7 @@ class ReleaseTest {
                     var snapshot = index.snapshot(tag);
                     assertAll(
                             () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
-                                    StoreReferences.MAIN + ": lease refused on every attempt (" + ATTEMPTS + ")"),
+                                            StoreReferences.MAIN + ": lease refused on every attempt (" + ATTEMPTS + ")"),
                                     result, "rejected after the last attempt"),
                             () -> assertNull(tip(clone, tag), "no local tag of a commit the remote never accepted"),
                             () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), snapshot.outcome(),
@@ -1359,7 +1359,7 @@ class ReleaseTest {
                 List<Integer> between = IntStream.range(1, attempts).boxed().toList();
                 assertAll(
                         () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
-                                StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")"), result,
+                                        StoreReferences.MAIN + ": lease refused on every attempt (" + attempts + ")"), result,
                                 "rejected after the last attempt"),
                         () -> assertEquals(between, fixture.pause().calls(),
                                 "one pause between two attempts, none after the last"),
@@ -1394,7 +1394,7 @@ class ReleaseTest {
                 var interrupted = flagged;
                 assertAll(
                         () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
-                                StoreReferences.MAIN + ": lease refused, retry interrupted"), released,
+                                        StoreReferences.MAIN + ": lease refused, retry interrupted"), released,
                                 "the retry ends"),
                         () -> assertTrue(interrupted, "the interrupt flag is set again"),
                         () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),

@@ -70,6 +70,7 @@ import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -196,7 +197,7 @@ class DebugRecordReferencesTest {
     /** Asserts that the debug records name the alias and none of the document-bearing values. */
     private static void assertAliasOnly(String alias, List<String> documentValues) {
         List<String> texts = debugTexts();
-        List<org.junit.jupiter.api.function.Executable> checks = new ArrayList<>();
+        List<Executable> checks = new ArrayList<>();
         checks.add(() -> assertFalse(texts.isEmpty(), "the path wrote debug records"));
         checks.add(() -> assertTrue(texts.stream().anyMatch(text -> text.contains(alias)),
                 "a debug record names the alias"));
@@ -315,7 +316,7 @@ class DebugRecordReferencesTest {
             assertAll(
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), notSaved.outcome(), "FAILED"),
                     () -> assertTrue(debugTexts().stream()
-                            .anyMatch(text -> text.contains(IllegalStateException.class.getName())),
+                                    .anyMatch(text -> text.contains(IllegalStateException.class.getName())),
                             "a debug record names the class of the exception"),
                     () -> assertAliasOnly(fixture.alias(), documentValues(key, author)));
         }
