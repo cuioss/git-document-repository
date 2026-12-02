@@ -146,10 +146,15 @@ final class PersonYaml {
      * collection after {@code [}, <code>{</code> or {@code ,} does. A quote inside a plain scalar, on its first line or
      * at the start of a continuation line, is part of it, so a {@code #} after whitespace on such a line is a comment.
      * Where a line start could be either, the scan errs on the side of a comment: a line that opens with a quote after a
-     * complete value counts its {@code #} after whitespace as one, a quoted key included. A quoted scalar that does not
-     * end on its line counts as a comment, as does every line of a block scalar that holds a {@code #} after a space, so
-     * a text that may hold a comment is never taken to hold none; a text without a comment may still be taken to hold
-     * one, which makes the caller refuse rather than drop it.
+     * complete value counts its {@code #} after whitespace as one, a quoted key included, as do a tag or an anchor
+     * before a quote and the second quoted item of a block sequence. A quoted scalar that does not end on its line
+     * counts as a comment. A state the scan cannot classify with certainty counts as a comment as well: a block scalar,
+     * a {@code |} or {@code >} where a value starts, with or without a hash on its lines, and a flow collection that
+     * does not end in the text; a {@code |} or {@code >} inside a plain or quoted value is text. So the search never
+     * takes a text that holds a comment to hold none; a text without a comment may still be taken to hold one, which
+     * makes the caller refuse rather than rewrite it. The canonical form of {@link #entry} and {@link #erasureItem},
+     * every value a single-line double-quoted scalar and an empty membership list {@code []}, is always taken to hold
+     * none.
      *
      * @param text the text, its lines separated by line feeds
      * @return whether it may hold a comment
@@ -161,7 +166,7 @@ final class PersonYaml {
                 return true;
             }
         }
-        return false;
+        return !scan.classified();
     }
 
     /**
@@ -171,7 +176,11 @@ final class PersonYaml {
      * line ending with the indicator {@code :} or inside a flow collection after {@code [}, <code>{</code> or
      * {@code ,}. At the start of every other line, the continuation of a plain scalar among them, a quote is text, and
      * a {@code #} after whitespace on that line is a comment; where such a line could instead start a quoted key, the
-     * scan errs on the side of a comment.
+     * scan errs on the side of a comment. The scan does not follow a block scalar, whose lines are content of their own,
+     * nor a flow collection that does not end in the text: a {@code |} or {@code >} where a value starts, after the
+     * indicator {@code :}, at the start of a line or after the indicator {@code - } or {@code ? } that opens it, marks
+     * the text as not classified ({@link #classified}), as does a flow collection still open at its end, so the caller
+     * takes such a text to hold a comment. A {@code |} or {@code >} inside a plain or quoted value is text.
      */
     private static final class CommentScan {
 
@@ -184,7 +193,17 @@ final class PersonYaml {
         private String line = "";
         private int index;
         private boolean valueStart = true;
+        private boolean lineOpening;
+        private boolean blockScalar;
         private int flowDepth;
+
+        /**
+         * Tells whether the lines scanned so far are classified with certainty: no block scalar started and every flow
+         * collection ended.
+         */
+        boolean classified() {
+            return !blockScalar && flowDepth == 0;
+        }
 
         /**
          * Scans the next line, in the state the line above left.
@@ -195,6 +214,7 @@ final class PersonYaml {
         int next(String text) {
             line = text;
             index = 0;
+            lineOpening = true;
             while (index < line.length()) {
                 char c = line.charAt(index);
                 if (c == '#' && (index == 0 || isSpace(line.charAt(index - 1)))) {
@@ -207,6 +227,7 @@ final class PersonYaml {
                     }
                     index = end;
                     valueStart = false;
+                    lineOpening = false;
                 } else {
                     take(c);
                     index++;
@@ -222,6 +243,19 @@ final class PersonYaml {
                 // a sequence entry or a complex key keeps the start of a value; inside a plain scalar it is text
                 return;
             }
+            boolean opensValue = valueStart || lineOpening;
+            lineOpening = false;
+            if (opensValue && (c == '|' || c == '>')) {
+                // a block scalar: its lines are content the scan does not classify
+                blockScalar = true;
+                valueStart = false;
+                return;
+            }
+            takeStructure(c, indicator);
+        }
+
+        /** Takes a character outside a quoted scalar that is neither whitespace nor a block scalar indicator. */
+        private void takeStructure(char c, boolean indicator) {
             if (c == ':' && indicator) {
                 valueStart = true;
             } else if ((c == '[' || c == '{') && valueStart) {

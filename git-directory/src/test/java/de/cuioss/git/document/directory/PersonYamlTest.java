@@ -15,10 +15,18 @@
  */
 package de.cuioss.git.document.directory;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
+import java.util.Set;
+
+
+import de.cuioss.git.document.store.Membership;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -86,5 +94,83 @@ class PersonYamlTest {
     @DisplayName("A plain multi-line scalar without a hash, or a quote where a value starts on the next line, holds no comment")
     void shouldFindNoCommentAcrossLines(String text) {
         assertFalse(PersonYaml.holdsComment(text), "no comment");
+    }
+
+    @ParameterizedTest(name = "a comment in: {0}")
+    @ValueSource(strings = {
+            "name: |\n  a: [\nmemberships:\n  - team: x, \"y # z\"\n    role: r\n",
+            "memberships:\n  - team: |\n      a: [\n    role: r, \"x # y\"\n"
+    })
+    @DisplayName("A block scalar leaks no state into the lines below it, so a later comment is found")
+    void shouldFindCommentAfterBlockScalar(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "a comment");
+    }
+
+    @ParameterizedTest(name = "may hold a comment: {0}")
+    @ValueSource(strings = {
+            "name: |\n  Ada Lovelace\n",
+            "name: >-\n  Ada\n  Lovelace\n",
+            "name: |2+\n  Ada\n",
+            "memberships:\n  - team: >\n      x\n    role: r\n",
+            "memberships:\n  - |\n    x\n",
+            "memberships:\n  - a\n  - |\n    x\n"
+    })
+    @DisplayName("A block scalar, even without a hash, counts as a comment: the scan refuses rather than classify it")
+    void shouldTakeBlockScalarAsComment(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "may hold a comment");
+    }
+
+    @ParameterizedTest(name = "may hold a comment: {0}")
+    @ValueSource(strings = {
+            "memberships: [\"a\",\n",
+            "memberships: [\"a\", {team: \"b\"\n",
+            "name: x\nmemberships: [\n"
+    })
+    @DisplayName("A flow collection that does not end in the text counts as a comment")
+    void shouldTakeUnbalancedFlowAsComment(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "may hold a comment");
+    }
+
+    @ParameterizedTest(name = "may hold a comment: {0}")
+    @ValueSource(strings = {
+            "name: !!str \"a # b\"\n",
+            "name: &anchor \"a # b\"\n",
+            "name: x\t# note\n",
+            "memberships:\n  - \"a\"\n  - \"b # c\"\n"
+    })
+    @DisplayName("A tag or anchor before a quote, a tab before a hash, a second quoted item of a block sequence count as a comment")
+    void shouldErrOnTheSideOfComment(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "may hold a comment");
+    }
+
+    @ParameterizedTest(name = "no comment in: {0}")
+    @ValueSource(strings = {
+            "role: \"a|b\"\n",
+            "role: \"a>b\"\n",
+            "team: x > y\n",
+            "team: x | y\n",
+            "role: a|b\n",
+            "memberships: []\n",
+            "name: \"Ada\"\nmemberships:\n  - team: \"Team #1\"\n    role: \"C#\"\n  - team: \"Team #2\"\n    role: \"F# 'x'\"\nsince: \"2026-11-17\"\n"
+    })
+    @DisplayName("A | or > inside a value, and the module's own forms, hold no comment")
+    void shouldNotTakeIndicatorInsideValueAsBlockScalar(String text) {
+        assertFalse(PersonYaml.holdsComment(text), "no comment");
+    }
+
+    @Test
+    @DisplayName("The module's own entry and erasure item never count as holding a comment")
+    void shouldNotRefuseOwnOutput() {
+        LocalDate date = LocalDate.of(2026, 1, 1);
+        Set<Membership> memberships = Set.of(new Membership("Team #1", "C#"),
+                new Membership("a|b > c", "x [y] {z}, \"q\" # r"));
+        String bound = new String(PersonYaml.entry("hash", date.plusDays(1), "Ada | > [ # Lovelace", memberships,
+                date), UTF_8);
+        String unbound = new String(PersonYaml.entry(null, null, "Ada", Set.of(), date), UTF_8);
+        String erasure = new String(PersonYaml.erasureItem("p", date, memberships), UTF_8);
+        assertAll(
+                () -> assertFalse(PersonYaml.holdsComment(bound), bound),
+                () -> assertFalse(PersonYaml.holdsComment(unbound), unbound),
+                () -> assertFalse(PersonYaml.holdsComment(erasure), erasure));
     }
 }
