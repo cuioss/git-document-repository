@@ -43,7 +43,9 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -71,7 +73,12 @@ import org.jspecify.annotations.Nullable;
  * ({@code GIT_DIRECTORY-102}): while stale every read answers {@link StoreOutcome#UNAVAILABLE} with the detail
  * {@value #STALE} and no data of the previous index is served; the previous index is kept only for the reuse by the next
  * read, and the next successful read of {@code main} clears the mark, the read after a save of this instance
- * included. Closing the subscription {@code attach}
+ * included. The store reports a save once the remote accepted it, also when the local {@code main} of the clone could
+ * not be moved to it: when the read after a save does not observe the saved commit, the provider fetches and reads
+ * again, and while {@code main} still lags the directory is stale ({@code GIT_DIRECTORY-102}), and only a read of a tip
+ * that is or descends from the saved commit clears the mark, the read after the next commit of {@code main} the store
+ * delivers; the save itself stays successful. Closing the
+ * subscription {@code attach}
  * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
@@ -237,6 +244,13 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The writer the directory writes through; {@code null} until attached. */
     private @Nullable StoreWriter writer;
+
+    /**
+     * The commit a save of this instance reported saved that no read of {@code main} has observed yet, because the
+     * local {@code main} of the clone lags behind it; {@code null} when none. While it is set the directory is stale,
+     * and only a read of a tip that is or descends from it clears the mark. Guarded by the monitor of the instance.
+     */
+    private @Nullable String awaited;
 
     /** The clock that gives today, the date of a creation and of a confirmation. */
     private final Clock clock;
@@ -498,11 +512,64 @@ public final class GitPersonDirectory implements PersonDirectory {
             return indexed;
         }
         PersonIndex loaded = Objects.requireNonNull(indexed.value());
-        state.set(new Published(loaded, false));
+        // a tip that lacks the commit a save reported saved is published for the reuse only, still stale
+        String saved = awaited;
+        boolean behind = saved != null && !contains(repository, loaded.commitId(), saved);
+        if (!behind) {
+            awaited = null;
+        }
+        state.set(new Published(loaded, behind));
         heldInMemory.keySet().removeIf(loaded::holdsSubjectHash);
         LOGGER.info(GitDirectoryLogMessages.INFO.PERSONS_LOADED, personsRepository(), loaded.commitId(),
                 loaded.entryCount(), loaded.erasedCount());
         return StoreResult.ok(loaded);
+    }
+
+    /**
+     * Tells whether a tip is a commit or descends from it; a tip or a commit the clone cannot read counts as lacking
+     * it, so the directory stays stale rather than serve an index that may lack the commit.
+     */
+    private static boolean contains(Repository repository, @Nullable String tipId, String commitId) {
+        if (tipId == null) {
+            return false;
+        }
+        if (tipId.equals(commitId)) {
+            return true;
+        }
+        try (var walk = new RevWalk(repository)) {
+            return walk.isMergedInto(walk.parseCommit(ObjectId.fromString(commitId)),
+                    walk.parseCommit(ObjectId.fromString(tipId)));
+        } catch (IOException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Tells whether the published index is not stale and holds a commit a save reported saved.
+     *
+     * @param commitId the full id of the saved commit
+     * @return whether reads serve an index at or beyond the commit
+     */
+    private synchronized boolean observed(String commitId) {
+        Published current = state.get();
+        Repository repository = clone;
+        return current != null && !current.stale() && repository != null
+                && contains(repository, current.index().commitId(), commitId);
+    }
+
+    /**
+     * Marks the directory stale until a read observes a commit a save reported saved, unless the published index holds
+     * it by now; the check and the mark are one operation under the monitor of the instance.
+     *
+     * @param commitId the full id of the saved commit
+     */
+    private synchronized void awaitSaved(String commitId) {
+        if (observed(commitId) || !markStale()) {
+            return;
+        }
+        awaited = commitId;
+        LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT,
+                MainTip.MAIN + ": lacks the saved commit " + commitId);
     }
 
     /**
@@ -1468,6 +1535,13 @@ public final class GitPersonDirectory implements PersonDirectory {
                 operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
         if (result instanceof PersonSave.Saved(String commitId, boolean written)) {
             refresh();
+            if (!observed(commitId)) {
+                // the store reports a save once the remote accepted it, also when the local main of the clone could
+                // not be moved: fetch, whose commit listener reads again, and stay stale while main still lags
+                target.fetch();
+                refresh();
+                awaitSaved(commitId);
+            }
             if (written) {
                 LOGGER.info(GitDirectoryLogMessages.INFO.PERSON_SAVED, operation, personsRepository(), pseudonym,
                         commitId);
@@ -1531,6 +1605,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     attachment = null;
                     clone = null;
                     writer = null;
+                    awaited = null;
                     state.set(null);
                 }
             }

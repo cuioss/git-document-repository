@@ -259,7 +259,7 @@ class ErasureTest {
 
         try {
             var one = attached(remote, alias, opened);
-            var two = attached(remote, alias, opened, new HookedSigning(beforeSign));
+            var two = attached(remote, alias, opened, DirectoryFixtures.hookedSigning(beforeSign));
             AtomicReference<DirectoryResult<String>> firstResult = new AtomicReference<>();
             AtomicReference<ObjectId> firstCommit = new AtomicReference<>();
             beforeSign.set(() -> {
@@ -370,34 +370,6 @@ class ErasureTest {
                             "the entry is kept"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
-        }
-    }
-
-    /** A signing key source that runs a hook, once, before it signs, and signs with a test key otherwise. */
-    private static final class HookedSigning implements SigningKeySource {
-
-        private final SigningKeySource signing = DirectoryFixtures.signing();
-        private final AtomicReference<Runnable> hook;
-
-        HookedSigning(AtomicReference<Runnable> hook) {
-            this.hook = hook;
-        }
-
-        @Override
-        public String id() {
-            return signing.id();
-        }
-
-        @Override
-        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
-            hook.getAndSet(() -> {
-            }).run();
-            return signing.sign(keyReference, data);
-        }
-
-        @Override
-        public StoreResult<String> publicKey(String keyReference) {
-            return signing.publicKey(keyReference);
         }
     }
 

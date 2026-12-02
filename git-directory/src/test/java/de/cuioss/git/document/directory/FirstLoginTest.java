@@ -19,6 +19,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -355,6 +357,62 @@ class FirstLoginTest {
                     () -> assertEquals(chosen, value(bound), "the edit of an existing entry stays allowed"),
                     () -> assertEquals(PersonIndex.MAX_ENTRY_FILES, entryFiles(remote.repository()).size(),
                             "no entry file is added"));
+        }
+    }
+
+    @Test
+    // the local main of the clone is locked after the attempt read its base and before the push, through the signing
+    // key source the store calls in that window, so the store reports the save while the local main cannot follow it
+    @DisplayName("GDR-DIR-3: while the local main lags behind a save, every read is UNAVAILABLE and stale until a read observes the saved commit")
+    void shouldBeStaleWhileMainLagsBehindSave(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons, hookedSigning(beforeSign));
+
+        try (opened) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            Path lock = opened.repository().getDirectory().toPath().resolve("refs/heads/main.lock");
+            beforeSign.set(() -> {
+                try {
+                    Files.createDirectories(lock.getParent());
+                    Files.createFile(lock);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            String saved = mainCommit(remote.repository()).name();
+            var whileLagging = recorded(persons.login(AUTHORITY, subject));
+            var entryWhileLagging = persons.entry(String.valueOf(created.value()));
+            Files.delete(lock);
+            value(opened.writer().fetch());
+            // the store delivered the saved commit at the push already, so this fetch delivers none; the read the next
+            // commit of main would run is reached through the package-private seam refresh()
+            var beforeRead = recorded(persons.login(AUTHORITY, subject));
+            persons.refresh();
+            var afterFetch = recorded(persons.login(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertTrue(created.isOk(), () -> "the save stays successful: " + created.detail()),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), whileLagging.outcome(),
+                            "no read of the index without the saved commit"),
+                    () -> assertEquals(GitPersonDirectory.STALE, whileLagging.detail(), "the directory is stale"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entryWhileLagging.outcome(), "entry while stale"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-102: Could not read in repository " + alias),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "lacks the saved commit " + saved),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), beforeRead.outcome(),
+                            "a fetch alone publishes nothing"),
+                    () -> assertEquals(value(created), value(afterFetch),
+                            "a read that observes the saved commit serves the entry"));
+            assertNotDisclosed(remote.repository(), subject, hash(subject));
         }
     }
 

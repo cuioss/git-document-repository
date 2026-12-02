@@ -42,6 +42,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -446,6 +447,18 @@ final class DirectoryFixtures {
     }
 
     /**
+     * Creates a signing key source over a newly generated Ed25519 key pair that runs a hook, once, before it signs: the
+     * store signs a save commit inside the attempt, after the attempt read its base and ran its step and before the
+     * push, so the hook runs in that window.
+     *
+     * @param hook the hook, replaced by one that does nothing once it ran
+     * @return the source
+     */
+    static SigningKeySource hookedSigning(AtomicReference<Runnable> hook) {
+        return new HookedSigning(signing(), hook);
+    }
+
+    /**
      * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}.
      *
      * @return the directory
@@ -496,6 +509,35 @@ final class DirectoryFixtures {
         @Override
         public StoreResult<String> publicKey(String keyReference) {
             return StoreResult.ok(publicKeyLine);
+        }
+    }
+
+    /** A signing key source that runs a hook, once, before it signs, and signs through another source. */
+    private static final class HookedSigning implements SigningKeySource {
+
+        private final SigningKeySource signing;
+        private final AtomicReference<Runnable> hook;
+
+        HookedSigning(SigningKeySource signing, AtomicReference<Runnable> hook) {
+            this.signing = signing;
+            this.hook = hook;
+        }
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            hook.getAndSet(() -> {
+            }).run();
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
         }
     }
 

@@ -82,7 +82,15 @@ commit of `main` that fails, an unchecked failure included, marks the catalogs o
 logged (`GIT_DIRECTORY-102`): while stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
 with the fixed detail `directory: stale, the last read of main failed`, and no data of the previous value is served;
 the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
-clears the mark, for the person directory the read after a save of the same instance included. A read and its stale
+clears the mark, for the person directory the read after a save of the same instance included. The store reports a
+save once the remote accepted it, also when the local `main` of the clone could not be moved to the saved commit
+afterwards (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); when the read after a save of the person directory does not
+observe the saved commit, the provider fetches and reads again, and when `main` of the clone still lacks it, the
+directory is marked stale and logged (`GIT_DIRECTORY-102`) and only a read of a tip that is the saved commit or
+descends from it clears the mark, so no read serves an index without a commit a save reported saved; the save itself
+stays successful. The store delivers the saved commit to the listener at the push already, so a later fetch that
+merely moves `main` of the clone to it delivers none: the read that clears the mark is the one after the next commit
+of `main` the store delivers, since every write of the instance is refused as `UNAVAILABLE` while it is stale. A read and its stale
 mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails subscribes nothing and leaves no published state, the
 value a commit of `main` published in the meantime included, so every read returns `UNAVAILABLE` again and a later
 attach on the same instance may succeed. Closing the subscription the attach returns ends the reads and removes the

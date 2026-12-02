@@ -67,7 +67,10 @@ person's name or e-mail address.
 `person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is
 marked stale: every read answers `UNAVAILABLE` with the detail `directory: stale, the last read of main failed` and no
 data of the previous state is served, until the next successful read of `main`, which for the person directory can be
-the read after a save of the same instance.
+the read after a save of the same instance. The person directory logs it as well when the local `main` of its clone
+still lacks a commit a save of the instance reported saved after the fetch that follows the save, the rule then naming
+`refs/heads/main: lacks the saved commit` and the full commit id; it stays stale until a read of a tip that is or
+descends from that commit.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
 first in path order holds the subject hash, and the second entry stays resolvable by its pseudonym.

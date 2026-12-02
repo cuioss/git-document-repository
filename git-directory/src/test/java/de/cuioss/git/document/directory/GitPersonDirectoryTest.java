@@ -15,7 +15,6 @@
  */
 package de.cuioss.git.document.directory;
 
-import static de.cuioss.git.document.directory.DirectoryFixtures.awaitBriefly;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
@@ -43,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -675,7 +675,9 @@ class GitPersonDirectoryTest {
     @Test
     // the window between a failed read and its stale mark is reached through the package-private seam
     // from(tree, newPseudonym, afterSubscribe, clock, afterFailedRead); the newer read runs on another thread, as the
-    // read after a save does beside the read of a delivered commit
+    // read after a save does beside the read of a delivered commit; a latch counted down just before that thread calls
+    // refresh() establishes that it reached the read, and its thread state shows that it waits for the monitor the
+    // pending failed read holds
     @DisplayName("GDR-DIR-2: a failed read never leaves stale a newer index another read published while it was pending")
     void shouldNotLeaveNewerIndexStale(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
@@ -689,32 +691,64 @@ class GitPersonDirectoryTest {
                 new Pseudonyms()::next, () -> {
                 }, Clock.systemUTC(), () -> afterFailedRead.getAndSet(() -> {
                 }).run()));
-        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> reading = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+            var thread = new Thread(task);
+            reading.set(thread);
+            return thread;
+        });
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository()));
             commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
             AtomicReference<Future<?>> newer = new AtomicReference<>();
+            AtomicBoolean blockedWhileFailedReadPending = new AtomicBoolean();
             afterFailedRead.set(() -> {
                 // a newer commit of main whose read succeeds, read on another thread while the failed read is pending
+                var atRefresh = new CountDownLatch(1);
                 newer.set(executor.submit(() -> {
                     commitOnMain(opened.repository(), files);
+                    atRefresh.countDown();
                     persons.refresh();
                     return null;
                 }));
-                awaitBriefly(newer.get());
+                blockedWhileFailedReadPending.set(awaitBlocked(atRefresh, reading, newer.get()));
             });
 
             persons.refresh();
             newer.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
             assertAll(
+                    () -> assertTrue(blockedWhileFailedReadPending.get(),
+                            "the newer read waits while the failed read and its stale mark hold the monitor"),
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
                             "the newer read is served, the directory is not stale"),
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)), "the entry"));
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    /**
+     * Waits until a thread reached a read and then until it is blocked, giving up when its task ended first.
+     *
+     * @return whether the thread was blocked while its task had not ended
+     */
+    private static boolean awaitBlocked(CountDownLatch reached, AtomicReference<Thread> thread, Future<?> task) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        try {
+            assertTrue(reached.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the thread reaches the read");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        while (!task.isDone() && System.nanoTime() < deadline) {
+            if (thread.get().getState() == Thread.State.BLOCKED) {
+                return !task.isDone();
+            }
+            Thread.onSpinWait();
+        }
+        return false;
     }
 
     @Test
