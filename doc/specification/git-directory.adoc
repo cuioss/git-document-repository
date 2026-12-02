@@ -340,7 +340,14 @@ Erasing a Person].
 `erase(pseudonym, administrator, attestation)` erases a bound or an unbound entry. Its save step reads `erasures.yaml`
 of the tip on every attempt and appends the item to its bytes, keeping the earlier items byte for byte, so two
 erasures saved one after the other, a concurrent one re-applied included, never overwrite each other; a file that holds
-no block sequence at its root refuses the erasure as `MALFORMED`, and an entry missing on the tip as `NOT_FOUND`. After
+no block sequence at its root refuses the erasure as `MALFORMED`, and an entry missing on the tip as `NOT_FOUND`. The
+size of `erasures.yaml` is read from its object header before its content: a file larger than the 1 MiB the reading
+reads, one beyond the 16 MiB the store reads of a blob included, or one the item would make larger, refuses the erasure
+as `REFUSED` with a fixed detail naming the file and the bound, nothing written. A bound entry
+whose subject hash another entry on the tip of the attempt holds as well, two entries of one person as
+<<GDR-DIR-2>> keeps resolvable, is not erased: the person would stay bound through the other entry, so the erasure is
+`REFUSED` with the fixed detail `entry: another entry holds the same subject hash`, which names no pseudonym and no
+value, nothing is written, and the operator resolves the duplicate first. After
 the erasure the pseudonym resolves to the former member, and the pair of a bound entry gets a new pseudonym at its next
 login that nothing links to the erased one.
 

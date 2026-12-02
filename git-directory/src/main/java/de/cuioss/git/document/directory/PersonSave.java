@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -39,9 +40,16 @@ import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -112,6 +120,12 @@ final class PersonSave {
          */
         TOO_MANY_ENTRIES,
 
+        /**
+         * Another entry on the tip holds the subject hash of the bound entry to erase, so the person would stay bound
+         * through it after the erasure.
+         */
+        SUBJECT_HASH_SHARED,
+
         /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
         ERASURES_NOT_A_SEQUENCE,
 
@@ -126,7 +140,9 @@ final class PersonSave {
      * The edit of an erasure that appends its item to {@code erasures.yaml} of the tip of the attempt: the file is read
      * on every attempt and the earlier items are kept byte for byte, so two erasures saved one after the other, a
      * concurrent one re-applied included, never overwrite each other. The appended file stays within the bound
-     * {@value DirectoryYaml#MAX_FILE_BYTES} of the reading, so it always reads.
+     * {@value DirectoryYaml#MAX_FILE_BYTES} of the reading, so it always reads. The size of the file on the tip is asked
+     * before its content is read, so a file larger than the bound, also one beyond the read limit of the store, is the
+     * refusal {@link Reason#ERASURES_TOO_LARGE} and never a failed read.
      *
      * @param tip  the view of the tip of the attempt
      * @param item the item, as {@link PersonYaml#erasureItem} emits it
@@ -134,6 +150,9 @@ final class PersonSave {
      *         {@link Reason#ERASURES_NOT_A_SEQUENCE}
      */
     static Decision appendErasure(TipView tip, byte[] item) {
+        if (tip.size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
+            return new Refuse(Reason.ERASURES_TOO_LARGE, null);
+        }
         byte @Nullable [] erasures = tip.content(PersonIndex.ERASURES).orElse(null);
         if (erasures != null && erasures.length > DirectoryYaml.MAX_FILE_BYTES) {
             return new Refuse(Reason.ERASURES_TOO_LARGE, null);
@@ -261,7 +280,16 @@ final class PersonSave {
             return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     MainTip.MAIN + ": " + e.getClass().getSimpleName())));
         }
-        return saveDraft(writer, author, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(new Target(writer, clone), author, pseudonym, attestation, draftEdits, message, index, check);
+    }
+
+    /**
+     * The writer a save goes through and its bare clone, which holds the tip of every attempt.
+     *
+     * @param writer     the attached writer
+     * @param repository the bare clone of the writer
+     */
+    private record Target(StoreWriter writer, Repository repository) {
     }
 
     /**
@@ -310,14 +338,15 @@ final class PersonSave {
     /** Saves the draft of the edits, its step checking the tip of every attempt. */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    private static Result saveDraft(StoreWriter writer, Author author, String pseudonym, Attestation attestation,
+    private static Result saveDraft(Target target, Author author, String pseudonym, Attestation attestation,
             List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
+        StoreWriter writer = target.writer();
         StoreResult<String> drafted = writer.draft(author, key, edits, message);
         if (!drafted.isOk()) {
             return new Failed(drafted);
         }
-        var step = new Step(check, index);
+        var step = new Step(check, index, target.repository());
         SaveResult saved = writer.save(author, attestation, key, Map.of(), message, step);
         return switch (saved) {
             // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
@@ -373,18 +402,20 @@ final class PersonSave {
 
         private final Check check;
         private final @Nullable PersonIndex index;
+        private final Repository clone;
         private final AtomicReference<@Nullable Refuse> refusal = new AtomicReference<>();
         private volatile boolean applied;
 
-        Step(Check check, @Nullable PersonIndex index) {
+        Step(Check check, @Nullable PersonIndex index, Repository clone) {
             this.check = check;
             this.index = index;
+            this.clone = clone;
         }
 
         @Override
         public Outcome apply(Attempt attempt) {
             applied = true;
-            Decision decision = check.decide(TipView.of(attempt, index));
+            Decision decision = check.decide(TipView.of(attempt, index, clone));
             if (decision instanceof Refuse refuse) {
                 refusal.set(refuse);
                 return new Refusal();
@@ -408,24 +439,55 @@ final class PersonSave {
 
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
+        private final Function<String, OptionalLong> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                @Nullable PersonIndex index) {
+                Function<String, OptionalLong> sizes, @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
+            this.sizes = sizes;
             this.index = index;
         }
 
         /**
-         * The view of the tip of one attempt of a save.
+         * The view of the tip of one attempt of a save. The size of a file is read from the object header in the
+         * clone, which holds the tip of the attempt, so no content is loaded for it. A blob that cannot be read throws
+         * an {@link UncheckedIOException} from the check that reads it.
          *
          * @param attempt the attempt
          * @param index   the published index, or {@code null}
+         * @param clone   the bare clone of the writer, which holds the tip of the attempt
          * @return the view
          */
-        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index) {
-            return new TipView(attempt::tipContent, attempt::paths, index);
+        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, Repository clone) {
+            return new TipView(attempt::tipContent, attempt::paths, path -> sizeOnCommit(clone, attempt.tip(), path),
+                    index);
+        }
+
+        /** The size of the blob at a path of a commit, read from its object header; empty when there is none. */
+        private static OptionalLong sizeOnCommit(Repository repository, @Nullable String commitId, String path) {
+            if (commitId == null) {
+                return OptionalLong.empty();
+            }
+            try (var walk = new RevWalk(repository)) {
+                RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+                try (TreeWalk found = TreeWalk.forPath(repository, path, commit.getTree())) {
+                    if (found == null || FileMode.TREE.equals(found.getRawMode(0))) {
+                        return OptionalLong.empty();
+                    }
+                    return blobSize(repository, found.getObjectId(0));
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        /** The size of a blob, read from its object header only. */
+        private static OptionalLong blobSize(Repository repository, AnyObjectId blob) throws IOException {
+            try (ObjectReader reader = repository.newObjectReader()) {
+                return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
+            }
         }
 
         /**
@@ -447,7 +509,27 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), index);
+                    .toList(), path -> {
+                        String blobId = tip.blobId(path);
+                        if (blobId == null) {
+                            return OptionalLong.empty();
+                        }
+                        try {
+                            return blobSize(tip.repository(), ObjectId.fromString(blobId));
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }, index);
+        }
+
+        /**
+         * Returns the size of a file on the tip, read from its object header without loading its content.
+         *
+         * @param path the repository-relative path
+         * @return the size in bytes, or empty when the tip holds no file there
+         */
+        OptionalLong size(String path) {
+            return sizes.apply(path);
         }
 
         /**
@@ -489,17 +571,25 @@ final class PersonSave {
          * @return the pseudonym, or empty when no entry on the tip holds it
          */
         Optional<String> holderOf(String subjectHash) {
-            for (String path : listing.apply(COLLECTION)) {
-                if (!PersonIndex.isEntryFile(path)) {
-                    continue;
-                }
-                String pseudonym = path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length());
-                if (Pseudonyms.isValid(pseudonym)
-                        && entry(pseudonym).map(found -> subjectHash.equals(found.subjectHash())).orElse(false)) {
-                    return Optional.of(pseudonym);
-                }
-            }
-            return Optional.empty();
+            return holderOtherThan(subjectHash, null);
+        }
+
+        /**
+         * Returns the pseudonym of the first entry in path order on the tip, other than that of a given pseudonym, that
+         * holds a subject hash.
+         *
+         * @param subjectHash the subject hash
+         * @param excluded    the pseudonym whose entry is not counted, or {@code null} to count every entry
+         * @return the pseudonym, or empty when no other entry on the tip holds it
+         */
+        Optional<String> holderOtherThan(String subjectHash, @Nullable String excluded) {
+            return listing.apply(COLLECTION).stream()
+                    .filter(PersonIndex::isEntryFile)
+                    .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
+                    .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
+                    .filter(pseudonym -> entry(pseudonym).map(found -> subjectHash.equals(found.subjectHash()))
+                            .orElse(false))
+                    .findFirst();
         }
 
         /**

@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -42,19 +43,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -96,8 +93,6 @@ class ErasureTest {
             - pseudonym: p-00000000000000000000000009
               date: 2026-01-01
               memberships: []""";
-    /** How long a concurrent erasure may take before the test fails. */
-    private static final long TIMEOUT_SECONDS = 60;
 
     @TempDir
     Path temp;
@@ -124,10 +119,16 @@ class ErasureTest {
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
     private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened)
             throws IOException {
+        return attached(remote, alias, opened, DirectoryFixtures.signing());
+    }
+
+    /** Opens a clone signing through the given source and attaches a directory to it, today being {@link #TODAY}. */
+    private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened,
+            SigningKeySource signing) throws IOException {
         Map<String, Object> tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
-        var clone = openPersons(remote, alias, tree, temp, persons);
+        var clone = openPersons(remote, alias, tree, temp, persons, signing);
         opened.add(clone);
         value(persons.attach(clone.writer(), clone.repository()));
         return persons;
@@ -239,7 +240,10 @@ class ErasureTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-6: two concurrent erasures of different entries on two instances both land in erasures.yaml")
+    // both erasures start from the same tip: the second instance's first attempt has read its base and runs its step
+    // when its commit is signed, and the source signing it lets the first instance erase and push at that point, so
+    // the second push loses its lease and its retry re-applies the item onto the first erasure
+    @DisplayName("GDR-DIR-6: two erasures of different entries on two instances from one tip both land, the retry after the lost lease keeps the first item")
     void shouldKeepBothConcurrentErasures(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         String first = pseudonyms.next();
@@ -247,36 +251,37 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(first), bound(word(), word()));
         files.put(path(second), bound(word(), word()));
-        commitOnMain(remote.repository(), files);
+        ObjectId start = commitOnMain(remote.repository(), files);
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
 
         try {
             var one = attached(remote, alias, opened);
-            var two = attached(remote, alias, opened);
-            Author firstAdministrator = administrator();
-            Author secondAdministrator = administrator();
-            Attestation firstAttestation = attestation();
-            Attestation secondAttestation = attestation();
-            var start = new CountDownLatch(1);
-            Future<DirectoryResult<String>> erasedFirst = executor.submit(() -> {
-                start.await();
-                return one.erase(first, firstAdministrator, firstAttestation);
+            var two = attached(remote, alias, opened, new HookedSigning(beforeSign));
+            AtomicReference<DirectoryResult<String>> firstResult = new AtomicReference<>();
+            AtomicReference<ObjectId> firstCommit = new AtomicReference<>();
+            beforeSign.set(() -> {
+                firstResult.set(one.erase(first, administrator(), attestation()));
+                try {
+                    firstCommit.set(mainCommit(remote.repository()).getId());
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
             });
-            Future<DirectoryResult<String>> erasedSecond = executor.submit(() -> {
-                start.await();
-                return two.erase(second, secondAdministrator, secondAttestation);
-            });
-            start.countDown();
-            var firstResult = erasedFirst.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            var secondResult = erasedSecond.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            var secondResult = two.erase(second, administrator(), attestation());
+            RevCommit secondCommit = mainCommit(remote.repository());
             String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
             value(opened.get(0).writer().fetch());
 
             assertAll(
-                    () -> assertEquals(first, value(firstResult), "the first erasure"),
+                    () -> assertEquals(first, value(firstResult.get()), "the first erasure"),
                     () -> assertEquals(second, value(secondResult), "the second erasure"),
+                    () -> assertNotEquals(start, firstCommit.get(), "the first erasure was pushed meanwhile"),
+                    () -> assertEquals(firstCommit.get(), secondCommit.getParent(0).getId(),
+                            "the second erasure was re-applied onto the first after its lease was lost"),
                     () -> assertTrue(erasures.contains("pseudonym: \"" + first + "\""), "the first item"),
                     () -> assertTrue(erasures.contains("pseudonym: \"" + second + "\""), "the second item"),
                     () -> assertTrue(fileOnMain(remote.repository(), path(first)).isEmpty(), "first deleted"),
@@ -286,8 +291,113 @@ class ErasureTest {
                     () -> assertEquals(new PersonEntry.FormerMember(second, MEMBERSHIPS), value(one.entry(second)),
                             "the second is a former member"));
         } finally {
-            executor.shutdownNow();
             opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasure is REFUSED while another entry holds the same subject hash, nothing written")
+    void shouldRefuseErasureOfSharedSubjectHash(@Remote LocalRemote remote) throws Exception {
+        String first = "p-00000000000000000000000001";
+        String second = "p-00000000000000000000000002";
+        String subject = word();
+        String name = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(first), bound(subject, name));
+        files.put(path(second), bound(subject, word()));
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var erasingFirst = persons.erase(first, administrator(), attestation());
+            var erasingSecond = persons.erase(second, administrator(), attestation());
+            List<String> texts = new ArrayList<>(logTexts());
+            texts.add(String.valueOf(erasingFirst.detail()));
+            texts.add(String.valueOf(erasingSecond.detail()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), erasingFirst.outcome(),
+                            "the entry that holds the subject hash"),
+                    () -> assertEquals(GitPersonDirectory.SUBJECT_HASH_SHARED_DETAIL, erasingFirst.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), erasingSecond.outcome(),
+                            "the other entry with the same subject hash"),
+                    () -> assertEquals(GitPersonDirectory.SUBJECT_HASH_SHARED_DETAIL, erasingSecond.detail(),
+                            "the fixed detail of the second"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(fileOnMain(remote.repository(), PersonIndex.ERASURES).isEmpty(),
+                            "nothing appended"),
+                    () -> assertEquals(first, value(persons.login(AUTHORITY, subject)),
+                            "the pair still resolves to the first entry"),
+                    () -> assertTrue(value(persons.entry(second)) instanceof PersonEntry.Member,
+                            "the second entry is kept"),
+                    () -> texts.forEach(text -> assertAll(
+                            () -> assertFalse(text.contains(name), () -> "the name in: " + text),
+                            () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),
+                            () -> assertFalse(text.contains(hash(subject)), () -> "the subject hash in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasures.yaml above the store's read limit refuses the erasure as too large, nothing pushed")
+    void shouldRefuseErasureOfFileAboveReadLimit(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        // one comment line larger than the 16 MiB the store reads of a blob
+        String oversized = "#" + "x".repeat(16 * 1024 * 1024 + 1) + "\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(entry), bound(word(), word()));
+        files.put(PersonIndex.ERASURES, oversized);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var full = persons.erase(entry, administrator(), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), full.outcome(),
+                            () -> "the erasure is refused as too large: " + full.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_FULL_DETAIL, full.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member,
+                            "the entry is kept"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    /** A signing key source that runs a hook, once, before it signs, and signs with a test key otherwise. */
+    private static final class HookedSigning implements SigningKeySource {
+
+        private final SigningKeySource signing = DirectoryFixtures.signing();
+        private final AtomicReference<Runnable> hook;
+
+        HookedSigning(AtomicReference<Runnable> hook) {
+            this.hook = hook;
+        }
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            hook.getAndSet(() -> {
+            }).run();
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
         }
     }
 

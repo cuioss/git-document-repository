@@ -350,8 +350,25 @@ final class DirectoryFixtures {
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
             PersonDirectory persons) throws IOException {
+        return openPersons(remote, alias, tree, temp, persons, signing());
+    }
+
+    /**
+     * Opens the writer of the persons' repository over a local remote as {@link #openPersons(LocalRemote, String, Map,
+     * Path, PersonDirectory)} does, signing through the given source, whose id must be {@value #SIGNING_ID}.
+     *
+     * @param remote  the local remote
+     * @param alias   the alias of the persons' repository
+     * @param tree    the shared configuration map, whose {@code directory.persons.provider} is {@code git}
+     * @param temp    a temporary directory for the bare clone
+     * @param persons the person directory to select
+     * @param signing the signing key source of the writer
+     * @return the writer and the repository of its clone
+     */
+    static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
+            PersonDirectory persons, SigningKeySource signing) throws IOException {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
-        StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
+        StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing), List.of(),
                 List.of(persons)));
         var storeRepository = new StoreRepository(alias, remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
