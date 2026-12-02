@@ -566,19 +566,7 @@ final class PersonSave {
          * @return the pseudonym, or empty when no entry on the tip holds it
          */
         Optional<String> holderOf(String subjectHash) {
-            return holderOtherThan(subjectHash, null);
-        }
-
-        /**
-         * Returns the pseudonym of the first entry in path order on the tip, other than that of a given pseudonym, that
-         * holds a subject hash.
-         *
-         * @param subjectHash the subject hash
-         * @param excluded    the pseudonym whose entry is not counted, or {@code null} to count every entry
-         * @return the pseudonym, or empty when no other entry on the tip holds it
-         */
-        Optional<String> holderOtherThan(String subjectHash, @Nullable String excluded) {
-            return holders(subjectHash, excluded).map(found -> found.member().pseudonym()).findFirst();
+            return holders(subjectHash, null).map(found -> found.member().pseudonym()).findFirst();
         }
 
         /**
