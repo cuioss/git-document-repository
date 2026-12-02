@@ -15,11 +15,13 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -162,12 +164,6 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The detail of a confirmation of an unbound entry. */
     static final String NOT_BOUND_DETAIL = "entry: not bound";
-
-    /**
-     * The detail of an erasure of a bound entry while another entry holds the same subject hash, so the person would
-     * stay bound through that entry; it names no key, no pseudonym and no value.
-     */
-    static final String SUBJECT_HASH_SHARED_DETAIL = "entry: another entry holds the same subject hash";
 
     /** The detail of an erasure whose {@code erasures.yaml} holds no block sequence at its root. */
     static final String ERASURES_DETAIL = PersonIndex.ERASURES + ": not a block sequence";
@@ -1312,8 +1308,6 @@ public final class GitPersonDirectory implements PersonDirectory {
                     ERASURES_FULL_DETAIL));
             case TOO_MANY_ENTRIES -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     TOO_MANY_ENTRIES_DETAIL));
-            case SUBJECT_HASH_SHARED -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
-                    SUBJECT_HASH_SHARED_DETAIL));
             case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_BOUND_DETAIL));
         };
@@ -1414,21 +1408,23 @@ public final class GitPersonDirectory implements PersonDirectory {
      * today and the memberships the entry held, possibly none, to {@code erasures.yaml} in one commit on {@code main},
      * authored by the administrator; the commit message names the pseudonym only. Afterwards the pseudonym resolves to
      * the former member, and the pair of a bound entry gets a new pseudonym that nothing links to the erased one. The
-     * history keeps the earlier versions of the entry; it is never rewritten. A bound entry whose subject hash another
-     * entry on the tip of an attempt holds as well is not erased, since the person would stay bound through that entry;
-     * the operator resolves the duplicate first. An {@code erasures.yaml} larger than the reading reads, also one beyond
-     * the store's read limit, refuses the erasure before its content is read.
+     * history keeps the earlier versions of the entry; it is never rewritten. Every further entry that holds the subject
+     * hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore left, is erased
+     * in the same commit: its file is deleted and its item, after that of the entry, is appended as well, so the person
+     * stays bound through no entry; each of these pseudonyms resolves to its former member afterwards. An
+     * {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit, refuses the erasure
+     * before its content is read.
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
      * @param administrator the administrator who erases; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
-     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     * @return {@link DirectoryOutcome#OK} with the given pseudonym, also when further entries were erased with it; the
+     *         passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for an entry that is missing, before the save or deleted meanwhile; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #ERASURES_DETAIL} or
      *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #AUTHOR_UNBOUND_DETAIL}, with {@value #SUBJECT_HASH_SHARED_DETAIL} while another entry holds the
-     *         subject hash of the bound entry, or with {@value #ERASURES_FULL_DETAIL} when {@code erasures.yaml} is or
-     *         with the item would be larger than the reading reads, so the stored file stays readable; the passed-on
+     *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ERASURES_FULL_DETAIL} when {@code erasures.yaml} is or
+     *         with the items would be larger than the reading reads, so the stored file stays readable; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save
      *         that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1453,11 +1449,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (onTip.isEmpty()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
                         }
-                        if (sharesSubjectHash(tip, pseudonym, onTip.get())) {
-                            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_SHARED, null);
-                        }
-                        return PersonSave.appendErasure(tip, PersonYaml.erasureItem(pseudonym, today,
-                                onTip.get().member().memberships()));
+                        return erasureOf(tip, onTip.get(), today);
                     });
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
@@ -1468,12 +1460,29 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Tells whether a bound entry shares its subject hash with another entry on the tip, which would keep the person
-     * bound once the entry is erased; an unbound entry holds no subject hash.
+     * The decision of an erasure on one attempt: the entry and every other entry on the tip that holds its subject hash,
+     * which would keep the person bound, are erased together. Each further entry file is deleted, and the items of the
+     * entry and of each further entry, in path order, are appended to {@code erasures.yaml} in one edit, refused as
+     * {@link PersonSave#appendErasure} refuses it; an unbound entry holds no subject hash, so it is erased alone.
      */
-    private static boolean sharesSubjectHash(PersonSave.TipView tip, String pseudonym, PersonIndex.Entry entry) {
-        String subjectHash = entry.subjectHash();
-        return subjectHash != null && tip.holderOtherThan(subjectHash, pseudonym).isPresent();
+    private static PersonSave.Decision erasureOf(PersonSave.TipView tip, PersonIndex.Entry erased, LocalDate today) {
+        String pseudonym = erased.member().pseudonym();
+        String subjectHash = erased.subjectHash();
+        List<PersonIndex.Entry> others = subjectHash == null ? List.of()
+                : tip.holdersOtherThan(subjectHash, pseudonym);
+        var items = new ByteArrayOutputStream();
+        items.writeBytes(PersonYaml.erasureItem(pseudonym, today, erased.member().memberships()));
+        List<TreeEdit> edits = new ArrayList<>();
+        for (PersonIndex.Entry other : others) {
+            items.writeBytes(PersonYaml.erasureItem(other.member().pseudonym(), today, other.member().memberships()));
+            edits.add(new TreeEdit.Delete(PersonSave.path(other.member().pseudonym())));
+        }
+        PersonSave.Decision appended = PersonSave.appendErasure(tip, items.toByteArray());
+        if (appended instanceof PersonSave.Proceed(List<TreeEdit> erasures)) {
+            edits.addAll(erasures);
+            return new PersonSave.Proceed(edits);
+        }
+        return appended;
     }
 
     /**
@@ -1560,7 +1569,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, ENTRY_NOT_EDITABLE,
-                    TOO_MANY_ENTRIES, SUBJECT_HASH_SHARED, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
+                    TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };
     }

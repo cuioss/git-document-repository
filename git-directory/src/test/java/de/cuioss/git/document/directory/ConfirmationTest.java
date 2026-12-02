@@ -36,11 +36,13 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -157,6 +159,47 @@ class ConfirmationTest {
                     () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
                     () -> assertEquals(List.of(due), mainCommit(remote.repository()).getFooterLines("Actor"),
                             "the Actor of the confirmation"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirming an entry whose quoted memberships hold a # succeeds, in place and through the canonical form")
+    void shouldConfirmEntryWithHashInQuotedMembership(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String inPlace = pseudonyms.next();
+        String flow = pseudonyms.next();
+        String name = word();
+        String block = "subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\"\nconfirmed: \"2020-01-01\"\n"
+                + "name: \"" + name + "\"\nmemberships:\n  - team: \"Team #1\"\n    role: 'C#'\nsince: \"2020-01-01\"\n";
+        // a flow mapping cannot be edited line by line, so the canonical form is written; no comment is in it
+        String flowMapping = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+                + "\", confirmed: \"2020-01-01\", name: \"" + name + "\", memberships: [{team: \"Team #1\", role: 'C#'}]"
+                + ", since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(inPlace), block);
+        files.put(path(flow), flowMapping);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        var hashed = new Membership("Team #1", "C#");
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var inPlaceConfirmed = persons.confirm(inPlace, Author.of(inPlace), attestation());
+            var flowConfirmed = persons.confirm(flow, Author.of(flow), attestation());
+
+            assertAll(
+                    () -> assertEquals(inPlace, value(inPlaceConfirmed),
+                            () -> "edited in place: " + inPlaceConfirmed.detail()),
+                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\""),
+                            fileOnMain(remote.repository(), path(inPlace)).orElse(""), "every other line unchanged"),
+                    () -> assertEquals(flow, value(flowConfirmed), () -> "rewritten: " + flowConfirmed.detail()),
+                    () -> assertEquals(Set.of(hashed), value(persons.entry(flow)).memberships(),
+                            "the memberships read back"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "neither is due any more"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

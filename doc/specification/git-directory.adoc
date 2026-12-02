@@ -268,8 +268,12 @@ under the pseudonym held in memory; `bind` writes the subject hash, the name, th
 the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
 added stay; the comment at the end of the line of an owned key written on one line (`confirmed: 2020-01-01 # verified`)
 is kept after the new value, and an owned key written over several lines that holds a comment, a comment line among the
-memberships for example, is not edited line by line, since its comment could not be kept; a file that cannot be edited
-line by line, a flow mapping for example, is written anew in the canonical
+memberships for example, is not edited line by line, since its comment could not be kept. A comment is a `#` at the
+start of a line or after a space or a tab outside every quoted value; a `#` inside a double- or single-quoted value, as
+in the memberships the module writes itself (`role: "C#"`, `team: "Team #1"`), is part of the value and no comment, so
+it neither prevents the edit nor the canonical form below. A quoted value that does not end on its line, and a `#`
+after a space in a block scalar, count as a comment, so a file the module cannot tell apart is never rewritten. A file
+that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
 form only when that form loses nothing of it, the file holding no comment and no key, at any depth, that the operation
 does not own and the canonical form would drop or change, a key inside an item of the memberships included; otherwise
 the write is `REFUSED` with a fixed detail that names no key and no value, and nothing is written (operator's decision
@@ -321,8 +325,8 @@ sets `confirmed` of a bound entry to today in one commit on `main`, authored by 
 administrator, and keeps every other line of the file. Its save step checks on every attempt that the entry exists and
 is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, and a confirmed file that would be larger
 than the 1 MiB the reading reads `MALFORMED`, nothing written. A file that cannot be edited line by line and whose
-canonical form would drop a comment or a further key at any depth, one inside an item of the memberships `confirm`
-does not own included, is `REFUSED`, nothing written (<<GDR-DIR-3>>).
+canonical form would drop a comment, a `#` outside every quoted value (<<GDR-DIR-3>>), or a further key at any depth,
+one inside an item of the memberships `confirm` does not own included, is `REFUSED`, nothing written (<<GDR-DIR-3>>).
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
@@ -354,11 +358,14 @@ erasures saved one after the other, a concurrent one re-applied included, never 
 no block sequence at its root refuses the erasure as `MALFORMED`, and an entry missing on the tip as `NOT_FOUND`. The
 size of `erasures.yaml` is read from its object header before its content: a file larger than the 1 MiB the reading
 reads, one beyond the 16 MiB the store reads of a blob included, or one the item would make larger, refuses the erasure
-as `REFUSED` with a fixed detail naming the file and the bound, nothing written. A bound entry
-whose subject hash another entry on the tip of the attempt holds as well, two entries of one person as
-<<GDR-DIR-2>> keeps resolvable, is not erased: the person would stay bound through the other entry, so the erasure is
-`REFUSED` with the fixed detail `entry: another entry holds the same subject hash`, which names no pseudonym and no
-value, nothing is written, and the operator resolves the duplicate first. After
+as `REFUSED` with a fixed detail naming the file and the bound, nothing written. Erasing a person erases every entry
+that holds the person's subject hash: when further entries on the tip of the attempt hold the subject hash of the bound
+entry, two entries of one person as <<GDR-DIR-2>> keeps resolvable after a manual edit, a merge or a restore, the same
+commit deletes each of their files as well and appends an item for each, after the item of the named entry and in path
+order, so the person stays bound through no entry. The step decides this on every attempt against its tip, and the
+bounds of `erasures.yaml` above apply to all the items together. `erase` answers `OK` with the pseudonym it was called
+with; each further erased pseudonym resolves to its own former member, and no detail, log or commit message names a
+name, a subject or a subject hash. After
 the erasure the pseudonym resolves to the former member, and the pair of a bound entry gets a new pseudonym at its next
 login that nothing links to the erased one.
 
@@ -381,7 +388,9 @@ larger than the 1 MiB the reading reads, the kept lines included. The save step 
 entry file as `REFUSED`, with a detail naming the bound only and nothing written, when the tip of the attempt holds
 10000 entry files already (<<GDR-DIR-2>>); `save` edits an existing file and adds none. The save step of `save` checks on every attempt that the entry exists and is still
 unbound: a bound entry is `REFUSED`, its edit is not offered, and so is a file that cannot be edited line by line and
-whose canonical form would drop a further key or a comment (<<GDR-DIR-3>>), nothing written. An administrator whose pseudonym names an unbound entry is
+whose canonical form would drop a further key or a comment outside a quoted value (<<GDR-DIR-3>>), nothing written; a
+team, a role or a name holding a `#` inside its quoted value is no comment, so an entry `saveUnbound` wrote stays
+editable by `save` and bindable by a first login. An administrator whose pseudonym names an unbound entry is
 `REFUSED` by every administrative write, `confirm` and `erase` included, since that pseudonym authors no save before
 its binding.
 

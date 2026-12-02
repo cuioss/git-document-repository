@@ -99,9 +99,10 @@ final class PersonYaml {
      * before the next key of the canonical order the file holds, so every further key and every comment the operator
      * added stays (GDR-DIR-2); the trailing comment of the line of a single-line owned block is kept after the new
      * value. A file this cannot edit line by line, a flow mapping, an owned key written twice or an owned block of
-     * several lines that holds a {@code #}, whose comment could not be kept, for example, or whose edited form would not
-     * read back as the entry with every other key unchanged, is emitted anew in
-     * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no comment, and no
+     * several lines that holds a comment, a {@code #} outside every quoted scalar ({@link #holdsComment}), which could
+     * not be kept, for example, or whose edited form would not read back as the entry with every other key unchanged,
+     * is emitted anew in the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no
+     * comment, a {@code #} inside a quoted value being none, and no
      * key the operation does not own differs in the canonical form at any depth, a key the operator added at the top
      * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
      * write rather than drop a key or a comment the operator added. The size of the result is not bounded here; the
@@ -126,14 +127,90 @@ final class PersonYaml {
     }
 
     /**
-     * Tells whether the canonical form of an entry loses nothing of a file: the file holds no {@code #}, so no comment,
-     * which the reading does not report, can be in it, and the canonical form reads back as the entry with every key
-     * the operation does not own unchanged at any depth, a key nested in an item of the memberships included. A
-     * {@code #} inside a value counts as well, which refuses the rare file that only looks like it holds a comment.
+     * Tells whether the canonical form of an entry loses nothing of a file: the file holds no comment, which the
+     * reading does not report, as {@link #holdsComment} finds one, so a {@code #} inside a quoted value does not count,
+     * and the canonical form reads back as the entry with every key the operation does not own unchanged at any depth, a
+     * key nested in an item of the memberships included.
      */
     private static boolean canonicalKeepsAll(byte[] content, byte[] canonical, PersonIndex.Entry entry,
             Set<Key> owned) {
-        return new String(content, UTF_8).indexOf('#') < 0 && readsBack(content, canonical, entry, owned);
+        return !holdsComment(new String(content, UTF_8)) && readsBack(content, canonical, entry, owned);
+    }
+
+    /**
+     * Tells whether a text may hold a comment: a {@code #} at the start of a line or after a space or a tab, outside
+     * every double- or single-quoted scalar, with the escapes {@link #quoted} writes. A quoted scalar starts only where
+     * a value starts: at the start of a line after its indentation, after the indicator {@code - }, {@code ? } or
+     * {@code : }, or after {@code [}, <code>{</code> or, inside them, {@code ,}; a quote inside a plain scalar is part of
+     * it. A quoted scalar that does not end on its line counts as a comment, as does every line of a block scalar that
+     * holds a {@code #} after a space, so a text this cannot tell apart is never taken to hold none.
+     *
+     * @param text the text, its lines separated by line feeds
+     * @return whether it may hold a comment
+     */
+    static boolean holdsComment(String text) {
+        for (String line : text.split("\n", -1)) {
+            if (new CommentScan(line).holdsComment()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The search of one line for a comment outside the quoted scalars, from its start to its end. */
+    private static final class CommentScan {
+
+        private final String line;
+        private int index;
+        private boolean valueStart = true;
+        private int flowDepth;
+
+        CommentScan(String line) {
+            this.line = line;
+        }
+
+        /** Tells whether the line holds a comment, or a quoted scalar that does not end on it. */
+        boolean holdsComment() {
+            while (index < line.length()) {
+                char c = line.charAt(index);
+                if (c == '#' && (index == 0 || isSpace(line.charAt(index - 1)))) {
+                    return true;
+                }
+                if (valueStart && (c == '"' || c == '\'')) {
+                    int end = quotedEnd(line, index);
+                    if (end < 0) {
+                        return true;
+                    }
+                    index = end;
+                    valueStart = false;
+                } else {
+                    take(c);
+                    index++;
+                }
+            }
+            return false;
+        }
+
+        /** Takes a character outside a quoted scalar: whether a value may start after it. */
+        private void take(char c) {
+            boolean indicator = index + 1 >= line.length() || Character.isWhitespace(line.charAt(index + 1));
+            if (isSpace(c) || ((c == '-' || c == '?') && indicator)) {
+                // a sequence entry or a complex key keeps the start of a value; inside a plain scalar it is text
+                return;
+            }
+            if (c == ':' && indicator) {
+                valueStart = true;
+            } else if ((c == '[' || c == '{') && valueStart) {
+                flowDepth++;
+            } else if (c == ',' && flowDepth > 0) {
+                valueStart = true;
+            } else if ((c == ']' || c == '}') && flowDepth > 0) {
+                flowDepth--;
+                valueStart = false;
+            } else {
+                valueStart = false;
+            }
+        }
     }
 
     /** The edited text, or {@code null} when the file cannot be edited line by line. */
@@ -162,8 +239,8 @@ final class PersonYaml {
      * The text of a chunk in the edited file: the chunk itself, or for the block of an owned key the block with the
      * value the entry holds, which keeps the trailing comment of a single-line block.
      *
-     * @return the text, or {@code null} when the block of an owned key spans several lines and holds a {@code #}, so a
-     *         comment inside it could not be kept
+     * @return the text, or {@code null} when the block of an owned key spans several lines and holds a comment, as
+     *         {@link #holdsComment} finds one, which could not be kept
      */
     private static @Nullable String editedChunk(Chunk chunk, PersonIndex.Entry entry, Set<Key> owned) {
         Key key = chunk.key();
@@ -174,7 +251,7 @@ final class PersonYaml {
         String original = chunk.text();
         int end = original.indexOf('\n');
         if (end < original.length() - 1) {
-            return original.indexOf('#') < 0 ? replacement : null;
+            return holdsComment(original) ? null : replacement;
         }
         String line = original.substring(0, end);
         int comment = commentStart(line);
@@ -198,7 +275,8 @@ final class PersonYaml {
             index++;
         }
         if (index < line.length() && (line.charAt(index) == '"' || line.charAt(index) == '\'')) {
-            index = quotedEnd(line, index);
+            int end = quotedEnd(line, index);
+            index = end < 0 ? line.length() : end;
         }
         for (; index < line.length(); index++) {
             if (line.charAt(index) == '#' && index > 0 && isSpace(line.charAt(index - 1))) {
@@ -210,8 +288,8 @@ final class PersonYaml {
 
     /**
      * The index after the quoted scalar that starts at an index of a line: a backslash escapes the next character of a
-     * double-quoted scalar, two single quotes stand for one in a single-quoted scalar; the length of the line when the
-     * scalar does not end on it.
+     * double-quoted scalar, two single quotes stand for one in a single-quoted scalar; {@code -1} when the scalar does
+     * not end on the line.
      */
     private static int quotedEnd(String line, int start) {
         char quote = line.charAt(start);
@@ -228,7 +306,7 @@ final class PersonYaml {
                 index++;
             }
         }
-        return line.length();
+        return -1;
     }
 
     /** Tells whether a character is a space or a tab, the whitespace before a comment. */

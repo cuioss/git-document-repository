@@ -296,15 +296,16 @@ class ErasureTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-6: an erasure is REFUSED while another entry holds the same subject hash, nothing written")
-    void shouldRefuseErasureOfSharedSubjectHash(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-DIR-6: erasing one entry of a pair that shares a subject hash erases both in one commit")
+    void shouldEraseEveryEntryOfSharedSubjectHash(@Remote LocalRemote remote) throws Exception {
         String first = "p-00000000000000000000000001";
         String second = "p-00000000000000000000000002";
         String subject = word();
         String name = word();
+        String otherName = word();
         Map<String, String> files = new TreeMap<>();
         files.put(path(first), bound(subject, name));
-        files.put(path(second), bound(subject, word()));
+        files.put(path(second), bound(subject, otherName));
         ObjectId tip = commitOnMain(remote.repository(), files);
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
@@ -312,30 +313,33 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var erasingFirst = persons.erase(first, administrator(), attestation());
-            var erasingSecond = persons.erase(second, administrator(), attestation());
+            var erasing = persons.erase(second, administrator(), attestation());
+            RevCommit commit = mainCommit(remote.repository());
+            String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
+            var loginAfter = persons.login(AUTHORITY, subject);
             List<String> texts = new ArrayList<>(logTexts());
-            texts.add(String.valueOf(erasingFirst.detail()));
-            texts.add(String.valueOf(erasingSecond.detail()));
+            texts.add(String.valueOf(erasing.detail()));
+            texts.add(commit.getFullMessage());
 
             assertAll(
-                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), erasingFirst.outcome(),
-                            "the entry that holds the subject hash"),
-                    () -> assertEquals(GitPersonDirectory.SUBJECT_HASH_SHARED_DETAIL, erasingFirst.detail(),
-                            "the fixed detail"),
-                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), erasingSecond.outcome(),
-                            "the other entry with the same subject hash"),
-                    () -> assertEquals(GitPersonDirectory.SUBJECT_HASH_SHARED_DETAIL, erasingSecond.detail(),
-                            "the fixed detail of the second"),
-                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(fileOnMain(remote.repository(), PersonIndex.ERASURES).isEmpty(),
-                            "nothing appended"),
-                    () -> assertEquals(first, value(persons.login(AUTHORITY, subject)),
-                            "the pair still resolves to the first entry"),
-                    () -> assertTrue(value(persons.entry(second)) instanceof PersonEntry.Member,
-                            "the second entry is kept"),
+                    () -> assertEquals(second, value(erasing), "the erased pseudonym"),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit on the former tip"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(first)).isEmpty(), "the first is deleted"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(second)).isEmpty(),
+                            "the second is deleted"),
+                    () -> assertTrue(erasures.contains("- pseudonym: \"" + first + "\"\n  date: \"" + TODAY + "\"\n"),
+                            () -> "the item of the first: " + erasures),
+                    () -> assertTrue(erasures.contains("- pseudonym: \"" + second + "\"\n  date: \"" + TODAY + "\"\n"),
+                            () -> "the item of the second: " + erasures),
+                    () -> assertEquals(new PersonEntry.FormerMember(first, MEMBERSHIPS), value(persons.entry(first)),
+                            "the first is a former member"),
+                    () -> assertEquals(new PersonEntry.FormerMember(second, MEMBERSHIPS), value(persons.entry(second)),
+                            "the second is a former member"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, loginAfter.outcome(),
+                            "the person is bound through no entry"),
                     () -> texts.forEach(text -> assertAll(
                             () -> assertFalse(text.contains(name), () -> "the name in: " + text),
+                            () -> assertFalse(text.contains(otherName), () -> "the other name in: " + text),
                             () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),
                             () -> assertFalse(text.contains(hash(subject)), () -> "the subject hash in: " + text))));
         } finally {

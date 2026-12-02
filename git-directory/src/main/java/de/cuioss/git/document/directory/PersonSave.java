@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -119,12 +120,6 @@ final class PersonSave {
          * reading refuses whole, so that the directory would stop reading.
          */
         TOO_MANY_ENTRIES,
-
-        /**
-         * Another entry on the tip holds the subject hash of the bound entry to erase, so the person would stay bound
-         * through it after the erasure.
-         */
-        SUBJECT_HASH_SHARED,
 
         /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
         ERASURES_NOT_A_SEQUENCE,
@@ -583,13 +578,30 @@ final class PersonSave {
          * @return the pseudonym, or empty when no other entry on the tip holds it
          */
         Optional<String> holderOtherThan(String subjectHash, @Nullable String excluded) {
+            return holders(subjectHash, excluded).map(found -> found.member().pseudonym()).findFirst();
+        }
+
+        /**
+         * Returns every entry in path order on the tip, other than that of a given pseudonym, that holds a subject
+         * hash: the entries a manual edit, a merge or a restore left holding the same subject hash.
+         *
+         * @param subjectHash the subject hash
+         * @param excluded    the pseudonym whose entry is not counted
+         * @return the entries, possibly none
+         */
+        List<PersonIndex.Entry> holdersOtherThan(String subjectHash, String excluded) {
+            return holders(subjectHash, excluded).toList();
+        }
+
+        /** The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash. */
+        private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
-                    .filter(pseudonym -> entry(pseudonym).map(found -> subjectHash.equals(found.subjectHash()))
-                            .orElse(false))
-                    .findFirst();
+                    .map(this::entry)
+                    .flatMap(Optional::stream)
+                    .filter(found -> subjectHash.equals(found.subjectHash()));
         }
 
         /**

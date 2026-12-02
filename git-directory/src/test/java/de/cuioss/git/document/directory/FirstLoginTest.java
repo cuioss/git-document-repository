@@ -58,6 +58,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -277,6 +278,32 @@ class FirstLoginTest {
                     () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
                     () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a prefilled entry whose quoted team and role hold a # is bound and reads back with them")
+    void shouldBindPrefilledEntryWithHashInQuotedMembership(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        Set<Membership> withHash = Set.of(new Membership("Team #1", "C#"));
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            String prefilled = value(persons.saveUnbound(Author.of(new Pseudonyms().next()), attestation(), word(),
+                    withHash));
+
+            var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
+            var login = recorded(persons.login(AUTHORITY, subject));
+
+            assertAll(
+                    () -> assertEquals(prefilled, value(bound), () -> "the bind succeeds: " + bound.detail()),
+                    () -> assertEquals(prefilled, value(login), "the next login is OK"),
+                    () -> assertEquals(new PersonEntry.Member(prefilled, name, withHash),
+                            value(persons.entry(prefilled)), "the entry reads back with those values"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
     }
