@@ -127,7 +127,7 @@ so it serves the document store and every other client that works with Git repos
   (xref:../specification/git-core.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
   package; clients that work on files on disk do.
 * *`git-testing`* holds a generator of transport credentials and fixtures for local and in-memory repositories and a
-  local remote (xref:../specification/git-testing.adoc[`git-testing`]).
+  local remote (xref:../requirements/git-testing.adoc[`git-testing`]).
 
 Every module except `git-testing` is to work in a GraalVM native image and to ship the metadata it needs
 (xref:../specification/general.adoc#GDR-NFR-4[GDR-NFR-4]), so a client with a native build can use it.

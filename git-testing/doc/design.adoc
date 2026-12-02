@@ -1,4 +1,4 @@
-= git-document-repository: `git-testing`
+= git-document-repository: `git-testing` Design
 :toc: left
 :toclevels: 2
 :toc-title: Table of Contents
@@ -7,15 +7,15 @@
 `git-testing` (module `de.cuioss.git.document.testing`) provides test support for consumers of the reactor. It is a
 regular artifact consumed in test scope and depends on no other module of the reactor. It declares JGit,
 `cui-test-generator` and JUnit Jupiter in compile scope, so that a consumer that adds `git-testing` in test scope
-receives them with it; the third-party dependencies are listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
-xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
+receives them with it; the third-party dependencies are listed in
+xref:../../doc/specification/general.adoc#GDR-GEN-1[GDR-GEN-1]. Requirements:
+xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]. Rationale:
+xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures
 
-* The module must provide JUnit 5 fixtures for a local repository, an in-memory repository and a local remote for
-  fetch and push tests.
-* The fixtures must work without network access and must clean up every directory they create.
+Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1].
 
 Each fixture is a JUnit Jupiter `ParameterResolver` registered by a qualifier annotation. A fixture is selected by
 its annotation on the test parameter, never by the parameter type alone, so the fixtures combine in one test: a test
@@ -52,9 +52,7 @@ failure is added to it as a suppressed exception, so the first failure is never 
 [#GDR-TEST-2]
 == GDR-TEST-2: Credential Generator
 
-* The module must provide a `cui-test-generator` generator for transport credentials.
-
-* The generated values must be random and never real secrets.
+Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2].
 
 `GitCredentialGenerator` produces `GitCredential` values for tests. `GitCredential` is a record holding a user name
 and a token as plain values; the token is a `char[]`, so a caller can clear it after use. Equality compares the user
@@ -66,8 +64,7 @@ the generators of the module in one place: the factory method `GitGenerators.cre
 [#GDR-TEST-3]
 == GDR-TEST-3: Distinct Text Generator
 
-* The module must provide a `cui-test-generator` generator whose values are distinct by construction and occur in no
-  text a test did not put them in.
+Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-3[GDR-TEST-3].
 
 A test that asserts a generated value absent from a text the code under test produced, or that relies on two generated
 values differing, must not draw the value from a letters-only generator (`Generators.letterStrings`,
@@ -87,7 +84,7 @@ instance; the generator is safe for use by several threads.
 [#GDR-TEST-4]
 == GDR-TEST-4: Hermetic Git Configuration
 
-* The module must provide a fixture that isolates a test from the git configuration of the host.
+Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-4[GDR-TEST-4].
 
 JGit reads the user, system and JGit configuration through the JVM-wide `SystemReader`, so a setting of the machine
 that runs the build, such as `http.followRedirects` in `~/.gitconfig`, reaches every repository a test opens. The
@@ -207,9 +204,11 @@ test-scope dependency and so appears in no `requires` directive of the consumer'
 The class-path workaround of `git-testing/pom.xml` applies to the consumer as well: the consumer receives
 `junit-jupiter-api` through `git-testing` in the same way, so its tests on the module path are expected to fail with
 the same `IllegalAccessError` and to need `useModulePath` set to `false`, unless the consumer's own run on the module
-path shows otherwise. No consumer of the reactor tests against `git-testing` yet, so this expectation is not observed
-in a consumer run.
+path shows otherwise.
+The five other modules of the reactor test against `git-testing`, each on the class path, so no consumer run on the
+module path has observed this expectation yet.
 
+[#_tests_of_the_module]
 == Tests of the Module
 
 Two cleanup cases are covered by tests of their own. `PerClassLifecycleTest` takes all three fixtures under
@@ -233,7 +232,8 @@ Linux. It is skipped only where the platform refuses to create a symbolic link.
 
 === Accepted Exceptions to EasyMock
 
-The test approach names EasyMock for test doubles (xref:general.adoc#test-approach[Test Approach]), and the tests of
+The test approach names EasyMock for test doubles
+(xref:../../doc/specification/general.adoc#test-approach[Test Approach]), and the tests of
 `git-testing` use it, in test scope, for the doubles of a repository: a class mock of JGit's `InMemoryRepository` that
 expects exactly one `close()` (and throws a given failure from it), and, where the real repository must stay in use, a
 partial mock whose `close()` is mocked and expected never to be called. The failure of
@@ -273,5 +273,5 @@ expectations repeated or hidden in a helper.
 
 `GitCredentialGeneratorTest` holds no test double.
 
-EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17 (xref:general.adoc#GDR-GEN-1[GDR-GEN-1]),
-and its version is managed by `cui-java-parent`.
+EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17
+(xref:../../doc/specification/general.adoc#GDR-GEN-1[GDR-GEN-1]), and its version is managed by `cui-java-parent`.

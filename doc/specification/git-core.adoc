@@ -1157,7 +1157,7 @@ named reservation only (`onlyNamedReservation`).
 [#tests]
 == Tests
 
-The tests of `git-core` run on the class path against the fixtures of xref:git-testing.adoc[`git-testing`]; each names
+The tests of `git-core` run on the class path against the fixtures of xref:../requirements/git-testing.adoc[`git-testing`]; each names
 the requirement it checks. Three tests guard contracts that span the module:
 
 * `GitOutcomeSpecificationTest` reads the `GitOutcome` table of xref:general.adoc#GDR-GEN-3[GDR-GEN-3] and asserts that

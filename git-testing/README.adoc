@@ -1,0 +1,9 @@
+= `git-testing`
+
+Test support for consumers of the reactor `git-document-repository`: JUnit 5 fixtures for a local repository, an
+in-memory repository and a local remote, the hermetic Git configuration, and `cui-test-generator` generators. Module
+`de.cuioss.git.document.testing`, consumed in test scope.
+
+* Requirements: xref:../doc/requirements/git-testing.adoc[`git-testing` Requirements] (`GDR-TEST-1` to `GDR-TEST-4`)
+* Design and behaviour: xref:doc/design.adoc[`git-testing` Design]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

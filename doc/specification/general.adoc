@@ -6,7 +6,7 @@
 
 The requirements every module meets: layering, platform modules, results, logging, secrets, testing and the
 non-functional limits. Rationale: xref:../concepts/module-structure.adoc[Module Structure]. `git-testing` implements
-its requirements (xref:git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:git-testing.adoc#GDR-TEST-2[GDR-TEST-2]),
+its requirements (xref:../requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:../requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2]),
 `git-core` implements its own (xref:git-core.adoc[`git-core`]: hardening, remote policy, identity, results, repository
 operations, cache repository, in-core writing, compare-and-swap, in-core merge, reading and notes; the hardening with
 the one limit xref:git-core.adoc#GDR-CORE-1[GDR-CORE-1] states; and the working-tree operations of its package
@@ -608,6 +608,6 @@ xref:../clients/pm-mcp-core.adoc[`pm-mcp-core`].
 == Test Approach
 
 * JUnit 5, test data from `cui-test-generator`, test doubles with EasyMock.
-* Every module is to test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
+* Every module is to test against the fixtures of xref:../requirements/git-testing.adoc[`git-testing`]: in-memory repositories for
   logic, local repositories and a local remote for transport, fetch and push. No test may need network access.
 * Build: `./mvnw clean verify`; CI runs on Java 21 and 25.
