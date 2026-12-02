@@ -50,7 +50,7 @@ provider carries, or that two providers carry, stops the start of the store.
 |`SigningKeySource` |Signs bytes with a private key the source holds (<<GDR-STORE-12>>) |`file` in `git-store`;
 KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
-`git-store`, `rfc3161` in xref:../../doc/specification/git-timestamp.adoc[`git-timestamp`]
+`git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
 |`PersonDirectory` |Pseudonyms, person entries, holders of a role, erasure (<<GDR-STORE-19>>) |`git` in
 xref:../../doc/specification/git-directory.adoc[`git-directory`], or a provider for the operator's own source
 |===
@@ -1380,7 +1380,7 @@ it, keys nested by dot segment (`anchor.signed.key` is the key `key` of the map 
   a section on the way (`anchor:` without a value), is malformed and named by its dotted key; it never takes the
   default.
 * Keys outside the table are ignored, because the tree is shared with the modules above `git-store` (for example
-  `timestamp.*` of xref:../../doc/specification/git-timestamp.adoc[`git-timestamp`]). An absent `repositories` is an empty registry.
+  `timestamp.*` of xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]). An absent `repositories` is an empty registry.
 * An anchor key equal to the commit-signing key is refused (<<GDR-STORE-18>>): the start compares the effective key
   source (`anchor.signed.key-source`, an absent one taken as the default `file`) with `signing.key-source`, and
   `anchor.signed.key` with `signing.key`, and refuses when both are equal. This is an early string check only; the

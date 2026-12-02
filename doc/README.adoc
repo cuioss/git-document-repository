@@ -154,8 +154,8 @@ xref:requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:requirements/git
 xref:requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6], xref:requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
 xref:requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8] and
 xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
-`git-timestamp` implements xref:specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
-xref:specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
+`git-timestamp` implements xref:requirements/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
+xref:requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
 verification touch is covered by its tests. The module `git-directory` implements every requirement of its
 specification: xref:specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
@@ -200,7 +200,7 @@ directory interface, configuration
 |Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
 links, running numbers
 
-|xref:specification/git-timestamp.adoc[git-timestamp]
+|xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
 
 |xref:specification/git-directory.adoc[git-directory]

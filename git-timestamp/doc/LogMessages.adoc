@@ -23,7 +23,7 @@ Debug and trace messages carry no identifier and are not listed.
 |ID |Component |Message |Description
 |GIT_TIMESTAMP-1 |GIT_TIMESTAMP |Obtained a timestamp token for repository %s, object %s, time %s
 |Logged when the provider `rfc3161` obtained a timestamp token
-(xref:../../doc/specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1]): the repository alias, the object id and the
+(xref:../../doc/requirements/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1]): the repository alias, the object id and the
 time the token states.
 |===
 
@@ -43,7 +43,7 @@ property `jdk.httpclient.HttpClient.log` makes the HTTP client log request heade
 alias, the object id and the fixed detail of the outcome `REFUSED`. The subject stays pending.
 |GIT_TIMESTAMP-102 |GIT_TIMESTAMP |Rejected the timestamp proof of object %s: %s, %s
 |Logged when the provider `rfc3161` rejected a stored timestamp token on verification
-(xref:../../doc/specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]): the object id, the outcome
+(xref:../../doc/requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]): the object id, the outcome
 (`SIGNATURE_INVALID` for a token that cannot be read, a signature that does not verify or a signer certificate that is
 not a timestamping certificate or has no valid path to `timestamp.trust`; `IMPRINT_MISMATCH` for a token about another
 object) and the fixed detail of the broken rule.
