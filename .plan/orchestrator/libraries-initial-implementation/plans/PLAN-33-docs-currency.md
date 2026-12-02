@@ -49,7 +49,7 @@ concept and ADR change there).
    `anchor.provider` nothing is anchored); **ADR-0006** (erasure records memberships; the interface has `save`, `saveUnbound`, `unbound`, `bind`, `erase`; retention is the
    operator's act; the `ServiceLoader` instance is unconfigured and the application passes its own); **ADR-0008** (**major**: JSON is rejected for YAML's block scalars but the
    canonical writer double-quotes every multi-line string with `\n` escapes (`YamlWriter` 42-46) — the decision stands, its stated reason does not; `{{>name}}` inserts a fragment,
-   nothing is HTML-escaped); **ADR-0001** ("safe without application-level locks": writers are serialised by in-process locks and the compare-and-swap carries cross-process
+   nothing is HTML-escaped; and `git-directory` has a second, hand-written, comment-preserving YAML emitter, `PersonYaml` (PLAN-16, 742 lines, verified by reading back against the reader), which the record does not mention: state it, or decide with the owner whether the one canonical writer is the rule); **ADR-0001** ("safe without application-level locks": writers are serialised by in-process locks and the compare-and-swap carries cross-process
    correctness; "a squash merge in core": a save replays path-level edits and only the release calls `InCoreMerger`); **ADR-0003** (the clone-only `refs/applied/` reference);
    **ADR-0009** (its claim that it is the one document that names the protocol terms becomes true when ADR-0005 and ADR-0006 are corrected, or is reworded);
    **ADR-0007**, **ADR-0002** and **ADR-0004** hold and are not touched except for links and the JGit version.
@@ -93,13 +93,13 @@ concept and ADR change there).
 
 - OBSERVED: the ADR-0005 Decision still lists the trailers `Actor-Issuer`, `Auth-Time`, `Auth-Context` and "Releases require step-up by default" (`0005-*.adoc` 32, 35-36) and its
   metadata summary and tag `step-up` (9-10), while ADR-0009 amends the identity part (`0005` 15), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: doc/adr/0005 lines 32, 35-36 list Actor-Issuer, Auth-Time, Auth-Context and the step-up default; summary and tags at 9-10; banner at 15
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: doc/adr/0005 still lists Actor-Issuer, Auth-Time and the step-up default (lines 32-36); no ADR changed since a8a53a7 (git diff --stat empty)
 - OBSERVED: `YamlWriter` double-quotes every string that is not plain, escaping line breaks (`YamlWriter.java` 42-46), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: YamlWriter.java 42 says every other string is double-quoted with line breaks escaped
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: YamlWriter.java 42 says every other string is double-quoted with line breaks escaped; file unchanged since a8a53a7
 - OBSERVED: the `pom.xml` comment says "JGit 7.8.0" above the version `7.8.1.202611041320-r` (`pom.xml` 42-46), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: pom.xml 42 comment names JGit 7.8.0, line 46 version is 7.8.1.202611041320-r
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: pom.xml 42 comment names JGit 7.8.0, line 46 version is 7.8.1.202611041320-r
 - OBSERVED: `InCoreMerger` is used by `DocumentRelease` only among the main sources of `git-store` (`git grep -l InCoreMerger`), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: git grep -l InCoreMerger over src/main lists InCoreMerger.java and git-store DocumentRelease.java only
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: git grep -l InCoreMerger over src/main lists InCoreMerger.java and git-store DocumentRelease.java only (PLAN-16 added no use)
 - HYPOTHESIS: the remaining findings of the analysis (the concept and ADR items above not marked as re-read) hold as the leaves reported them; the plan re-reads each.
 
 ## Expected Surface

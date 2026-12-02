@@ -111,11 +111,11 @@ and prefilled unbound entries saved by an administrator and bound only by a firs
 
 - OBSERVED: the first-login atomicity rule ("every attempt of the save, the re-applications of GDR-STORE-3 included,
   must check against the tip") is specified in `doc/specification/git-directory.adoc` § GDR-DIR-3.
-  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: read at 1c4d3e7 by the leaf: git-directory.adoc 74-79 states that every attempt of the save, re-applications of GDR-STORE-3 included, checks against the tip; the push with lease makes the check atomic
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at 2036ac3 by the leaf: git-directory.adoc 251 still states that every attempt of the save, re-applications of GDR-STORE-3 included, checks against the tip and that the push with lease makes the check atomic
 - HYPOTHESIS: `git-store`'s save lets the caller run a check against the tip on every re-application attempt —
   confirm/refute at the save implementation PLAN-08 lands in `git-store/` (its save operation / edit callback type)
   (verify-at-outline); refuted → report the gap via the inbox rather than editing `git-store`.
-  - verdict: corroborated | checked_at: 1c4d3e75632d1653e9207db35845efb00a19b5d9 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 1c4d3e7: StoreWriter.save(Author, Attestation, DocumentKey, Map, String, SaveStep) at StoreWriter.java 294-295 and SaveStep.Attempt with tip() (SaveStep 78) and tipContent(path) (87) give a per-attempt check against the tip; the earlier contradicted verdict is stale
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at 2036ac3: StoreWriter.save(Author, Attestation, DocumentKey, Map, String, SaveStep) at StoreWriter.java 328 and SaveStep.Attempt tip() 78, tipContent(path) 87, paths(directory) 119; the step runs on every attempt after the conflict check; the landing changed nothing in git-store
 
 ## Expected Surface
 

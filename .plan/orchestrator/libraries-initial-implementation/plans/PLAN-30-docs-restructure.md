@@ -15,7 +15,7 @@ behaviour: "the implementation is the specification") lies within the module, in
 `doc/specification/`. The numbered requirements (`GDR-*`, 64 sections in seven files today, about 5,700 lines mixed with design text)
 are SPLIT: each requirement statement keeps its id and stays on top in `doc/requirements/`, and the design, behaviour and test text
 moves to the module (the owner's decision of 2026-12-01: "Split: requirements stay on top, design moves"). Every reference to a moved
-document or section is updated, and a check keeps them true. **Held back from `next` until PLAN-27 and PLAN-16 have landed** (they
+document or section is updated, and a check keeps them true. **PLAN-27 and PLAN-16 have landed (2026-12-01, 2026-12-02); held back from `next` until the operator emits it** (they
 edit `git-forms.adoc`, `git-directory.adoc`, `general.adoc`, `AGENTS.md` and `module-structure.adoc`, which this plan moves).
 
 ## Deliverables
@@ -103,14 +103,14 @@ edit `git-forms.adoc`, `git-directory.adoc`, `general.adoc`, `AGENTS.md` and `mo
 
 ## Claim Labels
 
-- OBSERVED: `doc/specification/` holds seven documents (`general` 597 lines, `git-core` 1190, `git-directory` 275, `git-forms` 1066, `git-store` 1517,
-  `git-testing` 277, `git-timestamp` 432) with 64 anchored requirement sections (`GDR-GEN`/`GDR-NFR` 8, `GDR-CORE` 15, `GDR-DIR` 7, `GDR-FORMS` 9,
-  `GDR-STORE` 19, `GDR-TEST` 4, `GDR-TSA` 2), re-read at `a8a53a7` by `find`, `wc -l` and `grep '^\[#GDR-'`.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: find and wc -l over doc/specification (597, 1190, 275, 1066, 1517, 277, 432) and grep of the [#GDR- anchors per file (8, 15, 7, 9, 19, 4, 2 = 64)
+- OBSERVED: `doc/specification/` holds seven documents (`general` 613 lines, `git-core` 1190, `git-directory` 424, `git-forms` 1307, `git-store` 1517,
+  `git-testing` 277, `git-timestamp` 432; 5,760 in all, after PLAN-27 and PLAN-16 grew three of them) with 64 anchored requirement sections (`GDR-GEN`/`GDR-NFR` 8, `GDR-CORE` 15, `GDR-DIR` 7, `GDR-FORMS` 9,
+  `GDR-STORE` 19, `GDR-TEST` 4, `GDR-TSA` 2), re-read at `2036ac3` by `find`, `wc -l` and `grep '^\[#GDR-'` (cleanup of 2026-12-02; the counts at `a8a53a7` were 597, 275 and 1066 for the three).
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: find and wc -l over doc/specification (613, 1190, 424, 1307, 1517, 277, 432 = 5760 after PLAN-27 and PLAN-16) and grep of the [#GDR- anchors per file (8, 15, 7, 9, 19, 4, 2 = 64); the spec text carries the new counts
 - OBSERVED: the tests that read a document by path are the ones listed in deliverable 3 (`git grep 'specification' -- '*/src/test/**'` at `a8a53a7`), and
   no module has a `README.adoc` today (`ls <module>` at `a8a53a7`); `git-core`, `git-store`, `git-forms`, `git-timestamp` and `git-directory` each hold only
   `doc/LogMessages.adoc`, and `git-testing` has no `doc/` at all.
-  - verdict: corroborated | checked_at: a8a53a7b714643da40cf69ef015a44fc0d778ba3 | by: libraries-initial-implementation/analyze | rescoped: n/a | evidence: re-read at a8a53a7: git grep of specification over */src/test lists the readers named in deliverable 3; ls of each module shows no README.adoc, doc/LogMessages.adoc in five, no doc/ in git-testing
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: the Path.of readers of a spec are GitOutcomeSpecificationTest, LostRaceSpecificationTest, DirectoryOutcomeSpecificationTest, FormsOutcomeSpecificationTest, StoreOutcomeSpecificationTest, the DomainTermAbsenceTest of git-forms, git-timestamp and git-directory, and KindConfigurationTest (comment); no module has a README.adoc, five have doc/LogMessages.adoc, git-testing has no doc/
 - OBSERVED: the text corrections the currency analysis of 2026-12-01 settled as "text wrong, code right", to be made in the split (each re-read in the
   code by the orchestrator or by the leaf at the file and line named): `general.adoc` intro (GDR-STORE-15 to -19, `rfc3161`, the `git` provider and
   `GDR-TEST-3`/`-4` are implemented, 21-23, 8-9) and GDR-GEN-1 (JGit 7.8.1 resolves, `pom.xml` 42-46; EasyMock omitted from the `git-testing`
@@ -121,7 +121,7 @@ edit `git-forms.adoc`, `git-directory.adoc`, `general.adoc`, `AGENTS.md` and `mo
   GDR-STORE-19"), GDR-STORE-15 selection outcomes; `git-core.adoc` GDR-CORE-3 bullet 3 (only mirrored namespaces are restored) and GDR-CORE-1 (the
   JVM-wide `SystemReader` limit in the bullets); `git-forms.adoc` preamble (`@SuppressWarnings` occurs five times) and GDR-FORMS-5 (the
   `LinkTargets` argument); `git-testing.adoc` ("no consumer yet" is false: five modules depend on it); `git-timestamp.adoc` (`TSA_NAME_MISMATCH` is a
-  detail constant, the outcome is `SIGNATURE_INVALID`); `git-directory.adoc` GDR-DIR-4 (a bad `erasures.yaml` item empties the file).
+  detail constant, the outcome is `SIGNATURE_INVALID`); `git-directory.adoc` GDR-DIR-4 (a bad `erasures.yaml` item empties the file: **settled by PLAN-16**, which reads the file item by item, re-read at `2036ac3`; instead the Configuration row of `directory.confirmation-interval` (`git-directory.adoc` 44-47) omits the third refusal the code makes, a period beyond the range of a date, `CONFIRMATION_INTERVAL_OUT_OF_RANGE`, `DirectoryConfiguration` 85-86 and 196-198).
 - OBSERVED: the items the analysis could not settle as text errors and that the owner decides (deliverable 2): `GitIdentity.abbreviate`, `lookup`, `resolution`
   and `candidates` declare `throws IOException` against GDR-GEN-3 (`GitIdentity.java` 150, 218, 260, 275, re-read); `FormsOutcome` 32 and
   `general.adoc` 381 say `INVALID` is raised "by a person field without a known pseudonym" and `git-forms` main code has no such check (re-read: no
