@@ -281,7 +281,8 @@ the search cannot classify with certainty counts as a comment as well: a block s
 starts, after `key:`, `- `, `? ` or at the start of a line), with or without a `#` among its lines, a flow
 collection that does not end in the file, and a bare carriage return, one followed by a character other than a line
 feed, which YAML reads as a line break
-(link:https://yaml.org/spec/1.2.2/#54-line-break-characters[YAML 1.2.2, 5.4 Line Break Characters]), so a `#` after it
+(link:https://yaml.org/spec/1.2.2/#line-break-characters[YAML 1.2.2, 5.4 Line Break Characters], production `b-break`,
+checked against the page on 2026-12-02), so a `#` after it
 may start a comment (`confirmed: 2020-01-01`, a bare carriage return, `# verified`), while the search and the edit line
 by line split the lines at line feeds only; the carriage return of a CRLF line end is no bare one. A `|` or `>` inside a
 plain or quoted value (`role: "a|b"`, `team: x > y`) is text. The search thus never takes a file that holds a comment to hold none: an entry with a block scalar, an unbalanced
