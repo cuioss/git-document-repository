@@ -563,6 +563,7 @@ final class CatalogSnapshot {
             while (!below.isEmpty()) {
                 CatalogEntry team = below.poll();
                 /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
+                /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
                 /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
                         parentRule(team, positions) + ": a team left out of the catalog");
                 teams.remove(team.id());

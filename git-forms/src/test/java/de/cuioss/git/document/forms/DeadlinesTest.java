@@ -555,6 +555,7 @@ class DeadlinesTest {
             }
 
             /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
+            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
             /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
                     runs, reads);
             assertAll(
