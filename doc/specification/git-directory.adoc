@@ -453,7 +453,7 @@ Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 (xref:../../git-store/doc/design.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]). Its main code has no reflection,
 resource or resource-bundle access of its own; it reads YAML through the event parser and core-schema resolver of
 snakeyaml-engine 3.2, which asks for no resource and reaches no reflection API on that path (as checked for
-`git-forms`, xref:git-forms.adoc#GDR-NFR-4[`git-forms`, GDR-NFR-4]), and it validates the entries of an application
+`git-forms`, xref:../../git-forms/doc/design.adoc#GDR-NFR-4[`git-forms`, GDR-NFR-4]), and it validates the entries of an application
 catalog with `FormSchema` and `SchemaValidator` of
 `git-forms`, whose message bundle and meta-schema the metadata of `git-forms` lists. The module registers the person
 directory `git` both by the `provides` directive of its `module-info.java` and by the file

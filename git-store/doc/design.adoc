@@ -206,7 +206,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]
   timestamp and 80 random bits, sortable by creation time; link:https://github.com/ulid/spec[ULID specification]);
   `<id>` of a numbered collection is the readable number
   (for example `R-042`). A new numbered entry uses a ULID for its draft reference until its first save
-  (xref:../../doc/specification/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
+  (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
 * The drafts live only in the store's bare clone; the remote never secures them, and they are lost with the clone
   unless the operator backs up its storage.
 
@@ -228,7 +228,7 @@ Every refusal of a name or id is `MALFORMED`, and its detail names the field, ne
 The paths of a document follow one convention, `DocumentPaths`: a path belongs to the document or entry
 `<collection>/<id>` when it is the file `<collection>/<id>`, a file at any depth below the directory
 `<collection>/<id>/`, or the file `<collection>/<id>.<suffix>` with a non-empty suffix, which may hold further dots but
-no slash (the convention of xref:../../doc/specification/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]). An id holds no dot, so the first dot after
+no slash (the convention of xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]). An id holds no dot, so the first dot after
 it starts the suffix. A path whose segment after the collection starts with a dot, such as the counter file
 `<collection>/.counter` of a numbered collection, belongs to no document. The release of a numbered entry
 (<<GDR-STORE-6>>) takes exactly the paths that belong to it.
@@ -594,7 +594,7 @@ release tags of the document once. A missing working or collection branch is the
   unmoved, gets A with `branchMovedOn` `false`. Refusing the completion instead (a passed-on `CONFLICT`, nothing
   written) was not chosen: nothing else completes A's tag, so every retry of the pinned release would find the same
   untagged release commit of `v<n>` and be refused again, and a caller that always pins, as `git-forms` does
-  (xref:../../doc/specification/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]), would never release B.
+  (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]), would never release B.
 
 A completed release is logged as `GIT_STORE-5` with the tag and the commit, an incomplete one as `GIT_STORE-105`, and a
 release that put nothing on the remote as `GIT_STORE-106` with its outcome (`git-store/doc/LogMessages.adoc`). Every
@@ -930,7 +930,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-1
   an ordered list of `Trailer` records, each a key and a value. `Attestation.of(trailers…)` builds one and checks it as
   below, returning a violation as `MALFORMED` instead of throwing; `Attestation.empty()` is the attestation without
   trailers, whose commit carries `Actor` only. An application may implement `Attestation` with a type of its own, for
-  example to read typed values back in its verifier (xref:../../doc/specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); the store sees only
+  example to read typed values back in its verifier (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); the store sees only
   `trailers()`. What the trailers mean is the application's convention: the store writes them and never reads them
   back. `Trailer.toString()` names the key only, never the value.
 * *Read once.* The store reads `trailers()` exactly once per save or release, before anything is read from or written
@@ -959,7 +959,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-1
   can mark an attestation, and the store checks no verification and cannot check one, since the application holds
   the signing key. The trailer therefore records that the caller of the store states a verification ran.
   `git-forms` marks an attestation only after the verifier of the application returned `VERIFIED`
-  (xref:../../doc/specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
+  (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
 * *Personal data.* The store writes every value into the history of the repository for good, so what goes into an
   attestation is the application's duty (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the store keeps every value out of
   its result details, exceptions and logs.

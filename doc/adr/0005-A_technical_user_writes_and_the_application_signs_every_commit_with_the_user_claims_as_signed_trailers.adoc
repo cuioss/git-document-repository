@@ -157,4 +157,4 @@ electronic signature inside the application.
 * xref:../concepts/identity-and-signing.adoc[Identity and Signing]
 * xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12 – GDR-STORE-14] -- signature, trailers,
   verification
-* xref:../specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- step-up per transition
+* xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- step-up per transition

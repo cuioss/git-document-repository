@@ -134,4 +134,4 @@ when a second application needs a shared trailer schema that the libraries shoul
 * xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
   -- the pseudonyms and the person directory, whose person key this ADR amends
 * xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13] -- the trailers
-* xref:../specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- the verification per transition
+* xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- the verification per transition

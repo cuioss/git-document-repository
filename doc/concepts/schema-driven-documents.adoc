@@ -67,7 +67,7 @@ A template per kind of document produces the AsciiDoc output. A numbered kind (a
 it has no generated output. With a template, each entry's output lies next to its entry file. The template needs no
 third-party engine: by the owner's decision of 2026-11-23 it is written in an own minimal template language of
 `git-forms`, a strict subset of the Mustache syntax without lambdas and without partials loaded at run time, so the
-library adds no dependency for it (xref:../specification/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4]).
+library adds no dependency for it (xref:../requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4]).
 
 == Workflow
 
@@ -147,7 +147,7 @@ On 2026-12-01 the operator decided three questions of the consumer request that 
 * *One condition language.* The condition on a field is written once and used by both the stage `when` and the
   deadline `when`: a field compared with a value or a list of values, combined by `any` and `all`, bounded in size and
   depth, and evaluated as a result, never an exception
-  (xref:../specification/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
 
 == Links
 
@@ -184,7 +184,7 @@ modelled.
 == Open Questions
 
 . Choose the form renderer; it must support JSON Schema Draft 2020-12.
-. Extend the deadline rules of xref:../specification/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] to what the first
+. Extend the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] to what the first
   application needs: a due time of a date field plus a period, the field that meets a deadline, and a period selected
   by a value of a referenced catalog entry. The condition on a field is decided: it is the one condition language of
   <<_stages_within_a_document,Stages Within a Document>>, available to a deadline as `when`.
@@ -194,4 +194,4 @@ modelled.
 * xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[ADR-0008]
   -- the decision for this shape.
 * xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs are schema-driven documents themselves.
-* xref:../specification/git-forms.adoc[`git-forms` specification].
+* xref:../requirements/git-forms.adoc[`git-forms` requirements].

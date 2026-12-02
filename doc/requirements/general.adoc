@@ -33,8 +33,8 @@ touch by its tests `ValidationSecretsTest` and `NestingDepthTest`; and for <<GDR
 ship their native-image metadata, which this repository does not verify in a native image yet. `git-forms` holds the
 kinds of documents as configuration, schema validation, the data layout with its codecs, the generated output, the
 workflow, the deadlines, the identity verification, the typed links and the running numbers, with its outcome list and
-result (<<GDR-GEN-3>>), and so implements every requirement of xref:../specification/git-forms.adoc[`git-forms`],
-xref:../specification/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:../specification/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
+result (<<GDR-GEN-3>>), and so implements every requirement of xref:git-forms.adoc[`git-forms`],
+xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
 xref:../specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:../specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
 <<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
 the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
@@ -262,15 +262,15 @@ the constant, and the table lists exactly the constants of `FormsOutcome`:
 |`OK` |success |every operation
 |`INVALID` |invalid |schema validation, typed links, a person field without a known pseudonym
 |`MANDATORY_FIELDS_MISSING` |mandatory fields missing |a transition that checks `required`
-(xref:../specification/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
+(xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
 |`MISMATCH` |mismatch |check of the generated output
 |`TRANSITION_REFUSED` |transition refused |workflow
 |`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the verifier
-of the application returns that the identity is not verified (xref:../specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
+of the application returns that the identity is not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
 |`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
 |`STAGES_OPEN` |stages open |the transition out of the first state and every release while an applicable stage is
 open, and a `complete` whose predecessor stage is open; the detail names the open stages
-(xref:../specification/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:../specification/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
+(xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |===
 
 `DirectoryOutcome` (`git-directory`) is the outcome list of `git-directory`. Its result is `DirectoryResult`, of the
@@ -334,7 +334,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
   records no secret and no personal data beyond what it deliberately records, a session id or the subject of its
   authority among them.
 * No result detail, exception message or log message names a value of an attestation or a message of the
-  application's verifier (xref:../specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); a detail names a position, a key of the
+  application's verifier (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); a detail names a position, a key of the
   configuration or a rule, and a failure of the verifier its class only.
 * Public keys (commit-signing and anchor keys) are no secrets and may be stored.
 

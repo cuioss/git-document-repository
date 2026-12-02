@@ -1,4 +1,4 @@
-= git-document-repository: `git-forms`
+= git-document-repository: `git-forms` Design
 :toc: left
 :toclevels: 2
 :toc-title: Table of Contents
@@ -13,11 +13,12 @@ state computed from the index and the history of the state, with the one conditi
 (<<GDR-FORMS-6>>), the identity verification per transition and per stage operation (<<GDR-FORMS-7>>), the typed links checked on save (<<GDR-FORMS-8>>) and
 the running numbers allocated on the first save (<<GDR-FORMS-9>>), with
 its closed outcome list `FormsOutcome`, its result `FormsResult` and its log messages
-(xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3], xref:../requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
+(xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3], xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of
 `FormsOutcome`: `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`,
 `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` and `STAGES_OPEN`, and passes on the outcomes of the store, `MALFORMED` among them. Every requirement below,
 <<GDR-FORMS-1>> to <<GDR-FORMS-9>>, is implemented. Rationale:
-xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents].
+xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents].
+Requirements: xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements].
 
 Its two libraries are decided; the owner approved both on 2026-11-21:
 
@@ -61,12 +62,17 @@ launcher stays in the unnamed module, and the launcher fails with an `IllegalAcc
 the module path, with `dev.harrel:json-schema` as the automatic module `dev.harrel.jsonschema`, is therefore not
 exercised by the tests; javac still compiles and checks `module-info.java`.
 
-The code of `git-forms` holds no `@SuppressWarnings`, its tests included: `YamlReader.readMapping` returns the root of
-a document whose root must be a mapping typed as the reader builds it, so `FormSchema.parse` and
-`YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml` with every key checked
-as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable instead of casting. Six
-markers remain, each `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the
-build from narrowing a broad catch:
+The code of `git-forms` holds five `@SuppressWarnings`, four in its main code and one in a test: `java:S1643` on
+`DataNode.getJsonPointer`, `java:S4968` on the constructor of `LinkTargets`, `java:S1181` on the catch of
+`TransitionRunner.verify` (see below), `java:S107` on the constructor of `TransitionStep`, and `unchecked` on the test
+helper `SchemaValidatorPreparationTest.preparedFrom`. Apart from that helper nothing is cast unchecked:
+`YamlReader.readMapping` returns the root of a document whose root must be a mapping typed as the reader builds it, so
+`FormSchema.parse` and `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml`
+with every key checked as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable
+instead of casting. Nine markers remain. Three are `cui-rewrite:disable CuiLoggerStandardsRecipe`, each on the
+`System.out.printf` by which a measuring test of `DataNodeTest`, `DeadlinesTest` and `NestingDepthTest` prints what it
+measured. Six are `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the build
+from narrowing a broad catch:
 
 * on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
   it starts throws, an assertion failure or a `StackOverflowError`, to the test;
@@ -106,9 +112,7 @@ here.
 [#GDR-FORMS-1]
 == GDR-FORMS-1: Kinds of Documents as Configuration
 
-* A kind of document must be defined by configuration only: a JSON Schema, a template (required for a per-document
-  kind, optional for a numbered kind), a workflow and a repository alias.
-* Adding a kind of document must require no code change in any module.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1].
 
 [source,yaml]
 ----
@@ -128,7 +132,7 @@ kinds:
 ----
 
 A kind with `numbering` is a numbered collection, a kind without it a per-document collection (see
-xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]). The configuration files live in a configuration repository or directory
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]). The configuration files live in a configuration repository or directory
 chosen by the application.
 
 `KindConfiguration` loads the kinds from the file `kinds.yaml` at the root of a configuration directory
@@ -160,8 +164,8 @@ of kinds with the keys of the example:
   accepting two aliases of one remote. The case-insensitive path is the safe direction: two remotes a case-sensitive server tells
   apart are refused as one namespace, which costs a configuration a rename, whereas the opposite error would let two
   kinds share the branches of one repository. The refusal names the key path, never the remote
-  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
-  collection names the branches of its kind (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): two kinds with one pair
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
+  collection names the branches of its kind (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): two kinds with one pair
   would share one branch namespace, and a numbered collection's branch `refs/heads/x` would conflict with the document
   branches `refs/heads/x/<ulid>` of a per-document collection of the same name, since a reference cannot have a value
   and be a container for other references at the same time
@@ -202,31 +206,19 @@ reference that is not a relative path), a duplicate id, a second kind with the p
 earlier one, an unknown alias, a per-document kind without `template`, or text the reader refuses. The detail names
 the file, the key path and the rule, positions counted from 0 (`kinds.yaml: kinds[1].template: missing key, required
 for a per-document kind`, `kinds.yaml: kinds[1].collection: a collection another kind of the same repository uses`),
-or the line and column of the text, never a configured value (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A missing file
+or the line and column of the text, never a configured value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A missing file
 is `MALFORMED` as well; an I/O failure is the passed-on `FAILED` of `git-core`, naming the exception class only. A
 successful load is logged as `GIT_FORMS-1` (`git-forms/doc/LogMessages.adoc`).
 
 [#GDR-FORMS-2]
 == GDR-FORMS-2: Schema Validation
 
-* Data must be validated against the JSON Schema of its kind before every save, the keyword `required` excepted, so
-  that a document with mandatory fields missing can be saved.
-* A validation failure must be reported per field path (JSON Pointer,
-  link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901], and message) and must prevent the save.
-* A transition that leaves the workflow's first state, and every transition with the mechanism `release`, must also
-  check `required` and be refused with the outcome mandatory fields missing, naming the JSON Pointers of the missing
-  fields.
-* For a workflow that declares stages (<<GDR-FORMS-5>>), that check must cover the document part, the parts of the
-  applicable stages and every split part that belongs to no stage, leaving out only the parts of the stages that do not
-  apply, and such a transition must be refused with the outcome stages open, naming the open applicable stages, while
-  an applicable stage is open.
-* The schema file must be plain JSON Schema, usable unchanged by a validator outside the library that supports its
-  dialect; link targets (<<GDR-FORMS-8>>) only the library checks.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2].
 
 The dialect is JSON Schema Draft 2020-12 with the `$schema` URI `https://json-schema.org/draft/2020-12/schema`
 (link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]). Apart from the person entries of the `git` person directory
-(xref:git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a name
-(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), documents hold no personal data beyond pseudonyms and have no encrypted
+(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a name
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), documents hold no personal data beyond pseudonyms and have no encrypted
 field type: a field that names a person holds a pseudonym (`p-…`), resolved for display through the `PersonDirectory`
 of `git-store`.
 
@@ -451,12 +443,12 @@ again, so each missing field is named once; a recursive schema is checked as dee
 `MANDATORY_FIELDS_MISSING`; the detail names the number of findings only, the findings are data of the result. A message
 is composed by `git-forms` from the failing keyword and the constraint of the schema (a number or a type name, for
 example `must be at most 5`), never from the library's own message, which may quote the value of the
-instance (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); `git-forms` therefore replaces the library's `MessageProvider` by one
+instance (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); `git-forms` therefore replaces the library's `MessageProvider` by one
 that returns the message key.
 
 The JSON Pointer of a `Violation`, and each pointer of `MandatoryFieldsMissing`, carries the property names of the
 data: a schema with `patternProperties` or `additionalProperties` accepts keys the user chooses, so a pointer is data
-of the document. A caller treats it as data and never logs it (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the message
+of the document. A caller treats it as data and never logs it (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the message
 never carries it.
 
 Stages give a kind the conditional mandatory fields the schema cannot express, because `required` under `if`, `then`
@@ -488,9 +480,7 @@ and before `required` (<<GDR-FORMS-8>>).
 [#GDR-FORMS-3]
 == GDR-FORMS-3: Data Layout and Serialisation
 
-* Structured data must be stored as YAML; free text as AsciiDoc fragments in separate files.
-* YAML must be written with the key order of the schema and stable formatting
-  (xref:../requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11]).
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3].
 
 Per-document kind, on the document's working branch:
 
@@ -525,7 +515,7 @@ than 128 levels, joined with its parts`, data whose join is nested deeper than t
 part read at that limit from its own file lies one level deeper once joined under its property. Until its first save, a new entry is named by the ULID of its draft, `<collection>/<ulid>.yaml`;
 the first save allocates its running number and writes it as `<collection>/<number>.yaml` (<<GDR-FORMS-9>>).
 
-`YamlDocumentCodec` is the `Codec` of `git-store` (xref:../requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11]) for
+`YamlDocumentCodec` is the `Codec` of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11]) for
 `document.yaml`, an entry file and, through `part(property)`, a split part. It writes the keys of every object in the
 declaration order of the `properties` of its schema, nested objects and array items by their sub-schema (the leading
 items by `prefixItems`, position by position, the others by `items`), and the keys the schema does not declare after
@@ -575,14 +565,7 @@ format; the first save of every new entry advances the counter in the same commi
 [#GDR-FORMS-4]
 == GDR-FORMS-4: Generated Output
 
-* The template must join data and fragments into one AsciiDoc output file; equal input must produce byte-identical
-  output.
-* The output must be committed in the same commit as the data it was generated from. A save must regenerate the
-  output from the data of the commit it creates (after re-applying the draft onto the remote tip,
-  xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); the output file itself is never merged.
-* A check operation must report whether a committed output matches its data, and must run from CI without the
-  application.
-* A kind without a template must generate no output; generation and its check must be skipped.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4].
 
 `DocumentTemplate.parse` reads the template file of a kind in the own template language decided above, a strict subset
 of the Mustache syntax: `{{name}}` and `{{a.b}}` insert a value of the data, `{{#name}}` and `{{^name}}` render a
@@ -608,7 +591,7 @@ feeds removed) once per call and inserts the normalised text on every visit, so 
 two limits plus the total length of the fragments.
 
 The output is regenerated by every save of a transition (<<GDR-FORMS-5>>): the save passes the per-attempt step of
-`git-store` (xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]), the package-private `TransitionStep`, which runs on every
+`git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]), the package-private `TransitionStep`, which runs on every
 attempt, the first and each re-application of the draft onto a new remote tip. It reads the data, the split parts and
 the narrative fragments from the tree of that attempt, writes the field `state`, and renders the output from exactly
 these data and fragments; its edit of the output path replaces whatever the draft holds there, so the committed output
@@ -617,7 +600,7 @@ attempt with its passed-on `MALFORMED`, and so does an output whose UTF-8 size e
 below reads a file to, with the detail `<output path>: too large, more than 16777216 bytes`, in the form the check uses
 for a file it refuses unread; so the save never commits an output the check could not read back. The step reads the
 files of the attempt through the view of the store, which reads every blob bounded by `ExplicitSave.BLOB_LIMIT`
-(xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); that bound is 16 MiB, equal to `OutputCheck.MAX_FILE_BYTES`, so a file
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); that bound is 16 MiB, equal to `OutputCheck.MAX_FILE_BYTES`, so a file
 the step reads is never one the check refuses, and a draft that puts a file of one byte more ends the save with the
 passed-on `FAILED` of the store and nothing committed. Data that, joined with their split parts, are nested deeper than 128 levels refuse the attempt with the
 passed-on `MALFORMED` of `DocumentLayout.join` (<<GDR-FORMS-3>>), so such a save ends with that result and not with a
@@ -650,7 +633,7 @@ parent directories included, so `cfg/template.adoc.tpl` with `cfg` a link to a d
 is the exit code `2` with the passed-on `MALFORMED` and the detail `<argument>: a symbolic link, not read`, naming the
 argument, never the path or the linked component. Since the template file is required, a numbered kind without a
 template is not checked through the main class; its check checks nothing. The repository at `<git-dir>` is opened on
-`RefusingFS` (xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]). The exit code is `0` when every checked output matches, `1`
+`RefusingFS` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]). The exit code is `0` when every checked output matches, `1`
 when an output mismatches or is missing, each such output path printed on one line of standard output, and `2` for a
 usage error, an argument that is no valid path, a schema or template file that is missing, a symbolic link or reached through one, too large
 or refused, a collection that is no name segment, a repository that cannot be opened, or any other non-success, printed
@@ -659,24 +642,14 @@ the join, never reported as a repository that cannot be opened, since only the o
 `NOT_A_REPOSITORY git-dir: not a repository`. Every printed line is one line: a backslash of a path or a detail is
 printed as `\\`, and a control character, a line separator or a paragraph separator as `\uXXXX` with its four
 hexadecimal digits, so a path of the commit that holds a line feed is printed on one line and a CI consumer reads one
-path per line. Nothing printed names data, a pseudonym or a secret (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+path per line. Nothing printed names data, a pseudonym or a secret (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-5]
 == GDR-FORMS-5: Workflow
 
-* A workflow must declare its states and the allowed transitions; the names of the states are the workflow's own.
-* Every transition must map onto a mechanism of the store: `intermediate-save`
-  (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]), `save` (xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `release`
-  (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
-* A transition the workflow does not allow must be refused with the outcome transition refused.
-* A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
-  predecessors, an applicability condition and narrative fragments; the status of a stage (not applicable, open,
-  completed) must be derived from the data and be available in the index.
-* The operations complete and reopen of a stage must run as saves; completion must be refused while a predecessor
-  stage is open, with the outcome stages open, or while a mandatory field of its part is missing; a completed part
-  must be read-only until it is reopened.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
-image::../resources/diagrams/document-workflow-states.svg["Document states and transitions",align=center]
+image::../../doc/resources/diagrams/document-workflow-states.svg["Document states and transitions",align=center]
 
 [source,yaml]
 ----
@@ -724,35 +697,36 @@ whose state names no state, a deadline without or with more than one rule, a dur
 duration, a `field` that is blank, a `when` the condition language refuses (<<GDR-FORMS-6>>), and every refusal of
 `stages` listed in <<stages>>. The detail names the file, the key path, positions counted from 0, and the rule
 (`workflows/approval.yaml: transitions[1].mechanism: unknown mechanism`), or the line and column of the text, never a
-configured value (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). `Workflow.transition(name, currentState)` returns the
+configured value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). `Workflow.transition(name, currentState)` returns the
 transition, or `TRANSITION_REFUSED` with the detail `transition: not in the workflow` for a name the workflow does not
 have and `transition: not allowed in the current state` for a transition whose `from` is not the current state.
 
 `DocumentTransitions` performs the transitions of one kind over a `StoreWriter`. It is built from the writer, the bare
 clone of the writer opened by the caller on the git directory it passed to `StoreWriter.open` (only read, for the
-current state and the draft), the record `DocumentTransitions.Definition` of the kind, its `FormSchema`, its `Workflow`
-and its `DocumentTemplate` or none, and the `IdentityVerifier` of the application (<<GDR-FORMS-7>>), which may be
+current state and the draft), the record `DocumentTransitions.Definition` of the kind (its `Kind`, its `FormSchema`,
+its `Workflow` and its `DocumentTemplate` or none), the `LinkTargets` that resolve its links (<<GDR-FORMS-8>>), and the
+`IdentityVerifier` of the application (<<GDR-FORMS-7>>), which may be
 `null` only for a workflow none of whose transitions requires identity verification. `perform` takes the `Author`, the
-`Attestation` of xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `DocumentKey`, the name of the transition and the
+`Attestation` of xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `DocumentKey`, the name of the transition and the
 record `DocumentTransitions.Change` (the caller's edits, the expected blob ids of
-xref:../requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4] and the message). The current state is the field `state` of
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4] and the message). The current state is the field `state` of
 `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the initial
 state. After the lookup of the transition and, for a transition that requires it, the identity verification
 (<<GDR-FORMS-7>>), the mechanism runs; every save and release commit it writes carries the attestation, marked as
 verified when the transition was verified:
 
 * `intermediate-save` writes the caller's edits as a draft through `StoreWriter.draft`
-  (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]); the state stays.
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]); the state stays.
 * `save` first writes the caller's edits together with `document.yaml` or the entry file carrying the `to` of the
   transition as `state` as a draft, so the save always has a change, also for a user without a draft of the document,
   and then saves that draft through `StoreWriter.save` with the `TransitionStep`
-  (xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). On every attempt the step reads the state on the remote tip the
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). On every attempt the step reads the state on the remote tip the
   attempt commits on and refuses the attempt when it is not the `from` of the transition, writes `document.yaml` or the
   entry file by the merge rule below, validates the data (<<GDR-FORMS-2>>), applies the stage checks of the attempt
   (<<stages>>), checks the open stages and `required` when the transition leaves the initial state or has the
   mechanism `release` (<<GDR-FORMS-2>>), and regenerates the output (<<GDR-FORMS-4>>).
 * `release` is the same single save, whose commit carries the state and the regenerated output, followed by
-  `StoreWriter.release(author, attestation, key, expectedCommitId)` (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]),
+  `StoreWriter.release(author, attestation, key, expectedCommitId)` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]),
   pinned to
   the commit the transition saved: a new release commit is written only from that commit, and the release is refused
   when the working or collection branch moved after it, for example by a save of the same document by another writer
@@ -786,7 +760,7 @@ without the file of the document or entry (`document.yaml` or the entry file) on
 * For a per-document key, by commit ancestry: the release is complete when a release tag of the key points at a commit
   that has the tip of the working branch in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a
   release commit with the saved tip as its second parent, or onto an absent `main` as its only parent
-  (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
   file content is not compared. A cycle back to data byte-identical to an earlier release, such as `revise` and
   `submit` and an `approve` with unchanged data whose release failed, is therefore a new saved commit and is resumed
   and released as the next version.
@@ -826,11 +800,11 @@ with the state. A transition that changes only the state thus writes exactly TIP
 earlier intermediate saves held in the draft are kept, being changes of the draft over BASE. The rule is applied on
 every attempt, so a re-applied attempt on a new tip merges again. When the caller edits the file in the call, its
 content is explicit whole-file intent and is DRAFT under the same rule; a caller that needs a concurrent change of the
-file detected passes its expected blob id (xref:../requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]).
+file detected passes its expected blob id (xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]).
 
 A self-loop with no change, such as a transition from `approved` to `approved` that writes identical content, is
 verified before it is released. Its draft changes nothing, so the store calls no step and returns the tip unchanged
-(xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). `DocumentTransitions` therefore applies the checks of the step itself
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). `DocumentTransitions` therefore applies the checks of the step itself
 to the files of the saved commit: the state, the validation, `required` where it applies, and the output regenerated
 from exactly those data and fragments. A refusal is returned as the refusal of a step would be, and nothing is released
 or written. When the regenerated files equal those of the saved commit, the transition continues with it; when the
@@ -859,7 +833,7 @@ outcome only (`git-forms/doc/LogMessages.adoc`).
 
 A workflow of a per-document kind may group the parts of a document into stages, the tabs of a process that are
 completed one after the other and some only under a condition (rationale:
-xref:../concepts/schema-driven-documents.adoc#_stages_within_a_document[Schema-Driven Documents, Stages Within a
+xref:../../doc/concepts/schema-driven-documents.adoc#_stages_within_a_document[Schema-Driven Documents, Stages Within a
 Document]; the full concept, the outcome `STAGES_OPEN` and the one condition language are the operator's decisions of
 2026-12-01):
 
@@ -920,7 +894,7 @@ A predecessor is done when it is completed or does not apply; a stage whose pred
 predecessor. `Stages`, built from the `DocumentTransitions.Definition` of the kind, derives the status of every stage
 from the data, lists the open applicable stages and the open predecessors of a stage, and offers `contributor()`, the
 `IndexContributor<Stages.Entry>` the application registers for the collection of the kind when it opens its
-`StoreIndex` (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): it decodes `document.yaml` and the parts of the document
+`StoreIndex` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): it decodes `document.yaml` and the parts of the document
 with the codec of the kind, joins them and keeps only the state (the initial state when the file has no `state`) and the
 status per stage name, never other data. A document whose files cannot be decoded is kept as `Entry.unreadable()`.
 
@@ -936,7 +910,7 @@ completion:
 The schema of the part must accept the key `completion`, an object of the two strings `at` and `by`, as the schema of
 the document must accept `state`; a part schema that refuses it makes every `complete` end as `INVALID`. `by` is the
 pseudonym of the `Author`, so the part holds no personal data beyond a pseudonym
-(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `DocumentTransitions.complete(author, attestation, key, stage, change)` and
 `DocumentTransitions.reopen(author, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
@@ -1001,25 +975,16 @@ rules on every attempt against the tip of that attempt, each a `Violation` that 
   `stage: completion is written by complete and reopen only`.
 
 `complete` and `reopen` are logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism `save`, as every transition is;
-no log message is added. Stages are checked only for a kind whose workflow declares them, and the checks read only the
-parts of the stages.
+no log message is added. Stages are checked only for a kind whose workflow declares them. The checks read the data of
+the tip as `StageChecks.tipData` joins it, the document file with every split part, not only the parts of the stages.
 
 [#GDR-FORMS-6]
 == GDR-FORMS-6: Deadlines
 
-* A workflow must declare deadlines per state: `within` (due after entering the state), `review-interval` (due
-  periodically while in the state) or `field` (due at the date of a data field).
-* The library must list the documents whose deadline is due at or before a given instant, computed from the index and
-  the history of the state of each document.
-* Deadlines must not be stored as separate data.
-* A deadline may carry a condition on the data (`when`); a deadline whose condition does not hold for a document gives
-  no deadline for it.
-* One condition language must serve the deadline `when` and the stage `when` (<<GDR-FORMS-5>>); a condition must be
-  bounded in size and depth, refused as a result when it is malformed, and its evaluation must never throw for data of
-  the data model.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6].
 
 Further forms of a deadline rule are an open question of
-xref:../concepts/schema-driven-documents.adoc#_open_questions[Schema-Driven Documents]; the condition on a field is
+xref:../../doc/concepts/schema-driven-documents.adoc#_open_questions[Schema-Driven Documents]; the condition on a field is
 decided (the operator's decision of 2026-12-01: one condition language, written once, for stages and deadlines).
 
 [#conditions]
@@ -1067,7 +1032,7 @@ bound (`stages[1].when: more than 256 nodes`).
 
 `Deadlines` evaluates the deadlines of one kind, built from its `DocumentTransitions.Definition`. `contributor()` is the
 `IndexContributor<Deadlines.Entry>` the application registers for the collection of the kind when it opens its
-`StoreIndex` (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): it decodes the file of the document or entry with the codec
+`StoreIndex` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): it decodes the file of the document or entry with the codec
 of the kind, joined with the parts of a document, and keeps only its state (the initial state when the file has no
 `state`), the string value of each top-level field a `field` rule of the workflow names, and the positions in the
 workflow of the deadlines whose `when` does not hold for those data, never other data. The record `Deadline` (`state`,
@@ -1113,24 +1078,12 @@ ends the call with the passed-on `MALFORMED` (`deadlines: <id>: the file cannot 
 read with its Git outcome passed on; never an exception. The first such failure ends the whole listing, by the
 operator's decision: one unreadable document yields no partial list, so a caller never takes an incomplete listing for
 a complete one. A detail names the key and the problem, never a data value or a
-pseudonym (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-7]
 == GDR-FORMS-7: Identity Verification per Transition
 
-* A transition may declare whether it requires identity verification with the boolean `verify-identity`. Without the
-  declaration a transition with the mechanism `release` (every approval is one) must require it and every other
-  transition must not.
-* A transition with the mechanism `intermediate-save` must not require identity verification; a workflow that declares
-  it for one must be refused when the workflow is loaded.
-* A transition that requires identity verification must call the verifier of the application once per perform, before
-  anything is written, and must run only when the verifier confirms the identity; a refusal must end it with the
-  outcome identity not verified, and a verifier that cannot decide must never count as a refusal.
-* `git-forms` must never decide itself which proof of identity is enough.
-* Every save and release commit of a verified transition must carry the evidence that a verification ran.
-* A workflow with a transition that requires identity verification must not be usable without a verifier.
-* The operations complete and reopen of a stage (<<GDR-FORMS-5>>) may each declare that they require identity
-  verification; without the declaration they must not, and one that requires it must be verified as a transition is.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7].
 
 [source,yaml]
 ----
@@ -1142,7 +1095,7 @@ transitions:
 The example deviates from the default in both directions: the submission into review requires identity verification,
 the approval does not. The workflow decides only where a verification is required; how the identity is verified is
 the application's decision
-(xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
+(xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 
 `Workflow.parse` resolves the `verifyIdentity` of every `Transition` when it loads the file, from the declaration or
 the default (`Transition.defaultVerifyIdentity`: required for `release`, not for the others), and refuses
@@ -1179,7 +1132,7 @@ declares `verify-identity: false` on every transition, or passes a verifier of i
   `FAILED` and the detail `identity: verifier: <class name of the throwable>`, one that returns `null` with the
   passed-on `FAILED` and the detail `identity: verifier: no result`; a `VirtualMachineError` propagates. Every result
   but `VERIFIED` leaves the draft, the working or collection branch and `main` unchanged, and no detail names an
-  attested value or a message of the verifier (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  attested value or a message of the verifier (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *Fail-closed construction.* The constructor of `DocumentTransitions` takes the verifier as its last argument and
   refuses `null` with an `IllegalArgumentException` naming the transition when a transition of the workflow requires
   identity verification, as the default workflow's transitions on `release` do. A verifier may be omitted only for a
@@ -1187,32 +1140,27 @@ declares `verify-identity: false` on every transition, or passes a verifier of i
 * *The evidence.* After `VERIFIED` every save and release commit of the transition, a second save that rewrites a
   stale output and the release of a resumed transition included, carries the caller's attestation marked through
   `Attestation.verified`, so the store writes the trailer `Identity-Verification: performed` after it
-  (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The draft commit of an `intermediate-save`, which never requires
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The draft commit of an `intermediate-save`, which never requires
   verification, carries no trailer. Every commit is signed the same way, verified or not
-  (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]).
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]).
 
 [#GDR-FORMS-8]
 == GDR-FORMS-8: Typed Links
 
-* A link must have the form `<alias>:<kind>/<id>` (for example `register:risk/R-042`) or `<catalog>:<id>` (for
-  example `team:payments`). A document link may end in `#<fragment>`, naming a part of the target document; the
-  library does not interpret the fragment.
-* On save the library must check that every link target exists, for a link with a fragment the document without
-  the fragment; a missing target must prevent the save with the outcome invalid.
-* A retired target (a catalog entry with `retired: true`) must still resolve.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8].
 
 The schema marks link fields with `"format": "gdr-link"`; targets are resolved through the index or the directory.
 
 `TypedLink.parse(text)` reads the text of a link field into the sealed `TypedLink`: a `DocumentLink(alias, kind, id,
 fragment)` for `<alias>:<kind>/<id>[#<fragment>]` and a `CatalogLink(catalog, id)` for `<catalog>:<id>`, told apart by
 the `/` after the first `:`. Each segment follows the name rules of the kind configuration (<<GDR-FORMS-1>>) and the
-store (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): an alias, a kind and a catalog match `[a-z0-9-]+`, as a repository
+store (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): an alias, a kind and a catalog match `[a-z0-9-]+`, as a repository
 alias, a kind id and a collection do; an id matches `[A-Za-z0-9_-]+`, which holds every ULID, every id of a numbered
 collection and every prefix a numbering allows, so an id has no `/`, no empty segment and no control character. The
 fragment is everything after the first `#` of a document link; it must not be empty or hold a control character, and
 it is kept as written and never interpreted. A catalog link has no fragment. A text of neither form is `INVALID` with a
 detail that names the rule it breaks (`link: kind: not of the form [a-z0-9-]+`), never the text
-(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `LinkTargets` resolves the targets; the application builds it from the `KindConfiguration`, the `StoreIndex` of every
 repository a document link may name, by its alias, and a `CatalogResolver`, and passes it into the constructor of
@@ -1220,7 +1168,7 @@ repository a document link may name, by its alias, and a `CatalogResolver`, and 
 is the repository of that kind, and the index of that alias holds the key in the collection of the kind, on the
 working branch of a document, the collection branch of an entry or `main`; the fragment is stripped first, so a link
 with a fragment exists exactly when the document without it exists. The index holds a document only when a contributor
-is registered for its collection and returns a value for it (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]), so the
+is registered for its collection and returns a value for it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]), so the
 application registers one for every collection a link may name; an index reflects its clone at its last refresh, so a
 document another writer created becomes a target once a fetch refreshed the index. A document link to a kind whose
 repository has no index is the passed-on `MALFORMED` with the detail `link: no index for the repository of the kind`.
@@ -1258,12 +1206,7 @@ detail, message or log, and the pointer of a violation is data as every pointer 
 [#GDR-FORMS-9]
 == GDR-FORMS-9: Running Numbers
 
-* A new document of a per-document kind must be stored under a ULID, which names its working branch, its tags and its
-  data directory.
-* An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
-  save, from the counter file of the collection branch changed in the same commit; the number names the entry file,
-  the tags and the link target.
-* Two documents created concurrently must never receive the same running number.
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9].
 
 Until its first save a numbered entry is identified by a ULID (draft reference
 `refs/drafts/<pseudonym>/<collection>/<ulid>`). Two concurrent creations race on the collection branch; the loser's
@@ -1271,7 +1214,7 @@ push is refused, and it re-reads the counter and takes the next number.
 
 `RunningNumbers` holds the keys and numbers. `newKey(kind)` returns the `DocumentKey` of a new document of a
 per-document kind, or of the draft of a new entry of a numbered kind, in the collection of the kind with a fresh
-`Ulid.next()` of `git-store` (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]), the only source of an id.
+`Ulid.next()` of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]), the only source of an id.
 `number(numbering, counter)` formats the prefix followed by the counter zero-padded to `digits` (`R-042` for the prefix
 `R-`, 3 digits and the counter 42; an empty prefix gives the digits alone); a counter that needs more digits than the
 numbering has is the passed-on `MALFORMED` with the detail `.counter: a counter of more than <digits> digits, the limit
@@ -1285,7 +1228,7 @@ formats it, writes the merged entry file at `<collection>/<number>.yaml` with th
 `<collection>/<ulid>.yaml`, writes the advanced counter and, with a template, the output `<collection>/<number>.adoc`
 generated from the data of the number; the validation, the link check and `required` apply to those data as to every
 save. All of it is the one save commit, pushed with the compare-and-swap lease of the collection branch
-(xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]): of two creators that read the same counter `N` on the same tip, the
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]): of two creators that read the same counter `N` on the same tip, the
 loser's push is refused, the store re-applies its draft onto the winner's tip and calls the step again, which reads
 `N+1` and takes `N+2`. The draft's own edit, the file of the ULID key, never conflicts with the winner's commit, so the
 re-application is not stopped by the conflict check, and no lock of `git-forms` is needed. A counter that cannot be
@@ -1309,7 +1252,7 @@ the release (<<GDR-FORMS-5>>), releases the entry under its number and allocates
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 The third-party dependencies declared in `git-forms` are `cui-java-tools`, Lombok, `org.snakeyaml:snakeyaml-engine` 3.2
 and `dev.harrel:json-schema` 1.9.1, with `git-testing`, JUnit 5, `cui-test-generator` and `cui-test-juli-logger` in its
@@ -1333,7 +1276,7 @@ recorded.
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-forms`
 
-Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
 `git-forms` ships `resource-config.json` under `META-INF/native-image/de.cuioss/git-forms/` and no
 `reflect-config.json`, for the same reason `git-store` ships no empty file

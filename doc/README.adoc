@@ -148,12 +148,12 @@ output with its check, the workflow with its transitions over the mechanisms of 
 computed from the index and the history of the state, the identity verification per transition, the typed links checked on save and the running numbers
 allocated on the first save, with its outcome list and its result
 (xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
-xref:specification/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
-xref:specification/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:specification/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
-xref:specification/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:specification/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],
-xref:specification/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6], xref:specification/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
-xref:specification/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8] and
-xref:specification/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
+xref:requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
+xref:requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
+xref:requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],
+xref:requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6], xref:requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
+xref:requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8] and
+xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 `git-timestamp` implements xref:specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
 xref:specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
@@ -196,7 +196,7 @@ detection, draft expiry), release with tag, identity, index with contributors an
 codecs, signature, verification, anchoring, own timestamp, person
 directory interface, configuration
 
-|xref:specification/git-forms.adoc[git-forms]
+|xref:requirements/git-forms.adoc[git-forms]
 |Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
 links, running numbers
 

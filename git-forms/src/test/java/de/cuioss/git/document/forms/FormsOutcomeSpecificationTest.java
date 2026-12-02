@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The {@code git-forms} table of GDR-GEN-3 in {@code doc/requirements/general.adoc} lists exactly the constants of
  * {@link FormsOutcome}, in their order: a constant added to the enum without a row, a row without a constant, a
- * renamed or a reordered one fails this test. The introduction of {@code doc/specification/git-forms.adoc} names every
+ * renamed or a reordered one fails this test. The introduction of {@code git-forms/doc/design.adoc} names every
  * constant of {@link FormsOutcome} as returned by the code, none excepted, lists no outcome the enum does not
  * declare, calls every requirement of
  * {@code git-forms} implemented and has no sentence that calls something planned, so the enum, the table and the
@@ -57,8 +57,8 @@ class FormsOutcomeSpecificationTest {
     /** The delimiter of an AsciiDoc table. */
     private static final String TABLE_DELIMITER = "|===";
 
-    /** The specification of {@code git-forms}, relative to the reactor root. */
-    private static final Path GIT_FORMS = Path.of("doc", "specification", "git-forms.adoc");
+    /** The design document of {@code git-forms}, relative to the reactor root. */
+    private static final Path GIT_FORMS = Path.of("git-forms", "doc", "design.adoc");
 
     /** The start of the anchor line of a requirement of {@code git-forms}, which ends the introduction. */
     private static final String REQUIREMENT_ANCHOR = "[#GDR-FORMS-";
@@ -135,7 +135,7 @@ class FormsOutcomeSpecificationTest {
     }
 
     /**
-     * The introduction of the {@code git-forms} specification: its text before the first requirement anchor, the
+     * The introduction of the {@code git-forms} design document: its text before the first requirement anchor, the
      * whitespace of its line breaks collapsed.
      *
      * @param lines the lines of the document
