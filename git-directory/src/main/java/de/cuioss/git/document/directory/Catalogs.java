@@ -204,7 +204,7 @@ public final class Catalogs implements CatalogResolver {
             afterSubscribe.run();
             return load();
         }
-        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException e) {
             return unexpected(e);
         }
@@ -226,7 +226,7 @@ public final class Catalogs implements CatalogResolver {
         try {
             read = load();
         }
-        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException e) {
             read = unexpected(e);
         }

@@ -431,7 +431,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             afterSubscribe.run();
             return load();
         }
-        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException e) {
             return unexpected(e);
         }
@@ -453,7 +453,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         try {
             read = load();
         }
-        /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (RuntimeException e) {
             read = unexpected(e);
         }
@@ -568,9 +568,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             return;
         }
         awaited = commitId;
-        /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
-        /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
-        /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT,
+        // cui-rewrite:disable CuiLogRecordPatternRecipe
+        LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT,
                 MainTip.MAIN + ": lacks the saved commit " + commitId);
     }
 

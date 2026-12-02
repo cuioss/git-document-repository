@@ -562,9 +562,8 @@ final class CatalogSnapshot {
             }
             while (!below.isEmpty()) {
                 CatalogEntry team = below.poll();
-                /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
-                /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/
-                /*~~(TODO: String concatenation with LogRecord parameter is always wrong. Use separate parameters instead. Suppress: // cui-rewrite:disable CuiLogRecordPatternRecipe)~~>*/LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
+                // cui-rewrite:disable CuiLogRecordPatternRecipe
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
                         parentRule(team, positions) + ": a team left out of the catalog");
                 teams.remove(team.id());
                 leftOut.add(team.id());
@@ -752,7 +751,7 @@ final class CatalogSnapshot {
             try {
                 valid = validation.valid(schema, entry);
             }
-            /*TODO: Catch specific not RuntimeException. Suppress: // cui-rewrite:disable InvalidExceptionUsageRecipe*/
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
             catch (RuntimeException e) {
                 // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
                 // for a value outside its data model or an arithmetic failure for a number it cannot compute with.

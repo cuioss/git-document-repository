@@ -554,9 +554,8 @@ class DeadlinesTest {
                 reads.add(pagedReads(remote.repository(), keys.get(index), runs.get(index)));
             }
 
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
+            // cui-rewrite:disable CuiLoggerStandardsRecipe
+            System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
                     runs, reads);
             assertAll(
                     () -> assertEquals(FormsResult.ok(keys.stream().map(key -> review(key, due))

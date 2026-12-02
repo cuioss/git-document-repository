@@ -357,9 +357,8 @@ class NestingDepthTest {
 
             var probe = longestValid.get().orElseThrow(
                     () -> new AssertionError("no chain shorter than " + (LIMIT - 1) + " validates on the default stack"));
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/
-            /*~~(TODO: Use CuiLogger. Suppress: // cui-rewrite:disable CuiLoggerStandardsRecipe)~~>*/System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
+            // cui-rewrite:disable CuiLoggerStandardsRecipe
+            System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
                     + "chain that validates is %d%n", LIMIT, LIMIT - 1, probe.chain());
             assertAll(
                     () -> assertInstanceOf(StackOverflowError.class, atTheBound.get(),
