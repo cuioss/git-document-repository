@@ -334,3 +334,20 @@ Nineteen candidate lessons of `plan-27-forms-stages`, one finding of `plan-16-di
 | `plan-27-...-019.md` | folded (recurrence) | `libraries-initial-implementation-140.md` amended, revision 1 (no build row in the change-ledger, dispatch rows) |
 | `plan-27-...-020.md` | landing | reconciled, `landings/PLAN-27.md` |
 | `plan-16-...-001.md` | observed (finding) | `epic.md` Open Defects: `git-store` has no accessor for the bare clone of a `StoreWriter` |
+
+## Drain of 2026-12-02 (PLAN-16): 9 candidate lessons
+
+Nine candidate lessons of `plan-16-directory-login-lifecycle` and the landing. Standing rule 2: two were filed as new messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (173 and 174), five as recurrences by `inbox amend` with the original body kept (132, 134, 151, 163, 164); standing rule for this repository's modules: three went into the local lessons store (component `git-directory`). Message 004 holds two lessons and was dispositioned twice (the chain-commit rule new, the build timeout a recurrence).
+
+| Message | Disposition | Where |
+|---|---|---|
+| `plan-16-...-002.md` | promoted (local) | `2026-12-02-16-001` (a hand-rolled scanner guarding a security or size property is fail-closed from the first round) |
+| `plan-16-...-003.md` | promoted (local) | `2026-12-02-16-002` (a refusal added by a fix needs a test of the nearest legitimate input) |
+| `plan-16-...-004.md` | promoted (new) and folded (recurrence) | `libraries-initial-implementation-173.md` (state the fix-task chain committed at its tail); `libraries-initial-implementation-132.md` amended, revision 1 (the whole-tree build timeout) |
+| `plan-16-...-005.md` | promoted (local) | `2026-12-02-16-003` (fetch and verify an external citation before it enters a specification) |
+| `plan-16-...-006.md` | folded (recurrence) | `libraries-initial-implementation-164.md` amended, revision 1 (review and triage budgets, redesign after the third round) |
+| `plan-16-...-007.md` | folded (recurrence, a lead) | `libraries-initial-implementation-151.md` amended, revision 3 (7 script failures on three notations, not re-analysed) |
+| `plan-16-...-008.md` | folded (recurrence) | `libraries-initial-implementation-163.md` amended, revision 1 (invented usage figures) |
+| `plan-16-...-009.md` | promoted (new) | `libraries-initial-implementation-174.md` (a leaf closed a finalize step with `mark-step-done --force`) |
+| `plan-16-...-010.md` | folded (recurrence) | `libraries-initial-implementation-134.md` amended, revision 2 (a `[DISPATCH]` line for every finalize step firing, `step_id` on each boundary row) |
+| `plan-16-...-011.md` | landing | reconciled, `landings/PLAN-16.md` |

@@ -72,7 +72,9 @@ plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and 
    the layout of `catalog/`, `persons/` and `erasures.yaml`, the subject hash and the pseudonym, the resolution of a reference and of a pseudonym
    including a former member, the lifecycle operations PLAN-16 added (first login, bind, prefilled entries, confirmation, erasure) and the server-side
    protection of `main` the module requires; the extension points (an application catalog and its schema, another `PersonDirectory` provider). A
-   planned operation is not described in the present tense.
+   planned operation is not described in the present tense. The guide states what the application owes (PLAN-16's findings): it drops a held pseudonym (the ceiling of 10,000 held in
+   memory ends as a `REFUSED` result), passes the writer's own clone to `attach`, initialises `erasures.yaml` as a block sequence (a flow `[]` is read but refuses every erasure), and
+   keeps the one `main` protection the module requires; and that a failed refresh marks the instance stale until the store delivers a later commit of `main`.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-dev-java:java-core
    - Persona: documenter
 7. The examples are true, for all six modules: every code block of the six guides is either the verbatim body of a named test (the way `KindConfigurationTest`
@@ -112,12 +114,21 @@ plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and 
 
 - OBSERVED: no module has a `README.adoc`; `git-testing` has no `doc/` directory and the other five hold only `doc/LogMessages.adoc`; the usage and extension
   knowledge sits in `AGENTS.md`'s "Current state" paragraph and in the specification documents (`ls <module>` at `a8a53a7`).
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: no module has README.adoc; git-testing has no doc/; the other five hold only doc/LogMessages.adoc
 - OBSERVED: the extension points of `git-store` are the interfaces `SigningKeySource`, `AnchorProvider`, `PersonDirectory`, `Codec`, `IndexContributor`,
   `SaveStep` and `CommitListener`, selected through `StoreProviders.select` (`AGENTS.md` "Current state"; the `module-info.java` `uses` directives).
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: git-store module-info.java 59-61 uses SigningKeySource, AnchorProvider and PersonDirectory; Codec, IndexContributor, SaveStep and CommitListener are interfaces passed to StoreWriter (AGENTS.md Current state)
 - OBSERVED: the `git` provider of `git-directory` and the `rfc3161` provider of `git-timestamp` are found through `ServiceLoader` as an UNCONFIGURED instance
   that cannot attach or reach the network; an application passes its own configured instance as a candidate to `StoreProviders.select`
-  (`git-directory.adoc` 74-76 and `git-timestamp.adoc` 105-108, as the analysis re-read them) — a guide that says the provider is "found by configuration"
-  alone is wrong.
+  (`git-directory.adoc` 102-109 after PLAN-16 and `git-timestamp.adoc` 105-108, re-read at `2036ac3`) — a guide that says the provider is "found by configuration"
+  alone is wrong. PLAN-16 added `META-INF/services/de.cuioss.git.document.store.PersonDirectory` beside the `provides` directive (the operator's decision recorded in
+  `git-directory.adoc` 102-109), so the class path finds the unconfigured `GitPersonDirectory` (`ServiceLookupTest`); the module-path lookup has no test.
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3 by the leaf: GitPersonDirectory attach REFUSED NOT_CONFIGURED for the ServiceLoader instance (395-399), the services file and module-info provides name the same class (ServiceLookupTest); git-directory.adoc 102-109
+- OBSERVED: the first login of `git-directory` is reachable only through the concrete `GitPersonDirectory` (`login`, `pseudonym`, `unbound`, `create`, `bind` with six arguments, `drop`),
+  with the outcomes `ENTRY_REQUIRED` and `NOT_BINDABLE` of `DirectoryOutcome`; the interface methods `save`, `saveUnbound`, `bind` and `erase` of `PersonDirectory` answer
+  `StoreOutcome.REFUSED` naming the attested methods (`GitPersonDirectory` 855-857, 874-889, 1024-1026), so a consumer holding only the interface from `StoreProviders.select` cannot reach
+  it; the requirement GDR-DIR-3 was rewritten by PLAN-16 to match (`git-directory.adoc` 236-256), re-read at `2036ac3`.
+  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3 by the leaf and the orchestrator: GitPersonDirectory 874-889 login ENTRY_REQUIRED, 1024-1026 NOT_BINDABLE, 855-857 interface methods REFUSED; git-directory.adoc 236-256
 - HYPOTHESIS: the unit tests are a sufficient source for every example; where an example needs a fixture the guide shows the test's setup, not an invented one.
 - HYPOTHESIS: PLAN-27 and PLAN-16 have landed when this plan starts; their landing reports (`landings/PLAN-27.md`, `landings/PLAN-16.md`) are read at the outline
   and name what the guides may describe.
