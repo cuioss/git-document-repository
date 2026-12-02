@@ -76,7 +76,7 @@ class LostRaceSpecificationTest {
         return Stream.of(
                 new Listing(Path.of("doc", "specification", "git-core.adoc"),
                         "A leased update whose message is exactly one of", "(`JGitRepositoryOperations.LOST_RACE_MESSAGES`)"),
-                new Listing(Path.of("doc", "specification", "general.adoc"),
+                new Listing(Path.of("doc", "requirements", "general.adoc"),
                         "reported by the remote with one of the recognised texts, compared whole:",
                         "; a stale lock on the remote"),
                 new Listing(Path.of("doc", "specification", "git-store.adoc"),
@@ -89,7 +89,7 @@ class LostRaceSpecificationTest {
 
     /** Finds the reactor root from the working directory of the test, the module directory under Maven. */
     private static Path reactorRoot() {
-        Path marker = Path.of("doc", "specification", "general.adoc");
+        Path marker = Path.of("doc", "requirements", "general.adoc");
         @Nullable Path current = Path.of("").toAbsolutePath();
         while (current != null) {
             if (Files.isRegularFile(current.resolve(marker))) {

@@ -93,7 +93,7 @@ directory into `Actor`, and the person entry links the pseudonym to the login on
 subject, erased by a commit (see xref:data-protection.adoc#_the_person_directory[Data Protection, The Person
 Directory]). What the attestation carries besides is the application's duty: the store writes it for good, so the
 application records no identifier of a person or a session it does not deliberately mean to keep
-(xref:../specification/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 == Identity Verification
 

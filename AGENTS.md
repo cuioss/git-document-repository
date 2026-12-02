@@ -234,7 +234,7 @@ covering GDR-NFR-3.
 Add an `exports` directive together with the first
 public class of a package: javac rejects exporting a package that contains only `package-info.java`.
 
-The build guards GDR-GEN-1 (`doc/specification/general.adoc`) with the `maven-enforcer-plugin` that `cui-parent-pom`
+The build guards GDR-GEN-1 (`doc/requirements/general.adoc`) with the `maven-enforcer-plugin` that `cui-parent-pom`
 already binds: the execution `module-layering` of the root `pom.xml` bans every reactor dependency outside the module
 graph (`git-store` appends the edge `git-core`, `git-forms` and `git-timestamp` each the edge `git-store`,
 `git-directory` the edge `git-forms`), the execution `consumer-isolation` of

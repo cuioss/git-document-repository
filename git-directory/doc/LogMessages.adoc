@@ -5,13 +5,13 @@
 == Overview
 
 The log-message catalogue of `git-directory`
-(xref:../../doc/specification/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
+(xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
 stable identifier of the form `GIT_DIRECTORY-<identifier>`, rendered by `LogRecord#resolveIdentifierString()` without
 leading zeros; the identifiers follow the CUI `LogRecord` ranges (INFO 1-99,
 WARN 100-199, ERROR 200-299). The messages are declared in
 `de.cuioss.git.document.directory.GitDirectoryLogMessages`.
 
-No message carries anything xref:../../doc/specification/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
 repository alias, a commit id, a pseudonym, an operation, a number, a repository-relative path, a rule or a class name,
 never a person name, a subject, a subject hash or an e-mail address. The aliases and some of the paths are configured
 values, the aliases of `directory.repository` and `directory.persons.repository` and the file or directory of an

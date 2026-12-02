@@ -34,7 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code git-forms} table of GDR-GEN-3 in {@code doc/specification/general.adoc} lists exactly the constants of
+ * The {@code git-forms} table of GDR-GEN-3 in {@code doc/requirements/general.adoc} lists exactly the constants of
  * {@link FormsOutcome}, in their order: a constant added to the enum without a row, a row without a constant, a
  * renamed or a reordered one fails this test. The introduction of {@code doc/specification/git-forms.adoc} names every
  * constant of {@link FormsOutcome} as returned by the code, none excepted, lists no outcome the enum does not
@@ -45,8 +45,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("FormsOutcome against the git-forms table of GDR-GEN-3")
 class FormsOutcomeSpecificationTest {
 
-    /** The specification document, relative to the reactor root. */
-    private static final Path GENERAL = Path.of("doc", "specification", "general.adoc");
+    /** The general requirements document, relative to the reactor root. */
+    private static final Path GENERAL = Path.of("doc", "requirements", "general.adoc");
 
     /**
      * The end of the sentence that introduces the {@code FormsOutcome} table, part of GDR-GEN-3; the sentence breaks

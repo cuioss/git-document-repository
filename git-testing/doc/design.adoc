@@ -8,7 +8,7 @@
 regular artifact consumed in test scope and depends on no other module of the reactor. It declares JGit,
 `cui-test-generator` and JUnit Jupiter in compile scope, so that a consumer that adds `git-testing` in test scope
 receives them with it; the third-party dependencies are listed in
-xref:../../doc/specification/general.adoc#GDR-GEN-1[GDR-GEN-1]. Requirements:
+xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] and <<GDR-GEN-1>>. Requirements:
 xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
 
@@ -233,7 +233,7 @@ Linux. It is skipped only where the platform refuses to create a symbolic link.
 === Accepted Exceptions to EasyMock
 
 The test approach names EasyMock for test doubles
-(xref:../../doc/specification/general.adoc#test-approach[Test Approach]), and the tests of
+(xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]), and the tests of
 `git-testing` use it, in test scope, for the doubles of a repository: a class mock of JGit's `InMemoryRepository` that
 expects exactly one `close()` (and throws a given failure from it), and, where the real repository must stay in use, a
 partial mock whose `close()` is mocked and expected never to be called. The failure of
@@ -274,4 +274,12 @@ expectations repeated or hidden in a helper.
 `GitCredentialGeneratorTest` holds no test double.
 
 EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17
-(xref:../../doc/specification/general.adoc#GDR-GEN-1[GDR-GEN-1]), and its version is managed by `cui-java-parent`.
+(xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]), and its version is managed by `cui-java-parent`.
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-testing`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+The third-party dependencies declared in `git-testing` are JGit, `cui-test-generator` and JUnit 5, with EasyMock in
+its test scope.

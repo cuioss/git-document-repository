@@ -10,7 +10,7 @@ default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[
 `main`, without a release workflow. Rationale: xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs].
 
 Every requirement of this module is implemented: <<GDR-DIR-1>> to <<GDR-DIR-7>>, with the outcome list
-`DirectoryOutcome` and the result `DirectoryResult` (xref:general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
+`DirectoryOutcome` and the result `DirectoryResult` (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
 provider `git` are its attested methods, which take an author and the attestation of the application
 (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the writes of the interface `PersonDirectory` without them, `save`,
 `saveUnbound`, `bind` and `erase`, return `REFUSED` with a detail naming the operation and the attested methods, and
@@ -49,7 +49,7 @@ the confirmation, so no entry is due. A malformed, zero or negative period is re
 
 A refusal is `MALFORMED` with a detail naming the key path and the rule, for example
 `directory.catalogs[1].file: not a relative path` (positions counted from 0), never a configured value
-(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#wiring]
 == Wiring
@@ -422,3 +422,44 @@ memberships:
     role: role:security-champion
 since: 2026-11-17
 ----
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-directory`
+
+Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+The third-party dependencies declared in `git-directory` are `cui-java-tools` and `org.snakeyaml:snakeyaml-engine`,
+the latter declared directly because the module reads YAML files whose root is a sequence, which the public codec of
+`git-forms` does not decode, with `git-testing`, JUnit 5, `cui-test-generator` and `cui-test-juli-logger` in its test
+scope; both already reach `git-directory` through `git-forms`, so it adds no artifact to the closure.
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets
+
+Requirement: xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+Two rules of `git-directory` rest on parties outside the libraries. A rewind or a deletion of `main` of the persons'
+repository is outside what the module can prevent; it requires of the Git server that it refuse both for everyone but
+the technical user (<<wiring>>). The file name of a catalog entry file is
+its id and reaches a log as part of its path, so whoever assigns an id must not choose a person's name or an e-mail
+address for it (<<GDR-DIR-1>>).
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image of `git-directory`
+
+Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+
+`git-directory` ships no native-image metadata, on the same grounds as `git-store`
+(xref:git-store.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]). Its main code has no reflection,
+resource or resource-bundle access of its own; it reads YAML through the event parser and core-schema resolver of
+snakeyaml-engine 3.2, which asks for no resource and reaches no reflection API on that path (as checked for
+`git-forms`, xref:git-forms.adoc#GDR-NFR-4[`git-forms`, GDR-NFR-4]), and it validates the entries of an application
+catalog with `FormSchema` and `SchemaValidator` of
+`git-forms`, whose message bundle and meta-schema the metadata of `git-forms` lists. The module registers the person
+directory `git` both by the `provides` directive of its `module-info.java` and by the file
+`META-INF/services/de.cuioss.git.document.store.PersonDirectory` (operator's decision), so the `ServiceLoaderFeature`
+of the native-image builder adds that file and registers `GitPersonDirectory` for reflective instantiation as it does
+for the providers of `git-store`; the open question of `git-store`, a provider registered by the directive
+alone, no longer concerns `git-directory`. Either way it concerns only the unconfigured instance, since an application
+builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select` directly
+(<<wiring>>).

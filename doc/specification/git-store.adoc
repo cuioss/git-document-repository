@@ -25,12 +25,12 @@ the identity trailers, draft commits are neither; and the anchoring: the provide
 <<GDR-STORE-19>>.
 Its third-party dependencies are `cui-java-tools` for `CuiLogger`, required transitively because the public holder
 `GitStoreLogMessages` exposes its `LogRecord`, Lombok (scope `provided`) and
-`org.jspecify:jspecify`, see xref:general.adoc#GDR-GEN-1[GDR-GEN-1]; JGit comes through `git-core`, which the module
+`org.jspecify:jspecify`, see xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]; JGit comes through `git-core`, which the module
 requires transitively because its public API exposes `GitOutcome`, `GitResult`, `RemotePolicy` and JGit's `ObjectId`.
 
 Every operation of `git-store` whose expected outcomes include a non-success returns a `StoreResult` (outcome, value,
 detail), and signals no expected non-success by an exception: that is the scope of
-xref:general.adoc#GDR-GEN-3[GDR-GEN-3], "every operation whose expected outcomes include a non-success". An operation
+xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3], "every operation whose expected outcomes include a non-success". An operation
 without an expected non-success returns its value directly, such as `Codec.encode`, which returns `byte[]`, and
 `RepositoryRegistry.find`, which returns an `Optional`. The outcome of a `StoreResult` is a constant of the closed list `StoreOutcome`, or a
 non-success Git outcome the operation passes on as `StoreResult.PassedOn`; only `StoreOutcome.OK` is a success. A
@@ -81,7 +81,7 @@ Each interface has `String id()`, the value the configuration names the provider
   `holders(team, role)`; `save(member)`; `saveUnbound(name, memberships)`, the pseudonym of the new entry;
   `unbound(memberships)`; `bind(pseudonym, authority, subject)`; `erase(pseudonym)`. A `Membership` is a pair of team and
   role, neither blank; the memberships of an entry are copied immutably, and `Member.toString()` renders no name
-  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `ServiceLoader` locates a provider deployed as a module through the `provides` directive of the provider's module
 declaration, for an application module whose declaration has a `uses` directive for the service, and a provider
@@ -100,7 +100,7 @@ with the built-in provider `signed`, instantiates none, so a broken anchor provi
 with that id; without `anchor.provider` no anchor provider is selected. A configured id that no candidate carries, or
 that two candidates carry, is `MALFORMED` with the detail `<interface>: no provider with the id of <key>` or
 `<interface>: more than one provider with the id of <key>`, where `<key>` is the configuration key the id is read from;
-the detail never carries the configured id, a configured value (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). Two candidates
+the detail never carries the configured id, a configured value (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Two candidates
 with an id nobody configured do not stop the start. A `ServiceConfigurationError` or a `LinkageError` while loading is
 `MALFORMED` naming the interface; only the interface and the class name of the error are logged (DEBUG), never the
 message of the error or of its cause, which a failing provider may fill with a credential. The id of every candidate
@@ -108,11 +108,11 @@ the selection consults is read once per call of `select` and guarded, from one s
 instance, also when the commit-signing and the anchor key source are both selected among the signing candidates: a candidate whose `id()` throws a `RuntimeException` or a
 `LinkageError`, or returns `null`, ends the selection as `MALFORMED` with the detail `<interface>: a provider id cannot
 be read`, and only the class of the candidate and of the throwable are logged (DEBUG). Under
-xref:general.adoc#GDR-GEN-3[GDR-GEN-3] a provider that fails while naming itself is an expected non-success of the
+xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] a provider that fails while naming itself is an expected non-success of the
 start, not an exception; a `LinkageError` is handled like a `RuntimeException` because a provider whose classes cannot
 be linked fails first when one of its methods is called. A selection is logged as `GIT_STORE-1` with the three ids the
 providers were matched by, a refusal as `GIT_STORE-100` with its detail; both are catalogued in
-`git-store/doc/LogMessages.adoc` (xref:general.adoc#GDR-GEN-4[GDR-GEN-4]).
+`git-store/doc/LogMessages.adoc` (xref:../requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]).
 
 The tests of the provider selection (`StoreProvidersTest`) run on the class path only, so they exercise the lookup
 through `META-INF/services` and not through the `provides` directive of a provider module: `git-testing` requires
@@ -139,7 +139,7 @@ repositories:
 
 A repository is the record `StoreRepository` (alias, remote, confidentiality, optional retention as a
 `java.time.Period`); its `toString()` renders the remote as scheme, host, port and path only: the user, the password,
-the query and the fragment are never rendered (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]), so a token carried in a query
+the query and the fragment are never rendered (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), so a token carried in a query
 such as `?token=…` reaches no log record. JGit 7.8.0 `URIish` knows no query and no fragment and keeps both in its
 path, and in its host when no `/` precedes them (`https://host?token=…`, `https://host#…`). A remote with a scheme is
 therefore reduced before it is parsed: its authority ends at the first `/`, `?` or `#` after the scheme, the user
@@ -425,7 +425,7 @@ A step that throws a `RuntimeException` or an `Error` other than a `VirtualMachi
 <<GDR-STORE-10>>) ends the save as `NotSaved` with the passed-on `FAILED` and the detail
 `<target>: step: <class name of the throwable>` (`Class.getName()`, so an anonymous or nested class is named as well),
 without a further attempt; no log record attaches the throwable, and neither names its message
-(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). A `VirtualMachineError` propagates. A failure to read the view reaches
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A `VirtualMachineError` propagates. A failure to read the view reaches
 the step as an `UncheckedIOException` and ends the save the same way. After a refusal or a failure nothing is written
 or pushed, and the draft and the target branch on the remote are unchanged; the fetch the attempt ran before the step
 may still have moved the local mirror of the target, emitted like every fetch; the save is logged as `GIT_STORE-101` with its outcome.
@@ -632,7 +632,7 @@ release tags of the document once. A missing working or collection branch is the
 A completed release is logged as `GIT_STORE-5` with the tag and the commit, an incomplete one as `GIT_STORE-105`, and a
 release that put nothing on the remote as `GIT_STORE-106` with its outcome (`git-store/doc/LogMessages.adoc`). Every
 detail names a reference or a field, never a path, a content or a pseudonym, and an exception by its class name
-(`Class.getName()`) only (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(`Class.getName()`) only (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [cols="2,1"]
 |===
@@ -669,7 +669,7 @@ that lies, or whose cutoff `now` minus `drafts.expiry` lies, outside the range o
 `Instant.MAX`, or an instant close to `Instant.MIN`) is `MALFORMED` with the detail
 `now: out of range for drafts.expiry`, which names the argument, never its value; no draft is deleted and no garbage
 is collected, instead of the `DateTimeException` or `ArithmeticException` of the conversion escaping the public call
-(xref:general.adoc#GDR-GEN-3[GDR-GEN-3]). The deletes run
+(xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The deletes run
 under the exclusive side of the clone's maintenance lock (<<GDR-STORE-3>>), so no draft write or save of the process
 runs meanwhile: a draft write that found its draft present cannot lose it before its compare-and-swap. Every
 `refs/applied/` reference (<<GDR-STORE-3>>) whose draft no longer exists is deleted the same way, so it keeps no
@@ -688,7 +688,7 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
 process. Every reference update of the store disables the reflog, so no reflog keeps an object of a deleted draft
 alive. A failed collection is the passed-on `FAILED` with the detail `gc: <exception class>`, logged as
 `GIT_STORE-102` and at DEBUG with the exception class only; no log record attaches the exception, and neither names
-its message or its causes, which may carry a path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). JGit 7.8.0 `GC.doGc`
+its message or its causes, which may carry a path (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). JGit 7.8.0 `GC.doGc`
 returns without collecting and without an error while another collection holds the clone's `gc.pid`, which
 `GC.PidLock` takes for a running collection when it was modified less than 12 hours ago, and calls the command's
 progress monitor (`GarbageCollectCommand.setProgressMonitor`, passed on to `GC.setProgressMonitor`) with `start` only
@@ -728,7 +728,7 @@ write path writes, draft commits included, follow `commit.email` (<<store-config
 from the writer's clock. An address that is blank or contains `<`, `>`, a carriage return, a line feed or a NUL
 character is refused when the record is created, and the message names the component, never its value. The
 `toString()` of `Author` renders the pseudonym only, that of `TechnicalUser` the name only, never an address or the
-credentials (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). The save commit is the only commit a save pushes.
+credentials (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The save commit is the only commit a save pushes.
 
 [#GDR-STORE-9]
 == GDR-STORE-9: In-Memory Index
@@ -822,7 +822,7 @@ every working branch and collection branch. After a save only the changed docume
 A failed periodic fetch is logged as `GIT_STORE-107` with the alias and the outcome, or the class name of any
 throwable the run threw, a throwing contributor as `GIT_STORE-108` with the alias, the collection and the class name
 of the throwable, and an unreadable source as `GIT_STORE-113` (`git-store/doc/LogMessages.adoc`). No message names a
-path, a content, an id or a pseudonym (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+path, a content, an id or a pseudonym (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-STORE-10]
 == GDR-STORE-10: Post-Commit Listeners
@@ -883,11 +883,11 @@ image::../resources/diagrams/store-classes-and-listeners.svg["Git as the source 
   pluggable code is that code's failure, not the store's. The two scheduled runners of a writer, the periodic fetch
   (`fetchPeriodically`) and the due check of the anchoring off the caller's thread, isolate every `Throwable`, so a
   schedule never ends. Every site logs the class name of the throwable only, never its message, and attaches no
-  throwable (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  throwable (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A failing listener is logged as `GIT_STORE-109` with the alias, the branch and the class name of the throwable
 (`git-store/doc/LogMessages.adoc`); no message names a path, a content or a pseudonym
-(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-STORE-11]
 == GDR-STORE-11: Deterministic Content through Codecs
@@ -926,7 +926,7 @@ holds the private key.
 
 *Decision (2026-11-23):* the signature encoding is an own encoder in `git-store`, the package-private
 `SshSignatures`; JGit's SSH signer of `org.eclipse.jgit.ssh.apache` is not adopted, and the store adds no dependency
-for signatures: SSHSIG and Ed25519 come from the JDK (xref:general.adoc#GDR-GEN-1[GDR-GEN-1]).
+for signatures: SSHSIG and Ed25519 come from the JDK (xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 * *Format.* The signature is the SSH signature format of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig]: the signed blob is
@@ -948,7 +948,7 @@ for signatures: SSHSIG and Ed25519 come from the JDK (xref:general.adoc#GDR-GEN-
   The failed save or release pushes nothing and does not settle the draft, but the fetch of its attempt may have
   updated the clone with what the remote moved, as stated under _Once per operation_; the refusal is logged as
   `GIT_STORE-110`; no detail and no log record names the key
-  reference, key material or the detail of the source (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  reference, key material or the detail of the source (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *Drafts.* Draft commits (<<GDR-STORE-2>>) are unsigned; they never leave the clone.
 * *The source `file`.* `FileSigningKeySource` reads an unencrypted OpenSSH Ed25519 private key (`openssh-key-v1` of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.key[PROTOCOL.key], as
@@ -1006,7 +1006,7 @@ note as `REFUSED` with `signing: key source refused`, logged by its class name o
   keys. A violation is `MALFORMED` with the detail `attestation: more than 32 trailers` or
   `attestation: trailer <n>: <rule>`, the rule one of `missing`, `key invalid`, `key too long`, `key reserved`,
   `key repeated`, `value not on one line`, `value control character` and `value too long`: the detail names the
-  position and the rule, never a key or a value (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). The store checks every
+  position and the rule, never a key or a value (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The store checks every
   attestation on every call, so one of the application's own type cannot bypass the check `Attestation.of` makes.
 * *Required trailers.* `commit.required-trailers` (<<store-configuration>>) lists the keys every save and release
   commit of the repository must carry; an attestation that lacks one is `MALFORMED` with the detail
@@ -1020,7 +1020,7 @@ note as `REFUSED` with `signing: key source refused`, logged by its class name o
   `git-forms` marks an attestation only after the verifier of the application returned `VERIFIED`
   (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
 * *Personal data.* The store writes every value into the history of the repository for good, so what goes into an
-  attestation is the application's duty (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]); the store keeps every value out of
+  attestation is the application's duty (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the store keeps every value out of
   its result details, exceptions and logs.
 
 The package-private `IdentityTrailers` appends the block to the message, its trailing line breaks stripped, after one
@@ -1150,7 +1150,7 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
 * A failing or unreachable provider must not block or fail a save, a release or a fetch.
 
 A proof is bytes the store does not interpret. The outcomes are those of the `git-store` list of
-xref:general.adoc#GDR-GEN-3[GDR-GEN-3], used identically by every provider. Obtaining a proof yields the proof,
+xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3], used identically by every provider. Obtaining a proof yields the proof,
 unavailable (the provider cannot be reached) or refused (the provider refuses or answers with an error). Verifying
 yields the time the proof establishes, no proof (a subject without a stored proof), imprint mismatch, signature invalid
 (also for a proof that cannot be read) or chain broken. The provider id names its notes reference
@@ -1432,7 +1432,7 @@ The authority and the subject together are the key, because a subject is unique 
 authority and a subject are, an issuer of tokens or any other source of identities, is the application's choice
 (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]);
 the store never interprets either. A detail never carries a name, a subject or an e-mail address
-(xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). A provider for the operator's own source of persons (a directory service,
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A provider for the operator's own source of persons (a directory service,
 for example) reads names and memberships from that source and keeps its own mapping to pseudonyms; it returns not supported for saving an entry, an unbound entry or a
 binding, and managed by source for
 an erasure, because the operator erases there. Rationale:
@@ -1450,7 +1450,7 @@ xref:../concepts/data-protection.adoc#_the_person_directory[Data Protection, The
 |`drafts.expiry` |required; positive ISO 8601 period that can be subtracted from the epoch in UTC without leaving the
 range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at configuration time
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
-e-mail address (xref:general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
+e-mail address (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
 |`commit.required-trailers` |list of trailer keys, default none: the keys every save and release commit must carry,
 at most 32 distinct ones (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
@@ -1514,4 +1514,65 @@ The first refusal is returned and logged once as `GIT_STORE-100`. Its outcome is
 `REFUSED_BY_POLICY` of the registry; its detail names the dotted key or the alias, never the value:
 `<key> is missing`, `<key> is malformed` (a key of a repository as `repositories[<n>].<key>`),
 `commit.required-trailers has more than 32 distinct keys`, or `anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only whether
-a key reference is set (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+a key reference is set (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-store`
+
+Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+The third-party dependencies declared in `git-store` are `cui-java-tools` and Lombok, with `git-testing`, JUnit 5,
+`cui-test-generator`, `cui-test-juli-logger` and JOL in its test scope. The owner approved `org.openjdk.jol:jol-core`
+(test scope of `git-store` only, for the footprint test of <<GDR-NFR-1>>) on 2026-11-21.
+
+[#GDR-NFR-1]
+== GDR-NFR-1: Index Footprint
+
+Requirement: xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1].
+
+A test is to generate the documents into an in-memory repository, build the index and measure the retained size of the
+index object graph. The measuring tool is JOL (`org.openjdk.jol:jol-core` 0.17, a test-scope dependency of
+`git-store` only), decided by the owner on 2026-11-21. `IndexFootprintTest` of `git-store` measures with
+`GraphLayout.parseInstance(...).totalSize()` the reachable size of the entry graph of the index, the entries of
+`main` and of one working branch, checked against `GraphLayout.java` at the tag `0.17` of
+link:https://github.com/openjdk/jol/blob/0.17/jol-core/src/main/java/org/openjdk/jol/info/GraphLayout.java[JOL 0.17,
+`GraphLayout`]. The repository the index reads, with its `DfsBlockCache`, is shared with the writer and outside the
+entry graph, so it is not measured. The figure is relative to the value type the consumer's contributor returns: the
+index keeps only that value per document (<<GDR-STORE-9>>), and a value that copies every
+field retains more than one that keeps a few. A lower bound of the measured size checks that JOL reached the entries.
+JOL 0.17 cannot read the field offsets of record classes through `Unsafe.objectFieldOffset` on Java 21 or 25, so the
+Surefire configuration of `git-store` sets `jol.magicFieldOffset=true`. The bound `IndexFootprintTest` asserts is
+16 MiB (`16 * 1024 * 1024` bytes), the reading of the 16 MB of the requirement.
+
+[#GDR-NFR-2]
+== GDR-NFR-2: Concurrent Writers
+
+Requirement: xref:../requirements/general.adoc#GDR-NFR-2[GDR-NFR-2].
+
+The test is to run the writers as threads against a local remote of `git-testing`.
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image of `git-store`
+
+Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+
+`git-store` ships no native-image metadata, on the grounds of the owner's decision after research (2026-11-20): GraalVM
+reads the metadata under `META-INF/native-image` from every entry of the class path
+(link:https://www.graalvm.org/latest/reference-manual/native-image/metadata/[GraalVM, Reachability Metadata]), so a
+consumer of `git-store` receives the metadata of `git-core` through the dependency, and GraalVM recommends no empty
+placeholder file, where an empty array would not even be a valid `resource-config.json`, which its schema requires to
+be an object
+(link:https://github.com/oracle/graal/blob/master/docs/reference-manual/native-image/assets/resource-config-schema-v1.1.0.json[GraalVM,
+`resource-config-schema-v1.1.0.json`]). The main code of `git-store` has no reflection, resource or resource-bundle
+access of its own; the JGit translation class it reaches, `JGitText` through
+`URIish` (which imports it in JGit 7.8.0,
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+7.8.0, `URIish`]), is covered by the metadata of `git-core`. The provider lookup of `StoreProviders` through
+`ServiceLoader` needs no metadata of `git-store`: the native-image builder's `ServiceLoaderFeature`, enabled by
+default, adds the `META-INF/services` files and the provider classes of every service interface its analysis sees as
+reachable, and registers each provider class for reflective instantiation
+(link:https://github.com/oracle/graal/blob/master/substratevm/src/com.oracle.svm.hosted/src/com/oracle/svm/hosted/ServiceLoaderFeature.java[GraalVM,
+`ServiceLoaderFeature`], checked on 2026-11-20). Whether a provider module registered only by a `provides` directive
+of its `module-info.java`, without a `META-INF/services` file, is found the same way is not checked here and stays
+open; it concerns the one provider outside `git-store` without such a file, `rfc3161` of `git-timestamp`, since
+`git-directory` ships the file for `git` (xref:git-directory.adoc#GDR-NFR-4[`git-directory`, GDR-NFR-4]).

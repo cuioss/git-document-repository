@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Test;
  * main output directory of the module, located through the code source of {@link GitTimestampLogMessages}, and loads
  * each class without initialising it.
  * <p>
- * The terms are not kept here: they are read from the section GDR-GEN-1 of {@code doc/specification/general.adoc}, from
+ * The terms are not kept here: they are read from the section GDR-GEN-1 of {@code doc/requirements/general.adoc}, from
  * the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain the
  * requirement names. The path is resolved against the module directory, the working directory of Maven Surefire. The
  * test fails, naming the specification, when the file, the section or the sentence cannot be read, or when it yields no
@@ -50,8 +50,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("git-timestamp public types carry no domain term (GDR-GEN-1)")
 class DomainTermAbsenceTest {
 
-    /** The general specification, relative to the module directory. */
-    private static final Path SPECIFICATION = Path.of("..", "doc", "specification", "general.adoc");
+    /** The general requirements document, relative to the module directory. */
+    private static final Path SPECIFICATION = Path.of("..", "doc", "requirements", "general.adoc");
 
     /** The section GDR-GEN-1, up to the anchor of the next section. */
     private static final Pattern SECTION = Pattern.compile("(?s)\\[#GDR-GEN-1]\\R(.*?)\\R\\[#GDR-GEN-2]");

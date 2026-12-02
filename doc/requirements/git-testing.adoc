@@ -5,7 +5,7 @@
 
 `git-testing` (module `de.cuioss.git.document.testing`) provides test support for consumers of the reactor. It is a
 regular artifact consumed in test scope and depends on no other module of the reactor; the third-party dependencies are
-listed in xref:../specification/general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
 xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules]. Design and
 behaviour: xref:../../git-testing/doc/design.adoc[`git-testing` Design].
 

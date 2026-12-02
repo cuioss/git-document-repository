@@ -114,7 +114,7 @@ application, in its repository, follow the same structure.
 
 One document per module. Each lists the module's requirements (prefix `GDR`, numbered per group without gaps) as
 sections, each with its "must" statements first and the design that realises them after.
-Implemented are xref:specification/general.adoc#GDR-GEN-1[GDR-GEN-1] of the general requirements,
+Implemented are xref:requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] of the general requirements,
 xref:requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1] and
 xref:requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2] of `git-testing`, and
 xref:specification/git-core.adoc#GDR-CORE-2[GDR-CORE-2], xref:specification/git-core.adoc#GDR-CORE-3[GDR-CORE-3],
@@ -139,15 +139,15 @@ xref:specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
 xref:specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:specification/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
 xref:specification/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
 xref:specification/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
-with its configuration, its outcome list and its service interfaces; xref:specification/general.adoc#GDR-NFR-1[GDR-NFR-1],
-xref:specification/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
-xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
+with its configuration, its outcome list and its service interfaces; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
+xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
+xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
 holds the kinds of documents as configuration, schema validation, the data layout with its codecs, the generated
 output with its check, the workflow with its transitions over the mechanisms of the store, the deadlines per state
 computed from the index and the history of the state, the identity verification per transition, the typed links checked on save and the running numbers
 allocated on the first save, with its outcome list and its result
-(xref:specification/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
+(xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
 xref:specification/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
 xref:specification/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:specification/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
 xref:specification/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:specification/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],
@@ -156,7 +156,7 @@ xref:specification/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8] and
 xref:specification/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 `git-timestamp` implements xref:specification/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
 xref:specification/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
-tokens, and the part of xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
+tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
 verification touch is covered by its tests. The module `git-directory` implements every requirement of its
 specification: xref:specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
 xref:specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
@@ -165,11 +165,11 @@ xref:specification/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of ca
 xref:specification/git-directory.adoc#GDR-DIR-5[GDR-DIR-5], the periodic confirmation,
 xref:specification/git-directory.adoc#GDR-DIR-6[GDR-DIR-6], the erasure, and
 xref:specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7], the prefilled entries, with its outcome list and its
-result (xref:specification/general.adoc#GDR-GEN-3[GDR-GEN-3]), and the part of
-xref:specification/general.adoc#GDR-NFR-3[GDR-NFR-3] they touch is covered by its tests.
+result (xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and the part of
+xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] they touch is covered by its tests.
 xref:specification/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: the JVM-wide process start of JGit's
 `SystemReader` is closed only when the embedding application installs `RefusingFS.systemReader`, the recommended
-setup. For xref:specification/general.adoc#GDR-NFR-4[GDR-NFR-4], `git-core` ships its native-image metadata, covering its
+setup. For xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4], `git-core` ships its native-image metadata, covering its
 worktrees package, and `git-store` relies on it; `git-forms` ships the resource metadata its JSON Schema validator needs
 and no reflection metadata; `git-timestamp` ships none, because it uses no reflection, resource or resource bundle of
 its own; `git-directory` ships none either, since it uses none of its own and validates with the schema resources
@@ -179,7 +179,7 @@ its own; `git-directory` ships none either, since it uses none of its own and va
 |===
 |Document |Content
 
-|xref:specification/general.adoc[General]
+|xref:requirements/general.adoc[General]
 |Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
 
 |xref:specification/git-core.adoc[git-core]

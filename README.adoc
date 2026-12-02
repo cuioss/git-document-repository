@@ -88,7 +88,7 @@ direct compile or runtime dependency of `git-core` outside JSpecify, JGit and `c
 translation bundle, JGit's `JGitText`; `git-store` relies on it, `git-timestamp` ships none because neither its own
 code nor the part of `cui-http` it uses needs any, `git-directory` ships none and relies on that of `git-forms`, and
 `git-forms` ships the resource metadata of its JSON Schema validator (see
-link:doc/specification/general.adoc[General Requirements], GDR-GEN-1 and GDR-NFR-4).
+link:doc/requirements/general.adoc[General Requirements], GDR-GEN-1 and GDR-NFR-4).
 
 === Maven Coordinates
 

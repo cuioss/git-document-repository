@@ -159,7 +159,7 @@ status) and `GitWorktreeListCompatibilityTest` (new: `git worktree list` of an i
 switch-over:
 
 * *Outcomes.* The constants of `GitOutcome` carry the names of the outcomes of
-  xref:../specification/general.adoc#GDR-GEN-3[GDR-GEN-3]; no alias of an old name is kept. The mapping is in the
+  xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]; no alias of an old name is kept. The mapping is in the
   table below.
 * *Credentials.* A JGit `CredentialsProvider` is passed per call instead of the source's `GitCredential` record.
 * *Identity.* `GitIdentity` has no `runtimeRef` (`refs/pm-mcp/`, a term of PM-MCP) and gains `tagRef`, `abbreviate` and

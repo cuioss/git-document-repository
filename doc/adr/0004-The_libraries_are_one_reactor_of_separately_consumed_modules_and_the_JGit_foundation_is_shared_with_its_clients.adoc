@@ -98,4 +98,4 @@ diverge.
 
 * xref:../concepts/module-structure.adoc[Module Structure]
 * xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`]
-* xref:../specification/general.adoc#GDR-GEN-1[GDR-GEN-1] -- layering and dependency isolation
+* xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] -- layering and dependency isolation
