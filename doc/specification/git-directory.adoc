@@ -140,7 +140,7 @@ The layout of the files is the module's own, since the data layout of `git-forms
   entry of the file, and a cycle of two or more teams make the team catalog unreadable, the rule naming the position
   of the team (`[2].parent: a cycle of teams`). An entry of an application catalog may hold further fields, and every
   such entry is validated against the schema of its catalog, `required` included.
-* An entry whose `id` or `name` is a scalar other than a string, a number, a boolean or `null` as YAML reads an
+* An entry whose `id` or `name` is a scalar other than a string (a number, a boolean or `null`), as YAML reads an
   unquoted `123`, `true` or `null`, is left out alone and logged with the path and its position
   (`GIT_DIRECTORY-100`); the rest of its catalog stays served. A team whose `parent` names such a left-out entry by its
   id as YAML reads it (`parent: team:123` below an unquoted `id: 123`) is left out in turn and logged the same way with

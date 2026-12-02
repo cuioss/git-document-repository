@@ -871,7 +871,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a long valid chain of parents is checked in time linear in the teams and stays readable")
-    void shouldAcceptLongChainOfParents(@Remote LocalRemote remote) throws Exception {
+    void shouldAcceptLongChainOfParents(@Remote LocalRemote remote) {
         var teams = new StringBuilder("- id: t0\n  name: Root\n");
         for (int index = 1; index < LONG_CHAIN; index++) {
             teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:t").append(index - 1)
@@ -889,7 +889,7 @@ class CatalogsTest {
 
     @Test
     @DisplayName("GDR-DIR-1: a long chain below a left-out root, deepest first, is left out in time linear in the teams")
-    void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) throws Exception {
+    void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) {
         var teams = new StringBuilder("- id: payments\n  name: Payments\n");
         for (int index = LONG_CHAIN - 1; index >= 1; index--) {
             teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:")
