@@ -35,10 +35,13 @@ xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[
 xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
 <<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
 the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
-`git-directory` implements xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the read side of
-xref:git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and xref:git-directory.adoc#GDR-DIR-4[GDR-DIR-4], with its outcome list
-and result (<<GDR-GEN-3>>); the part of <<GDR-NFR-3>> they touch is covered by its test `DirectorySecretsTest`, and for
-<<GDR-NFR-4>> it ships no metadata (see there). Every other requirement of the libraries is planned.
+`git-directory` implements every requirement of xref:git-directory.adoc[`git-directory`],
+xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1] to xref:git-directory.adoc#GDR-DIR-7[GDR-DIR-7], with its outcome list
+and result (<<GDR-GEN-3>>): the catalogs, the person directory `git` with its first login (`FirstLoginTest`), its
+prefilled entries (`PrefilledEntryTest`), its periodic confirmation (`ConfirmationTest`) and its erasure
+(`ErasureTest`), and the reference resolution; the part of <<GDR-NFR-3>> they touch, every write path included, is
+covered by its test `DirectorySecretsTest`, and for <<GDR-NFR-4>> it ships no metadata (see there). Every other
+requirement of the libraries is planned.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Module Layering and Dependency Isolation
@@ -471,6 +474,12 @@ The test is to run the writers as threads against a local remote of `git-testing
   configuration or a rule, and a failure of the verifier its class only.
 * Public keys (commit-signing and anchor keys) are no secrets and may be stored.
 
+Two rules of `git-directory` rest on parties outside the libraries. A rewind or a deletion of `main` of the persons'
+repository is outside what the module can prevent; it requires of the Git server that it refuse both for everyone but
+the technical user (xref:git-directory.adoc#wiring[`git-directory`, Wiring]). The file name of a catalog entry file is
+its id and reaches a log as part of its path, so whoever assigns an id must not choose a person's name or an e-mail
+address for it (xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1]).
+
 [cols="1,2"]
 |===
 |Material |Rule
@@ -536,7 +545,8 @@ reachable, and registers each provider class for reflective instantiation
 (link:https://github.com/oracle/graal/blob/master/substratevm/src/com.oracle.svm.hosted/src/com/oracle/svm/hosted/ServiceLoaderFeature.java[GraalVM,
 `ServiceLoaderFeature`], checked on 2026-11-20). Whether a provider module registered only by a `provides` directive
 of its `module-info.java`, without a `META-INF/services` file, is found the same way is not checked here and stays
-open; it concerns the providers outside `git-store`, `rfc3161` of `git-timestamp` and `git` of `git-directory`.
+open; it concerns the one provider outside `git-store` without such a file, `rfc3161` of `git-timestamp`, since
+`git-directory` ships the file for `git` (see below).
 
 `git-forms` ships `resource-config.json` under `META-INF/native-image/de.cuioss/git-forms/` and no
 `reflect-config.json`, for the same reason `git-store` ships no empty file. Neither of its libraries ships metadata of
@@ -582,10 +592,13 @@ resource or resource-bundle access of its own; it reads YAML through the event p
 snakeyaml-engine 3.2, which asks for no resource and reaches no reflection API on that path (as checked for
 `git-forms` above), and it validates the entries of an application catalog with `FormSchema` and `SchemaValidator` of
 `git-forms`, whose message bundle and meta-schema the metadata of `git-forms` lists. The module registers the person
-directory `git` by the `provides` directive of its `module-info.java` only, with no `META-INF/services` file, so the
-open question of `git-store` above applies to it as to `rfc3161`; it concerns only the unconfigured instance, since an
-application builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select`
-directly (xref:git-directory.adoc#wiring[`git-directory`, Wiring]).
+directory `git` both by the `provides` directive of its `module-info.java` and by the file
+`META-INF/services/de.cuioss.git.document.store.PersonDirectory` (operator's decision), so the `ServiceLoaderFeature`
+of the native-image builder adds that file and registers `GitPersonDirectory` for reflective instantiation as it does
+for the providers of `git-store` above; the open question of `git-store` above, a provider registered by the directive
+alone, no longer concerns `git-directory`. Either way it concerns only the unconfigured instance, since an application
+builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select` directly
+(xref:git-directory.adoc#wiring[`git-directory`, Wiring]).
 
 This repository does not verify the requirement yet: until a native test lane exists here (open), only a consuming
 application's native build verifies it, the first being the native build of

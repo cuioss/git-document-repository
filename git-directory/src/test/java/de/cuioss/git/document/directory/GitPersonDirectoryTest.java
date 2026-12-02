@@ -17,8 +17,10 @@ package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
+import static de.cuioss.git.document.directory.DirectoryFixtures.rewindMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -32,15 +34,19 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.module.ModuleDescriptor;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -48,7 +54,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Membership;
-import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -79,6 +84,8 @@ class GitPersonDirectoryTest {
     private static final String ROLE = "role:security-champion";
     /** A file name that is no pseudonym and, like a person's name, must reach no log (GDR-NFR-3). */
     private static final String NOT_A_PSEUDONYM_FILE = "jane.doe@example.org";
+    /** How long a concurrent read may take before the test fails. */
+    private static final long TIMEOUT_SECONDS = 60;
 
     @TempDir
     Path temp;
@@ -482,7 +489,7 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: save, saveUnbound, unbound, bind and erase are REFUSED naming PLAN-16 and push nothing")
+    @DisplayName("GDR-DIR-3: the interface writes save, saveUnbound, bind and erase are REFUSED naming the attested methods and push nothing; unbound reads the index")
     void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
@@ -496,20 +503,25 @@ class GitPersonDirectoryTest {
             List<StoreResult<?>> results = List.of(
                     persons.save(new PersonEntry.Member(pseudonym, word(), memberships)),
                     persons.saveUnbound(word(), memberships),
-                    persons.unbound(memberships),
                     persons.bind(pseudonym, AUTHORITY, word()),
                     persons.erase(pseudonym));
+            var candidates = persons.unbound(memberships);
 
             for (int index = 0; index < results.size(); index++) {
                 var result = results.get(index);
-                String operation = List.of("save", "saveUnbound", "unbound", "bind", "erase").get(index);
+                String operation = List.of("save", "saveUnbound", "bind", "erase").get(index);
                 assertAll(operation,
                         () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "the outcome"),
                         () -> assertEquals(operation + GitPersonDirectory.WRITE_REFUSED, result.detail(),
                                 "the detail names the operation"),
-                        () -> assertTrue(String.valueOf(result.detail()).contains("PLAN-16"), "PLAN-16"));
+                        () -> assertTrue(String.valueOf(result.detail()).contains("attested methods"),
+                                "the detail names the attested methods"));
             }
-            assertEquals(tip, remote.repository().exactRef(MainTip.MAIN).getObjectId(), "nothing pushed");
+            assertAll(
+                    () -> assertEquals(List.of(pseudonym), value(candidates).stream().map(PersonEntry.Member::pseudonym)
+                            .toList(), "unbound reads the published index"),
+                    () -> assertEquals(tip, remote.repository().exactRef(MainTip.MAIN).getObjectId(),
+                            "nothing pushed"));
         }
     }
 
@@ -528,25 +540,388 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    // on the class path ServiceLoader reads META-INF/services only, and the module registers through its provides
-    // directive alone, as git-timestamp does; the compiled descriptor is therefore checked instead
-    @DisplayName("GDR-DIR-2: the module provides the unconfigured instance with id git to ServiceLoader")
-    void shouldBeProvidedToServiceLoader() throws Exception {
-        ModuleDescriptor descriptor;
-        Path classes = Path.of(GitPersonDirectory.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        try (InputStream in = Files.newInputStream(classes.resolve("module-info.class"))) {
-            descriptor = ModuleDescriptor.read(in);
-        }
-        var unconfigured = new GitPersonDirectory();
+    @DisplayName("GDR-DIR-2: a rewind of main delivers no refresh and leaves the published index until the next commit")
+    void shouldKeepIndexAfterRewindOfMain(@Remote LocalRemote remote) throws Exception {
+        var first = commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+        var pseudonyms = new Pseudonyms();
+        String rewound = pseudonyms.next();
+        String next = pseudonyms.next();
 
-        assertAll(
-                () -> assertTrue(descriptor.provides().stream()
-                                .anyMatch(provides -> PersonDirectory.class.getName().equals(provides.service())
-                                        && provides.providers().equals(List.of(GitPersonDirectory.class.getName()))),
-                        () -> "provides: " + descriptor.provides()),
-                () -> assertEquals(GitPersonDirectory.PROVIDER_ID, unconfigured.id(), "the id"),
-                () -> assertEquals(StoreOutcome.UNAVAILABLE, unconfigured.holders(TEAM, ROLE).outcome(),
-                        "unattached"),
-                () -> assertFalse(unconfigured.toString().isBlank(), "a rendering"));
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitOnMain(remote.repository(), Map.of(path(rewound), unbound(word())));
+            value(opened.writer().fetch());
+            var published = persons.index();
+
+            rewindMain(remote.repository(), first);
+            value(opened.writer().fetch());
+            var afterRewind = persons.index();
+            var rewoundAfterRewind = persons.entry(rewound);
+            commitOnMain(remote.repository(), Map.of(path(next), unbound(word())));
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterRewind, "the rewind publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(rewoundAfterRewind),
+                            "the rewound commit is still served"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(next)),
+                            "the next commit refreshes"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(rewound).outcome(), "and replaces the rewound state"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a deletion of main delivers no refresh and leaves the published index until the next commit")
+    void shouldKeepIndexAfterDeletionOfMain(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String kept = pseudonyms.next();
+        String next = pseudonyms.next();
+        commitOnMain(remote.repository(), Map.of(path(kept), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var published = persons.index();
+
+            deleteMain(remote.repository());
+            value(opened.writer().fetch());
+            var afterDeletion = persons.index();
+            var keptAfterDeletion = persons.entry(kept);
+            commitOnMain(remote.repository(), Map.of(path(next), unbound(word())));
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertSame(published, afterDeletion, "the deletion publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(keptAfterDeletion),
+                            "the deleted tip is still served"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(next)),
+                            "the next commit refreshes"));
+        }
+    }
+
+    @Test
+    // a late delivery of the earlier commit is simulated through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: of two refreshes the later commit wins, and a late refresh never brings back the earlier one")
+    void shouldKeepLaterCommitOfTwoRefreshes(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+        var pseudonyms = new Pseudonyms();
+        String earlier = pseudonyms.next();
+        String later = pseudonyms.next();
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitOnMain(remote.repository(), Map.of(path(earlier), unbound(word())));
+            value(opened.writer().fetch());
+            var laterId = commitOnMain(remote.repository(), Map.of(path(later), unbound(word())));
+            value(opened.writer().fetch());
+            var published = persons.index();
+
+            persons.refresh();
+
+            assertAll(
+                    () -> assertEquals(laterId.name(), Objects.requireNonNull(published).commitId(),
+                            "the later commit is published"),
+                    () -> assertSame(published, persons.index(), "a late refresh publishes nothing"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(later)),
+                            "the later commit is served"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(earlier).outcome(), "the earlier one never again"));
+        }
+    }
+
+    @Test
+    // a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: after a failed refresh every read is UNAVAILABLE and stale until a commit reads again")
+    void shouldBeStaleAfterFailedRefresh(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+
+            persons.refresh();
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            var holders = persons.holders(TEAM, ROLE);
+            commitOnMain(opened.repository(), files);
+            persons.refresh();
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym while stale"),
+                    () -> assertEquals(GitPersonDirectory.STALE, pseudonym.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(),
+                            "no entry of the previous index is served"),
+                    () -> assertEquals(GitPersonDirectory.STALE, entry.detail(), "the detail of entry"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, holders.outcome(), "holders while stale"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-102: Could not read in repository " + alias
+                                    + " the person directory, marking the directory stale"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    // the window between a failed read and its stale mark is reached through the package-private seam
+    // from(tree, newPseudonym, afterSubscribe, clock, afterFailedRead); the newer read runs on another thread, as the
+    // read after a save does beside the read of a delivered commit; a latch counted down just before that thread calls
+    // refresh() establishes that it reached the read, and its thread state shows that it waits for the monitor the
+    // pending failed read holds
+    @DisplayName("GDR-DIR-2: a failed read never leaves stale a newer index another read published while it was pending")
+    void shouldNotLeaveNewerIndexStale(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        AtomicReference<Runnable> afterFailedRead = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
+                new Pseudonyms()::next, () -> {
+                }, Clock.systemUTC(), () -> afterFailedRead.getAndSet(() -> {
+                }).run()));
+        AtomicReference<Thread> reading = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+            var thread = new Thread(task);
+            reading.set(thread);
+            return thread;
+        });
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+            AtomicReference<Future<?>> newer = new AtomicReference<>();
+            AtomicBoolean blockedWhileFailedReadPending = new AtomicBoolean();
+            afterFailedRead.set(() -> {
+                // a newer commit of main whose read succeeds, read on another thread while the failed read is pending
+                var atRefresh = new CountDownLatch(1);
+                newer.set(executor.submit(() -> {
+                    commitOnMain(opened.repository(), files);
+                    atRefresh.countDown();
+                    persons.refresh();
+                    return null;
+                }));
+                blockedWhileFailedReadPending.set(awaitBlocked(atRefresh, reading, newer.get()));
+            });
+
+            persons.refresh();
+            newer.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertAll(
+                    () -> assertTrue(blockedWhileFailedReadPending.get(),
+                            "the newer read waits while the failed read and its stale mark hold the monitor"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the newer read is served, the directory is not stale"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)), "the entry"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Waits until a thread reached a read and then until it is blocked, giving up when its task ended first.
+     *
+     * @return whether the thread was blocked while its task had not ended
+     */
+    private static boolean awaitBlocked(CountDownLatch reached, AtomicReference<Thread> thread, Future<?> task) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        try {
+            assertTrue(reached.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the thread reaches the read");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        while (!task.isDone() && System.nanoTime() < deadline) {
+            if (thread.get().getState() == Thread.State.BLOCKED) {
+                return !task.isDone();
+            }
+            Thread.onSpinWait();
+        }
+        return false;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a pseudonym beyond the ceiling of those held in memory is REFUSED, drop frees one")
+    void shouldBoundPseudonymsHeldInMemory(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String first = "subject-0";
+            for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY; index++) {
+                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+            }
+
+            var beyond = persons.pseudonym(AUTHORITY, word());
+            var heldAgain = persons.pseudonym(AUTHORITY, first);
+            var dropped = persons.drop(AUTHORITY, first);
+            var afterDrop = persons.pseudonym(AUTHORITY, word());
+            var droppedAgain = persons.drop(AUTHORITY, first);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, beyond.outcome(), "one more is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, beyond.detail(), "the detail"),
+                    () -> assertTrue(heldAgain.isOk(), "a pseudonym held already is still answered"),
+                    () -> assertTrue(value(dropped), "drop releases the held pseudonym"),
+                    () -> assertTrue(afterDrop.isOk(), () -> "a new one is held after the drop: " + afterDrop.detail()),
+                    () -> assertFalse(value(droppedAgain), "nothing is held for the pair any more"));
+        }
+    }
+
+    @Test
+    // the call of the pair runs on another thread and reaches the ceiling check while the test thread fills the last
+    // slot inside the source of new pseudonyms, the package-private seam from(tree, newPseudonym); that source binds the
+    // pair before the slot is taken, so the call sees the ceiling reached and the pair bound only after its first read
+    @DisplayName("GDR-DIR-2: at the ceiling a pair bound while pseudonym() runs gets its pseudonym, an unbound pair stays REFUSED")
+    void shouldAnswerPairBoundWhileCeilingReached(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        String bound = new Pseudonyms().next();
+        var pseudonyms = new Pseudonyms();
+        AtomicReference<Runnable> fillingLastSlot = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
+            fillingLastSlot.getAndSet(() -> {
+            }).run();
+            return pseudonyms.next();
+        }));
+        AtomicReference<Thread> asking = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+            var thread = new Thread(task);
+            asking.set(thread);
+            return thread;
+        });
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY - 1; index++) {
+                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+            }
+            AtomicReference<Future<StoreResult<String>>> asked = new AtomicReference<>();
+            fillingLastSlot.set(() -> {
+                asked.set(executor.submit(() -> persons.pseudonym(AUTHORITY, subject)));
+                awaitBlockedOnHeldPseudonyms(asking, asked.get());
+                try {
+                    commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                value(opened.writer().fetch());
+            });
+
+            value(persons.pseudonym(AUTHORITY, "subject-last"));
+            var answered = asked.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            var unboundPair = persons.pseudonym(AUTHORITY, word());
+
+            assertAll(
+                    () -> assertEquals(bound, value(answered), "the bound pair is answered with its pseudonym"),
+                    () -> assertEquals(StoreOutcome.REFUSED, unboundPair.outcome(), "an unbound pair is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, unboundPair.detail(), "the detail"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Waits until the thread of the call is blocked, past its first read of the index. The only monitor the calling
+     * thread holds while it waits here is that of the pseudonyms held in memory, taken by the source of new pseudonyms,
+     * so the call can block on nothing else.
+     */
+    private static void awaitBlockedOnHeldPseudonyms(AtomicReference<Thread> thread, Future<?> call) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (thread.get() == null || thread.get().getState() != Thread.State.BLOCKED) {
+            assertFalse(call.isDone(), "the call waits for the slot");
+            assertTrue(System.nanoTime() < deadline, "the call reaches the ceiling check in time");
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: closing the subscription detaches the provider, and a new attach succeeds")
+    void shouldAttachAgainAfterClose(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(bound), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var subscription = value(persons.attach(opened.writer(), opened.repository()));
+
+            subscription.close();
+            var detached = persons.entry(bound);
+            var again = persons.attach(opened.writer(), opened.repository());
+            subscription.close();
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, detached.outcome(), "unattached after the close"),
+                    () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, detached.detail(), "the detail"),
+                    () -> assertTrue(again.isOk(), () -> "a new attach succeeds: " + again.detail()),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)),
+                            "closing the old subscription again leaves the new attachment"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tip with more entry files than the ceiling is a failed read")
+    void shouldFailReadAboveEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = new TreeMap<>();
+        String content = unbound(word());
+        for (int index = 0; index <= PersonIndex.MAX_ENTRY_FILES; index++) {
+            files.put(PersonIndex.PERSONS + "entry-" + index + ".yaml", content);
+        }
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var failed = persons.attach(opened.writer(), opened.repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), failed.outcome(),
+                            "the read fails"),
+                    () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, failed.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(),
+                            "nothing is published"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a commit that leaves an entry file unchanged reuses its parsed entry")
+    void shouldReuseUnchangedEntries(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String kept = pseudonyms.next();
+        String added = pseudonyms.next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(kept), unbound(word()));
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var before = value(persons.entry(kept));
+            files.put(path(added), unbound(word()));
+            commitOnMain(remote.repository(), files);
+
+            value(opened.writer().fetch());
+
+            assertAll(
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(added)), "the new entry"),
+                    () -> assertSame(before, value(persons.entry(kept)), "the unchanged entry is reused"));
+        }
     }
 }

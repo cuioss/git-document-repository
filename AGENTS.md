@@ -30,10 +30,9 @@ released together and consumed separately.
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, release with tag, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
-| `git-directory` | Catalogs of roles, teams and application entries, the read side of the person directory `git`, reference resolution (optional) | `git-forms` |
+| `git-directory` | Catalogs of roles, teams and application entries, the person directory `git` with first login, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
 
-Every module of `doc/concepts/module-structure.adoc` exists; the first login, the confirmation, the erasure and the
-prefilled entries of `git-directory` are planned (PLAN-16).
+Every module of `doc/concepts/module-structure.adoc` exists.
 
 **Current state:** `git-testing` exports `de.cuioss.git.document.testing` with the transport-credential generator
 (`GitCredentialGenerator`, `GitGenerators`), the distinct-value generator `DistinctTextGenerator` (through
@@ -210,19 +209,27 @@ fixtures, and `ProductionTransportTest` runs the production transport path in a 
 `DirectoryResult` (whose outcome is a `DirectoryOutcome` or a non-success store outcome passed on as
 `DirectoryResult.PassedOn`) and the `LogRecord` holder `GitDirectoryLogMessages`; the catalogs of GDR-DIR-1 as
 `Catalogs`, the `CatalogResolver` of `git-forms`, with `CatalogEntry` and the resolution of a reference
-`<catalog>:<id>` (GDR-DIR-4); and the read side of the person directory `git` (GDR-DIR-2) as `GitPersonDirectory`, the
+`<catalog>:<id>` (GDR-DIR-4); and the person directory `git` (GDR-DIR-2) as `GitPersonDirectory`, the
 default `PersonDirectory` of `git-store`, with the resolution of a pseudonym to its entry or former member and of a role
 in a team to its holders (GDR-DIR-4). Both are built by `from` from the shared configuration map, unattached, and
 attached to the writer of their repository and its bare clone, after which they read the tip of `main` and read it again
 through a `CommitListener` whenever a new commit of `main` is delivered (a rewind or deletion of `main` delivers none
-and leaves the published value until the next commit); a read is published whole and answered from memory. The write operations
-of `GitPersonDirectory` (`save`, `saveUnbound`, `unbound`, `bind`, `erase`) answer `REFUSED` until PLAN-16. Behind them
+and leaves the published value until the next commit); a read is published whole and answered from memory, and a failed
+read marks them stale, every read then `UNAVAILABLE` until the next commit of `main` reads again. The writes of
+`GitPersonDirectory` are its attested methods, each taking an `Attestation` and saving onto `main` of the persons'
+repository, whose writer declares the collection `persons` of kind `MAIN`: the first login (GDR-DIR-3) `login`,
+`create` and `bind` with the binding candidates `unbound`, the prefilled entries (GDR-DIR-7) `saveUnbound` and `save`,
+the periodic confirmation (GDR-DIR-5) `unconfirmed` and `confirm` over `directory.confirmation-interval`, and the
+erasure (GDR-DIR-6) `erase`, which appends to `erasures.yaml`; the writes of the interface without an attestation
+(`save`, `saveUnbound`, `bind`, `erase`) answer `REFUSED` naming the attested methods. Behind them
 lie the package-private `DirectoryConfiguration` (`directory.repository`, `directory.persons.repository`,
-`directory.catalogs`), `DirectoryYaml` (bounded YAML with a root sequence, on `org.snakeyaml:snakeyaml-engine`, declared
-directly), `MainTip` (the tip of `main`, every blob read after a size check), `CatalogSnapshot`, `SubjectHash`
-(SHA-256 over authority, a line feed and subject), `Pseudonyms` (Crockford base32 over `SecureRandom`) and
-`PersonIndex`. The module provides `GitPersonDirectory` to `ServiceLoader` through `provides` only; the instance it
-creates is unconfigured. Its tests run on the class path against the `git-testing` fixtures, `DirectorySecretsTest`
+`directory.catalogs`, `directory.confirmation-interval`), `DirectoryYaml` (bounded YAML with a root sequence, on
+`org.snakeyaml:snakeyaml-engine`, declared directly), `MainTip` (the tip of `main`, every blob read after a size check),
+`CatalogSnapshot`, `SubjectHash` (SHA-256 over authority, a line feed and subject), `Pseudonyms` (Crockford base32 over
+`SecureRandom`), `PersonIndex`, `PersonSave` (one save of a person entry with its per-attempt check of the tip) and
+`PersonYaml` (the emitter of an entry and of an item of `erasures.yaml`). The module provides `GitPersonDirectory` to
+`ServiceLoader` through `provides` and the file `META-INF/services/de.cuioss.git.document.store.PersonDirectory`; the
+instance it creates is unconfigured. Its tests run on the class path against the `git-testing` fixtures, `DirectorySecretsTest`
 covering GDR-NFR-3.
 Add an `exports` directive together with the first
 public class of a package: javac rejects exporting a package that contains only `package-info.java`.

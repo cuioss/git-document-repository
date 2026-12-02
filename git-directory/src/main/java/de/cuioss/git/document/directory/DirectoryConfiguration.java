@@ -15,6 +15,10 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.Period;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +43,9 @@ import org.jspecify.annotations.Nullable;
  * references, {@code [a-z0-9-]+}, neither {@code role} nor {@code team}, unique), exactly one of {@code file} (a list
  * file) and {@code directory} (one file {@code <id>.yaml} per entry), and {@code schema} (the JSON Schema of Draft
  * 2020-12 every entry is validated against); every path is relative to the root of the directory's repository.</li>
+ * <li>{@value #KEY_CONFIRMATION_INTERVAL} is optional: the confirmation interval of the bound person entries
+ * (GDR-DIR-5), an ISO 8601 period as {@link Period#parse(CharSequence)} reads it, positive and no longer than the range
+ * of a date ({@link LocalDate#MAX} minus it is computable); absent disables the periodic confirmation.</li>
  * </ul>
  * {@code directory.persons.provider} is not read here: it belongs to {@code StoreConfiguration} of {@code git-store}.
  * Every refusal is {@link StoreOutcome#MALFORMED} with a detail naming the key path and the rule
@@ -47,9 +54,11 @@ import org.jspecify.annotations.Nullable;
  *
  * @param repository        the alias of the directory's repository
  * @param personsRepository the alias of the persons' repository
- * @param catalogs          the application catalogs, in configuration order
+ * @param catalogs             the application catalogs, in configuration order
+ * @param confirmationInterval the confirmation interval, or {@code null} when the periodic confirmation is disabled
  */
-record DirectoryConfiguration(String repository, String personsRepository, List<Catalog> catalogs) {
+record DirectoryConfiguration(String repository, String personsRepository, List<Catalog> catalogs,
+        @Nullable Period confirmationInterval) {
 
     /** The section of the configuration. */
     static final String SECTION = "directory";
@@ -62,6 +71,19 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
 
     /** The key of the application catalogs. */
     static final String KEY_CATALOGS = "directory.catalogs";
+
+    /** The key of the confirmation interval. */
+    static final String KEY_CONFIRMATION_INTERVAL = "directory.confirmation-interval";
+
+    /** The detail of a confirmation interval that is no positive ISO 8601 period; it never names the value. */
+    static final String CONFIRMATION_INTERVAL_MALFORMED = KEY_CONFIRMATION_INTERVAL + ": not an ISO 8601 period";
+
+    /**
+     * The detail of a confirmation interval longer than the range of a date, so that no date can be computed from it;
+     * it never names the value.
+     */
+    static final String CONFIRMATION_INTERVAL_OUT_OF_RANGE = KEY_CONFIRMATION_INTERVAL
+            + ": longer than the range of a date";
 
     /** The name of the built-in catalog of roles. */
     static final String ROLE = "role";
@@ -79,6 +101,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     private static final String FILE = "file";
     private static final String DIRECTORY = "directory";
     private static final String SCHEMA = "schema";
+    private static final String CONFIRMATION_INTERVAL_SEGMENT = "confirmation-interval";
 
     /** The keys of an application catalog. */
     private static final Set<String> CATALOG_KEYS = Set.of(NAME_KEY, FILE, DIRECTORY, SCHEMA);
@@ -132,7 +155,10 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
                 throw new Malformed(SECTION + "." + PERSONS + ": not a mapping");
             }
             List<Catalog> catalogs = section.containsKey(CATALOGS_SEGMENT) ? catalogs(section.get(CATALOGS_SEGMENT)) : List.of();
-            return StoreResult.ok(new DirectoryConfiguration(repository, personsRepository, catalogs));
+            @Nullable Period confirmationInterval = section.containsKey(CONFIRMATION_INTERVAL_SEGMENT)
+                    ? confirmationInterval(section.get(CONFIRMATION_INTERVAL_SEGMENT)) : null;
+            return StoreResult.ok(new DirectoryConfiguration(repository, personsRepository, catalogs,
+                    confirmationInterval));
         } catch (Malformed e) {
             return StoreResult.of(StoreOutcome.MALFORMED, Objects.requireNonNull(e.getMessage()));
         }
@@ -147,6 +173,39 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
             throw new Malformed(key + ": not an alias of the form [a-z0-9-]+");
         }
         return text;
+    }
+
+    /**
+     * Checks the confirmation interval: an ISO 8601 period that is neither zero nor negative in any unit and no longer
+     * than the range of a date; the refusal never names the value.
+     */
+    private static Period confirmationInterval(@Nullable Object value) {
+        if (!(value instanceof String text)) {
+            throw new Malformed(CONFIRMATION_INTERVAL_MALFORMED);
+        }
+        Period period;
+        try {
+            period = Period.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new Malformed(CONFIRMATION_INTERVAL_MALFORMED);
+        }
+        if (period.isZero() || period.getYears() < 0 || period.getMonths() < 0 || period.getDays() < 0) {
+            throw new Malformed(CONFIRMATION_INTERVAL_MALFORMED);
+        }
+        // a period longer than the whole range of a date cannot be subtracted from any date: the subtraction throws
+        if (!fitsRangeOfDates(period)) {
+            throw new Malformed(CONFIRMATION_INTERVAL_OUT_OF_RANGE);
+        }
+        return period;
+    }
+
+    /** Tells whether a period can be subtracted from the latest date and stays within the range of a date. */
+    private static boolean fitsRangeOfDates(Period period) {
+        try {
+            return !LocalDate.MAX.minus(period).isBefore(LocalDate.MIN);
+        } catch (DateTimeException | ArithmeticException e) {
+            return false;
+        }
     }
 
     /** Checks the list of application catalogs. */

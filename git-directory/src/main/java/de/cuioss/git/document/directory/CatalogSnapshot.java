@@ -16,7 +16,11 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,14 +55,25 @@ import org.jspecify.annotations.Nullable;
  * holds a sequence of entries at its root, an entry file one entry, an entry a mapping with the common fields
  * {@code id} (required, {@code [A-Za-z0-9_-]+}, unique in the catalog), {@code name} (required, a non-blank string),
  * {@code description} (optional string) and {@code retired} (optional boolean, default {@code false}); a team may carry
- * {@code parent}, the reference {@code team:<id>} of another team of the catalog. Roles and teams hold no other key; an
- * application entry may hold further fields, and every application entry is validated against the schema of its catalog
- * with {@link SchemaValidator} of {@code git-forms}, the keyword {@code required} included; the id of an entry file must
- * be its file name. A missing file or directory is an empty catalog. A file that breaks a rule, a duplicate id or an
- * entry that violates its schema included, makes its catalog unreadable and is logged as {@code GIT_DIRECTORY-101} with
- * the path and the rule, never a value of the entry; the file name of an entry file is its id, so the path of a refused
- * entry file whose name is an id holds that id. For an entry file whose name is no id the path is replaced by the
- * directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail address.
+ * {@code parent}, the reference {@code team:<id>} of another team of the catalog, and no chain of parents may return to
+ * the team it started from. Roles and teams hold no other key; an application entry may hold further fields, and every
+ * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
+ * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
+ * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
+ * duplicate id, a parent cycle or an entry that violates its schema included, makes its catalog unreadable and is logged
+ * as {@code GIT_DIRECTORY-101} with the path and the rule, never a value of the entry; the file name of an entry file is
+ * its id, so the path of a refused entry file whose name is an id holds that id. For an entry file whose name is no id
+ * the path is replaced by the directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail
+ * address. An entry whose {@code id} or {@code name} is a scalar other than a string, a number, a boolean or
+ * {@code null}, is left out alone and logged as {@code GIT_DIRECTORY-100} with the path and its position; the rest of
+ * its catalog stays served. A team whose {@code parent} names such a left-out entry, by its id as YAML reads it, is
+ * left out in turn and logged the same way, and so is every team below it; the id as YAML reads it is not the text
+ * written ({@code 007} is read as {@code 7}), so a parent that names no entry of the file at all, a team naming itself
+ * and a cycle make the team catalog unreadable.
+ * <p>
+ * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
+ * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
+ * of a catalog parses nothing of it.
  */
 final class CatalogSnapshot {
 
@@ -104,38 +119,87 @@ final class CatalogSnapshot {
     /** The text logged in place of the path of an entry file whose name is no id, since the name may be a value. */
     static final String NOT_AN_ID_FILE = "(file name is no id)";
 
+    /** The most entry files a directory catalog may hold; above it the catalog is unreadable. */
+    static final int MAX_ENTRY_FILES = 10_000;
+
     private static final SchemaValidator VALIDATOR = new SchemaValidator();
+
+    /**
+     * The validation of every application entry in production: {@link SchemaValidator#validate(FormSchema, Map)} and
+     * {@link SchemaValidator#required(FormSchema, Map)} both valid.
+     */
+    static final EntryValidation SCHEMA_VALIDATION = (schema, entry) ->
+            VALIDATOR.validate(schema, entry) instanceof ValidationResult.Valid
+                    && VALIDATOR.required(schema, entry) instanceof ValidationResult.Valid;
 
     private final @Nullable String commitId;
     private final Map<String, Map<String, CatalogEntry>> readable;
     private final Set<String> unreadableCatalogs;
 
+    /** The blob id of every file a catalog was read from, by path, per catalog; what a later read compares. */
+    private final Map<String, Map<String, String>> sources;
+
     private CatalogSnapshot(@Nullable String commitId, Map<String, Map<String, CatalogEntry>> readable,
-            Set<String> unreadableCatalogs) {
+            Set<String> unreadableCatalogs, Map<String, Map<String, String>> sources) {
         this.commitId = commitId;
         this.readable = Collections.unmodifiableMap(readable);
         this.unreadableCatalogs = Set.copyOf(unreadableCatalogs);
+        this.sources = Map.copyOf(sources);
     }
 
     /**
-     * Reads every catalog from a tip.
+     * Reads every catalog from a tip, reusing every catalog of the previous snapshot whose files are unchanged.
      *
      * @param tip           the tip of {@code main} of the directory's repository
      * @param configuration the configuration, with the application catalogs
      * @param alias         the alias of the directory's repository, for the log
+     * @param previous      the snapshot read before, or {@code null} for none
      * @return the snapshot
      * @throws IOException if a blob cannot be read
      */
-    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias) throws IOException {
+    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
+            @Nullable CatalogSnapshot previous) throws IOException {
+        return read(tip, configuration, alias, previous, SCHEMA_VALIDATION);
+    }
+
+    /**
+     * Reads every catalog from a tip as {@link #read(MainTip, DirectoryConfiguration, String, CatalogSnapshot)} does,
+     * with a given validation of the application entries; the seam of a test whose validation fails with an unchecked
+     * exception, which no data the reader accepts provokes in the validator of {@code git-forms}.
+     *
+     * @param tip           the tip of {@code main} of the directory's repository
+     * @param configuration the configuration, with the application catalogs
+     * @param alias         the alias of the directory's repository, for the log
+     * @param previous      the snapshot read before, or {@code null} for none
+     * @param validation    the validation of every application entry against the schema of its catalog
+     * @return the snapshot
+     * @throws IOException if a blob cannot be read
+     */
+    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
+            @Nullable CatalogSnapshot previous, EntryValidation validation) throws IOException {
+        Objects.requireNonNull(validation, "validation");
         Map<String, Map<String, CatalogEntry>> readable = new LinkedHashMap<>();
         Set<String> unreadable = new HashSet<>();
-        var reader = new Reader(tip, alias, readable, unreadable);
-        reader.listFile(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE, null);
-        reader.listFile(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM, null);
+        Map<String, Map<String, String>> sources = new HashMap<>();
+        var reader = new Reader(tip, alias, readable, unreadable, sources, previous, validation);
+        reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
+        reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
-        return new CatalogSnapshot(tip.commitId(), readable, unreadable);
+        return new CatalogSnapshot(tip.commitId(), readable, unreadable, sources);
+    }
+
+    /**
+     * Returns the entries of a readable catalog; a reused catalog returns the very map of the snapshot it was reused
+     * from.
+     *
+     * @param catalog the name of the catalog
+     * @return the entries by id, or {@code null} for an unknown or unreadable catalog
+     */
+    @Nullable
+    Map<String, CatalogEntry> entries(String catalog) {
+        return readable.get(catalog);
     }
 
     /**
@@ -208,6 +272,20 @@ final class CatalogSnapshot {
         return "CatalogSnapshot[commitId=" + commitId + ", catalogs=" + catalogCount() + "]";
     }
 
+    /** The validation of an application entry against the schema of its catalog, {@code required} included. */
+    @FunctionalInterface
+    interface EntryValidation {
+
+        /**
+         * Tells whether an application entry matches the schema of its catalog.
+         *
+         * @param schema the schema of the catalog
+         * @param entry  the entry, a value of the data model
+         * @return whether the entry matches, {@code required} included
+         */
+        boolean valid(FormSchema schema, Map<String, @Nullable Object> entry);
+    }
+
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
         ROLE, TEAM, APPLICATION
@@ -220,17 +298,78 @@ final class CatalogSnapshot {
         private final String alias;
         private final Map<String, Map<String, CatalogEntry>> readable;
         private final Set<String> unreadableCatalogs;
+        private final Map<String, Map<String, String>> sources;
+        private final @Nullable CatalogSnapshot previous;
+        private final EntryValidation validation;
 
         Reader(MainTip tip, String alias, Map<String, Map<String, CatalogEntry>> readable,
-                Set<String> unreadableCatalogs) {
+                Set<String> unreadableCatalogs, Map<String, Map<String, String>> sources,
+                @Nullable CatalogSnapshot previous, EntryValidation validation) {
             this.tip = tip;
             this.alias = alias;
             this.readable = readable;
             this.unreadableCatalogs = unreadableCatalogs;
+            this.sources = sources;
+            this.previous = previous;
+            this.validation = validation;
+        }
+
+        /** Reads a catalog of a list file, or reuses it when the file is unchanged. */
+        void listCatalog(String catalog, String path, Shape shape) throws IOException {
+            Map<String, String> files = new LinkedHashMap<>();
+            addFile(files, path);
+            if (reused(catalog, files)) {
+                return;
+            }
+            listFile(catalog, path, shape, null);
+        }
+
+        /**
+         * Takes over a catalog of the previous snapshot whose files have the same blob ids at the same paths, readable or
+         * unreadable as it was; otherwise records the files of the catalog for the next read.
+         */
+        private boolean reused(String catalog, Map<String, String> files) {
+            sources.put(catalog, Map.copyOf(files));
+            CatalogSnapshot before = previous;
+            if (before == null || !files.equals(before.sources.get(catalog))) {
+                return false;
+            }
+            if (before.unreadableCatalogs.contains(catalog)) {
+                unreadableCatalogs.add(catalog);
+            } else {
+                readable.put(catalog, Objects.requireNonNull(before.readable.get(catalog)));
+            }
+            return true;
+        }
+
+        /** Adds the blob id of a file of the tip, when the tip holds it. */
+        private void addFile(Map<String, String> files, String path) {
+            String blobId = tip.blobId(path);
+            if (blobId != null) {
+                files.put(path, blobId);
+            }
+        }
+
+        /** Returns the entry files directly in a directory, by path, with their blob ids. */
+        private Map<String, String> directoryFiles(String directory) {
+            String prefix = directory + "/";
+            Map<String, String> files = new LinkedHashMap<>();
+            tip.files().forEach((path, blobId) -> {
+                if (isEntryFile(prefix, path)) {
+                    files.put(path, blobId);
+                }
+            });
+            return files;
+        }
+
+        /** Tells whether a path is a file {@code <name>.yaml} directly below a directory prefix ending in a slash. */
+        private static boolean isEntryFile(String prefix, String path) {
+            return path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0 && path.endsWith(YAML);
         }
 
         /** Reads a catalog from a list file; a missing file is an empty catalog. */
-        void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema) throws IOException {
+        private void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema)
+                throws IOException {
             if (!tip.has(path)) {
                 readable.put(catalog, Map.of());
                 return;
@@ -240,15 +379,21 @@ final class CatalogSnapshot {
                     throw new Refused("the root: not a sequence");
                 }
                 Map<String, CatalogEntry> entries = new LinkedHashMap<>();
+                Map<String, Integer> positions = new HashMap<>();
+                Set<String> leftOut = new HashSet<>();
                 for (int index = 0; index < items.size(); index++) {
                     String at = "[" + index + "]";
-                    CatalogEntry entry = checkedEntry(items.get(index), catalog, shape, schema, at);
+                    CatalogEntry entry = listedEntry(path, items.get(index), catalog, shape, schema, at, leftOut);
+                    if (entry == null) {
+                        continue;
+                    }
                     if (entries.putIfAbsent(entry.id(), entry) != null) {
                         throw new Refused(at + "." + ID_KEY + ": duplicate id");
                     }
+                    positions.put(entry.id(), index);
                 }
                 if (shape == Shape.TEAM) {
-                    checkParents(entries);
+                    checkParents(path, entries, positions, leftOut);
                 }
                 readable.put(catalog, Collections.unmodifiableMap(entries));
             } catch (Refused refused) {
@@ -256,8 +401,34 @@ final class CatalogSnapshot {
             }
         }
 
-        /** Reads an application catalog, its schema first. */
+        /**
+         * Checks one item of a list file: the entry, or {@code null} for an entry left out alone, which is logged and
+         * whose id joins the left-out ids; a refusal of the file propagates.
+         */
+        private @Nullable CatalogEntry listedEntry(String path, @Nullable Object item, String catalog, Shape shape,
+                @Nullable FormSchema schema, String at, Set<String> leftOut) {
+            try {
+                return checkedEntry(item, catalog, shape, schema, at, validation);
+            } catch (Skipped skipped) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
+                leftOut.add(skipped.id());
+                return null;
+            }
+        }
+
+        /** Reads an application catalog, its schema first, or reuses it when its files are unchanged. */
         void application(DirectoryConfiguration.Catalog catalog) throws IOException {
+            Map<String, String> files = new LinkedHashMap<>();
+            addFile(files, catalog.schema());
+            String file = catalog.file();
+            if (file != null) {
+                addFile(files, file);
+            } else {
+                files.putAll(directoryFiles(Objects.requireNonNull(catalog.directory())));
+            }
+            if (reused(catalog.name(), files)) {
+                return;
+            }
             FormSchema schema;
             try {
                 schema = schema(catalog.schema());
@@ -265,22 +436,27 @@ final class CatalogSnapshot {
                 refuse(catalog.name(), catalog.schema(), refused.getMessage());
                 return;
             }
-            String file = catalog.file();
             if (file != null) {
                 listFile(catalog.name(), file, Shape.APPLICATION, schema);
             } else {
-                directory(catalog.name(), Objects.requireNonNull(catalog.directory()), schema);
+                directory(catalog.name(), Objects.requireNonNull(catalog.directory()), files.keySet(), schema);
             }
         }
 
-        /** Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory. */
-        private void directory(String catalog, String directory, FormSchema schema) throws IOException {
+        /**
+         * Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory; the paths are those of the
+         * catalog's files, its schema possibly among them.
+         */
+        private void directory(String catalog, String directory, Set<String> paths, FormSchema schema)
+                throws IOException {
             String prefix = directory + "/";
+            List<String> entryFiles = paths.stream().filter(path -> isEntryFile(prefix, path)).toList();
+            if (entryFiles.size() > MAX_ENTRY_FILES) {
+                refuse(catalog, directory, "more than " + MAX_ENTRY_FILES + " entry files");
+                return;
+            }
             Map<String, CatalogEntry> entries = new LinkedHashMap<>();
-            for (String path : tip.files().keySet()) {
-                if (!path.startsWith(prefix) || path.indexOf('/', prefix.length()) >= 0 || !path.endsWith(YAML)) {
-                    continue;
-                }
+            for (String path : entryFiles) {
                 String fileName = path.substring(prefix.length(), path.length() - YAML.length());
                 if (!ID.matcher(fileName).matches()) {
                     // The name may be a person's name or an e-mail address, so the log names a fixed text instead.
@@ -288,11 +464,14 @@ final class CatalogSnapshot {
                     return;
                 }
                 try {
-                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root");
+                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root",
+                            validation);
                     if (!fileName.equals(entry.id())) {
                         throw new Refused("the root." + ID_KEY + ": not the file name");
                     }
                     entries.put(entry.id(), entry);
+                } catch (Skipped skipped) {
+                    LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
                 } catch (Refused refused) {
                     refuse(catalog, path, refused.getMessage());
                     return;
@@ -331,24 +510,103 @@ final class CatalogSnapshot {
         }
 
         /**
-         * Checks that the parent of every team is another team of the catalog; the teams are in the order of the file,
-         * one per item, so the position counts the items.
+         * Checks that the parent of every team is another team of the catalog and that no chain of parents returns to
+         * the team it started from; the position of a team is that of its item in the file. A team whose parent is an
+         * entry left out of the catalog is left out alone in turn, logged with the path and its position, and so are
+         * its descendants; the rest of the catalog stays served.
          */
-        private static void checkParents(Map<String, CatalogEntry> teams) {
-            int index = 0;
+        private static void checkParents(String path, Map<String, CatalogEntry> teams, Map<String, Integer> positions,
+                Set<String> leftOut) {
+            leaveOutUnderLeftOut(path, teams, positions, leftOut);
             for (CatalogEntry team : teams.values()) {
-                String parent = team.parent();
-                if (parent != null) {
-                    String parentId = parent.substring(DirectoryConfiguration.TEAM.length() + 1);
+                String parentId = parentId(team);
+                if (parentId != null) {
                     if (parentId.equals(team.id())) {
-                        throw new Refused("[" + index + "]." + PARENT + ": the team itself");
+                        throw new Refused(parentRule(team, positions) + ": the team itself");
                     }
                     if (!teams.containsKey(parentId)) {
-                        throw new Refused("[" + index + "]." + PARENT + ": no team of the catalog");
+                        throw new Refused(parentRule(team, positions) + ": no team of the catalog");
                     }
                 }
-                index++;
             }
+            Set<String> inCycles = inCycles(teams);
+            for (CatalogEntry team : teams.values()) {
+                if (inCycles.contains(team.id())) {
+                    throw new Refused(parentRule(team, positions) + ": a cycle of teams");
+                }
+            }
+        }
+
+        /**
+         * Leaves out every team whose parent is an entry left out of the catalog, and then every team below a team left
+         * out so; each is logged with the path and its position, never a value. A team kept with an id wins over a
+         * left-out entry with the same id, so its children stay. Every team is visited once, through an index of the
+         * children by the id of their parent.
+         */
+        private static void leaveOutUnderLeftOut(String path, Map<String, CatalogEntry> teams,
+                Map<String, Integer> positions, Set<String> leftOut) {
+            if (leftOut.isEmpty()) {
+                return;
+            }
+            Map<String, List<CatalogEntry>> children = new HashMap<>();
+            Deque<CatalogEntry> below = new ArrayDeque<>();
+            for (CatalogEntry team : teams.values()) {
+                String parentId = parentId(team);
+                if (parentId == null) {
+                    continue;
+                }
+                children.computeIfAbsent(parentId, key -> new ArrayList<>()).add(team);
+                if (!teams.containsKey(parentId) && leftOut.contains(parentId)) {
+                    below.add(team);
+                }
+            }
+            while (!below.isEmpty()) {
+                CatalogEntry team = below.poll();
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
+                        parentRule(team, positions) + ": a team left out of the catalog");
+                teams.remove(team.id());
+                leftOut.add(team.id());
+                below.addAll(children.getOrDefault(team.id(), List.of()));
+            }
+        }
+
+        /**
+         * Returns the ids of the teams whose chain of parents returns to them; every parent is a team of the catalog.
+         * Every team is walked once: a walk ends at a team without a parent, at a team an earlier walk finished, or at a
+         * team of its own walk, which closes a cycle of the teams from there on.
+         */
+        private static Set<String> inCycles(Map<String, CatalogEntry> teams) {
+            Set<String> inCycles = new HashSet<>();
+            Set<String> finished = new HashSet<>();
+            for (String start : teams.keySet()) {
+                Map<String, Integer> walk = new LinkedHashMap<>();
+                String current = start;
+                while (current != null && !finished.contains(current) && !walk.containsKey(current)) {
+                    walk.put(current, walk.size());
+                    current = parentId(Objects.requireNonNull(teams.get(current)));
+                }
+                if (current != null && walk.containsKey(current)) {
+                    int first = walk.get(current);
+                    walk.forEach((id, step) -> {
+                        if (step >= first) {
+                            inCycles.add(id);
+                        }
+                    });
+                }
+                finished.addAll(walk.keySet());
+            }
+            return inCycles;
+        }
+
+        /** Returns the id of the parent team of a team, or {@code null} for a team without a parent. */
+        private static @Nullable String parentId(CatalogEntry team) {
+            String parent = team.parent();
+            return parent == null ? null : parent.substring(DirectoryConfiguration.TEAM.length() + 1);
+        }
+
+        /** Returns the key path of the parent of a team, with the position of its item. */
+        private static String parentRule(CatalogEntry team, Map<String, Integer> positions) {
+            return "[" + positions.get(team.id()) + "]." + PARENT;
         }
 
         /** Marks a catalog unreadable and logs the refused file. */
@@ -363,16 +621,16 @@ final class CatalogSnapshot {
          * reported.
          */
         private static CatalogEntry checkedEntry(@Nullable Object value, String catalog, Shape shape,
-                @Nullable FormSchema schema, String at) {
+                @Nullable FormSchema schema, String at, EntryValidation validation) {
             Map<String, @Nullable Object> keys = checkKeys(value, shape, at);
             String id = checkId(keys, at);
-            String name = checkName(keys, at);
+            String name = checkName(keys, at, id);
             @Nullable String description = checkDescription(keys, at);
             boolean retired = checkRetired(keys, at);
             @Nullable String parent = shape == Shape.TEAM ? checkParent(keys, at) : null;
             Map<String, @Nullable Object> fields = new LinkedHashMap<>();
             if (shape == Shape.APPLICATION) {
-                validate(Objects.requireNonNull(schema), keys, at);
+                validate(validation, Objects.requireNonNull(schema), keys, at);
                 fields.putAll(applicationFields(keys));
             }
             return new CatalogEntry(catalog, id, name, description, retired, parent, fields);
@@ -403,10 +661,19 @@ final class CatalogSnapshot {
             };
         }
 
-        /** Checks the id of an entry. */
+        /**
+         * Checks the id of an entry; an id that is a scalar other than a string leaves out the entry alone, any other
+         * violation refuses the file.
+         */
         private static String checkId(Map<String, @Nullable Object> keys, String at) {
-            if (!(keys.get(ID_KEY) instanceof String id)) {
-                throw new Refused(at + "." + ID_KEY + (keys.containsKey(ID_KEY) ? ": not a string" : ": missing key"));
+            if (!keys.containsKey(ID_KEY)) {
+                throw new Refused(at + "." + ID_KEY + ": missing key");
+            }
+            @Nullable Object value = keys.get(ID_KEY);
+            if (!(value instanceof String id)) {
+                String rule = at + "." + ID_KEY + ": not a string";
+                // the scalar as YAML reads it (007 is 7, 0x7B is 123), which a reference team:<id> to the entry names
+                throw isOtherScalar(value) ? new Skipped(rule, String.valueOf(value)) : new Refused(rule);
             }
             if (!ID.matcher(id).matches()) {
                 throw new Refused(at + "." + ID_KEY + ": not of the form " + ID.pattern());
@@ -414,12 +681,24 @@ final class CatalogSnapshot {
             return id;
         }
 
-        /** Checks the name of an entry. */
-        private static String checkName(Map<String, @Nullable Object> keys, String at) {
-            if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
+        /**
+         * Checks the name of an entry; a name that is a scalar other than a string leaves out the entry alone, any other
+         * violation refuses the file.
+         */
+        private static String checkName(Map<String, @Nullable Object> keys, String at, String id) {
+            @Nullable Object value = keys.get(NAME);
+            if (keys.containsKey(NAME) && isOtherScalar(value)) {
+                throw new Skipped(at + "." + NAME + ": not a string", id);
+            }
+            if (!(value instanceof String name) || name.isBlank()) {
                 throw new Refused(at + "." + NAME + ": not a non-blank string");
             }
             return name;
+        }
+
+        /** Tells whether a value is a scalar other than a string: a number, a boolean or {@code null}. */
+        private static boolean isOtherScalar(@Nullable Object value) {
+            return value == null || value instanceof Number || value instanceof Boolean;
         }
 
         /** Checks the optional description of an entry. */
@@ -465,31 +744,51 @@ final class CatalogSnapshot {
         }
 
         /** Validates an application entry against the schema of its catalog, {@code required} included. */
-        private static void validate(FormSchema schema, Map<String, @Nullable Object> entry, String at) {
-            ValidationResult validation;
-            ValidationResult required;
+        private static void validate(EntryValidation validation, FormSchema schema,
+                Map<String, @Nullable Object> entry, String at) {
+            boolean valid;
             try {
-                validation = VALIDATOR.validate(schema, entry);
-                required = VALIDATOR.required(schema, entry);
+                valid = validation.valid(schema, entry);
             } catch (RuntimeException e) {
                 // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
                 // for a value outside its data model or an arithmetic failure for a number it cannot compute with.
                 // The exception is not carried, because its text could hold a value.
                 throw new Refused(at + ": outside the data model of the schema validation");
             }
-            if (!(validation instanceof ValidationResult.Valid) || !(required instanceof ValidationResult.Valid)) {
+            if (!valid) {
                 throw new Refused(at + ": does not match the schema of the catalog");
             }
         }
     }
 
     /** A file the reading refuses, carrying the rule, never a value. */
-    private static final class Refused extends RuntimeException {
+    private static class Refused extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
 
         Refused(String rule) {
             super(rule, null, false, false);
+        }
+    }
+
+    /**
+     * An entry the reading leaves out alone, carrying its position and the rule, never a value, in its message, and the
+     * id a reference to it names, kept only to leave out the teams below it.
+     */
+    private static final class Skipped extends Refused {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String id;
+
+        Skipped(String rule, String id) {
+            super(rule);
+            this.id = id;
+        }
+
+        /** The id a reference to the left-out entry names. */
+        String id() {
+            return id;
         }
     }
 }

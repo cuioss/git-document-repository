@@ -1,0 +1,443 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-5: the periodic confirmation of the person directory {@code git} against a {@code git-testing} local remote:
+ * the bound entries whose {@code confirmed} lies more than {@code directory.confirmation-interval} before today are
+ * listed, none without the interval; confirming sets {@code confirmed} to today, keeps every other line of the entry
+ * file, and drops the entry from the listing. Today comes from the clock seam of {@link GitPersonDirectory}.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@DisplayName("Periodic confirmation: GDR-DIR-5")
+class ConfirmationTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+    /** The confirmation interval of the tests. */
+    private static final String INTERVAL = "P1Y";
+
+    @TempDir
+    Path temp;
+
+    private static String path(String pseudonym) {
+        return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    /** The content of a bound entry confirmed on the date, with a further key the operator added. */
+    private static String bound(String subject, LocalDate confirmed) {
+        return "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\nconfirmed: " + confirmed
+                + "\nname: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
+    }
+
+    /** The section {@code directory} of the alias, with the interval when one is given. */
+    private static Map<String, Object> section(String alias, @Nullable String interval) {
+        Map<String, Object> section = directory(alias);
+        if (interval != null) {
+            section.put("confirmation-interval", interval);
+        }
+        return section;
+    }
+
+    /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
+    private GitPersonDirectory attached(LocalRemote remote, String alias, @Nullable String interval,
+            List<DirectoryFixtures.Opened> opened) throws IOException {
+        Map<String, Object> tree = tree(section(alias, interval), GitPersonDirectory.PROVIDER_ID);
+        var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
+        var clone = openPersons(remote, alias, tree, temp, persons);
+        opened.add(clone);
+        value(persons.attach(clone.writer(), clone.repository()));
+        return persons;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: the bound entries confirmed more than the interval before today are listed, the boundary date is not")
+    void shouldListUnconfirmedEntries(@Remote LocalRemote remote) throws Exception {
+        String due = "p-00000000000000000000000001";
+        String boundary = "p-00000000000000000000000002";
+        String recent = "p-00000000000000000000000003";
+        String unbound = "p-00000000000000000000000004";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(due), bound(word(), TODAY.minusYears(1).minusDays(1)));
+        files.put(path(boundary), bound(word(), TODAY.minusYears(1)));
+        files.put(path(recent), bound(word(), TODAY));
+        files.put(path(unbound), "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var withInterval = attached(remote, alias, INTERVAL, opened);
+            var withoutInterval = attached(remote, alias, null, opened);
+
+            assertAll(
+                    () -> assertEquals(List.of(due), value(withInterval.unconfirmed()), "only the due entry"),
+                    () -> assertEquals(List.of(), value(withoutInterval.unconfirmed()),
+                            "no listing without the interval"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirming sets confirmed to today, keeps the other lines and drops the entry from the listing")
+    void shouldConfirmEntry(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(due), bound(word(), TODAY.minusYears(2))));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+            var before = value(persons.unconfirmed());
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            String file = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(List.of(due), before, "due before"),
+                    () -> assertEquals(due, value(confirmed), "confirmed"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), () -> "today: " + file),
+                    () -> assertTrue(file.contains("note: kept"), "a further key is kept"),
+                    () -> assertTrue(file.contains("since: 2020-01-01"), "since is kept as written"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
+                    () -> assertEquals(List.of(due), mainCommit(remote.repository()).getFooterLines("Actor"),
+                            "the Actor of the confirmation"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirming an entry whose quoted memberships hold a # succeeds, in place and through the canonical form")
+    void shouldConfirmEntryWithHashInQuotedMembership(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String inPlace = pseudonyms.next();
+        String flow = pseudonyms.next();
+        String name = word();
+        String block = "subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\"\nconfirmed: \"2020-01-01\"\n"
+                + "name: \"" + name + "\"\nmemberships:\n  - team: \"Team #1\"\n    role: 'C#'\nsince: \"2020-01-01\"\n";
+        // a flow mapping cannot be edited line by line, so the canonical form is written; no comment is in it
+        String flowMapping = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+                + "\", confirmed: \"2020-01-01\", name: \"" + name + "\", memberships: [{team: \"Team #1\", role: 'C#'}]"
+                + ", since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(inPlace), block);
+        files.put(path(flow), flowMapping);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        var hashed = new Membership("Team #1", "C#");
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var inPlaceConfirmed = persons.confirm(inPlace, Author.of(inPlace), attestation());
+            var flowConfirmed = persons.confirm(flow, Author.of(flow), attestation());
+
+            assertAll(
+                    () -> assertEquals(inPlace, value(inPlaceConfirmed),
+                            () -> "edited in place: " + inPlaceConfirmed.detail()),
+                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\""),
+                            fileOnMain(remote.repository(), path(inPlace)).orElse(""), "every other line unchanged"),
+                    () -> assertEquals(flow, value(flowConfirmed), () -> "rewritten: " + flowConfirmed.detail()),
+                    () -> assertEquals(Set.of(hashed), value(persons.entry(flow)).memberships(),
+                            "the memberships read back"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "neither is due any more"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirming keeps the comment of the confirmed line and every other line byte for byte")
+    void shouldKeepCommentOfConfirmedLine(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
+        commitOnMain(remote.repository(), Map.of(path(due), head + "confirmed: 2020-01-01 # verified by payroll\n"
+                + tail));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            String file = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), "confirmed"),
+                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + tail, file,
+                            "the new date with the comment, every other line unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry whose comment follows a bare carriage return and writes nothing, so the comment is never dropped")
+    void shouldRefuseConfirmationOfCommentAfterBareCarriageReturn(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\n";
+        // YAML reads the bare carriage return as a line break, so the # after it starts a comment line
+        String entry = head + "confirmed: 2020-01-01\r# verified by payroll\n" + tail;
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), entry));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+
+            assertAll(
+                    () -> assertTrue(persons.entry(due).isOk(), "the entry reads"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), confirmed.outcome(),
+                            () -> "the comment would be dropped: " + confirmed.detail()),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, confirmed.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the entry and its comment are unchanged"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry it cannot edit in place without dropping a key and writes nothing; one the canonical form keeps whole is rewritten")
+    void shouldRefuseConfirmationThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String extended = pseudonyms.next();
+        String plain = pseudonyms.next();
+        // flow mappings cannot be edited line by line; the first holds a key the operator added
+        String withNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
+                + ", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\", note: kept}\n";
+        String withoutNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+                + "\", confirmed: \"2020-01-01\", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(extended), withNote);
+        files.put(path(plain), withoutNote);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var refused = persons.confirm(extended, Author.of(extended), attestation());
+            var notWritten = mainCommit(remote.repository()).getId();
+            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refused.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, notWritten, "nothing pushed"),
+                    () -> assertEquals(withNote, fileOnMain(remote.repository(), path(extended)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertTrue(persons.entry(extended).isOk(), "and stays readable"),
+                    () -> assertEquals(plain, value(rewritten), "an entry the canonical form keeps whole"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(plain)).orElse("")
+                            .contains("confirmed: \"" + TODAY + "\""), "is rewritten with today"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry whose canonical form would drop a key nested in a membership or a comment; one without either is rewritten")
+    void shouldRefuseConfirmationThatWouldDropNestedKeyOrComment(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String nested = pseudonyms.next();
+        String commented = pseudonyms.next();
+        String plain = pseudonyms.next();
+        String start = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
+                + ", name: \"" + word() + "\", memberships: [";
+        // flow mappings cannot be edited line by line; confirm does not own the memberships
+        String withNestedKey = start + "{team: \"t\", role: \"r\", grade: 3}], since: \"2020-01-01\"}\n";
+        String withComment = start + "{team: \"t\", role: \"r\"}], since: \"2020-01-01\"} # kept by the operator\n";
+        String withoutExtra = start + "{team: \"u\", role: \"r\"}, {team: \"t\", role: \"r\"}], since: \"2020-01-01\"}\n";
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(nested), withNestedKey);
+        files.put(path(commented), withComment);
+        files.put(path(plain), withoutExtra);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var refusedNested = persons.confirm(nested, Author.of(nested), attestation());
+            var refusedComment = persons.confirm(commented, Author.of(commented), attestation());
+            var notWritten = mainCommit(remote.repository()).getId();
+            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+            String plainFile = fileOnMain(remote.repository(), path(plain)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refusedNested.outcome(),
+                            "the nested key would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refusedNested.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refusedComment.outcome(),
+                            "the comment would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refusedComment.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, notWritten, "nothing pushed"),
+                    () -> assertEquals(withNestedKey, fileOnMain(remote.repository(), path(nested)).orElse(""),
+                            "the entry with the nested key is unchanged"),
+                    () -> assertEquals(withComment, fileOnMain(remote.repository(), path(commented)).orElse(""),
+                            "the entry with the comment is unchanged"),
+                    () -> assertTrue(persons.entry(nested).isOk(), "the entry with the nested key stays readable"),
+                    () -> assertTrue(persons.entry(commented).isOk(), "the entry with the comment stays readable"),
+                    () -> assertEquals(plain, value(rewritten), "an entry the canonical form keeps whole"),
+                    () -> assertTrue(plainFile.contains("confirmed: \"" + TODAY + "\""),
+                            () -> "is rewritten with today: " + plainFile));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: an interval reaching before the earliest date lists no entry and confirming still works")
+    void shouldStayTotalForIntervalBeyondEarliestDate(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(word(), TODAY.minusYears(5))));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            // today minus this interval lies before LocalDate.MIN, so no confirmation can be older
+            var persons = attached(remote, alias, "P1999999990Y", opened);
+
+            var listed = persons.unconfirmed();
+            var confirmed = persons.confirm(bound, Author.of(bound), attestation());
+
+            assertAll(
+                    () -> assertEquals(List.of(), value(listed), "nothing is due"),
+                    () -> assertEquals(bound, value(confirmed), "the confirmation still works"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "nothing is due afterwards"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: a confirmation that would make the entry exceed the reader's bound is MALFORMED and writes nothing")
+    void shouldRefuseConfirmationBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String base = bound(word(), TODAY.minusYears(2));
+        // the entry reads at one byte below the bound; quoting the new date adds two bytes
+        String entry = base + "padding: \"" + "x".repeat(DirectoryYaml.MAX_FILE_BYTES - 13 - base.length()) + "\"\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), entry));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+
+            assertAll(
+                    () -> assertEquals(DirectoryYaml.MAX_FILE_BYTES - 1, entry.length(), "the entry reads"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), confirmed.outcome(),
+                            "the confirmed entry would be too large"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, confirmed.detail(), "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the entry is unchanged"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: confirming an unbound entry is REFUSED, a missing one NOT_FOUND, and nothing is written")
+    void shouldRefuseConfirmationOfUnboundOrMissingEntry(@Remote LocalRemote remote) throws Exception {
+        String unbound = new Pseudonyms().next();
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(unbound), "name: " + word()
+                + "\nmemberships: []\nsince: 2020-01-01\n"));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+            var administrator = Author.of(new Pseudonyms().next());
+
+            var ofUnbound = persons.confirm(unbound, administrator, attestation());
+            var ofMissing = persons.confirm(new Pseudonyms().next(), administrator, attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), ofUnbound.outcome(),
+                            "an unbound entry"),
+                    () -> assertEquals(GitPersonDirectory.NOT_BOUND_DETAIL, ofUnbound.detail(), "the detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            ofMissing.outcome(), "a missing entry"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+}

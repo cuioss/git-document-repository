@@ -9,11 +9,12 @@ default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[
 `git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved directly on
 `main`, without a release workflow. Rationale: xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs].
 
-Implemented are <<GDR-DIR-1>>, the read side of <<GDR-DIR-2>> and <<GDR-DIR-4>>, with the outcome list
-`DirectoryOutcome` and the result `DirectoryResult` (xref:general.adoc#GDR-GEN-3[GDR-GEN-3]); <<GDR-DIR-3>>,
-<<GDR-DIR-5>>, <<GDR-DIR-6>> and <<GDR-DIR-7>> are planned (PLAN-16). Until then the write operations of the provider
-`git`, `save`, `saveUnbound`, `unbound`, `bind` and `erase`, return `REFUSED` with a detail naming the operation and
-PLAN-16, and write nothing.
+Every requirement of this module is implemented: <<GDR-DIR-1>> to <<GDR-DIR-7>>, with the outcome list
+`DirectoryOutcome` and the result `DirectoryResult` (xref:general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
+provider `git` are its attested methods, which take an author and the attestation of the application
+(xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the writes of the interface `PersonDirectory` without them, `save`,
+`saveUnbound`, `bind` and `erase`, return `REFUSED` with a detail naming the operation and the attested methods, and
+write nothing.
 
 [#configuration]
 == Configuration
@@ -39,6 +40,11 @@ The module reads the section `directory` of the same nested configuration map an
 nor `team`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per entry), and
 `schema` (a JSON Schema of Draft 2020-12); no further key. Every path is relative to the root of the directory's
 repository: no leading `/`, no empty, `.` or `..` segment, no backslash, no control character.
+
+|`directory.confirmation-interval`
+|none
+|The interval of the periodic confirmation (<<GDR-DIR-5>>), a positive ISO 8601 period such as `P1Y`; absent disables
+the confirmation, so no entry is due. A malformed, zero or negative period is refused.
 |===
 
 A refusal is `MALFORMED` with a detail naming the key path and the rule, for example
@@ -53,7 +59,12 @@ unattached. The application passes the provider to `StoreProviders.select` as a 
 `directory.persons.provider = git` selects it, opens the writers, and attaches each with
 `attach(StoreWriter, Repository)` to the writer of its repository (`directory.repository` for the catalogs,
 `directory.persons.repository` for the persons) and the JGit repository of that writer's bare clone; a writer of
-another alias is refused. The attach reads the tip of `main` once and subscribes a `CommitListener` to `main` that
+another alias is refused. The writer of the persons' repository must be opened with the collection `persons` of kind
+`MAIN` declared (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]), under which every write of the provider saves the file
+`persons/<pseudonym>.yaml` onto `main`. The attach does not check that the repository passed is the writer's own bare
+clone: `git-store` exposes no accessor for the clone of a `StoreWriter`, so passing the writer's own clone is the
+caller's obligation, and the check waits for a later change of `git-store` that adds the accessor. The attach reads
+the tip of `main` once and subscribes a `CommitListener` to `main` that
 reads it again whenever the store delivers a new commit of `main`, after a save, release or fetch
 (xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10]: the listener is called with each new commit of the branch). A move
 of `main` that delivers no new commit, a rewind to a commit already delivered or to an ancestor of the subscription's
@@ -66,14 +77,36 @@ server, as its own requirement, that it also refuse deleting `main` for everyone
 branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion
 (xref:../concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection], the
 sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; this
-specification does not check the other servers. Each read is published whole as an immutable value, and a
-read that fails keeps the previous one (`GIT_DIRECTORY-102`); an attach whose first read fails subscribes nothing and
-leaves no published state, the value a commit of `main` published in the meantime included, so every read returns
-`UNAVAILABLE` again and a later attach on the same instance may succeed. A resolution, `CatalogResolver.resolve` included, reads
-only that value in memory, never the repository, so it is fit to run inside the save step of the store. Before the
-attach every read returns `UNAVAILABLE`. The module provides `GitPersonDirectory` to `ServiceLoader` through its
-`provides` directive; the instance `ServiceLoader` creates is unconfigured and cannot be attached, so an application
-that hands the loaded providers to `select` passes the configured instance in place of the loaded one.
+specification does not check the other servers. Each read is published whole as an immutable value. A read after a
+commit of `main` that fails, an unchecked failure included, marks the catalogs or the person directory stale and is
+logged (`GIT_DIRECTORY-102`): while stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
+with the fixed detail `directory: stale, the last read of main failed`, and no data of the previous value is served;
+the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
+clears the mark, for the person directory the read after a save of the same instance included. The store reports a
+save once the remote accepted it, also when the local `main` of the clone could not be moved to the saved commit
+afterwards (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); when the read after a save of the person directory does not
+observe the saved commit, the provider fetches and reads again, and when `main` of the clone still lacks it, the
+directory is marked stale and logged (`GIT_DIRECTORY-102`) and only a read of a tip that is the saved commit or
+descends from it clears the mark, so no read serves an index without a commit a save reported saved; the save itself
+stays successful. The store delivers the saved commit to the listener at the push already, so a later fetch that
+merely moves `main` of the clone to it delivers none: the read that clears the mark is the one after the next commit
+of `main` the store delivers, since every write of the instance is refused as `UNAVAILABLE` while it is stale. A read and its stale
+mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails subscribes nothing and leaves no published state, the
+value a commit of `main` published in the meantime included, so every read returns `UNAVAILABLE` again and a later
+attach on the same instance may succeed. Closing the subscription the attach returns ends the reads and removes the
+published value, so every read returns `UNAVAILABLE` with the detail `directory: not attached` again, and the instance
+may be attached anew; closing an earlier subscription again leaves a later attachment in place. A resolution,
+`CatalogResolver.resolve` included, reads only the published value in memory, never the repository, so it is fit to
+run inside the save step of the store. Before the attach every read returns `UNAVAILABLE`.
+
+The module provides `GitPersonDirectory` to `ServiceLoader` both through the `provides` directive of its
+`module-info` and through the file `META-INF/services/de.cuioss.git.document.store.PersonDirectory`, which names
+`GitPersonDirectory`: on the module path `ServiceLoader` reads the directive, on the class path only the file
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ServiceLoader.html[ServiceLoader, Java 21]:
+"Deploying service providers on the class path"), so the provider is found on both (operator's decision). The instance
+`ServiceLoader` creates is unconfigured: every read returns `UNAVAILABLE` and its attach is refused as `REFUSED` with
+the detail `directory: not configured`, so an application that hands the loaded providers to `select` passes the
+configured instance in place of the loaded one.
 
 [#GDR-DIR-1]
 == GDR-DIR-1: Catalogs
@@ -103,8 +136,23 @@ The layout of the files is the module's own, since the data layout of `git-forms
 * `id` is of the form `[A-Za-z0-9_-]+` and unique in its catalog; `name` is a non-blank string, `description` a
   string, `retired` a boolean.
 * A role holds no further key; a team holds at most `parent`, the reference `team:<id>` of another team of the
-  catalog. An entry of an application catalog may hold further fields, and every such entry is validated against the
-  schema of its catalog, `required` included.
+  catalog, and no chain of parents may return to the team it started from: a team naming itself, a parent that names no
+  entry of the file, and a cycle of two or more teams make the team catalog unreadable, the rule naming the position
+  of the team (`[2].parent: a cycle of teams`). An entry of an application catalog may hold further fields, and every
+  such entry is validated against the schema of its catalog, `required` included.
+* An entry whose `id` or `name` is a scalar other than a string (a number, a boolean or `null`), as YAML reads an
+  unquoted `123`, `true` or `null`, is left out alone and logged with the path and its position
+  (`GIT_DIRECTORY-100`); the rest of its catalog stays served. A team whose `parent` names such a left-out entry by its
+  id as YAML reads it (`parent: team:123` below an unquoted `id: 123`) is left out in turn and logged the same way with
+  its position (`[3].parent: a team left out of the catalog`), and so is every team below it; only a parent that names
+  no entry of the file at all, a team naming itself and a cycle make the team catalog unreadable as stated above. The
+  id as YAML reads it is not the text written: an unquoted `id: 007` is read as `7` and `id: 0x7B` as `123`, so a
+  parent `team:007` names no entry of the file and makes the team catalog unreadable; write such an id quoted. An id
+  or a name that looks like a number or a boolean is therefore written quoted (`id: '123'`), which YAML reads as a
+  string. Any other violation of `id` or `name`, a string outside the form of an id included, refuses the file as
+  below.
+* A catalog of one file per entry holds at most 10000 entry files directly in its directory; a directory with more makes
+  its catalog unreadable, the rule naming the bound and no file.
 * A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A file that breaks a
   rule, a duplicate id or an entry that violates its schema included, makes its catalog unreadable: a resolution in
   it returns `MALFORMED`, and the file is logged with its path and the rule, never a value of the entry
@@ -128,8 +176,8 @@ The layout of the files is the module's own, since the data layout of `git-forms
   readable, as does every catalog when the schema validation fails with an unchecked exception for another reason: it
   marks only the catalog being read unreadable (`GIT_DIRECTORY-101`, no exception text). An unchecked failure of the
   first read of an attach is a failed attach result that leaves nothing subscribed and nothing published, so that a
-  later attach is possible, and one of a read after a commit of `main` keeps the previous state and is logged
-  (`GIT_DIRECTORY-102`).
+  later attach is possible, and one of a read after a commit of `main` marks the catalogs stale and is logged
+  (`GIT_DIRECTORY-102`, see <<wiring>>).
 
 [source,yaml]
 ----
@@ -173,18 +221,24 @@ non-blank strings `team` and `role`, kept verbatim, and `since` an ISO 8601 cale
 entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`), the path replaced
 by a fixed text when the file name is no pseudonym, because such a name may be a person's name or e-mail address; of two entries
 holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`), and the second still resolves by its
-pseudonym. For an authority and a subject without a bound entry, `pseudonym` returns a new pseudonym held in memory
-only, the same one for every call with that pair until an entry holds its subject hash.
+pseudonym. A tip with more than 10000 entry files is a failed read (see <<wiring>>), so a write that would add an entry
+file to a tip holding 10000 already is refused, while one added to a tip holding 9999 takes the last of them
+(<<GDR-DIR-3>>, <<GDR-DIR-7>>). For an authority and a subject
+without a bound entry, `pseudonym` returns a new pseudonym held in memory only, the same one for every call with that
+pair until an entry holds its subject hash; at most 10000 pseudonyms are held at once, one more is `REFUSED`, and
+`drop` releases the pseudonym of a pair. Before it refuses, `pseudonym` reads the published index again, so a pair
+bound meanwhile gets the pseudonym of its entry, which needs no place among those held.
 
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
 
-* The login of a user is the application's: the application calls the module when a user it authenticated acts for
-  the first time. For an authority and a subject without a bound entry the module must create a pseudonym, hold it in
-  memory only, and report entry required with the prefill the application passes in that call (a name and
-  memberships, as far as the application knows them).
-* For entered memberships the module must list the binding candidates: the unbound entries (<<GDR-DIR-7>>) that hold
-  at least one of them.
+* The login of a user is the application's: the application calls the module when a user it authenticated acts.
+  `login(authority, subject)` must return `OK` with the pseudonym when a bound entry holds the subject hash of the
+  pair, and otherwise `ENTRY_REQUIRED` with a fixed detail. For a pair without a bound entry the module must create a
+  pseudonym and hold it in memory only, returned by `pseudonym(authority, subject)`; the application keeps its own
+  prefill of the entry (a name and memberships, as far as it knows them) and passes what the user entered when it saves.
+* For entered memberships the module must list the binding candidates, `unbound(memberships)`: the unbound entries
+  (<<GDR-DIR-7>>) that hold at least one of them.
 * Saving the first entry must take the caller's choice: *create*, a new entry under the pseudonym held in memory, or
   *bind*, naming a binding candidate. Binding must write the subject hash, the entered name and memberships and
   `confirmed` into that entry in one commit and keep its pseudonym; the pseudonym held in memory is dropped. A bind to
@@ -207,6 +261,57 @@ it. When the session of the user ends, the application drops a pseudonym held in
 module learns of no session and keeps no session state. The binding rests on the user's statement; see
 xref:../concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login].
 
+The first login is completed by the attested methods `create(authority, subject, name, memberships, attestation)` and
+`bind(pseudonym, authority, subject, name, memberships, attestation)` of `GitPersonDirectory`. `create` saves
+`persons/<pseudonym>.yaml` with the subject hash, the entered name and memberships and `since` and `confirmed` today
+under the pseudonym held in memory; `bind` writes the subject hash, the name, the memberships and `confirmed` today into
+the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
+added stay; the comment at the end of the line of an owned key written on one line (`confirmed: 2020-01-01 # verified`)
+is kept after the new value, and an owned key written over several lines that holds a comment, a comment line among the
+memberships for example, is not edited line by line, since its comment could not be kept. A comment is a `#` at the
+start of a line or after a space or a tab outside every quoted value; a `#` inside a double- or single-quoted value, as
+in the memberships the module writes itself (`role: "C#"`, `team: "Team #1"`), is part of the value and no comment, so
+it neither prevents the edit nor the canonical form below. A quote opens a quoted value only where a value can start:
+after `:`, after `[`, `{` or `,` inside a flow collection, and at the start of a line only where the line above left a
+value to start (it ends with `key:` or inside a flow collection). A quote that opens the continuation line of a plain
+value (`name: Ada` followed by `  "Lovelace # the first programmer"`) is text, so the `#` after it is a comment. The
+search errs on the side of a comment: a quoted value that does not end on its line, and a `#` after a space on a line
+that opens with a quote where the line above ended a complete value, a quoted key included, count as a comment. A state
+the search cannot classify with certainty counts as a comment as well: a block scalar (a `|` or `>` where a value
+starts, after `key:`, `- `, `? ` or at the start of a line), with or without a `#` among its lines, a flow
+collection that does not end in the file, and a bare carriage return, one followed by a character other than a line
+feed, which YAML reads as a line break
+(link:https://yaml.org/spec/1.2.2/#line-break-characters[YAML 1.2.2, 5.4 Line Break Characters], production `b-break`,
+checked against the page on 2026-12-02), so a `#` after it
+may start a comment (`confirmed: 2020-01-01`, a bare carriage return, `# verified`), while the search and the edit line
+by line split the lines at line feeds only; the carriage return of a CRLF line end is no bare one. A `|` or `>` inside a
+plain or quoted value (`role: "a|b"`, `team: x > y`) is text. The search thus never takes a file that holds a comment to hold none: an entry with a block scalar, an unbalanced
+flow collection or any state it cannot classify is refused rather than rewritten, so its comment is never dropped. The
+form the module writes itself, every value a double-quoted scalar on one line and `memberships: []`, is never refused
+by the search. A file
+that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
+form only when that form loses nothing of it, the file holding no comment and no key, at any depth, that the operation
+does not own and the canonical form would drop or change, a key inside an item of the memberships included; otherwise
+the write is `REFUSED` with a fixed detail that names no key and no value, and nothing is written (operator's decision
+on CodeRabbit finding 1c36c1 of pull request 102: refuse rather than drop a key). The same holds for `save` and
+`confirm` (<<GDR-DIR-5>>, <<GDR-DIR-7>>). An entry file that would be larger than the 1 MiB the reading reads, the kept
+lines included, is `MALFORMED` and nothing is written. When the index published before the save of `create` holds the subject hash, also one published
+after the pseudonym was held, nothing is written and `create` returns the pseudonym of the entry that holds it, never
+the held one. The new entry file of `create` is `REFUSED` with a detail naming the bound only when the tip of an attempt
+holds 10000 entry files already, nothing written, because every read of the directory would fail with one more; `bind`
+edits an existing file and adds none. Both save through the attached writer onto `main` with a save step
+(xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
+instance at a time; after a save the published index is read again, so the next resolution returns the entry, and the
+save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). The check of an attempt for an entry holding the subject
+hash asks the size of every entry file before it reads its content and skips one larger than the 1 MiB the reading
+reads, as the reading leaves it out, so a stray oversized file named like a pseudonym, also one beyond the read limit
+of the store, fails neither a first login, a bind nor an erasure (<<GDR-DIR-6>>), and is left untouched. A blank or unwritable name or membership is
+`MALFORMED`, an entry that cannot be bound is `NOT_BINDABLE`, a missing one `NOT_FOUND`. Because the refusal of a save
+step carries no text, the step records the reason of its last refusal, and the module maps that captured reason to the
+outcome of the call. A refused or failed save leaves the draft reference of its attempt in the local bare clone, never
+pushed, until the draft expiry of the store removes it (xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]). The commit
+message names the operation and the pseudonym only, never a name, a subject or a subject hash.
+
 [#GDR-DIR-4]
 == GDR-DIR-4: Reference Resolution
 
@@ -217,9 +322,12 @@ xref:../concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs
 
 `Catalogs.entry` resolves `<catalog>:<id>` to its `CatalogEntry`; an unknown catalog or entry is `NOT_FOUND`, a text
 outside the form `MALFORMED`. The provider `git` resolves a pseudonym to its member, bound or unbound, or to the former
-member `erasures.yaml` records; `erasures.yaml` is read only, and a file that breaks a rule is logged
-(`GIT_DIRECTORY-101`) and read as empty. `holders` returns the pseudonyms of the current entries holding a team and a
-role, in ascending order, former members excluded.
+member `erasures.yaml` records. `erasures.yaml` is read item by item: an item that breaks a rule, a duplicate
+pseudonym included, is left out and logged with the path, its position and the rule (`GIT_DIRECTORY-100`), and every
+other item stays a former member; of two items with one pseudonym the first holds it. A file that is no sequence at its
+root, no YAML or too large is logged (`GIT_DIRECTORY-101`) and read as empty. A pseudonym with both an entry and an
+item of `erasures.yaml` resolves to its entry, the member wins over the erasure item. `holders` returns the pseudonyms
+of the current entries holding a team and a role, in ascending order, former members excluded.
 
 [#GDR-DIR-5]
 == GDR-DIR-5: Periodic Confirmation
@@ -228,6 +336,16 @@ role, in ascending order, former members excluded.
   configurable.
 * The module must list the bound person entries whose `confirmed` (or `since`) date is older than the interval;
   confirming sets `confirmed` to today.
+
+`unconfirmed()` returns the pseudonyms of the bound entries of the published index whose `confirmed` lies more than
+`directory.confirmation-interval` before today, in ascending order, and none when the interval is not configured; a
+bound entry always holds `confirmed` (<<GDR-DIR-2>>), which a first login sets. `confirm(pseudonym, author, attestation)`
+sets `confirmed` of a bound entry to today in one commit on `main`, authored by the person who confirms or an
+administrator, and keeps every other line of the file. Its save step checks on every attempt that the entry exists and
+is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, and a confirmed file that would be larger
+than the 1 MiB the reading reads `MALFORMED`, nothing written. A file that cannot be edited line by line and whose
+canonical form would drop a comment, a `#` outside every quoted value (<<GDR-DIR-3>>), or a further key at any depth,
+one inside an item of the memberships `confirm` does not own included, is `REFUSED`, nothing written (<<GDR-DIR-3>>).
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
@@ -253,6 +371,23 @@ attestation the application passes (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-1
 the earlier versions of the entry; see xref:../concepts/data-protection.adoc#_erasing_a_person[Data Protection,
 Erasing a Person].
 
+`erase(pseudonym, administrator, attestation)` erases a bound or an unbound entry. Its save step reads `erasures.yaml`
+of the tip on every attempt and appends the item to its bytes, keeping the earlier items byte for byte, so two
+erasures saved one after the other, a concurrent one re-applied included, never overwrite each other; a file that holds
+no block sequence at its root refuses the erasure as `MALFORMED`, and an entry missing on the tip as `NOT_FOUND`. The
+size of `erasures.yaml` is read from its object header before its content: a file larger than the 1 MiB the reading
+reads, one beyond the 16 MiB the store reads of a blob included, or one the item would make larger, refuses the erasure
+as `REFUSED` with a fixed detail naming the file and the bound, nothing written. Erasing a person erases every entry
+that holds the person's subject hash: when further entries on the tip of the attempt hold the subject hash of the bound
+entry, two entries of one person as <<GDR-DIR-2>> keeps resolvable after a manual edit, a merge or a restore, the same
+commit deletes each of their files as well and appends an item for each, after the item of the named entry and in path
+order, so the person stays bound through no entry. The step decides this on every attempt against its tip, and the
+bounds of `erasures.yaml` above apply to all the items together. `erase` answers `OK` with the pseudonym it was called
+with; each further erased pseudonym resolves to its own former member, and no detail, log or commit message names a
+name, a subject or a subject hash. After
+the erasure the pseudonym resolves to the former member, and the pair of a bound entry gets a new pseudonym at its next
+login that nothing links to the erased one.
+
 [#GDR-DIR-7]
 == GDR-DIR-7: Prefilled Entries
 
@@ -263,6 +398,20 @@ Erasing a Person].
 * An unbound entry must resolve like a bound one (<<GDR-DIR-4>>) and may be referenced by documents; its pseudonym
   must author no save before the commit that binds it.
 * An unbound entry must become bound only by a first login that binds it (<<GDR-DIR-3>>).
+
+`saveUnbound(administrator, attestation, name, memberships)` saves a new unbound entry under a new pseudonym with
+`since` today, and `save(administrator, attestation, entry)` changes the name and the memberships of an unbound entry,
+keeping its pseudonym, `since` and every other line of the file as written; both commit on `main`, authored by the
+administrator. A blank name, no membership or a blank membership is `MALFORMED`, as is an entry file that would be
+larger than the 1 MiB the reading reads, the kept lines included. The save step of `saveUnbound` refuses the new
+entry file as `REFUSED`, with a detail naming the bound only and nothing written, when the tip of the attempt holds
+10000 entry files already (<<GDR-DIR-2>>); `save` edits an existing file and adds none. The save step of `save` checks on every attempt that the entry exists and is still
+unbound: a bound entry is `REFUSED`, its edit is not offered, and so is a file that cannot be edited line by line and
+whose canonical form would drop a further key or a comment outside a quoted value (<<GDR-DIR-3>>), nothing written; a
+team, a role or a name holding a `#` inside its quoted value is no comment, so an entry `saveUnbound` wrote stays
+editable by `save` and bindable by a first login. An administrator whose pseudonym names an unbound entry is
+`REFUSED` by every administrative write, `confirm` and `erase` included, since that pseudonym authors no save before
+its binding.
 
 [source,yaml]
 ----

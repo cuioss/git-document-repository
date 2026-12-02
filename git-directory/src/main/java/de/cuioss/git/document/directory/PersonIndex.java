@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.TreeSet;
 
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
@@ -50,9 +52,18 @@ import org.jspecify.annotations.Nullable;
  * the path of a file whose name is no pseudonym, since that name may be a person's; of two entries with one subject hash the first
  * in path order holds it, logged as {@code GIT_DIRECTORY-103}, and the second stays resolvable by its pseudonym.
  * <p>
- * {@value #ERASURES} is read only: a sequence of mappings with {@code pseudonym}, {@code date} (an ISO 8601 calendar
- * date) and {@code memberships}, one per erased pseudonym (GDR-DIR-6). A file that breaks a rule is logged as
- * {@code GIT_DIRECTORY-101} and read as empty. No log names a name, a subject hash or another value (GDR-NFR-3).
+ * {@value #ERASURES} is a sequence of mappings with {@code pseudonym}, {@code date} (an ISO 8601 calendar date) and
+ * {@code memberships}, one per erased pseudonym (GDR-DIR-6), read item by item: an item that breaks a rule, a duplicate
+ * pseudonym included, is left out and logged as {@code GIT_DIRECTORY-100} with the path {@value #ERASURES}, its
+ * position and the rule, and every other item stays a former member; of two items with one pseudonym the first holds
+ * it. A file that is no sequence at its root, is no YAML or is too large is logged as {@code GIT_DIRECTORY-101} and read
+ * as empty. A pseudonym with both an entry and an item of {@value #ERASURES} resolves to its entry, the member. No log
+ * names a name, a subject hash or another value (GDR-NFR-3).
+ * <p>
+ * At most {@value #MAX_ENTRY_FILES} entry files are read; a tip with more is a failed read. A read given the previous
+ * index reuses what that index parsed of every entry file whose blob id is unchanged, and its former members when the
+ * blob id of {@value #ERASURES} is unchanged, so a commit that touches no entry and not {@value #ERASURES} parses
+ * nothing.
  */
 final class PersonIndex {
 
@@ -65,38 +76,76 @@ final class PersonIndex {
     /** What the log names for an entry file whose name is no pseudonym, in place of its path. */
     static final String UNNAMED_ENTRY = PERSONS + "(file name is no pseudonym)";
 
+    /** The most entry files a read takes; above it the read fails. */
+    static final int MAX_ENTRY_FILES = 10_000;
+
+    /** The detail of a read of a tip with more than {@value #MAX_ENTRY_FILES} entry files. */
+    static final String TOO_MANY_ENTRIES = PERSONS + ": more than " + MAX_ENTRY_FILES + " entry files";
+
     private static final CuiLogger LOGGER = new CuiLogger(PersonIndex.class);
 
     private static final String YAML = ".yaml";
-    private static final String SUBJECT_HASH = "subject-hash";
-    private static final String CONFIRMED = "confirmed";
-    private static final String NAME = "name";
-    private static final String MEMBERSHIPS = "memberships";
-    private static final String SINCE = "since";
-    private static final String PSEUDONYM = "pseudonym";
-    private static final String DATE = "date";
-    private static final String TEAM = "team";
-    private static final String ROLE = "role";
+
+    /*
+     * The field names of an entry file and of an item of erasures.yaml: the one definition the reading here and the
+     * writing of PersonYaml share, so a written entry always reads back.
+     */
+
+    /** The subject hash of a bound entry. */
+    static final String SUBJECT_HASH = "subject-hash";
+
+    /** The date of the last confirmation of a bound entry. */
+    static final String CONFIRMED = "confirmed";
+
+    /** The name of the person. */
+    static final String NAME = "name";
+
+    /** The memberships of an entry or of an item of {@value #ERASURES}. */
+    static final String MEMBERSHIPS = "memberships";
+
+    /** The date the entry was created. */
+    static final String SINCE = "since";
+
+    /** The erased pseudonym of an item of {@value #ERASURES}. */
+    static final String PSEUDONYM = "pseudonym";
+
+    /** The date of the erasure of an item of {@value #ERASURES}. */
+    static final String DATE = "date";
+
+    /** The team of a membership. */
+    static final String TEAM = "team";
+
+    /** The role of a membership. */
+    static final String ROLE = "role";
 
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";
 
     private final @Nullable String commitId;
     private final Map<String, String> pseudonymBySubjectHash;
-    private final Map<String, PersonEntry.Member> members;
+    private final Map<String, Entry> members;
     private final Map<String, PersonEntry.FormerMember> formerMembers;
     private final Map<Membership, List<String>> holders;
 
+    /** What the read made of every entry file, by path; what a later read reuses. */
+    private final Map<String, Parsed> parsed;
+
+    /** The blob id of {@value #ERASURES}, or {@code null} when the tip held none. */
+    private final @Nullable String erasuresBlobId;
+
     private PersonIndex(@Nullable String commitId, Map<String, String> pseudonymBySubjectHash,
-            Map<String, PersonEntry.Member> members, Map<String, PersonEntry.FormerMember> formerMembers) {
+            Map<String, Entry> members, Map<String, PersonEntry.FormerMember> formerMembers,
+            Map<String, Parsed> parsed, @Nullable String erasuresBlobId) {
         this.commitId = commitId;
         this.pseudonymBySubjectHash = Map.copyOf(pseudonymBySubjectHash);
         this.members = Map.copyOf(members);
         this.formerMembers = Map.copyOf(formerMembers);
+        this.parsed = Map.copyOf(parsed);
+        this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
-        for (PersonEntry.Member member : members.values()) {
-            for (Membership membership : member.memberships()) {
-                byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(member.pseudonym());
+        for (Entry entry : members.values()) {
+            for (Membership membership : entry.member().memberships()) {
+                byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(entry.member().pseudonym());
             }
         }
         Map<Membership, List<String>> sorted = new HashMap<>();
@@ -105,28 +154,43 @@ final class PersonIndex {
     }
 
     /**
-     * Reads the person directory from a tip.
+     * Reads the person directory from a tip, reusing what the previous index parsed of every unchanged file.
      *
-     * @param tip   the tip of {@code main} of the persons' repository
-     * @param alias the alias of the persons' repository, for the log
-     * @return the index
+     * @param tip      the tip of {@code main} of the persons' repository
+     * @param alias    the alias of the persons' repository, for the log
+     * @param previous the index read before, or {@code null} for none
+     * @return {@link StoreOutcome#OK} with the index, or {@link StoreOutcome#MALFORMED} with the detail
+     *         {@value #TOO_MANY_ENTRIES} for a tip with more entry files
      * @throws IOException if a blob cannot be read
      */
-    static PersonIndex read(MainTip tip, String alias) throws IOException {
+    static StoreResult<PersonIndex> read(MainTip tip, String alias, @Nullable PersonIndex previous)
+            throws IOException {
+        List<String> paths = new TreeSet<>(tip.files().keySet()).stream().filter(PersonIndex::isEntryPath).toList();
+        if (paths.size() > MAX_ENTRY_FILES) {
+            return StoreResult.of(StoreOutcome.MALFORMED, TOO_MANY_ENTRIES);
+        }
         Map<String, String> bySubjectHash = new HashMap<>();
         Map<String, String> pathBySubjectHash = new HashMap<>();
-        Map<String, PersonEntry.Member> members = new HashMap<>();
-        for (String path : new TreeSet<>(tip.files().keySet())) {
-            if (isEntryPath(path)) {
-                Optional<Entry> checked = checkedEntry(tip, path);
-                if (checked.isPresent()) {
-                    Entry entry = checked.get();
-                    members.put(entry.member().pseudonym(), entry.member());
-                    registerSubjectHash(entry, path, bySubjectHash, pathBySubjectHash);
-                }
+        Map<String, Entry> members = new HashMap<>();
+        Map<String, Parsed> parsed = new HashMap<>();
+        for (String path : paths) {
+            String blobId = Objects.requireNonNull(tip.blobId(path));
+            Parsed before = previous == null ? null : previous.parsed.get(path);
+            Parsed current = before != null && before.blobId().equals(blobId) ? before
+                    : new Parsed(blobId, checkedEntry(tip, path).orElse(null));
+            parsed.put(path, current);
+            Entry entry = current.entry();
+            if (entry != null) {
+                members.put(entry.member().pseudonym(), entry);
+                registerSubjectHash(entry, path, bySubjectHash, pathBySubjectHash);
             }
         }
-        return new PersonIndex(tip.commitId(), bySubjectHash, members, erasures(tip, alias));
+        String erasuresBlobId = tip.blobId(ERASURES);
+        Map<String, PersonEntry.FormerMember> formerMembers = previous != null
+                && Objects.equals(previous.erasuresBlobId, erasuresBlobId) ? previous.formerMembers
+                        : erasures(tip, alias);
+        return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, formerMembers, parsed,
+                erasuresBlobId));
     }
 
     /** Tells whether a path is a file {@code <name>.yaml} directly below {@value #PERSONS}. */
@@ -172,35 +236,49 @@ final class PersonIndex {
         }
     }
 
-    /** Reads {@value #ERASURES}; a file that breaks a rule is logged and read as empty. */
+    /**
+     * Reads {@value #ERASURES} item by item: an item that breaks a rule is logged and left out; a file that is no
+     * sequence of items is logged and read as empty.
+     */
     private static Map<String, PersonEntry.FormerMember> erasures(MainTip tip, String alias) throws IOException {
         if (!tip.has(ERASURES)) {
             return Map.of();
         }
+        List<?> items;
         try {
-            if (!(yaml(tip, ERASURES) instanceof List<?> items)) {
+            if (!(yaml(tip, ERASURES) instanceof List<?> sequence)) {
                 throw new Refused(ROOT + ": not a sequence");
             }
-            Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
-            for (int index = 0; index < items.size(); index++) {
-                String at = "[" + index + "]";
-                if (!(items.get(index) instanceof Map<?, ?> item)) {
-                    throw new Refused(at + ": not a mapping");
-                }
-                if (!(item.get(PSEUDONYM) instanceof String pseudonym) || !Pseudonyms.isValid(pseudonym)) {
-                    throw new Refused(at + "." + PSEUDONYM + ": not a pseudonym");
-                }
-                date(item, DATE, at);
-                Set<Membership> memberships = memberships(item.get(MEMBERSHIPS), at + "." + MEMBERSHIPS);
-                if (formerMembers.putIfAbsent(pseudonym, new PersonEntry.FormerMember(pseudonym, memberships)) != null) {
-                    throw new Refused(at + "." + PSEUDONYM + ": duplicate pseudonym");
-                }
-            }
-            return formerMembers;
+            items = sequence;
         } catch (Refused refused) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, ERASURES, refused.getMessage());
             return Map.of();
         }
+        Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
+        for (int index = 0; index < items.size(); index++) {
+            try {
+                PersonEntry.FormerMember formerMember = erasure(items.get(index), "[" + index + "]");
+                if (formerMembers.putIfAbsent(formerMember.pseudonym(), formerMember) != null) {
+                    throw new Refused("[" + index + "]." + PSEUDONYM + ": duplicate pseudonym");
+                }
+            } catch (Refused refused) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES, refused.getMessage());
+            }
+        }
+        return formerMembers;
+    }
+
+    /** Checks one item of {@value #ERASURES} and builds its former member. */
+    private static PersonEntry.FormerMember erasure(@Nullable Object value, String at) {
+        if (!(value instanceof Map<?, ?> item)) {
+            throw new Refused(at + ": not a mapping");
+        }
+        if (!(item.get(PSEUDONYM) instanceof String pseudonym) || !Pseudonyms.isValid(pseudonym)) {
+            throw new Refused(at + "." + PSEUDONYM + ": not a pseudonym");
+        }
+        date(item, DATE, at);
+        Set<Membership> memberships = memberships(item.get(MEMBERSHIPS), at + "." + MEMBERSHIPS);
+        return new PersonEntry.FormerMember(pseudonym, memberships);
     }
 
     /** Checks one entry and builds it. */
@@ -213,29 +291,52 @@ final class PersonIndex {
             throw new Refused(ROOT + ": not both or neither of " + SUBJECT_HASH + " and " + CONFIRMED);
         }
         @Nullable String subjectHash = null;
+        @Nullable LocalDate confirmed = null;
         if (hasSubjectHash) {
             if (!(keys.get(SUBJECT_HASH) instanceof String hash) || !SubjectHash.FORM.matcher(hash).matches()) {
                 throw new Refused(SUBJECT_HASH + ": not 64 lowercase hex digits");
             }
             subjectHash = hash;
-            date(keys, CONFIRMED, ROOT);
+            confirmed = date(keys, CONFIRMED, ROOT);
         }
         if (!(keys.get(NAME) instanceof String name) || name.isBlank()) {
             throw new Refused(NAME + ": not a non-blank string");
         }
         Set<Membership> memberships = memberships(keys.get(MEMBERSHIPS), MEMBERSHIPS);
-        date(keys, SINCE, ROOT);
-        return new Entry(subjectHash, new PersonEntry.Member(pseudonym, name, memberships));
+        LocalDate since = date(keys, SINCE, ROOT);
+        return new Entry(subjectHash, confirmed, since, new PersonEntry.Member(pseudonym, name, memberships));
     }
 
-    /** Checks a required ISO 8601 calendar date. */
-    private static void date(Map<?, ?> keys, String key, String at) {
+    /**
+     * Parses the content of an entry file as the reading does, without logging; the check of a save step on a tip.
+     *
+     * @param content   the content of {@code persons/<pseudonym>.yaml}
+     * @param pseudonym the pseudonym the file is named by
+     * @return the entry, or empty for a file the reading would leave out
+     */
+    static Optional<Entry> parse(byte[] content, String pseudonym) {
+        if (content.length > DirectoryYaml.MAX_FILE_BYTES) {
+            return Optional.empty();
+        }
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (!read.isOk()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(entry(Objects.requireNonNull(read.value()), pseudonym));
+        } catch (Refused refused) {
+            return Optional.empty();
+        }
+    }
+
+    /** Checks a required ISO 8601 calendar date and returns it. */
+    private static LocalDate date(Map<?, ?> keys, String key, String at) {
         String keyPath = ROOT.equals(at) ? key : at + "." + key;
         if (!(keys.get(key) instanceof String text)) {
             throw new Refused(keyPath + ": not an ISO 8601 calendar date");
         }
         try {
-            LocalDate.parse(text);
+            return LocalDate.parse(text);
         } catch (DateTimeParseException e) {
             throw new Refused(keyPath + ": not an ISO 8601 calendar date");
         }
@@ -326,17 +427,84 @@ final class PersonIndex {
 
     /**
      * Returns the entry of a pseudonym: the member, bound or unbound, or else the former member of
-     * {@value #ERASURES}.
+     * {@value #ERASURES}; a pseudonym with both resolves to the member. A reused entry file returns the very member the
+     * previous index returned.
      *
      * @param pseudonym the pseudonym
      * @return the entry, or empty when the pseudonym has neither
      */
     Optional<PersonEntry> entry(String pseudonym) {
-        PersonEntry.Member member = members.get(pseudonym);
+        Entry member = members.get(pseudonym);
         if (member != null) {
-            return Optional.of(member);
+            return Optional.of(member.member());
         }
         return Optional.ofNullable(formerMembers.get(pseudonym));
+    }
+
+    /**
+     * Returns the checked entry of a current member, with whether it is bound and its dates.
+     *
+     * @param pseudonym the pseudonym
+     * @return the entry, or empty when no current entry has the pseudonym; a former member has none
+     */
+    Optional<Entry> member(String pseudonym) {
+        return Optional.ofNullable(members.get(pseudonym));
+    }
+
+    /**
+     * Returns the unbound entries holding at least one of the memberships, the binding candidates of a first login.
+     *
+     * @param memberships the memberships
+     * @return the entries in ascending order of their pseudonyms, possibly none
+     */
+    List<PersonEntry.Member> unbound(Set<Membership> memberships) {
+        return members.values().stream()
+                .filter(entry -> !entry.bound())
+                .map(Entry::member)
+                .filter(member -> member.memberships().stream().anyMatch(memberships::contains))
+                .sorted(Comparator.comparing(PersonEntry.Member::pseudonym))
+                .toList();
+    }
+
+    /**
+     * Returns the bound entries due for their periodic confirmation (GDR-DIR-5).
+     *
+     * @param dueBefore the first date that is not due: an entry confirmed before it is listed
+     * @return the pseudonyms in ascending order, possibly none
+     */
+    List<String> unconfirmed(LocalDate dueBefore) {
+        return members.values().stream()
+                .filter(entry -> {
+                    LocalDate confirmed = entry.confirmed();
+                    return confirmed != null && confirmed.isBefore(dueBefore);
+                })
+                .map(entry -> entry.member().pseudonym())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Returns what this index parsed of an entry file, when its blob id is the given one; the reuse of a save step that
+     * reads the same file on a tip.
+     *
+     * @param path   the repository-relative path of the entry file
+     * @param blobId the full blob id of the file on the tip
+     * @return the parsed entry, or empty when this index read another blob or left the file out
+     */
+    Optional<Entry> parsedAt(String path, String blobId) {
+        Parsed before = parsed.get(path);
+        return before != null && before.blobId().equals(blobId) ? Optional.ofNullable(before.entry())
+                : Optional.empty();
+    }
+
+    /**
+     * Tells whether a path is an entry file the reading takes.
+     *
+     * @param path the repository-relative path
+     * @return whether it is a file {@code <name>.yaml} directly below {@value #PERSONS}
+     */
+    static boolean isEntryFile(String path) {
+        return isEntryPath(path);
     }
 
     /**
@@ -360,8 +528,29 @@ final class PersonIndex {
                 + "]";
     }
 
-    /** A checked entry with its subject hash, {@code null} for an unbound entry. */
-    private record Entry(@Nullable String subjectHash, PersonEntry.Member member) {
+    /**
+     * A checked entry.
+     *
+     * @param subjectHash the subject hash, {@code null} for an unbound entry
+     * @param confirmed   the date of the last confirmation, {@code null} for an unbound entry
+     * @param since       the date the entry was created
+     * @param member      the entry as the person directory returns it
+     */
+    record Entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, LocalDate since,
+            PersonEntry.Member member) {
+
+        /**
+         * Tells whether the entry is bound to a subject.
+         *
+         * @return whether it holds a subject hash
+         */
+        boolean bound() {
+            return subjectHash != null;
+        }
+    }
+
+    /** What a read made of one entry file: its blob id and its entry, {@code null} for a refused file. */
+    private record Parsed(String blobId, @Nullable Entry entry) {
     }
 
     /** An entry or a file the reading refuses, carrying the rule, never a value. */

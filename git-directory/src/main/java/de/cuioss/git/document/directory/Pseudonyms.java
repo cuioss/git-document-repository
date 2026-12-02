@@ -17,6 +17,7 @@ package de.cuioss.git.document.directory;
 
 import java.security.SecureRandom;
 import java.util.Objects;
+import java.util.Random;
 import java.util.regex.Pattern;
 
 /**
@@ -26,7 +27,7 @@ import java.util.regex.Pattern;
  * The encoding takes 5 bits per character, most significant first, over 130 bits whose leading 2 are zero, so the first
  * character, which carries the top 3 of the 128 bits, is one of {@code 0} to {@code 7}. The alphabet holds the digits and the letters without {@code I},
  * {@code L}, {@code O} and {@code U} (Douglas Crockford, Base 32, https://www.crockford.com/base32.html). Instances are
- * safe for use by several threads, since {@link SecureRandom} is.
+ * safe for use by several threads, since {@link SecureRandom} is, and so is {@link Random}, which only a test passes.
  */
 final class Pseudonyms {
 
@@ -46,11 +47,30 @@ final class Pseudonyms {
     private static final int CHARACTER_MASK = 0x1F;
     private static final int BITS_PER_LONG = 64;
 
-    private final SecureRandom random;
+    private final Random random;
 
-    /** Creates the generator over a new {@link SecureRandom}. */
+    /** Creates the generator over a new {@link SecureRandom}, the source of every pseudonym in production. */
     Pseudonyms() {
-        this.random = new SecureRandom();
+        this(new SecureRandom());
+    }
+
+    /**
+     * Creates the generator over a given source; the seam of a test that draws from a seeded {@link Random}. Production
+     * code uses {@link #Pseudonyms()}.
+     *
+     * @param random the source of the 128 random bits of every pseudonym
+     */
+    Pseudonyms(Random random) {
+        this.random = Objects.requireNonNull(random, "random");
+    }
+
+    /**
+     * Returns the source the pseudonyms are drawn from; the seam of a test that checks the production source.
+     *
+     * @return the source
+     */
+    Random source() {
+        return random;
     }
 
     /**

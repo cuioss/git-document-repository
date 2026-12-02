@@ -65,6 +65,16 @@ public final class GitDirectoryLogMessages {
                 .identifier(2)
                 .build();
 
+        /**
+         * A write of the person directory {@code git} was saved onto {@code main}: the operation, the alias of the
+         * persons' repository, the pseudonym of the entry and the commit id; never a name, a subject or a subject hash.
+         */
+        public static final LogRecord PERSON_SAVED = LogRecordModel.builder()
+                .template("Saved by %s in repository %s the entry of %s at commit %s")
+                .prefix(PREFIX)
+                .identifier(3)
+                .build();
+
         private INFO() {
         }
     }
@@ -77,8 +87,10 @@ public final class GitDirectoryLogMessages {
     public static final class WARN {
 
         /**
-         * An entry was left out of a read: its repository-relative path, or the fixed text
-         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates.
+         * An entry was left out of a read, a person entry, an item of {@code erasures.yaml} or a catalog entry whose
+         * {@code id} or {@code name} is no string: its repository-relative path, or the fixed text
+         * {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym, and the rule it violates,
+         * with the position of the item for a file of several.
          */
         public static final LogRecord ENTRY_SKIPPED = LogRecordModel.builder()
                 .template("Skipped the entry %s: %s")
@@ -94,10 +106,13 @@ public final class GitDirectoryLogMessages {
                 .build();
 
         /**
-         * A read failed and the previous state is kept: the alias, what was read and the class name of the failure.
+         * A re-read failed and the directory is marked stale, so every read answers unavailable until the next
+         * successful read of {@code main}: the alias, what was read and the class name or rule of the failure; also
+         * logged when the local {@code main} of the person directory's clone still lacks a commit a save reported
+         * saved, the rule naming that commit id.
          */
         public static final LogRecord LOAD_FAILED = LogRecordModel.builder()
-                .template("Could not read in repository %s the %s, keeping the previous state: %s")
+                .template("Could not read in repository %s the %s, marking the directory stale: %s")
                 .prefix(PREFIX)
                 .identifier(102)
                 .build();

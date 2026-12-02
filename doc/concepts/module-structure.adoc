@@ -74,8 +74,8 @@ Stores, The Anchor])
 |`git-directory` (optional)
 |Directory of persons, catalogs of roles and teams, catalogs an application declares
 (xref:directory-and-catalogs.adoc[Directory and Catalogs])
-|implemented: catalogs, read side of the person directory `git`, reference resolution; first login, confirmation,
-erasure and prefilled entries planned
+|implemented: catalogs, the person directory `git` with first login, confirmation, erasure and prefilled entries,
+reference resolution
 |===
 
 The first two modules are the extended JGit functionality with its helper classes. The others are the aspects of
