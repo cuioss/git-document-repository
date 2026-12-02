@@ -271,8 +271,14 @@ is kept after the new value, and an owned key written over several lines that ho
 memberships for example, is not edited line by line, since its comment could not be kept. A comment is a `#` at the
 start of a line or after a space or a tab outside every quoted value; a `#` inside a double- or single-quoted value, as
 in the memberships the module writes itself (`role: "C#"`, `team: "Team #1"`), is part of the value and no comment, so
-it neither prevents the edit nor the canonical form below. A quoted value that does not end on its line, and a `#`
-after a space in a block scalar, count as a comment, so a file the module cannot tell apart is never rewritten. A file
+it neither prevents the edit nor the canonical form below. A quote opens a quoted value only where a value can start:
+after `:`, after `[`, `{` or `,` inside a flow collection, and at the start of a line only where the line above left a
+value to start (it ends with `key:` or inside a flow collection). A quote that opens the continuation line of a plain
+value (`name: Ada` followed by `  "Lovelace # the first programmer"`) is text, so the `#` after it is a comment. The
+search errs on the side of a comment: a quoted value that does not end on its line, a `#` after a space in a block
+scalar, and a `#` after a space on a line that opens with a quote where the line above ended a complete value, a quoted
+key included, count as a comment. A file holding a comment is thus never taken to hold none, so its comment is never
+dropped, and a file the search cannot tell apart is refused rather than rewritten. A file
 that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
 form only when that form loses nothing of it, the file holding no comment and no key, at any depth, that the operation
 does not own and the canonical form would drop or change, a key inside an item of the memberships included; otherwise

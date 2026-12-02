@@ -59,4 +59,32 @@ class PersonYamlTest {
     void shouldFindRealComment(String text) {
         assertTrue(PersonYaml.holdsComment(text), "a comment");
     }
+
+    @ParameterizedTest(name = "a comment in: {0}")
+    @ValueSource(strings = {
+            "name: Ada\n  \"Lovelace # the first programmer\"\n",
+            "name: Ada\n  'Lovelace # the first programmer'\n",
+            "memberships: Ada\n  \"Lovelace # the first programmer\"\n",
+            "name:\n  Ada\n  \"Lovelace # the first programmer\"\n",
+            "name: Ada\n\n  \"Lovelace # the first programmer\"\n",
+            "name: Ada\n  Augusta\n  'Lovelace # the first programmer'\n"
+    })
+    @DisplayName("A quote that opens a continuation line of a plain scalar is text, so a # after whitespace on it is a comment")
+    void shouldFindCommentOnPlainContinuationLine(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "a comment");
+    }
+
+    @ParameterizedTest(name = "no comment in: {0}")
+    @ValueSource(strings = {
+            "name: Ada\n  Lovelace\n",
+            "name: Ada\n  \"Lovelace\"\n",
+            "name:\n  \"Ada # Lovelace\"\n",
+            "memberships:\n  - \"Team #1\"\n",
+            "memberships: [\"a\",\n  \"Team #1\"]\n",
+            "name: \"x\"\nmemberships:\n  - team: \"Team #1\"\n    role: 'C#'\n"
+    })
+    @DisplayName("A plain multi-line scalar without a hash, or a quote where a value starts on the next line, holds no comment")
+    void shouldFindNoCommentAcrossLines(String text) {
+        assertFalse(PersonYaml.holdsComment(text), "no comment");
+    }
 }

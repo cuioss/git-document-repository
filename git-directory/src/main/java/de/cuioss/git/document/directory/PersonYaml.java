@@ -140,46 +140,70 @@ final class PersonYaml {
     /**
      * Tells whether a text may hold a comment: a {@code #} at the start of a line or after a space or a tab, outside
      * every double- or single-quoted scalar, with the escapes {@link #quoted} writes. A quoted scalar starts only where
-     * a value starts: at the start of a line after its indentation, after the indicator {@code - }, {@code ? } or
-     * {@code : }, or after {@code [}, <code>{</code> or, inside them, {@code ,}; a quote inside a plain scalar is part of
-     * it. A quoted scalar that does not end on its line counts as a comment, as does every line of a block scalar that
-     * holds a {@code #} after a space, so a text this cannot tell apart is never taken to hold none.
+     * a value starts: after the indicator {@code : }, after {@code [}, <code>{</code> or, inside them, {@code ,}, after
+     * the indicator {@code - } or {@code ? } where a value starts, and at the start of the text or of a line after its
+     * indentation only where the line above left a value to start, as a line ending with {@code key:} or inside a flow
+     * collection after {@code [}, <code>{</code> or {@code ,} does. A quote inside a plain scalar, on its first line or
+     * at the start of a continuation line, is part of it, so a {@code #} after whitespace on such a line is a comment.
+     * Where a line start could be either, the scan errs on the side of a comment: a line that opens with a quote after a
+     * complete value counts its {@code #} after whitespace as one, a quoted key included. A quoted scalar that does not
+     * end on its line counts as a comment, as does every line of a block scalar that holds a {@code #} after a space, so
+     * a text that may hold a comment is never taken to hold none; a text without a comment may still be taken to hold
+     * one, which makes the caller refuse rather than drop it.
      *
      * @param text the text, its lines separated by line feeds
      * @return whether it may hold a comment
      */
     static boolean holdsComment(String text) {
+        var scan = new CommentScan();
         for (String line : text.split("\n", -1)) {
-            if (new CommentScan(line).holdsComment()) {
+            if (scan.next(line) != CommentScan.NONE) {
                 return true;
             }
         }
         return false;
     }
 
-    /** The search of one line for a comment outside the quoted scalars, from its start to its end. */
+    /**
+     * The search of the lines of a text for a comment outside the quoted scalars, one line after the other: whether a
+     * value may start and the depth of the flow collections are carried from the end of a line to the start of the
+     * next, so a quote opens a quoted scalar at the start of a line only where the line above left a value to start, a
+     * line ending with the indicator {@code :} or inside a flow collection after {@code [}, <code>{</code> or
+     * {@code ,}. At the start of every other line, the continuation of a plain scalar among them, a quote is text, and
+     * a {@code #} after whitespace on that line is a comment; where such a line could instead start a quoted key, the
+     * scan errs on the side of a comment.
+     */
     private static final class CommentScan {
 
-        private final String line;
+        /** The result of a line that holds no comment. */
+        static final int NONE = -1;
+
+        /** The result of a line on which a quoted scalar does not end. */
+        static final int UNCLOSED = -2;
+
+        private String line = "";
         private int index;
         private boolean valueStart = true;
         private int flowDepth;
 
-        CommentScan(String line) {
-            this.line = line;
-        }
-
-        /** Tells whether the line holds a comment, or a quoted scalar that does not end on it. */
-        boolean holdsComment() {
+        /**
+         * Scans the next line, in the state the line above left.
+         *
+         * @return the index of the {@code #} that starts a comment, {@link #UNCLOSED} when a quoted scalar does not end
+         *         on the line, or {@link #NONE}
+         */
+        int next(String text) {
+            line = text;
+            index = 0;
             while (index < line.length()) {
                 char c = line.charAt(index);
                 if (c == '#' && (index == 0 || isSpace(line.charAt(index - 1)))) {
-                    return true;
+                    return index;
                 }
                 if (valueStart && (c == '"' || c == '\'')) {
                     int end = quotedEnd(line, index);
                     if (end < 0) {
-                        return true;
+                        return UNCLOSED;
                     }
                     index = end;
                     valueStart = false;
@@ -188,7 +212,7 @@ final class PersonYaml {
                     index++;
                 }
             }
-            return false;
+            return NONE;
         }
 
         /** Takes a character outside a quoted scalar: whether a value may start after it. */
@@ -266,24 +290,13 @@ final class PersonYaml {
     }
 
     /**
-     * The index of the {@code #} that starts the comment of a key line, or {@code -1} when it holds none: a {@code #}
-     * after whitespace, outside the double- or single-quoted scalar the value may start with.
+     * The index of the {@code #} that starts the comment of a key line, or {@code -1} when it holds none: the search of
+     * {@link #holdsComment}, so a {@code #} inside a quoted scalar of a flow value counts as none here either, and a
+     * quoted scalar that does not end on the line holds the rest of it.
      */
     private static int commentStart(String line) {
-        int index = line.indexOf(':') + 1;
-        while (index < line.length() && isSpace(line.charAt(index))) {
-            index++;
-        }
-        if (index < line.length() && (line.charAt(index) == '"' || line.charAt(index) == '\'')) {
-            int end = quotedEnd(line, index);
-            index = end < 0 ? line.length() : end;
-        }
-        for (; index < line.length(); index++) {
-            if (line.charAt(index) == '#' && index > 0 && isSpace(line.charAt(index - 1))) {
-                return index;
-            }
-        }
-        return -1;
+        int start = new CommentScan().next(line);
+        return start == CommentScan.UNCLOSED ? -1 : start;
     }
 
     /**
