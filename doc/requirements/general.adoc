@@ -8,10 +8,10 @@ The requirements every module meets: layering, platform modules, results, loggin
 non-functional limits. Rationale: xref:../concepts/module-structure.adoc[Module Structure]. `git-testing` implements
 its requirements (xref:git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:git-testing.adoc#GDR-TEST-2[GDR-TEST-2],
 xref:git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and xref:git-testing.adoc#GDR-TEST-4[GDR-TEST-4]),
-`git-core` implements its own (xref:../specification/git-core.adoc[`git-core`]: hardening, remote policy, identity, results, repository
+`git-core` implements its own (xref:git-core.adoc[`git-core`]: hardening, remote policy, identity, results, repository
 operations, cache repository, in-core writing, compare-and-swap, in-core merge, reading and notes; the hardening with
-the one limit xref:../specification/git-core.adoc#GDR-CORE-1[GDR-CORE-1] states; and the working-tree operations of its package
-`de.cuioss.git.document.core.worktrees`, xref:../specification/git-core.adoc#working-trees[`git-core`, Working Trees]), and
+the one limit xref:git-core.adoc#GDR-CORE-1[GDR-CORE-1] states; and the working-tree operations of its package
+`de.cuioss.git.document.core.worktrees`, xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]), and
 `git-store` implements xref:../specification/git-store.adoc#GDR-STORE-1[GDR-STORE-1], xref:../specification/git-store.adoc#GDR-STORE-11[GDR-STORE-11]
 and its configuration, and its write path: xref:../specification/git-store.adoc#GDR-STORE-2[GDR-STORE-2],
 xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:../specification/git-store.adoc#GDR-STORE-4[GDR-STORE-4],
@@ -48,7 +48,7 @@ requirement of the libraries is planned.
 
 The design that realises these requirements lies with the modules: the reactor-wide part (the build checks, the
 platform modules, logging, the test approach and the native-image layout) in
-xref:../specification/git-core.adoc#reactor-wide-design[`git-core`, Reactor-Wide Design], the part of a module in the
+xref:../../git-core/doc/design.adoc#reactor-wide-design[`git-core`, Reactor-Wide Design], the part of a module in the
 section of the same id in that module's design document.
 
 [#GDR-GEN-1]
@@ -71,7 +71,7 @@ and fails when the simple name or the package name of a public type contains `as
 exported packages from the compiled `module-info.class` of its main output and fails when an exported package holds
 no public type of the scan, so both packages of `git-core` are checked.
 
-Design: xref:../specification/git-core.adoc#reactor-build-checks[`git-core`, Reactor Build Checks] (the build checks,
+Design: xref:../../git-core/doc/design.adoc#reactor-build-checks[`git-core`, Reactor Build Checks] (the build checks,
 their negative runs and trade-offs) and the section GDR-GEN-1 of each module's design document (the dependencies it
 declares and the owner's approvals).
 
@@ -115,7 +115,7 @@ and JUnit 5 (each declared); none beyond those of `git-forms`
 * Every package must be annotated `@NullMarked` (JSpecify); a value that may be absent must be typed `@Nullable`.
 * The modules must compile with target Java 21 and their tests must pass on Java 21 and Java 25.
 
-Design: xref:../specification/git-core.adoc#GDR-GEN-2[`git-core`, Reactor-Wide Design, GDR-GEN-2].
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-2[`git-core`, Reactor-Wide Design, GDR-GEN-2].
 
 [#GDR-GEN-3]
 == GDR-GEN-3: Results Instead of Exceptions
@@ -133,7 +133,7 @@ NOTE: Open defect, recorded for a follow-up plan: `GitIdentity` of `git-core` de
 public methods, while this requirement makes an unexpected I/O failure the outcome `FAILED`, not an exception. The text
 stays unchanged.
 
-Design: xref:../specification/git-core.adoc#GDR-GEN-3[`git-core`, GDR-GEN-3] (the result shape and the outcome lists
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-3[`git-core`, GDR-GEN-3] (the result shape and the outcome lists
 of the aspect modules).
 
 `GitOutcome` (`git-core`), the outcomes of its working-tree operations included; the first column names the
@@ -158,7 +158,7 @@ push the remote refuses permanently, at once
 reported by the remote with one of the recognised texts, compared whole: `failed to lock` (JGit),
 `incorrect old value provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git
 2.56.1) and `failed to update ref` (Git 2.49.0); a stale lock on the remote, which the text cannot tell from a live
-one, is reported the same way (`git-core`, xref:../specification/git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the store retries and reports
+one, is reported the same way (`git-core`, xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the store retries and reports
 rejected after the last attempt
 |`UNREACHABLE` |unreachable |fetch, push, bare clone or cache fetch when the remote cannot be reached; the save keeps
 the draft
@@ -172,7 +172,7 @@ invalid reference name for compare-and-swap and compare-and-delete (JGit's `Repo
 file is touched), the detail naming the field only; a bare clone whose URL cannot be stored without its user
 information, among them an upper-case scheme followed by `//` and a value starting with `//` (the POSIX and UNC form
 `//server/share/repo.git`, not accepted by the owner's decision), also under a local-only policy (detail `not a URL`,
-xref:../specification/git-core.adoc#GDR-CORE-3[GDR-CORE-3]); cache repository: `readFile` of a blob larger than 16 MiB, before its content is
+xref:git-core.adoc#GDR-CORE-3[GDR-CORE-3]); cache repository: `readFile` of a blob larger than 16 MiB, before its content is
 read (detail `path: larger than the limit of 16 MiB`); `git-store`: a registered remote the policy does not permit,
 the detail naming the alias
 |`NOT_FOUND` |not found |an unknown revision, reference, remote or path, an abbreviated commit id given as identity:
@@ -301,7 +301,7 @@ a `JGitInternalException` ends the write as the outcome `FAILED`; they are never
 * Every message at level INFO, WARN or ERROR must carry a stable identifier that is documented with the module.
 * No log message may contain anything <<GDR-NFR-3>> forbids.
 
-Design: xref:../specification/git-core.adoc#GDR-GEN-4[`git-core`, Reactor-Wide Design, GDR-GEN-4].
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, Reactor-Wide Design, GDR-GEN-4].
 
 [#GDR-NFR-1]
 == GDR-NFR-1: Index Footprint
@@ -354,7 +354,7 @@ fields stay empty
 application's duty; never in a detail, an exception message or a log
 |===
 
-Design: xref:../specification/git-core.adoc#GDR-NFR-3[`git-core`, Reactor-Wide Design, GDR-NFR-3] (how the tests
+Design: xref:../../git-core/doc/design.adoc#GDR-NFR-3[`git-core`, Reactor-Wide Design, GDR-NFR-3] (how the tests
 assert the rules) and xref:../specification/git-directory.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (the two rules
 that rest on parties outside the libraries).
 
@@ -364,7 +364,7 @@ that rest on parties outside the libraries).
 * Every module except `git-testing` must work in a GraalVM native image; reflection and resource metadata the module
   needs must ship in `META-INF/native-image`.
 
-Design: xref:../specification/git-core.adoc#native-image-layout[`git-core`, Reactor-Wide Design, Native-Image
+Design: xref:../../git-core/doc/design.adoc#native-image-layout[`git-core`, Reactor-Wide Design, Native-Image
 Metadata] (the layout and what verifies it) and the section GDR-NFR-4 of each module's design document (what the module
 ships and why).
 
@@ -375,4 +375,4 @@ ships and why).
 * Every module is to test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
   logic, local repositories and a local remote for transport, fetch and push. No test may need network access.
 
-Design: xref:../specification/git-core.adoc#GDR-GEN-5[`git-core`, Reactor-Wide Design, GDR-GEN-5].
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-5[`git-core`, Reactor-Wide Design, GDR-GEN-5].

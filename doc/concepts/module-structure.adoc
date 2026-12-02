@@ -41,7 +41,7 @@ image::../resources/diagrams/module-dependency-graph.svg["Module dependency grap
 |Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository,
 in-core writing, compare-and-swap, in-core merge, notes; in the package `de.cuioss.git.document.core.worktrees`
 linked working trees, commit from a working tree, working-tree status
-|implemented: hardening (with the one limit of xref:../specification/git-core.adoc#GDR-CORE-1[GDR-CORE-1]), remote
+|implemented: hardening (with the one limit of xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]), remote
 policy, identity, results, repository operations, cache repository, in-core writing, compare-and-swap, in-core merge,
 reading, notes, working trees
 
@@ -114,7 +114,7 @@ so it serves the document store and every other client that works with Git repos
 * *`git-core`* holds the hardening (a file system that refuses hooks and process starts, a remote policy checked
   before every fetch and push), commit and reference identity, the result type with the closed list of Git outcomes,
   and the repository operations including a cache repository; for the document store it adds in-core writing,
-  compare-and-swap, in-core merge and `git notes` (xref:../specification/git-core.adoc[`git-core`]). Each aspect
+  compare-and-swap, in-core merge and `git notes` (xref:../requirements/git-core.adoc[`git-core`]). Each aspect
   module defines its own closed list of outcomes in the same result shape, so adding an aspect module changes nothing
   in `git-core` (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]).
 * *The working-tree operations* are the package `de.cuioss.git.document.core.worktrees` of `git-core`, not a module of
@@ -124,7 +124,7 @@ so it serves the document store and every other client that works with Git repos
   see xref:storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees]): adding, listing and removing
   working trees, the commit from a working tree, and a working-tree status as a generic primitive (the path sets of
   changed, untracked and deleted files), on which a client builds its own digest
-  (xref:../specification/git-core.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
+  (xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
   package; clients that work on files on disk do.
 * *`git-testing`* holds a generator of transport credentials and fixtures for local and in-memory repositories and a
   local remote (xref:../requirements/git-testing.adoc[`git-testing`]).

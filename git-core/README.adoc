@@ -1,0 +1,12 @@
+= `git-core`
+
+The JGit level of the reactor `git-document-repository`: hardened repositories without hooks or process starts, the
+remote policy, commit and reference identity, results, transport with credentials and lease, reading, the cache
+repository, in-core writing, compare-and-swap, in-core merge and notes, and in the package `worktrees` the linked
+working trees. Module `de.cuioss.git.document.core`, depending on no other module of the reactor.
+
+* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-15`)
+* Design and behaviour: xref:doc/design.adoc[`git-core` Design], including the reactor-wide design (build checks and
+  test approach)
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-core]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

@@ -85,4 +85,4 @@ When a consumer needs files on disk for a tool, or when retries dominate the wri
 == Links
 
 * xref:../concepts/storage-engine.adoc[Storage Engine]
-* xref:../specification/git-core.adoc[`git-core` specification]
+* xref:../requirements/git-core.adoc[`git-core` requirements]

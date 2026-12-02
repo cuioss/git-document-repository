@@ -1,4 +1,4 @@
-= git-document-repository: `git-core`
+= git-document-repository: `git-core` Design
 :toc: left
 :toclevels: 2
 :toc-title: Table of Contents
@@ -9,13 +9,14 @@
 module of the reactor. Its third-party dependencies are JGit (`requires transitive org.eclipse.jgit`, because JGit
 types such as `Repository`, `URIish`, `FS` and `CredentialsProvider` are part of its API), `cui-java-tools` for
 `CuiLogger`, Lombok (scope `provided`, `requires static`) and `org.jspecify:jspecify` (`requires static`); see
-xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The code is a plain copy of the repository part of `pm-provider-git`
-(xref:../clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]).
+xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The code is a plain copy of the repository part of `pm-provider-git`
+(xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]).
 <<GDR-CORE-2>> to <<GDR-CORE-15>> are implemented. <<GDR-CORE-1>> is met except the one JVM-wide process start of
 JGit's `SystemReader`, which `git-core` does not prevent by itself; installing `RefusingFS.systemReader` closes it and
-is the recommended setup of an embedding application. The JGit APIs named here are checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). Rationale:
-xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
-xref:../concepts/storage-engine.adoc[Storage Engine].
+is the recommended setup of an embedding application. The JGit APIs named here are checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). Requirements:
+xref:../../doc/requirements/git-core.adoc[`git-core` Requirements]. Rationale:
+xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
+xref:../../doc/concepts/storage-engine.adoc[Storage Engine].
 
 [cols="1,3"]
 |===
@@ -26,7 +27,7 @@ xref:../concepts/storage-engine.adoc[Storage Engine].
 outcome
 |`RemotePolicy` |The permitted remote: HTTPS origin or local only
 |`GitIdentity` |Commit ids and their abbreviation, reference names, resolution and ambiguity
-|`GitResult`, `GitOutcome` |Result type and closed outcome list (see xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
+|`GitResult`, `GitOutcome` |Result type and closed outcome list (see xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
 |`RepositoryOperations` |The repository operations below and their input and value records
 |`JGitRepositoryOperations` |The implementation of `RepositoryOperations` on JGit, in process, bound to one
 `RemotePolicy`
@@ -42,16 +43,13 @@ the merge
 |`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
-(xref:../requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
+(xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
 |===
 
 [#GDR-CORE-1]
 == GDR-CORE-1: Hardened Repository Access
 
-* Every repository opened or created by the library must refuse the execution of Git hooks and the start of external
-  processes.
-* All operations must run in process; no `git` installation may be required.
-* A refused capability must be reported as an outcome, not executed.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1].
 
 Every repository the operations open or create (also `init`, the bare clone and the cache repository) is built with
 `RefusingFS`. It extends JGit's `org.eclipse.jgit.util.FS_POSIX` and overrides the hook and process methods of
@@ -116,11 +114,7 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
 [#GDR-CORE-2]
 == GDR-CORE-2: Remote Policy
 
-* The policy must have one of two values: an HTTPS origin, which admits only `https` URLs of that host and port, or
-  local only, which admits only remotes without a host (a local path or a `file:` URL) and refuses every network
-  remote.
-* The policy must be checked before every fetch and every push; a remote that violates it must be refused without any
-  network contact.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2].
 
 `RemotePolicy` validates its origin in the canonical constructor, so every construction path refuses an origin that
 is no absolute `https` URI with a host. A port is either omitted, which means 443, or explicit within 1 to 65535; an
@@ -151,7 +145,7 @@ logged with the `REMOTE_REFUSED` warning. A fetch does not recurse into submodul
 
 `RedirectEndToEndTest` checks the refusal end to end against the CUI MockWebServer
 (`de.cuioss.test:cui-test-mockwebserver-junit5`, test scope, approved by the owner; see
-xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) over HTTPS on the loopback interface. The server answers the first request
+xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) over HTTPS on the loopback interface. The server answers the first request
 (`GET .../info/refs?service=git-upload-pack`) with a `302` to the same server under the host `127.0.0.1`, while the
 policy admits `https://localhost:<port>` only. Both `fetchCommit` on a cache and `fetch` of a named remote end
 `REFUSED_BY_POLICY` with the detail `redirect to 127.0.0.1 is outside the remote policy`, the server receives exactly
@@ -163,10 +157,7 @@ without user information.
 [#GDR-CORE-3]
 == GDR-CORE-3: Bare Clone of a Remote
 
-* Every repository must have a remote: an HTTPS URL or, on a single server, a local bare repository, as the remote
-  policy admits.
-* The library must work on a bare clone of that remote and clone it when it is missing.
-* A new clone must restore every pushed state.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3].
 
 The operation is `cloneIfMissing`. An existing bare repository at the git directory is opened without contacting the
 remote; a directory that holds anything else is `NOT_A_REPOSITORY`. Otherwise the URL is checked against the remote
@@ -212,7 +203,7 @@ scheme followed by `//`, and an absolute local path names its repository with a 
 
 Accepted exception: an existing bare repository at the git directory is opened without comparing its `origin` with the
 URL of the call. The clone is a disposable cache owned by its caller
-(xref:../adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]), and the
+(xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]), and the
 caller that chose the git directory is the one that knows which remote it belongs to.
 
 The push refspecs are configuration supplied by the caller (for `git-store`: `refs/heads/*`, `refs/tags/*`,
@@ -250,9 +241,7 @@ owner only. A caller that serves the clone to another operating-system user adju
 [#GDR-CORE-4]
 == GDR-CORE-4: In-Core Writing
 
-* The library must create blobs, trees and commits from in-memory content without a working tree.
-* Writing a commit must not create or change any file outside the object database and the references.
-* Author, committer, message and parents of a commit must be set by the caller.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4].
 
 The writer is `InCoreWriter.write(Repository, List<String> parents, CommitMetadata, List<TreeEdit>)`. The new tree is
 built from the first parent's tree in an in-core `DirCache` (`DirCache.read(ObjectReader, AnyObjectId)`, an empty
@@ -342,12 +331,7 @@ failure, `FAILED`. Nothing is inserted in either case.
 [#GDR-CORE-5]
 == GDR-CORE-5: Compare-and-Swap Reference Update
 
-* A reference update must succeed only when the reference still points to the expected old commit.
-* When the reference moved, the library must re-apply the caller's operation on the new state and retry, up to a
-  number of attempts the caller passes.
-* After the last failed attempt the result must report a conflict outcome; the reference must be unchanged.
-* A delete must never adopt a moved reference: when the reference no longer points to the expected old commit, the
-  delete must report a conflict at once and leave the reference unchanged.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5].
 
 The caller supplies an *operation* (a function from the current tree to a list of edits), not a finished commit. Every
 reference change sets the expected old id (`RefUpdate.setExpectedOldObjectId`; `ObjectId.zeroId()` for a reference
@@ -360,9 +344,9 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
 For an update, `LOCK_FAILURE` (locked, or no longer the expected old id) re-applies the operation and retries. For a
 delete, the library reads the reference after `LOCK_FAILURE`: if it still points to the expected old id, the reference
 was only locked and the delete is retried with the same expected old id; if it moved, the delete ends with conflict, so
-a newer draft is kept (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]).
+a newer draft is kept (xref:../../doc/specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:../../doc/specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7]).
 `IO_FAILURE` is an unexpected I/O failure and is returned as `FAILED`, as
-xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] requires; it is neither retried nor a conflict. Every other result is returned
+xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] requires; it is neither retried nor a conflict. Every other result is returned
 at once as rejected, the detail naming it.
 
 The class is `ReferenceUpdater`, built on an `InCoreWriter`. `compareAndSwap(Repository, String refName,
@@ -462,7 +446,7 @@ expected id with the id it reads under its own lock, so no comparison is dropped
 would only repeat that comparison outside the lock.
 
 A detail names the reference and the `RefUpdate.Result`, never content or an identity
-(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). On a file-based repository a held `.lock` file of the reference ends an
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). On a file-based repository a held `.lock` file of the reference ends an
 attempt in `LOCK_FAILURE` (`RefDirectoryUpdate.tryLock` and `LockFile.lock()`,
 link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/LockFile.java[JGit
 7.8.0 `LockFile`]); the in-memory DFS reference database compares and stores atomically, so there an attempt is lost
@@ -471,9 +455,7 @@ only to another writer.
 [#GDR-CORE-6]
 == GDR-CORE-6: In-Core Merge
 
-* The library must merge two commits without a working tree, at path level only: a path changed by one side takes
-  that side's entry; a path changed differently by both sides is a conflict; file contents are never merged.
-* A merge with conflicts must report the conflicting paths and must not create a commit.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6].
 
 The class is `InCoreMerger`. `merge(Repository, String ours, String theirs)` takes the full ids of two commits and runs
 `MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository)` (class `StrategySimpleTwoWayInCore`, always in core): a
@@ -483,7 +465,7 @@ Its `NameConflictTreeWalk` takes an entry equal on both sides, or unchanged on o
 included, enters a subtree changed on both sides, and reports every other entry that is no tree on one of the three
 sides as a conflict, a file on one side and a directory of the same name on the other included.
 `MergeStrategy.RECURSIVE` is not used: it merges file contents textually, which
-xref:../adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]
+xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]
 rejects. The merge base is the one merge base of the two commits (`Merger.getBaseCommit` with `RevFilter.MERGE_BASE`;
 link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/merge/Merger.java[JGit
 7.8.0 `Merger`]); two commits without a common ancestor merge against the empty tree, and JGit refuses more than one
@@ -513,8 +495,8 @@ entry (object id or file mode) differs from the base on both sides and differs b
   detail naming the exception class. When the merger fails and the walk finds no conflicting path, the result is `CONFLICT` with the
   detail `merge: no conflicting path`, because a `Conflicting` without a path would contradict its own contract.
 
-`MergeResult` composes the shape of xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] (an outcome of the closed `GitOutcome` list
-and a detail for every non-success that carries nothing xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids) instead of
+`MergeResult` composes the shape of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] (an outcome of the closed `GitOutcome` list
+and a detail for every non-success that carries nothing xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids) instead of
 extending `GitResult`: a `GitResult` that is no success carries no value, and a conflict that names its paths would
 break that invariant. A caller branches with a pattern-matching `switch` over the three variants; `toResult()` gives the
 plain `GitResult<String>` to a caller that needs no more: `OK` with the tree id for `Merged`, otherwise the outcome and
@@ -523,10 +505,7 @@ the detail without value, so the conflicting paths are not carried over.
 [#GDR-CORE-7]
 == GDR-CORE-7: Fetch and Push with Credentials and Lease
 
-* Credentials must be supplied per fetch or push by the caller; the library must not store them.
-* A push must support a lease: it must be refused when the remote reference differs from the expected value.
-* A rejected push, a refused lease, an unreachable remote and expired or invalid credentials must each be reported as
-  a distinct outcome.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7].
 
 Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per call, in `FetchInput`, `PushInput`
 and `CloneInput`. A secret in the URL of a clone is not stored: the origin of a clone carries no user information,
@@ -584,7 +563,7 @@ A leased update whose message is exactly one of `failed to lock`, `incorrect old
   set replaces the limit accepted by the owner on 2026-11-24, under which `failed to update ref` was not recognised;
   a remote that words a lost race with a text outside the set still makes the leased push `REJECTED`, so a save of
   `git-store` is not retried; its draft remains and the caller saves again
-  (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
+  (xref:../../doc/specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
   remote by an ended writer is answered with the same text as a lock a live writer holds (`failed to lock`,
   `reference already exists`, `failed to update ref` or `failed to update refs`), so a leased push against it is
   `LEASE_REFUSED` and is retried as a lost race until the caller's attempts are used up; the text cannot tell the two
@@ -658,7 +637,7 @@ names nothing to no lease
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/Transport.java[JGit 7.8.0 `Transport`]),
 which would push without one.
 
-A detail and a log message never carry anything xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids. A URL is rendered from
+A detail and a log message never carry anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids. A URL is rendered from
 its scheme, host, port and path only, without user information, query data or fragment, which JGit's `URIish` keeps
 in its path and would render. An invalid or unknown input value (a revision, a local reference, a commit, a path) is
 named by its field and the reason, never by the caller's value, and a failure detail names the exception class without
@@ -671,9 +650,7 @@ renders blank (`Path.of("")`) is rendered as `(blank path)`, and a blank remote 
 [#GDR-CORE-8]
 == GDR-CORE-8: Cache Repository
 
-* The library must fetch exactly one commit into a bare cache repository under the remote policy.
-* It must read the content of one file at a given commit of the cache.
-* A commit the remote does not serve must be reported as an outcome.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-8[GDR-CORE-8].
 
 The operations are `initCache` (create or open a bare cache repository), `fetchCommit` and `readFile`. `fetchCommit`
 fetches one commit by its full id from a URL the remote policy of the call admits, within a transport timeout, and
@@ -706,9 +683,7 @@ The bound and its value are the owner's decision of 2026-11-30: `READ_FILE_LIMIT
 [#GDR-CORE-9]
 == GDR-CORE-9: Reading
 
-* The library must read a snapshot of the tree of a reference, a tag or a commit.
-* It must list the commits that changed a given path, newest first, with author, committer, time and message.
-* It must compute the added, modified and deleted paths between two commits.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-9[GDR-CORE-9].
 
 The class is `RepositoryReader`. It takes a JGit `Repository`, so it reads an in-memory repository as well as one on
 disk, and it writes no object and no reference. A revision of `snapshot` and `history` is a reference, by its short or
@@ -749,9 +724,7 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
 [#GDR-CORE-10]
 == GDR-CORE-10: Git Notes
 
-* The library must read and write notes on a commit under a caller-named notes reference (for example
-  `refs/notes/anchors/rfc3161`).
-* Writing a note must use the compare-and-swap of <<GDR-CORE-5>> on the notes reference.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-10[GDR-CORE-10].
 
 The class is `GitNotes`, built on a `ReferenceUpdater`. A note is attached to a commit under a notes reference the
 caller names, below `refs/notes/`; `git-core` reserves no notes reference itself. The notes reference points at a
@@ -780,8 +753,8 @@ note.
 
 For both, a notes reference that is not below `refs/notes/` or no valid reference name
 (`Repository.isValidRefName`) is `REFUSED_BY_POLICY` with a detail naming the field only, as for an invalid branch
-name (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and nothing is read or written. A detail never carries a note's content
-(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+name (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and nothing is read or written. A detail never carries a note's content
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A write is the compare-and-swap of <<GDR-CORE-5>> on the notes reference, through the tree-level variant
 `compareAndSwapTree`: each attempt reads the notes tree the reference currently points at (an empty map,
@@ -799,8 +772,7 @@ is.
 [#GDR-CORE-11]
 == GDR-CORE-11: Identity of Commits and References
 
-* The library must provide full and abbreviated commit ids and resolve branch, tag and remote-branch names.
-* A name that resolves to more than one object must be reported as ambiguous, with the candidates in the detail.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-11[GDR-CORE-11].
 
 `GitIdentity` holds the rules. A commit is passed and compared as its full 40-digit id. "Provide" means producing:
 `abbreviate(Repository, AnyObjectId)` returns the shortest prefix of at least seven hexadecimal digits that is unique
@@ -842,16 +814,16 @@ the parents of the listed commits does not affect the result; a missing parent o
 
 The package `de.cuioss.git.document.core.worktrees` of `git-core` holds the linked working trees. It builds on the
 package `de.cuioss.git.document.core` and adds no third-party dependency to those of `git-core`, see
-xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The document store does not use it; clients that work on files on disk do.
+xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The document store does not use it; clients that work on files on disk do.
 <<GDR-CORE-12>>, <<GDR-CORE-13>>, <<GDR-CORE-14>> and <<GDR-CORE-15>> are implemented. The JGit APIs named here are
 checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). JGit 7.8.0 has no
 command that creates a linked working tree: its `api` package holds no worktree command
 (link:https://github.com/eclipse-jgit/jgit/tree/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit 7.8.0 `api` package]),
 so the package reads and writes Git's administration files of linked working trees itself. `LinkedWorktrees` is taken
 from `pm-provider-git` and changed where <<GDR-CORE-12>> demands it
-(xref:../clients/pm-mcp-core.adoc#_what_the_worktrees_package_took_and_changed[Client: `pm-mcp-core`, What the
+(xref:../../doc/clients/pm-mcp-core.adoc#_what_the_worktrees_package_took_and_changed[Client: `pm-mcp-core`, What the
 Worktrees Package Took and Changed]). Rationale:
-xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
+xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
 
 [cols="1,3"]
 |===
@@ -866,24 +838,22 @@ installation; every repository it opens is built on `RefusingFS`
 |===
 
 The log messages of the working-tree operations are records of `GitCoreLogMessages`, catalogued in
-`git-core/doc/LogMessages.adoc` (xref:../requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]).
+`git-core/doc/LogMessages.adoc` (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]).
 
 Every operation returns a `GitResult` with one constant of `GitOutcome`
-(xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). A refused capability (a present hook, a filter driver that would start a
+(xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). A refused capability (a present hook, a filter driver that would start a
 process) is `REFUSED_BY_POLICY` with the capability as detail; every other unexpected failure is `FAILED` with the
 failure class only. No operation starts a process through the repository's `RefusingFS`; that the library starts no
 process at all holds under the condition of <<GDR-CORE-1>>: JGit reads the configuration through its process-wide
 `SystemReader`, which the operations do not replace, and the default reader runs `git` once per JVM, so no process
 starts only where the application installed `RefusingFS.systemReader(SystemReader)` before any JGit use. No detail and
 no log message carries an author or committer name, an e-mail address or a commit message, and no log message carries
-a path or an administrative name derived from it (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+a path or an administrative name derived from it (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-CORE-12]
 === GDR-CORE-12: Linked Working Trees
 
-* The library must add, list and remove linked working trees.
-* The administration files must follow Git's own layout, so that `git worktree list` of a Git installation lists the
-  working trees the library created.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-12[GDR-CORE-12].
 
 `worktreeAdd` creates a linked working tree for a branch, or detached at a commit, at a path inside the main working
 tree and writes the administration directory `$GIT_DIR/worktrees/<id>/` with `gitdir` (the absolute path back to the
@@ -1016,8 +986,7 @@ starts a process, never the library.
 [#GDR-CORE-13]
 === GDR-CORE-13: Commit from a Working Tree
 
-* The library must stage every change of a working tree (changed, untracked and deleted files) and commit it in one
-  operation, with caller-supplied author, committer and message.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-13[GDR-CORE-13].
 
 `commit` stages every addition, modification and deletion of the main or a linked working tree and commits it on the
 working tree's branch, never signed, whatever the repository configuration asks. Its outcomes are `OK` with the commit,
@@ -1057,9 +1026,7 @@ raw working-tree path an INFO message.
 [#GDR-CORE-14]
 === GDR-CORE-14: Working-Tree Status
 
-* The library must report the status of a working tree as three path sets: `changed` (tracked and modified),
-  `untracked` (present and not tracked) and `deleted` (tracked and missing).
-* The status must consist of these three path sets and nothing else.
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-14[GDR-CORE-14].
 
 `worktreeStatus` returns the record `WorktreeStatus(changed, untracked, deleted)`: three unmodifiable sets of
 repository-relative paths with `/` separators, sorted by path; its outcomes are `OK`, `REFUSED_BY_POLICY`,
@@ -1102,9 +1069,7 @@ record's null checks, its equality over the paths, its defensive copy and its im
 [#GDR-CORE-15]
 === GDR-CORE-15: Release of a Branch Reservation
 
-* The library must release the reservation of a branch left by an addition that did not finish, deleting the
-  reservation and nothing else.
-* The release must start no process (<<GDR-CORE-1>>).
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-15[GDR-CORE-15].
 
 An addition reserves its branch with the reservation file `worktree-branch-<SHA-1 of the full branch name>.lock` in
 the common directory (<<GDR-CORE-12>>); the name is the hash of `refs/heads/<branch>`, so no caller string forms a file
@@ -1146,7 +1111,7 @@ The caller guarantees that no addition of that branch runs, in any process, from
 precondition rather than a check: a reservation held by a running addition cannot be told apart from one a crashed
 process left without inspecting processes, which the library does not do, so releasing a live reservation would let a
 second addition of the branch past its check. A release is logged as `GIT_CORE-4`, which carries no argument, neither
-the branch name nor a path (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+the branch name nor a path (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 The nested test group `ReleaseBranchReservation` of `JGitWorktreeOperationsTest` covers the crashed-process scenario
 (`crashedProcessRecovered`: the left reservation blocks the addition, the release returns `OK`, the addition succeeds
@@ -1157,7 +1122,7 @@ named reservation only (`onlyNamedReservation`).
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-core`
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 The third-party dependencies declared in `git-core` are JGit, `cui-java-tools` and Lombok, with `git-testing`,
 JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, `cui-test-mockwebserver-junit5` and EasyMock in its test scope.
@@ -1169,7 +1134,7 @@ every other third-party dependency are described in <<reactor-build-checks>>.
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-core`
 
-Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
 `git-core` ships both files under `META-INF/native-image/de.cuioss/git-core/`. JGit 7.8.0.202609011348-r ships no
 native-image metadata of its own (its jar holds no `META-INF/native-image/` entry), and its `TranslationBundle` fills
@@ -1192,10 +1157,11 @@ consumer.
 [#tests]
 == Tests
 
-The tests of `git-core` run on the class path against the fixtures of xref:../requirements/git-testing.adoc[`git-testing`]; each names
+The tests of `git-core` run on the class path against the fixtures of
+xref:../../git-testing/doc/design.adoc[`git-testing`]; each names
 the requirement it checks. Three tests guard contracts that span the module:
 
-* `GitOutcomeSpecificationTest` reads the `GitOutcome` table of xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] and asserts that
+* `GitOutcomeSpecificationTest` reads the `GitOutcome` table of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] and asserts that
   its first column lists exactly the constants of `GitOutcome`, in their order, so a constant added without a row, a
   row without a constant, a renamed or a reordered one fails the build.
 * `AbsenceContractsTest` of the package `de.cuioss.git.document.core` asserts the `@Nullable` values of the results on
@@ -1207,7 +1173,7 @@ the requirement it checks. Three tests guard contracts that span the module:
   while a linked one has its name, a detached addition has no branch but a head, and the main working tree of an
   unborn repository has no head but its branch.
 
-Test doubles are EasyMock doubles (scope `test`, xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]): the HTTP connection of the
+Test doubles are EasyMock doubles (scope `test`, xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]): the HTTP connection of the
 recording connection factory and the failing signer of `InCoreWriterTest`, the reference update and the partially
 mocked repository through which `ReferenceUpdaterTest` observes that compare-and-swap never sets the force flag and
 that both operations disable the reflog, and the tracking reference update without a result of
@@ -1227,14 +1193,14 @@ that both operations disable the reflog, and the tracking reference update witho
 [#reactor-wide-design]
 == Reactor-Wide Design
 
-The design of the general requirements (xref:../requirements/general.adoc[General Requirements]) that spans the
+The design of the general requirements (xref:../../doc/requirements/general.adoc[General Requirements]) that spans the
 reactor rather than one module. The part of a single module lies in the section of the same id in that module's
 document.
 
 [#reactor-build-checks]
 === Reactor Build Checks
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 The reactor dependencies are the edges of the graph. The build checks them with the `maven-enforcer-plugin` 3.6.3 that
 `cui-parent-pom` 1.7.7 manages and binds in every module, inherited through `cui-java-parent` 1.7.7
@@ -1270,7 +1236,7 @@ dependency. Four checks realise the requirement:
   `git-core` is added to both rules, `consumer-isolation` and `direct-dependency-isolation`, only after the owner's
   approval.
 * `DomainTermAbsenceTest` of every module, whose terms and behaviour are stated with
-  xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+  xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 Each enforcer check was shown to fail by a deliberately wrong edit, run once on 2026-11-23 and not committed:
 
@@ -1314,14 +1280,14 @@ The checks accept three trade-offs:
 
 * Each module has its own `DomainTermAbsenceTest`, and the four domain terms are kept in two ways: the tests of
   `git-core`, `git-testing` and `git-store` carry a copy of the terms, while the tests of `git-forms`, `git-timestamp`
-  and `git-directory` read them from the section xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] at run time.
+  and `git-directory` read them from the section xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] at run time.
   Reason: each test checks the main output of its own
   module, and the only test code the modules share is `git-testing`, a published library whose public types are
   fixtures, not checks of this repository. A change of the terms is made in that section, which the tests of
   `git-forms`, `git-timestamp` and `git-directory` follow, and in the copies of the tests of `git-core`, `git-testing`
   and `git-store`.
 * The `<include>` edges of `module-layering` mirror the graph of
-  xref:../concepts/module-structure.adoc[Module Structure] by hand. Reason: no build step reads the graph from the
+  xref:../../doc/concepts/module-structure.adoc[Module Structure] by hand. Reason: no build step reads the graph from the
   document, which would need a plugin or a parser this repository does not have; a change of the graph has to be made
   in the document and in the POM of the module.
 * A module widens its own edges in its own POM. Reason: appending the includes in the module's own POM keeps each edge
@@ -1331,7 +1297,7 @@ The checks accept three trade-offs:
 [#reactor-dependencies]
 === Third-Party Dependencies of the Reactor
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 The third-party dependencies declared are
 `org.jspecify:jspecify`, in every module (scope `compile` as managed by `cui-java-parent`,
@@ -1345,7 +1311,7 @@ documents name 7.8.0, the release they were checked against.
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-2[GDR-GEN-2].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-2[GDR-GEN-2].
 
 The suffixes are `core`, `testing`, `store`, `forms`, `timestamp` and `directory`; the module `core` holds a second
 package, `de.cuioss.git.document.core.worktrees`. An `exports`
@@ -1354,7 +1320,7 @@ directive is added together with the first public class of a package. `org.jspec
 [#GDR-GEN-3]
 === GDR-GEN-3: Results Instead of Exceptions
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] (with the outcome lists of every module).
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] (with the outcome lists of every module).
 
 `GitResult` carries `outcome` (one value of `GitOutcome`, never null), `value` (`@Nullable`, present only for a
 success that yields a value) and `detail` (`@Nullable`, present for every non-success). The foundation carries no
@@ -1370,7 +1336,7 @@ conflicting paths as data in its variant `Conflicting`, never in the detail.
 [#GDR-GEN-4]
 === GDR-GEN-4: Logging
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-4[GDR-GEN-4].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4].
 
 A module prefix makes identifiers unique across the reactor; identifiers follow the CUI `LogRecord` ranges per level
 (INFO 1–99, WARN 100–199, ERROR 200–299, FATAL 300–399;
@@ -1381,16 +1347,16 @@ beside its code. Debug and trace messages use `CuiLogger` directly, without iden
 [#GDR-NFR-3]
 === GDR-NFR-3: Secrets
 
-Requirement: xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
 Tests are to assert the rules with a JUL log capture (`cui-test-juli-logger`, declared in the test scope of `git-core`,
 `git-store`, `git-forms`, `git-timestamp` and `git-directory`, see
-xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) and with checks of result details.
+xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) and with checks of result details.
 
 [#native-image-layout]
 === Native-Image Metadata
 
-Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]. What each module ships is described in the section
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]. What each module ships is described in the section
 GDR-NFR-4 of its document (`git-core`: <<GDR-NFR-4>>).
 
 The metadata lies under `META-INF/native-image/de.cuioss/<artifactId>/`, in the files `reflect-config.json` and
@@ -1399,11 +1365,11 @@ Native Image Build Configuration]).
 
 This repository does not verify the requirement yet: until a native test lane exists here (open), only a consuming
 application's native build verifies it, the first being the native build of
-xref:../clients/pm-mcp-core.adoc[`pm-mcp-core`].
+xref:../../doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 
 [#GDR-GEN-5]
 === GDR-GEN-5: Test Approach
 
-Requirement: xref:../requirements/general.adoc#GDR-GEN-5[GDR-GEN-5].
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5].
 
 Build: `./mvnw clean verify`; CI runs on Java 21, 25 and 27.

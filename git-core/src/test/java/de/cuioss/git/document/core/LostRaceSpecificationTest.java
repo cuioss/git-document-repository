@@ -74,7 +74,7 @@ class LostRaceSpecificationTest {
     /** The places, one per document. */
     static Stream<Listing> listings() {
         return Stream.of(
-                new Listing(Path.of("doc", "specification", "git-core.adoc"),
+                new Listing(Path.of("git-core", "doc", "design.adoc"),
                         "A leased update whose message is exactly one of", "(`JGitRepositoryOperations.LOST_RACE_MESSAGES`)"),
                 new Listing(Path.of("doc", "requirements", "general.adoc"),
                         "reported by the remote with one of the recognised texts, compared whole:",
