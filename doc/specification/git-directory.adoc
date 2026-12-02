@@ -278,9 +278,13 @@ value (`name: Ada` followed by `  "Lovelace # the first programmer"`) is text, s
 search errs on the side of a comment: a quoted value that does not end on its line, and a `#` after a space on a line
 that opens with a quote where the line above ended a complete value, a quoted key included, count as a comment. A state
 the search cannot classify with certainty counts as a comment as well: a block scalar (a `|` or `>` where a value
-starts, after `key:`, `- `, `? ` or at the start of a line), with or without a `#` among its lines, and a flow
-collection that does not end in the file; a `|` or `>` inside a plain or quoted value (`role: "a|b"`, `team: x > y`) is
-text. The search thus never takes a file that holds a comment to hold none: an entry with a block scalar, an unbalanced
+starts, after `key:`, `- `, `? ` or at the start of a line), with or without a `#` among its lines, a flow
+collection that does not end in the file, and a bare carriage return, one followed by a character other than a line
+feed, which YAML reads as a line break
+(link:https://yaml.org/spec/1.2.2/#54-line-break-characters[YAML 1.2.2, 5.4 Line Break Characters]), so a `#` after it
+may start a comment (`confirmed: 2020-01-01`, a bare carriage return, `# verified`), while the search and the edit line
+by line split the lines at line feeds only; the carriage return of a CRLF line end is no bare one. A `|` or `>` inside a
+plain or quoted value (`role: "a|b"`, `team: x > y`) is text. The search thus never takes a file that holds a comment to hold none: an entry with a block scalar, an unbalanced
 flow collection or any state it cannot classify is refused rather than rewritten, so its comment is never dropped. The
 form the module writes itself, every value a double-quoted scalar on one line and `memberships: []`, is never refused
 by the search. A file
@@ -297,7 +301,10 @@ holds 10000 entry files already, nothing written, because every read of the dire
 edits an existing file and adds none. Both save through the attached writer onto `main` with a save step
 (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
 instance at a time; after a save the published index is read again, so the next resolution returns the entry, and the
-save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). A blank or unwritable name or membership is
+save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). The check of an attempt for an entry holding the subject
+hash asks the size of every entry file before it reads its content and skips one larger than the 1 MiB the reading
+reads, as the reading leaves it out, so a stray oversized file named like a pseudonym, also one beyond the read limit
+of the store, fails neither a first login, a bind nor an erasure (<<GDR-DIR-6>>), and is left untouched. A blank or unwritable name or membership is
 `MALFORMED`, an entry that cannot be bound is `NOT_BINDABLE`, a missing one `NOT_FOUND`. Because the refusal of a save
 step carries no text, the step records the reason of its last refusal, and the module maps that captured reason to the
 outcome of the call. A refused or failed save leaves the draft reference of its attempt in the local bare clone, never

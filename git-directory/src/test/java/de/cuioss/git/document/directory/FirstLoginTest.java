@@ -605,6 +605,41 @@ class FirstLoginTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-3: an unrelated entry file above the store's read limit is skipped, a create and a bind both land and leave it untouched")
+    void shouldLoginBesideEntryFileAboveReadLimit(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String chosen = pseudonyms.next();
+        String stray = pseudonyms.next();
+        Map<String, String> files = new HashMap<>();
+        files.put(path(chosen), unbound(word()));
+        // one comment line larger than the 16 MiB the store reads of a blob, under a name of a valid pseudonym
+        files.put(path(stray), "#" + "x".repeat(16 * 1024 * 1024 + 1) + "\n");
+        commitOnMain(remote.repository(), files);
+        String strayContent = fileOnMain(remote.repository(), path(stray)).orElse("");
+        var alias = word();
+        var persons = directoryOf(alias);
+        String created = word();
+        String boundSubject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var create = recorded(persons.create(AUTHORITY, created, name, MEMBERSHIPS, attestation()));
+            var bind = recorded(persons.bind(chosen, AUTHORITY, boundSubject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertTrue(create.isOk(), () -> "the first login creates its entry: " + create.detail()),
+                    () -> assertEquals(value(create), value(persons.login(AUTHORITY, created)),
+                            "the created entry resolves"),
+                    () -> assertEquals(chosen, value(bind), () -> "the bind lands: " + bind.detail()),
+                    () -> assertEquals(chosen, value(persons.login(AUTHORITY, boundSubject)),
+                            "the bound entry resolves"),
+                    () -> assertEquals(strayContent, fileOnMain(remote.repository(), path(stray)).orElse(""),
+                            "the oversized file stays untouched"));
+            assertNotDisclosed(remote.repository(), name, created, hash(created), boundSubject, hash(boundSubject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: a bind whose kept keys would make the entry exceed the reader's bound is MALFORMED and writes nothing")
     void shouldRefuseBindBeyondTheReaderBoundWithKeptKeys(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();

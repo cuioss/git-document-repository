@@ -17,13 +17,16 @@ package de.cuioss.git.document.directory;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.util.Set;
 
 import de.cuioss.git.document.store.Membership;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,6 +38,14 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 @DisplayName("PersonYaml: the comment search")
 class PersonYamlTest {
+
+    private static final String PSEUDONYM = "p-00000000000000000000000001";
+    private static final LocalDate NEW_DATE = LocalDate.of(2020, 6, 1);
+    private static final Set<PersonYaml.Key> CONFIRMED = Set.of(PersonYaml.Key.CONFIRMED);
+    /** The lines of a bound entry above its {@code confirmed}. */
+    private static final String BOUND_HEAD = "subject-hash: " + "a".repeat(64) + "\n";
+    /** The lines of a bound entry below its {@code confirmed}. */
+    private static final String BOUND_TAIL = "name: x\nmemberships: []\nsince: 2020-01-01\n";
 
     @ParameterizedTest(name = "no comment in: {0}")
     @ValueSource(strings = {
@@ -155,6 +166,78 @@ class PersonYamlTest {
     @DisplayName("A | or > inside a value, and the module's own forms, hold no comment")
     void shouldNotTakeIndicatorInsideValueAsBlockScalar(String text) {
         assertFalse(PersonYaml.holdsComment(text), "no comment");
+    }
+
+    @ParameterizedTest(name = "may hold a comment: {0}")
+    @ValueSource(strings = {
+            "confirmed: 2020-01-01\r# verified by payroll\n",
+            "name: x\r# note",
+            "name: x\rnote: y\n",
+            "name: x\r\r\nnote: y\r\n"
+    })
+    @DisplayName("A bare carriage return, a line break of YAML the scan does not split at, counts as a comment")
+    void shouldTakeBareCarriageReturnAsComment(String text) {
+        assertTrue(PersonYaml.holdsComment(text), "may hold a comment");
+    }
+
+    @ParameterizedTest(name = "no comment in: {0}")
+    @ValueSource(strings = {
+            "confirmed: \"2020-01-01\"\r\nname: \"x\"\r\n",
+            "name: \"x\"\r\nmemberships: []\r",
+            "name: \"a\\r# b\"\n"
+    })
+    @DisplayName("A carriage return before a line feed or at the end of the text, or an escaped one, is no bare carriage return")
+    void shouldNotTakeCrlfAsBareCarriageReturn(String text) {
+        assertFalse(PersonYaml.holdsComment(text), "no comment");
+    }
+
+    @Test
+    @DisplayName("updated() refuses an entry whose comment follows a bare carriage return, and never glues it onto the value")
+    void shouldRefuseUpdateAfterBareCarriageReturn() {
+        byte[] content = (BOUND_HEAD + "confirmed: 2020-01-01\r# verified by payroll\n" + BOUND_TAIL).getBytes(UTF_8);
+
+        byte @Nullable [] updated = PersonYaml.updated(content, confirmedOn(content), CONFIRMED);
+
+        assertNull(updated, () -> "nothing is emitted: " + (updated == null ? "" : new String(updated, UTF_8)));
+    }
+
+    @Test
+    @DisplayName("updated() keeps the trailing comment of an LF-terminated date line, and edits a comment-free entry in place")
+    void shouldKeepTrailingCommentOnLfLine() {
+        byte[] commented = (BOUND_HEAD + "confirmed: 2020-01-01 # verified by payroll\n" + BOUND_TAIL).getBytes(UTF_8);
+        byte[] plain = (BOUND_HEAD + "confirmed: 2020-01-01\n" + BOUND_TAIL).getBytes(UTF_8);
+
+        byte @Nullable [] updatedCommented = PersonYaml.updated(commented, confirmedOn(commented), CONFIRMED);
+        byte @Nullable [] updatedPlain = PersonYaml.updated(plain, confirmedOn(plain), CONFIRMED);
+
+        assertAll(
+                () -> assertEquals(BOUND_HEAD + "confirmed: \"" + NEW_DATE + "\" # verified by payroll\n" + BOUND_TAIL,
+                        text(updatedCommented), "the comment is kept after the new value"),
+                () -> assertEquals(BOUND_HEAD + "confirmed: \"" + NEW_DATE + "\"\n" + BOUND_TAIL, text(updatedPlain),
+                        "a comment-free entry is edited in place"));
+    }
+
+    @Test
+    @DisplayName("updated() keeps the trailing comment of a CRLF-terminated date line and every other CRLF line")
+    void shouldKeepTrailingCommentOnCrlfLine() {
+        String head = BOUND_HEAD.replace("\n", "\r\n");
+        String tail = BOUND_TAIL.replace("\n", "\r\n");
+        byte[] content = (head + "confirmed: 2020-01-01 # verified by payroll\r\n" + tail).getBytes(UTF_8);
+
+        byte @Nullable [] updated = PersonYaml.updated(content, confirmedOn(content), CONFIRMED);
+
+        assertEquals(head + "confirmed: \"" + NEW_DATE + "\" # verified by payroll\r\n" + tail, text(updated),
+                "the comment is kept after the new value");
+    }
+
+    /** The entry a file holds, confirmed on {@link #NEW_DATE}. */
+    private static PersonIndex.Entry confirmedOn(byte[] content) {
+        PersonIndex.Entry read = PersonIndex.parse(content, PSEUDONYM).orElseThrow();
+        return new PersonIndex.Entry(read.subjectHash(), NEW_DATE, read.since(), read.member());
+    }
+
+    private static String text(byte @Nullable [] content) {
+        return content == null ? "(nothing emitted)" : new String(content, UTF_8);
     }
 
     @Test

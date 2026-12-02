@@ -581,12 +581,18 @@ final class PersonSave {
             return holders(subjectHash, excluded).toList();
         }
 
-        /** The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash. */
+        /**
+         * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash. The size of
+         * every candidate is asked before its content is read: a file larger than {@value DirectoryYaml#MAX_FILE_BYTES}
+         * bytes, which the reading leaves out, is skipped, so one beyond the read limit of the store never fails the
+         * check.
+         */
         private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
+                    .filter(pseudonym -> size(path(pseudonym)).orElse(0) <= DirectoryYaml.MAX_FILE_BYTES)
                     .map(this::entry)
                     .flatMap(Optional::stream)
                     .filter(found -> subjectHash.equals(found.subjectHash()));

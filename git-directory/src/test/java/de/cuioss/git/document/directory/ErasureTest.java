@@ -378,6 +378,49 @@ class ErasureTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-6: an unrelated entry file above the store's read limit is skipped, the erasure lands and leaves it untouched")
+    void shouldEraseBesideEntryFileAboveReadLimit(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String erased = pseudonyms.next();
+        String stray = pseudonyms.next();
+        String subject = word();
+        String name = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(erased), bound(subject, name));
+        // one comment line larger than the 16 MiB the store reads of a blob, under a name of a valid pseudonym
+        files.put(path(stray), "#" + "x".repeat(16 * 1024 * 1024 + 1) + "\n");
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId strayBlob = blobOf(remote.repository(), tip, path(stray));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var erasing = persons.erase(erased, administrator(), attestation());
+            RevCommit commit = mainCommit(remote.repository());
+            List<String> texts = new ArrayList<>(logTexts());
+            texts.add(String.valueOf(erasing.detail()));
+            texts.add(commit.getFullMessage());
+
+            assertAll(
+                    () -> assertEquals(erased, value(erasing), () -> "the erasure lands: " + erasing.detail()),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit on the former tip"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(erased)).isEmpty(), "the entry is deleted"),
+                    () -> assertEquals(strayBlob, blobOf(remote.repository(), commit.getId(), path(stray)),
+                            "the oversized file stays untouched"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "the former member"),
+                    () -> texts.forEach(text -> assertAll(
+                            () -> assertFalse(text.contains(name), () -> "the name in: " + text),
+                            () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),
+                            () -> assertFalse(text.contains(hash(subject)), () -> "the subject hash in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-6: an erasures.yaml that is no block sequence refuses the erasure, a missing entry is NOT_FOUND")
     void shouldRefuseErasure(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();

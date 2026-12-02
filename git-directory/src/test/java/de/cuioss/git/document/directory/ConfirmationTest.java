@@ -232,6 +232,38 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: confirm REFUSES an entry whose comment follows a bare carriage return and writes nothing, so the comment is never dropped")
+    void shouldRefuseConfirmationOfCommentAfterBareCarriageReturn(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\n";
+        // YAML reads the bare carriage return as a line break, so the # after it starts a comment line
+        String entry = head + "confirmed: 2020-01-01\r# verified by payroll\n" + tail;
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), entry));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+
+            assertAll(
+                    () -> assertTrue(persons.entry(due).isOk(), "the entry reads"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), confirmed.outcome(),
+                            () -> "the comment would be dropped: " + confirmed.detail()),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, confirmed.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the entry and its comment are unchanged"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirm REFUSES an entry it cannot edit in place without dropping a key and writes nothing; one the canonical form keeps whole is rewritten")
     void shouldRefuseConfirmationThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();

@@ -98,11 +98,13 @@ final class PersonYaml {
      * each owned key, its line and the lines below it, is replaced in place, and an owned key the file lacks is inserted
      * before the next key of the canonical order the file holds, so every further key and every comment the operator
      * added stays (GDR-DIR-2); the trailing comment of the line of a single-line owned block is kept after the new
-     * value. A file this cannot edit line by line, a flow mapping, an owned key written twice or an owned block of
-     * several lines that holds a comment, a {@code #} outside every quoted scalar ({@link #holdsComment}), which could
-     * not be kept, for example, or whose edited form would not read back as the entry with every other key unchanged,
+     * value. A file this cannot edit line by line, a flow mapping, an owned key written twice, a text that holds a
+     * bare carriage return, a line break of YAML the edit does not split at, or an owned block of several lines that
+     * holds a comment, a {@code #} outside every quoted scalar ({@link #holdsComment}), which could not be kept, for
+     * example, or whose edited form would not read back as the entry with every other key unchanged,
      * is emitted anew in the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no
-     * comment, a {@code #} inside a quoted value being none, and no
+     * comment, a {@code #} inside a quoted value being none and a text with a bare carriage return taken to hold one,
+     * and no
      * key the operation does not own differs in the canonical form at any depth, a key the operator added at the top
      * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
      * write rather than drop a key or a comment the operator added. The size of the result is not bounded here; the
@@ -149,17 +151,22 @@ final class PersonYaml {
      * complete value counts its {@code #} after whitespace as one, a quoted key included, as do a tag or an anchor
      * before a quote and the second quoted item of a block sequence. A quoted scalar that does not end on its line
      * counts as a comment. A state the scan cannot classify with certainty counts as a comment as well: a block scalar,
-     * a {@code |} or {@code >} where a value starts, with or without a hash on its lines, and a flow collection that
-     * does not end in the text; a {@code |} or {@code >} inside a plain or quoted value is text. So the search never
-     * takes a text that holds a comment to hold none; a text without a comment may still be taken to hold one, which
-     * makes the caller refuse rather than rewrite it. The canonical form of {@link #entry} and {@link #erasureItem},
-     * every value a single-line double-quoted scalar and an empty membership list {@code []}, is always taken to hold
-     * none.
+     * a {@code |} or {@code >} where a value starts, with or without a hash on its lines, a flow collection that
+     * does not end in the text, and a bare carriage return ({@link #hasBareCarriageReturn}), a line break of YAML
+     * after which the scan, which splits the lines at line feeds, would not see a {@code #} that starts a comment; a
+     * {@code |} or {@code >} inside a plain or quoted value is text. So the search never takes a text that holds a
+     * comment to hold none; a text without a comment may still be taken to hold one, which makes the caller refuse
+     * rather than rewrite it. The canonical form of {@link #entry} and {@link #erasureItem}, every value a single-line
+     * double-quoted scalar and an empty membership list {@code []}, is always taken to hold none.
      *
-     * @param text the text, its lines separated by line feeds
+     * @param text the text, its lines separated by line feeds, a carriage return before a line feed being part of the
+     *             line it ends
      * @return whether it may hold a comment
      */
     static boolean holdsComment(String text) {
+        if (hasBareCarriageReturn(text)) {
+            return true;
+        }
         var scan = new CommentScan();
         for (String line : text.split("\n", -1)) {
             if (scan.next(line) != CommentScan.NONE) {
@@ -269,10 +276,39 @@ final class PersonYaml {
                 valueStart = false;
             }
         }
+
+        /**
+         * The index after the quoted scalar that starts at an index of a line: a backslash escapes the next character
+         * of a double-quoted scalar, two single quotes stand for one in a single-quoted scalar; {@code -1} when the
+         * scalar does not end on the line.
+         */
+        private static int quotedEnd(String text, int start) {
+            char quote = text.charAt(start);
+            int index = start + 1;
+            while (index < text.length()) {
+                char c = text.charAt(index);
+                if (quote == '"' && c == '\\') {
+                    index += 2;
+                } else if (c == quote && quote == '\'' && index + 1 < text.length() && text.charAt(index + 1) == quote) {
+                    index += 2;
+                } else if (c == quote) {
+                    return index + 1;
+                } else {
+                    index++;
+                }
+            }
+            return -1;
+        }
     }
 
-    /** The edited text, or {@code null} when the file cannot be edited line by line. */
+    /**
+     * The edited text, or {@code null} when the file cannot be edited line by line, a text that holds a bare carriage
+     * return ({@link #hasBareCarriageReturn}) included.
+     */
     private static byte @Nullable [] editedInPlace(String text, PersonIndex.Entry entry, Set<Key> owned) {
+        if (hasBareCarriageReturn(text)) {
+            return null;
+        }
         String terminated = text.isEmpty() || text.endsWith("\n") ? text : text + "\n";
         List<Chunk> chunks = chunks(terminated);
         @Nullable Map<Key, Integer> positions = positions(chunks);
@@ -334,26 +370,20 @@ final class PersonYaml {
     }
 
     /**
-     * The index after the quoted scalar that starts at an index of a line: a backslash escapes the next character of a
-     * double-quoted scalar, two single quotes stand for one in a single-quoted scalar; {@code -1} when the scalar does
-     * not end on the line.
+     * Tells whether a text holds a bare carriage return: one followed by a character other than a line feed. YAML reads
+     * it as a line break (YAML 1.2.2, 5.4 Line Break Characters), so a {@code #} after it may start a comment, but the
+     * search of {@link #holdsComment} and the edit line by line split the lines at line feeds only. A carriage return
+     * before a line feed, as in a file with CRLF line ends, and one that ends the text are not bare.
      */
-    private static int quotedEnd(String line, int start) {
-        char quote = line.charAt(start);
-        int index = start + 1;
-        while (index < line.length()) {
-            char c = line.charAt(index);
-            if (quote == '"' && c == '\\') {
-                index += 2;
-            } else if (c == quote && quote == '\'' && index + 1 < line.length() && line.charAt(index + 1) == quote) {
-                index += 2;
-            } else if (c == quote) {
-                return index + 1;
-            } else {
-                index++;
+    private static boolean hasBareCarriageReturn(String text) {
+        int index = text.indexOf('\r');
+        while (index >= 0 && index + 1 < text.length()) {
+            if (text.charAt(index + 1) != '\n') {
+                return true;
             }
+            index = text.indexOf('\r', index + 1);
         }
-        return -1;
+        return false;
     }
 
     /** Tells whether a character is a space or a tab, the whitespace before a comment. */
