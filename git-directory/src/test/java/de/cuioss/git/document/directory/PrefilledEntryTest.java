@@ -224,6 +224,33 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: the administrator's save REFUSES an entry whose owned memberships hold a comment line and writes nothing")
+    void shouldRefuseSaveThatWouldDropCommentInOwnedBlock(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String withComment = "name: " + word() + "\nmemberships:\n  # granted by the board\n  - team: " + TEAM
+                + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), withComment));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var refused = recorded(persons.save(administrator(), attestation(),
+                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the comment would be dropped"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_NOT_EDITABLE_DETAIL, refused.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(withComment, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
+                            "the entry is unchanged"));
+            assertNotDisclosed(remote.repository(), name);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: the administrator's save of an entry it cannot edit in place replaces the memberships it owns, a key nested in one included")
     void shouldSaveEntryReplacingOwnedMemberships(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();

@@ -43,8 +43,9 @@ import org.jspecify.annotations.Nullable;
  * and an item of {@code erasures.yaml}, together with the update of the keys an operation owns in an existing entry
  * file, which keeps every other line, and the appending of an item to {@code erasures.yaml}. Every string is a
  * double-quoted YAML scalar, escaped so that {@link DirectoryYaml} reads back exactly the value written; the
- * memberships are written in ascending order of team and role, so one entry has one form. The keys are those {@link PersonIndex} reads: {@code subject-hash} and
- * {@code confirmed} for a bound entry only, then {@code name}, {@code memberships} and {@code since}.
+ * memberships are written in ascending order of team and role, so one entry has one form. The field names are the
+ * constants of {@link PersonIndex}, which reads them, defined once: {@code subject-hash} and {@code confirmed} for a
+ * bound entry only, then {@code name}, {@code memberships} and {@code since}.
  */
 final class PersonYaml {
 
@@ -96,8 +97,10 @@ final class PersonYaml {
      * Writes the keys an operation owns into an existing entry file, keeping every other line as written: the block of
      * each owned key, its line and the lines below it, is replaced in place, and an owned key the file lacks is inserted
      * before the next key of the canonical order the file holds, so every further key and every comment the operator
-     * added stays (GDR-DIR-2). A file this cannot edit line by line, a flow mapping or an owned key written twice for
-     * example, or whose edited form would not read back as the entry with every other key unchanged, is emitted anew in
+     * added stays (GDR-DIR-2); the trailing comment of the line of a single-line owned block is kept after the new
+     * value. A file this cannot edit line by line, a flow mapping, an owned key written twice or an owned block of
+     * several lines that holds a {@code #}, whose comment could not be kept, for example, or whose edited form would not
+     * read back as the entry with every other key unchanged, is emitted anew in
      * the canonical form of {@link #entry} only when that form loses nothing of it: the file holds no comment, and no
      * key the operation does not own differs in the canonical form at any depth, a key the operator added at the top
      * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
@@ -145,12 +148,92 @@ final class PersonYaml {
         var edited = new StringBuilder(terminated.length());
         for (int index = 0; index < chunks.size(); index++) {
             appendInserted(edited, inserted, index);
-            Chunk chunk = chunks.get(index);
-            Key key = chunk.key();
-            edited.append(key != null && owned.contains(key) ? block(key, entry) : chunk.text());
+            @Nullable String chunkText = editedChunk(chunks.get(index), entry, owned);
+            if (chunkText == null) {
+                return null;
+            }
+            edited.append(chunkText);
         }
         appendInserted(edited, inserted, chunks.size());
         return edited.toString().getBytes(UTF_8);
+    }
+
+    /**
+     * The text of a chunk in the edited file: the chunk itself, or for the block of an owned key the block with the
+     * value the entry holds, which keeps the trailing comment of a single-line block.
+     *
+     * @return the text, or {@code null} when the block of an owned key spans several lines and holds a {@code #}, so a
+     *         comment inside it could not be kept
+     */
+    private static @Nullable String editedChunk(Chunk chunk, PersonIndex.Entry entry, Set<Key> owned) {
+        Key key = chunk.key();
+        if (key == null || !owned.contains(key)) {
+            return chunk.text();
+        }
+        String replacement = block(key, entry);
+        String original = chunk.text();
+        int end = original.indexOf('\n');
+        if (end < original.length() - 1) {
+            return original.indexOf('#') < 0 ? replacement : null;
+        }
+        String line = original.substring(0, end);
+        int comment = commentStart(line);
+        if (comment < 0) {
+            return replacement;
+        }
+        while (comment > 0 && isSpace(line.charAt(comment - 1))) {
+            comment--;
+        }
+        int replacedEnd = replacement.indexOf('\n');
+        return replacement.substring(0, replacedEnd) + line.substring(comment) + replacement.substring(replacedEnd);
+    }
+
+    /**
+     * The index of the {@code #} that starts the comment of a key line, or {@code -1} when it holds none: a {@code #}
+     * after whitespace, outside the double- or single-quoted scalar the value may start with.
+     */
+    private static int commentStart(String line) {
+        int index = line.indexOf(':') + 1;
+        while (index < line.length() && isSpace(line.charAt(index))) {
+            index++;
+        }
+        if (index < line.length() && (line.charAt(index) == '"' || line.charAt(index) == '\'')) {
+            index = quotedEnd(line, index);
+        }
+        for (; index < line.length(); index++) {
+            if (line.charAt(index) == '#' && index > 0 && isSpace(line.charAt(index - 1))) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * The index after the quoted scalar that starts at an index of a line: a backslash escapes the next character of a
+     * double-quoted scalar, two single quotes stand for one in a single-quoted scalar; the length of the line when the
+     * scalar does not end on it.
+     */
+    private static int quotedEnd(String line, int start) {
+        char quote = line.charAt(start);
+        int index = start + 1;
+        while (index < line.length()) {
+            char c = line.charAt(index);
+            if (quote == '"' && c == '\\') {
+                index += 2;
+            } else if (c == quote && quote == '\'' && index + 1 < line.length() && line.charAt(index + 1) == quote) {
+                index += 2;
+            } else if (c == quote) {
+                return index + 1;
+            } else {
+                index++;
+            }
+        }
+        return line.length();
+    }
+
+    /** Tells whether a character is a space or a tab, the whitespace before a comment. */
+    private static boolean isSpace(char c) {
+        return c == ' ' || c == '\t';
     }
 
     /** The index of the chunk of every key of the entry, or {@code null} when a key is written twice. */
@@ -282,19 +365,19 @@ final class PersonYaml {
             }
             block = null;
         }
-    }
 
-    /** Tells whether a line belongs to the block above it: indented, or an entry of a sequence at the start. */
-    private static boolean isBelow(String line) {
-        if (line.startsWith(" ") || line.startsWith("\t")) {
-            return true;
+        /** Tells whether a line belongs to the block above it: indented, or an entry of a sequence at the start. */
+        private static boolean isBelow(String line) {
+            if (line.startsWith(" ") || line.startsWith("\t")) {
+                return true;
+            }
+            return line.startsWith("-") && (line.length() == 1 || Character.isWhitespace(line.charAt(1)));
         }
-        return line.startsWith("-") && (line.length() == 1 || Character.isWhitespace(line.charAt(1)));
-    }
 
-    /** Tells whether a line is blank or a comment at its start. */
-    private static boolean isBlankOrComment(String line) {
-        return line.isBlank() || line.startsWith("#");
+        /** Tells whether a line is blank or a comment at its start. */
+        private static boolean isBlankOrComment(String line) {
+            return line.isBlank() || line.startsWith("#");
+        }
     }
 
     /** The block of an owned key with the value the entry holds. */
@@ -318,20 +401,20 @@ final class PersonYaml {
     /** The keys of an entry file, in the canonical order of {@link #entry}. */
     enum Key {
 
-        /** {@code subject-hash}, of a bound entry. */
-        SUBJECT_HASH("subject-hash"),
+        /** {@value PersonIndex#SUBJECT_HASH}, of a bound entry. */
+        SUBJECT_HASH(PersonIndex.SUBJECT_HASH),
 
-        /** {@code confirmed}, of a bound entry. */
-        CONFIRMED("confirmed"),
+        /** {@value PersonIndex#CONFIRMED}, of a bound entry. */
+        CONFIRMED(PersonIndex.CONFIRMED),
 
-        /** {@code name}. */
-        NAME("name"),
+        /** {@value PersonIndex#NAME}. */
+        NAME(PersonIndex.NAME),
 
-        /** {@code memberships}. */
-        MEMBERSHIPS("memberships"),
+        /** {@value PersonIndex#MEMBERSHIPS}. */
+        MEMBERSHIPS(PersonIndex.MEMBERSHIPS),
 
-        /** {@code since}. */
-        SINCE("since");
+        /** {@value PersonIndex#SINCE}. */
+        SINCE(PersonIndex.SINCE);
 
         private final String yamlName;
 
@@ -364,8 +447,8 @@ final class PersonYaml {
      */
     static byte[] erasureItem(String pseudonym, LocalDate date, Set<Membership> memberships) {
         var text = new StringBuilder();
-        text.append("- pseudonym: ").append(quoted(pseudonym)).append('\n');
-        text.append("  date: ").append(quoted(date.toString())).append('\n');
+        text.append("- ").append(PersonIndex.PSEUDONYM).append(": ").append(quoted(pseudonym)).append('\n');
+        text.append("  ").append(PersonIndex.DATE).append(": ").append(quoted(date.toString())).append('\n');
         appendMemberships(text, memberships, "  ");
         return text.toString().getBytes(UTF_8);
     }
@@ -431,14 +514,17 @@ final class PersonYaml {
     /** Appends the key {@code memberships} with its sequence, indented below the given prefix. */
     private static void appendMemberships(StringBuilder text, Set<Membership> memberships, String indent) {
         List<Membership> sorted = memberships.stream().sorted(ORDER).toList();
+        text.append(indent).append(PersonIndex.MEMBERSHIPS).append(':');
         if (sorted.isEmpty()) {
-            text.append(indent).append("memberships: []\n");
+            text.append(" []\n");
             return;
         }
-        text.append(indent).append("memberships:\n");
+        text.append('\n');
         for (Membership membership : sorted) {
-            text.append(indent).append("  - team: ").append(quoted(membership.team())).append('\n');
-            text.append(indent).append("    role: ").append(quoted(membership.role())).append('\n');
+            text.append(indent).append("  - ").append(PersonIndex.TEAM).append(": ").append(quoted(membership.team()))
+                    .append('\n');
+            text.append(indent).append("    ").append(PersonIndex.ROLE).append(": ").append(quoted(membership.role()))
+                    .append('\n');
         }
     }
 

@@ -85,15 +85,38 @@ final class PersonIndex {
     private static final CuiLogger LOGGER = new CuiLogger(PersonIndex.class);
 
     private static final String YAML = ".yaml";
-    private static final String SUBJECT_HASH = "subject-hash";
-    private static final String CONFIRMED = "confirmed";
-    private static final String NAME = "name";
-    private static final String MEMBERSHIPS = "memberships";
-    private static final String SINCE = "since";
-    private static final String PSEUDONYM = "pseudonym";
-    private static final String DATE = "date";
-    private static final String TEAM = "team";
-    private static final String ROLE = "role";
+
+    /*
+     * The field names of an entry file and of an item of erasures.yaml: the one definition the reading here and the
+     * writing of PersonYaml share, so a written entry always reads back.
+     */
+
+    /** The subject hash of a bound entry. */
+    static final String SUBJECT_HASH = "subject-hash";
+
+    /** The date of the last confirmation of a bound entry. */
+    static final String CONFIRMED = "confirmed";
+
+    /** The name of the person. */
+    static final String NAME = "name";
+
+    /** The memberships of an entry or of an item of {@value #ERASURES}. */
+    static final String MEMBERSHIPS = "memberships";
+
+    /** The date the entry was created. */
+    static final String SINCE = "since";
+
+    /** The erased pseudonym of an item of {@value #ERASURES}. */
+    static final String PSEUDONYM = "pseudonym";
+
+    /** The date of the erasure of an item of {@value #ERASURES}. */
+    static final String DATE = "date";
+
+    /** The team of a membership. */
+    static final String TEAM = "team";
+
+    /** The role of a membership. */
+    static final String ROLE = "role";
 
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";

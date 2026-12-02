@@ -266,7 +266,10 @@ The first login is completed by the attested methods `create(authority, subject,
 `persons/<pseudonym>.yaml` with the subject hash, the entered name and memberships and `since` and `confirmed` today
 under the pseudonym held in memory; `bind` writes the subject hash, the name, the memberships and `confirmed` today into
 the chosen entry, keeping its `since` and every other line of the file as written, so the keys and comments an operator
-added stay; a file that cannot be edited line by line, a flow mapping for example, is written anew in the canonical
+added stay; the comment at the end of the line of an owned key written on one line (`confirmed: 2020-01-01 # verified`)
+is kept after the new value, and an owned key written over several lines that holds a comment, a comment line among the
+memberships for example, is not edited line by line, since its comment could not be kept; a file that cannot be edited
+line by line, a flow mapping for example, is written anew in the canonical
 form only when that form loses nothing of it, the file holding no comment and no key, at any depth, that the operation
 does not own and the canonical form would drop or change, a key inside an item of the memberships included; otherwise
 the write is `REFUSED` with a fixed detail that names no key and no value, and nothing is written (operator's decision

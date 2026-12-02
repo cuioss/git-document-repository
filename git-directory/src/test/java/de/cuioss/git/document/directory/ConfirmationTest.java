@@ -163,6 +163,32 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: confirming keeps the comment of the confirmed line and every other line byte for byte")
+    void shouldKeepCommentOfConfirmedLine(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
+        commitOnMain(remote.repository(), Map.of(path(due), head + "confirmed: 2020-01-01 # verified by payroll\n"
+                + tail));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            String file = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), "confirmed"),
+                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + tail, file,
+                            "the new date with the comment, every other line unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirm REFUSES an entry it cannot edit in place without dropping a key and writes nothing; one the canonical form keeps whole is rewritten")
     void shouldRefuseConfirmationThatWouldDropKeys(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
