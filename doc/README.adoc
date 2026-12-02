@@ -125,20 +125,20 @@ xref:requirements/git-core.adoc#GDR-CORE-10[GDR-CORE-10], xref:requirements/git-
 xref:requirements/git-core.adoc#GDR-CORE-12[GDR-CORE-12], xref:requirements/git-core.adoc#GDR-CORE-13[GDR-CORE-13],
 xref:requirements/git-core.adoc#GDR-CORE-14[GDR-CORE-14] and
 xref:requirements/git-core.adoc#GDR-CORE-15[GDR-CORE-15] of `git-core`, and
-xref:specification/git-store.adoc#GDR-STORE-1[GDR-STORE-1],
-xref:specification/git-store.adoc#GDR-STORE-11[GDR-STORE-11] and the write path
-xref:specification/git-store.adoc#GDR-STORE-2[GDR-STORE-2], xref:specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3],
-xref:specification/git-store.adoc#GDR-STORE-4[GDR-STORE-4], xref:specification/git-store.adoc#GDR-STORE-5[GDR-STORE-5],
-xref:specification/git-store.adoc#GDR-STORE-6[GDR-STORE-6], xref:specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
-and xref:specification/git-store.adoc#GDR-STORE-8[GDR-STORE-8], the index
-xref:specification/git-store.adoc#GDR-STORE-9[GDR-STORE-9] and the listeners
-xref:specification/git-store.adoc#GDR-STORE-10[GDR-STORE-10], the commit signature
-xref:specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12] with the signing key source `file`, the identity trailers
-xref:specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the signature verification
-xref:specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
-xref:specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:specification/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
-xref:specification/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
-xref:specification/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
+xref:requirements/git-store.adoc#GDR-STORE-1[GDR-STORE-1],
+xref:requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11] and the write path
+xref:requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2], xref:requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3],
+xref:requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4], xref:requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5],
+xref:requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6], xref:requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
+and xref:requirements/git-store.adoc#GDR-STORE-8[GDR-STORE-8], the index
+xref:requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9] and the listeners
+xref:requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10], the commit signature
+xref:requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] with the signing key source `file`, the identity trailers
+xref:requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the signature verification
+xref:requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
+xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
+xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
+xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
 with its configuration, its outcome list and its service interfaces; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
 xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
@@ -190,7 +190,7 @@ of a branch reservation
 |xref:requirements/git-testing.adoc[git-testing]
 |Repository fixtures and the credential generator
 
-|xref:specification/git-store.adoc[git-store]
+|xref:requirements/git-store.adoc[git-store]
 |Registry, outcome list, the write path (drafts, explicit save with lease and per-attempt step, conflicts and change
 detection, draft expiry), release with tag, identity, index with contributors and snapshots, post-commit listeners,
 codecs, signature, verification, anchoring, own timestamp, person

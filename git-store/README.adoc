@@ -1,0 +1,12 @@
+= `git-store`
+
+The document store of the reactor `git-document-repository` on top of `git-core`: the repository registry, the typed
+configuration, drafts, the explicit save with lease, the release with its tag, the draft expiry, the signature and the
+identity trailers of every commit with their verification, the in-memory index, post-commit listeners, the anchoring
+with the own timestamp `signed`, and the person directory interface. Module `de.cuioss.git.document.store`, depending
+on `git-core` only.
+
+* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-21`)
+* Design and behaviour: xref:doc/design.adoc[`git-store` Design]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-store]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

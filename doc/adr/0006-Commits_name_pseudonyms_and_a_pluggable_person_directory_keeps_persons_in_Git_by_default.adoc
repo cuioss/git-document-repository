@@ -124,5 +124,5 @@ provider, or when a document kind must hold personal details itself.
 
 * xref:../concepts/data-protection.adoc[Data Protection]
 * xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs]
-* xref:../specification/git-store.adoc#GDR-STORE-19[GDR-STORE-19] -- the person directory interface
+* xref:../requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19] -- the person directory interface
 * xref:../specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] -- the `git` provider

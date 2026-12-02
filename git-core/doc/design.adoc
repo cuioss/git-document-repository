@@ -344,7 +344,7 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
 For an update, `LOCK_FAILURE` (locked, or no longer the expected old id) re-applies the operation and retries. For a
 delete, the library reads the reference after `LOCK_FAILURE`: if it still points to the expected old id, the reference
 was only locked and the delete is retried with the same expected old id; if it moved, the delete ends with conflict, so
-a newer draft is kept (xref:../../doc/specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:../../doc/specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7]).
+a newer draft is kept (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]).
 `IO_FAILURE` is an unexpected I/O failure and is returned as `FAILED`, as
 xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] requires; it is neither retried nor a conflict. Every other result is returned
 at once as rejected, the detail naming it.
@@ -563,7 +563,7 @@ A leased update whose message is exactly one of `failed to lock`, `incorrect old
   set replaces the limit accepted by the owner on 2026-11-24, under which `failed to update ref` was not recognised;
   a remote that words a lost race with a text outside the set still makes the leased push `REJECTED`, so a save of
   `git-store` is not retried; its draft remains and the caller saves again
-  (xref:../../doc/specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Accepted as a documented limit: a stale `.lock` file left on the
   remote by an ended writer is answered with the same text as a lock a live writer holds (`failed to lock`,
   `reference already exists`, `failed to update ref` or `failed to update refs`), so a leased push against it is
   `LEASE_REFUSED` and is retried as a lost race until the caller's attempts are used up; the text cannot tell the two

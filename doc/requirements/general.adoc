@@ -12,18 +12,18 @@ xref:git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and xref:git-testing.adoc#GDR-TEST-
 operations, cache repository, in-core writing, compare-and-swap, in-core merge, reading and notes; the hardening with
 the one limit xref:git-core.adoc#GDR-CORE-1[GDR-CORE-1] states; and the working-tree operations of its package
 `de.cuioss.git.document.core.worktrees`, xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]), and
-`git-store` implements xref:../specification/git-store.adoc#GDR-STORE-1[GDR-STORE-1], xref:../specification/git-store.adoc#GDR-STORE-11[GDR-STORE-11]
-and its configuration, and its write path: xref:../specification/git-store.adoc#GDR-STORE-2[GDR-STORE-2],
-xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:../specification/git-store.adoc#GDR-STORE-4[GDR-STORE-4],
-xref:../specification/git-store.adoc#GDR-STORE-5[GDR-STORE-5], xref:../specification/git-store.adoc#GDR-STORE-6[GDR-STORE-6],
-xref:../specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7] and xref:../specification/git-store.adoc#GDR-STORE-8[GDR-STORE-8], and its read side:
-xref:../specification/git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:../specification/git-store.adoc#GDR-STORE-10[GDR-STORE-10], and the commit
-signature, the identity trailers and the signature verification: xref:../specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12],
-xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:../specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
-xref:../specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:../specification/git-store.adoc#GDR-STORE-18[GDR-STORE-18]; it defines its
+`git-store` implements xref:git-store.adoc#GDR-STORE-1[GDR-STORE-1], xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]
+and its configuration, and its write path: xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2],
+xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:git-store.adoc#GDR-STORE-4[GDR-STORE-4],
+xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5], xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6],
+xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7] and xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8], and its read side:
+xref:git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10], and the commit
+signature, the identity trailers and the signature verification: xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12],
+xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
+xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18]; it defines its
 three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
 the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
-(xref:../specification/git-store.adoc[`git-store`]). Of the requirements below,
+(xref:git-store.adoc[`git-store`]). Of the requirements below,
 <<GDR-GEN-1>> is implemented; <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
 part of <<GDR-NFR-3>> that the write path, the signature, the release, the index and the listeners touch are covered
 by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
@@ -92,7 +92,7 @@ redirect test, `cui-test-generator`, JUnit 5 and EasyMock for the test doubles (
 `git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and `jol-core` for the footprint test of
 <<GDR-NFR-1>> (each declared); no dependency for signatures (decided 2026-11-23): the SSH signature format (SSHSIG)
 is an own encoder of `git-store` and Ed25519 comes from the JDK, JGit's `org.eclipse.jgit.ssh.apache` is not adopted
-(xref:../specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12])
+(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12])
 |`git-forms` |`git-store`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope `git-testing`,
 `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); `org.snakeyaml:snakeyaml-engine` and
 `dev.harrel:json-schema` (each declared, decided); no template engine (decided 2026-11-23)
@@ -147,7 +147,7 @@ constant, and the table lists exactly the constants of `GitOutcome`:
 |`CONFLICT` |conflict |compare-and-swap after the last attempt, also of a notes write; in-core merge, with the
 conflicting paths as data, or with more than one merge base; save, concurrent change detection; release, for a
 conflicting merge or a numbered entry whose paths `main` changed since the previous release
-(xref:../specification/git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+(xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 |`REJECTED` |rejected |push refused by the remote (non-fast-forward, protected branch, hook or another permanent
 refusal; a plain push without a lease that lost a race); reference
 update refused locally; compare-and-swap, compare-and-delete and notes write on a reference that does not exist and
@@ -216,16 +216,16 @@ lists exactly the constants of `StoreOutcome`:
 |`OK` |success |every operation; a valid proof is success with the time it establishes
 |`INCOMPLETE` |incomplete |release whose tag is still missing after `main` moved, or that the remote holds at another
 commit; a tag the remote refused because it holds it at the release commit already completes the release
-(xref:../specification/git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+(xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 |`UNAVAILABLE` |unavailable |obtaining an anchor proof: the provider cannot be reached; the subject stays pending; a
 signing key source that cannot be reached
 |`REFUSED` |refused |obtaining an anchor proof: the provider refuses, `signed` because its clock is behind, an RFC 3161
 authority by an error response; the subject stays pending; a signing key source that refuses; a save whose
-per-attempt step refused, nothing being pushed (xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry called
+per-attempt step refused, nothing being pushed (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry called
 from a thread that holds the shared side of the clone's maintenance lock, such as a save step re-entering the writer,
 instead of a deadlock (detail `maintenance: re-entered from a callback that holds the shared lock`,
-xref:../specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation throws when its trailers are read
-(detail `attestation: <class name>`, xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13])
+xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation throws when its trailers are read
+(detail `attestation: <class name>`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 |`NO_PROOF` |no proof |anchor verification: a subject that should be anchored has no proof
 |`IMPRINT_MISMATCH` |imprint mismatch |anchor verification: the proof is about another object id
 |`SIGNATURE_INVALID` |signature invalid |anchor and commit-signature verification: the signature does not verify
@@ -239,14 +239,14 @@ pseudonym
 |`MALFORMED` |malformed |start: a configuration that lacks a required key, holds a malformed value, an invalid or
 duplicate alias, a remote with user information or an anchor key equal to the commit-signing key, or names a provider
 that is missing or not unique or whose id cannot be read; a content a codec cannot decode; a save whose expected blob
-id is no full object id (xref:../specification/git-store.adoc#GDR-STORE-5[GDR-STORE-5]), the detail naming the argument
+id is no full object id (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), the detail naming the argument
 `expectedBlobIds`; a release that would write a gitlink (detail `entry: a gitlink path cannot be released`,
-xref:../specification/git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save of a draft that holds a gitlink among its changed paths, which for a
-draft without a merge base with the base are every entry of its tree (detail `draft: a gitlink path cannot be saved`, xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry whose `now`,
+xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save of a draft that holds a gitlink among its changed paths, which for a
+draft without a merge base with the base are every entry of its tree (detail `draft: a gitlink path cannot be saved`, xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry whose `now`,
 or `now` minus `drafts.expiry`, lies outside the range of `OffsetDateTime`, such as `Instant.MAX` (detail
-`now: out of range for drafts.expiry`, xref:../specification/git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation is malformed or lacks a trailer
+`now: out of range for drafts.expiry`, xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation is malformed or lacks a trailer
 `commit.required-trailers` names (detail `attestation: trailer <n>: <rule>` or
-`attestation: required trailer <n>: missing`, xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the detail names the key, alias, path, argument, class of path or
+`attestation: required trailer <n>: missing`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the detail names the key, alias, path, argument, class of path or
 provider interface, never the value
 |===
 
@@ -308,17 +308,17 @@ Design: xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, Reactor-Wide D
 
 * The in-memory index of 500 documents with 90 fields each must retain less than 16 MB of heap.
 
-Design: xref:../specification/git-store.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1].
+Design: xref:../../git-store/doc/design.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1].
 
 [#GDR-NFR-2]
 == GDR-NFR-2: Concurrent Writers
 
 * With a configured number of attempts of at least ten, ten writers saving different files of one working branch
   concurrently must all succeed, with retries only.
-* Two writers saving the same file, each with the blob id it loaded (xref:../specification/git-store.adoc#GDR-STORE-5[GDR-STORE-5]),
+* Two writers saving the same file, each with the blob id it loaded (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]),
   must yield exactly one saved result and one conflict result.
 
-Design: xref:../specification/git-store.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
+Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets
@@ -327,10 +327,10 @@ Design: xref:../specification/git-store.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
   in a result detail, an exception message, a log message or the metadata of a commit that the libraries compose
   (author, committer, message); the person entry of the `git` directory is the one file that holds a name. The one
   exception: the e-mail fields of author and committer may carry an address only when the operator sets
-  `commit.email` to `true` (xref:../specification/git-store.adoc#store-configuration[`git-store`, Configuration]); by default they stay
+  `commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default they stay
   empty, and an address never appears in a result detail, an exception message, a log message or a commit message.
 * What goes into an attestation is the application's duty: the store writes every trailer of an attestation verbatim
-  into the history of the repository for good (xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]), so an application
+  into the history of the repository for good (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]), so an application
   records no secret and no personal data beyond what it deliberately records, a session id or the subject of its
   authority among them.
 * No result detail, exception message or log message names a value of an attestation or a message of the
@@ -348,7 +348,7 @@ read from the application's configuration for the call; never stored, logged, co
 |subject of a person, e-mail address, person name |the subject only as the subject hash of the person entry; the name
 only in the person entry; never in the metadata of a commit the libraries compose (author, committer, message), a
 document or a log, except an address in the e-mail fields of author and committer when the operator sets
-`commit.email` to `true` (xref:../specification/git-store.adoc#store-configuration[`git-store`, Configuration]); by default those
+`commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default those
 fields stay empty
 |the trailers of an attestation |written verbatim into the save and release commits; what they hold is the
 application's duty; never in a detail, an exception message or a log

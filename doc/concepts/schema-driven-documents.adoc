@@ -168,7 +168,7 @@ documents keep their meaning.
   target. A numbered collection (a register) keeps all entries on one collection branch `refs/heads/<collection>`,
   without a branch per entry; its readable number names the entry file, the tag and the link target. A collection is
   one or the other, because Git cannot hold a reference nested below another one
-  (xref:../specification/git-store.adoc#GDR-STORE-2[GDR-STORE-2]).
+  (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]).
 * *Running numbers under concurrent creation.* A readable number such as `R-042` (`prefix` and counter) cannot be
   assigned by two creators at once. It is assigned on the first save through a counter file on the collection branch,
   changed in the same commit, and the compare-and-swap makes it unique: the loser re-reads the counter and takes the

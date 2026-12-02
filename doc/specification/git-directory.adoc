@@ -5,14 +5,14 @@
 :source-highlighter: highlight.js
 
 `git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides the
-default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
+default person directory `git` of `git-store` (xref:../requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
 `git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved directly on
 `main`, without a release workflow. Rationale: xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs].
 
 Every requirement of this module is implemented: <<GDR-DIR-1>> to <<GDR-DIR-7>>, with the outcome list
 `DirectoryOutcome` and the result `DirectoryResult` (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
 provider `git` are its attested methods, which take an author and the attestation of the application
-(xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the writes of the interface `PersonDirectory` without them, `save`,
+(xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the writes of the interface `PersonDirectory` without them, `save`,
 `saveUnbound`, `bind` and `erase`, return `REFUSED` with a detail naming the operation and the attested methods, and
 write nothing.
 
@@ -60,17 +60,17 @@ unattached. The application passes the provider to `StoreProviders.select` as a 
 `attach(StoreWriter, Repository)` to the writer of its repository (`directory.repository` for the catalogs,
 `directory.persons.repository` for the persons) and the JGit repository of that writer's bare clone; a writer of
 another alias is refused. The writer of the persons' repository must be opened with the collection `persons` of kind
-`MAIN` declared (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]), under which every write of the provider saves the file
+`MAIN` declared (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]), under which every write of the provider saves the file
 `persons/<pseudonym>.yaml` onto `main`. The attach does not check that the repository passed is the writer's own bare
 clone: `git-store` exposes no accessor for the clone of a `StoreWriter`, so passing the writer's own clone is the
 caller's obligation, and the check waits for a later change of `git-store` that adds the accessor. The attach reads
 the tip of `main` once and subscribes a `CommitListener` to `main` that
 reads it again whenever the store delivers a new commit of `main`, after a save, release or fetch
-(xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10]: the listener is called with each new commit of the branch). A move
+(xref:../requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]: the listener is called with each new commit of the branch). A move
 of `main` that delivers no new commit, a rewind to a commit already delivered or to an ancestor of the subscription's
 start, or a deletion of `main`, calls no listener and does not refresh: the catalogs and the person index stay those
 of the former tip until the next commit of `main`, and every read is answered from them. A rewind needs a force-push,
-which the protection of `main` on the Git server rules out (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
+which the protection of `main` on the Git server rules out (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
 protected on the Git server so that only the technical user may push to it and nobody may force-push"). A deletion
 of `main` is no force-push, and GDR-STORE-6 does not state it; this specification therefore requires of the Git
 server, as its own requirement, that it also refuse deleting `main` for everyone but the technical user. The protected
@@ -84,7 +84,7 @@ with the fixed detail `directory: stale, the last read of main failed`, and no d
 the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
 clears the mark, for the person directory the read after a save of the same instance included. The store reports a
 save once the remote accepted it, also when the local `main` of the clone could not be moved to the saved commit
-afterwards (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); when the read after a save of the person directory does not
+afterwards (xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); when the read after a save of the person directory does not
 observe the saved commit, the provider fetches and reads again, and when `main` of the clone still lacks it, the
 directory is marked stale and logged (`GIT_DIRECTORY-102`) and only a read of a tip that is the saved commit or
 descends from it clears the mark, so no read serves an index without a commit a save reported saved; the save itself
@@ -205,7 +205,7 @@ The layout of the files is the module's own, since the data layout of `git-forms
   with `?` and so give a different pair the same input; the refusal is `MALFORMED` and its detail names no value. The entry must hold
   neither authority nor subject, and the subject must never be written to a repository. The key of a person is the pair
   of authority and subject of
-  xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
+  xref:../requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
 * A new pseudonym must be `p-` followed by 26 characters of Crockford base32 (5 bits per character, digits and
   letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over
   128 random bits from `SecureRandom`, never derived from authority or subject.
@@ -246,10 +246,10 @@ bound meanwhile gets the pseudonym of its entry, which needs no place among thos
 * Saving must be a save on `main` of the persons' repository, without review or release; the entry must take effect
   with that save, so that the next resolution of the pseudonym returns it.
 * The commit of a created entry must name the pseudonym held in memory, the commit of a binding the pseudonym of the
-  bound entry, which that commit binds, both as author (xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8]) and in the
-  `Actor` trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+  bound entry, which that commit binds, both as author (xref:../requirements/git-store.adoc#GDR-STORE-8[GDR-STORE-8]) and in the
+  `Actor` trailer (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * Every attempt of the save, the re-applications of
-  xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3] included, must check against the tip it commits on that no entry
+  xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3] included, must check against the tip it commits on that no entry
   holds the subject hash yet and, for a binding, that the chosen entry is still unbound and holds one of the entered
   memberships; the push with lease makes the check atomic. When the subject hash is bound meanwhile, nothing is
   written and the pseudonym resolves to that entry; when the chosen entry is bound meanwhile, the save must be
@@ -300,7 +300,7 @@ after the pseudonym was held, nothing is written and `create` returns the pseudo
 the held one. The new entry file of `create` is `REFUSED` with a detail naming the bound only when the tip of an attempt
 holds 10000 entry files already, nothing written, because every read of the directory would fail with one more; `bind`
 edits an existing file and adds none. Both save through the attached writer onto `main` with a save step
-(xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
+(xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]) that checks the tip of every attempt as required above, one write of the
 instance at a time; after a save the published index is read again, so the next resolution returns the entry, and the
 save is logged by operation and pseudonym (`GIT_DIRECTORY-3`). The check of an attempt for an entry holding the subject
 hash asks the size of every entry file before it reads its content and skips one larger than the 1 MiB the reading
@@ -309,7 +309,7 @@ of the store, fails neither a first login, a bind nor an erasure (<<GDR-DIR-6>>)
 `MALFORMED`, an entry that cannot be bound is `NOT_BINDABLE`, a missing one `NOT_FOUND`. Because the refusal of a save
 step carries no text, the step records the reason of its last refusal, and the module maps that captured reason to the
 outcome of the call. A refused or failed save leaves the draft reference of its attempt in the local bare clone, never
-pushed, until the draft expiry of the store removes it (xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]). The commit
+pushed, until the draft expiry of the store removes it (xref:../requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). The commit
 message names the operation and the pseudonym only, never a name, a subject or a subject hash.
 
 [#GDR-DIR-4]
@@ -367,7 +367,7 @@ one inside an item of the memberships `confirm` does not own included, is `REFUS
 ----
 
 The erasure commit is a save of the administrator who erases, with that administrator's pseudonym in `Actor` and the
-attestation the application passes (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The history of the repository keeps
+attestation the application passes (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The history of the repository keeps
 the earlier versions of the entry; see xref:../concepts/data-protection.adoc#_erasing_a_person[Data Protection,
 Erasing a Person].
 
@@ -450,7 +450,7 @@ address for it (<<GDR-DIR-1>>).
 Requirement: xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
 `git-directory` ships no native-image metadata, on the same grounds as `git-store`
-(xref:git-store.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]). Its main code has no reflection,
+(xref:../../git-store/doc/design.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]). Its main code has no reflection,
 resource or resource-bundle access of its own; it reads YAML through the event parser and core-schema resolver of
 snakeyaml-engine 3.2, which asks for no resource and reaches no reflection API on that path (as checked for
 `git-forms`, xref:git-forms.adoc#GDR-NFR-4[`git-forms`, GDR-NFR-4]), and it validates the entries of an application

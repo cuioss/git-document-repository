@@ -173,7 +173,7 @@ control the anchor turns a silent rewrite into a detectable one, nothing more; n
 
 == Related
 
-* xref:../specification/git-store.adoc#GDR-STORE-15[`git-store`, GDR-STORE-15 – GDR-STORE-18] and
+* xref:../requirements/git-store.adoc#GDR-STORE-15[`git-store`, GDR-STORE-15 – GDR-STORE-18] and
   xref:../specification/git-timestamp.adoc[`git-timestamp`] -- the specifications.
 
 == Sources
