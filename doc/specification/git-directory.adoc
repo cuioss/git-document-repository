@@ -214,10 +214,12 @@ entry that breaks a rule is left out and logged with its path and the rule (`GIT
 by a fixed text when the file name is no pseudonym, because such a name may be a person's name or e-mail address; of two entries
 holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`), and the second still resolves by its
 pseudonym. A tip with more than 10000 entry files is a failed read (see <<wiring>>), so a write that would add an entry
-file to a tip holding 10000 already is refused (<<GDR-DIR-3>>, <<GDR-DIR-7>>). For an authority and a subject
+file to a tip holding 10000 already is refused, while one added to a tip holding 9999 takes the last of them
+(<<GDR-DIR-3>>, <<GDR-DIR-7>>). For an authority and a subject
 without a bound entry, `pseudonym` returns a new pseudonym held in memory only, the same one for every call with that
 pair until an entry holds its subject hash; at most 10000 pseudonyms are held at once, one more is `REFUSED`, and
-`drop` releases the pseudonym of a pair.
+`drop` releases the pseudonym of a pair. Before it refuses, `pseudonym` reads the published index again, so a pair
+bound meanwhile gets the pseudonym of its entry, which needs no place among those held.
 
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login

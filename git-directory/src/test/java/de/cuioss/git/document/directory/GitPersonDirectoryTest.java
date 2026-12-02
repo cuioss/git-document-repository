@@ -748,6 +748,75 @@ class GitPersonDirectoryTest {
     }
 
     @Test
+    // the call of the pair runs on another thread and reaches the ceiling check while the test thread fills the last
+    // slot inside the source of new pseudonyms, the package-private seam from(tree, newPseudonym); that source binds the
+    // pair before the slot is taken, so the call sees the ceiling reached and the pair bound only after its first read
+    @DisplayName("GDR-DIR-2: at the ceiling a pair bound while pseudonym() runs gets its pseudonym, an unbound pair stays REFUSED")
+    void shouldAnswerPairBoundWhileCeilingReached(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        String bound = new Pseudonyms().next();
+        var pseudonyms = new Pseudonyms();
+        AtomicReference<Runnable> fillingLastSlot = new AtomicReference<>(() -> {
+        });
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
+            fillingLastSlot.getAndSet(() -> {
+            }).run();
+            return pseudonyms.next();
+        }));
+        AtomicReference<Thread> asking = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+            var thread = new Thread(task);
+            asking.set(thread);
+            return thread;
+        });
+
+        try (var opened = opened(remote, alias, directory(alias), persons)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY - 1; index++) {
+                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+            }
+            AtomicReference<Future<StoreResult<String>>> asked = new AtomicReference<>();
+            fillingLastSlot.set(() -> {
+                asked.set(executor.submit(() -> persons.pseudonym(AUTHORITY, subject)));
+                awaitBlockedOnHeldPseudonyms(asking, asked.get());
+                try {
+                    commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                value(opened.writer().fetch());
+            });
+
+            value(persons.pseudonym(AUTHORITY, "subject-last"));
+            var answered = asked.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            var unboundPair = persons.pseudonym(AUTHORITY, word());
+
+            assertAll(
+                    () -> assertEquals(bound, value(answered), "the bound pair is answered with its pseudonym"),
+                    () -> assertEquals(StoreOutcome.REFUSED, unboundPair.outcome(), "an unbound pair is refused"),
+                    () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, unboundPair.detail(), "the detail"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * Waits until the thread of the call is blocked, past its first read of the index. The only monitor the calling
+     * thread holds while it waits here is that of the pseudonyms held in memory, taken by the source of new pseudonyms,
+     * so the call can block on nothing else.
+     */
+    private static void awaitBlockedOnHeldPseudonyms(AtomicReference<Thread> thread, Future<?> call) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (thread.get() == null || thread.get().getState() != Thread.State.BLOCKED) {
+            assertFalse(call.isDone(), "the call waits for the slot");
+            assertTrue(System.nanoTime() < deadline, "the call reaches the ceiling check in time");
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-2: closing the subscription detaches the provider, and a new attach succeeds")
     void shouldAttachAgainAfterClose(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();

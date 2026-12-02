@@ -537,15 +537,16 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else a
      * new pseudonym held in memory only, the same one for every call with the pair until an entry holds its subject
-     * hash. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose entry the
-     * index read after the held lookup holds.
+     * hash. An entry bound while the call runs wins: a held pseudonym is never returned, and the ceiling of those held
+     * never refuses, for a pair whose entry the index read after the held lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
      *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym
-     *         would be held beyond {@value #MAX_HELD_IN_MEMORY}; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         would be held beyond {@value #MAX_HELD_IN_MEMORY} for a pair no entry binds;
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail
      *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail
      *         {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
@@ -569,11 +570,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             return StoreResult.ok(bound.get());
         }
         String held = held(subjectHash);
-        if (held == null) {
-            return StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD);
-        }
         // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
-        // bound entry always wins and the held pseudonym it replaces is dropped
+        // bound entry always wins, the held pseudonym it replaces is dropped, and a bound pair is never refused for
+        // want of a slot it does not need
         // a failed attach or a failed read running meanwhile: the instance then answers as an unattached or stale one
         Published latest = state.get();
         StoreResult<String> unavailableMeanwhile = unavailable(latest);
@@ -582,8 +581,13 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
         Optional<String> boundMeanwhile = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
         if (boundMeanwhile.isPresent()) {
-            heldInMemory.remove(subjectHash, held);
+            if (held != null) {
+                heldInMemory.remove(subjectHash, held);
+            }
             return StoreResult.ok(boundMeanwhile.get());
+        }
+        if (held == null) {
+            return StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD);
         }
         return StoreResult.ok(held);
     }
@@ -822,7 +826,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code Actor} of the commit. When an entry holds the subject hash already, in the index published before the save
      * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
-     * read of the directory would fail with one more.
+     * read of the directory would fail with one more; it may take the last of them.
      *
      * @param authority   the authority the subject belongs to, without a line feed
      * @param subject     the subject within that authority
@@ -997,13 +1001,14 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * The decision about a new entry file on the tip of an attempt: refused as
-     * {@link PersonSave.Reason#TOO_MANY_ENTRIES} when the tip holds {@value PersonIndex#MAX_ENTRY_FILES} entry files
-     * already, so that one more would make every read of the directory fail; an edit of an existing entry or a deletion
-     * adds no file and is not checked here.
+     * The decision about a new entry file on an attempt: refused as {@link PersonSave.Reason#TOO_MANY_ENTRIES} when the
+     * entry files would exceed {@value PersonIndex#MAX_ENTRY_FILES}, so that every read of the directory would fail.
+     * The listing of the view is the tree the draft's changes produce on the tip ({@code SaveStep.Attempt.paths}), so
+     * it already counts the new file, which may therefore take the last entry file the reading takes; an edit of an
+     * existing entry or a deletion adds no file and is not checked here.
      */
     private static PersonSave.Decision newEntryAdmitted(PersonSave.TipView tip) {
-        if (tip.entryFileCount() >= PersonIndex.MAX_ENTRY_FILES) {
+        if (tip.entryFileCount() > PersonIndex.MAX_ENTRY_FILES) {
             return new PersonSave.Refuse(PersonSave.Reason.TOO_MANY_ENTRIES, null);
         }
         return new PersonSave.Proceed(List.of());
@@ -1055,7 +1060,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code confirmed}, onto {@code main}; the administrator is the author and the {@code Actor} of the commit. The
      * entry resolves like a bound one and is a binding candidate of {@link #unbound(Set)} until a first login binds it.
      * The new entry file is refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files
-     * already, since every read of the directory would fail with one more.
+     * already, since every read of the directory would fail with one more; it may take the last of them.
      *
      * @param administrator the administrator who saves the entry; a pseudonym that names an unbound entry is refused,
      *                      since that pseudonym authors no save before its binding

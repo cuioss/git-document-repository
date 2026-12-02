@@ -319,27 +319,33 @@ class FirstLoginTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: a new entry beyond the most entry files the reading takes is REFUSED; a bind of an existing entry is not")
+    @DisplayName("GDR-DIR-3: a new entry may take the last entry file the reading takes, one beyond it is REFUSED; a bind of an existing entry is not")
     void shouldRefuseCreateBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         Map<String, String> files = new HashMap<>();
         String chosen = pseudonyms.next();
         files.put(path(chosen), unbound(word()));
-        while (files.size() < PersonIndex.MAX_ENTRY_FILES) {
+        while (files.size() < PersonIndex.MAX_ENTRY_FILES - 1) {
             files.put(path(pseudonyms.next()), unbound(word()));
         }
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        commitOnMain(remote.repository(), files);
         var alias = word();
         var persons = directoryOf(alias);
+        String last = word();
         String subject = word();
 
         try (var ignored = attached(remote, alias, persons)) {
+            var lastSlot = recorded(persons.create(AUTHORITY, last, word(), MEMBERSHIPS, attestation()));
+            var lastReads = recorded(persons.login(AUTHORITY, last));
+            ObjectId tip = mainCommit(remote.repository()).getId();
             var refused = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
             var notCreated = mainCommit(remote.repository()).getId();
             var stillReads = recorded(persons.login(AUTHORITY, subject));
             var bound = recorded(persons.bind(chosen, AUTHORITY, word(), word(), MEMBERSHIPS, attestation()));
 
             assertAll(
+                    () -> assertTrue(lastSlot.isOk(), () -> "the last entry file is admitted: " + lastSlot.detail()),
+                    () -> assertEquals(value(lastSlot), value(lastReads), "and the directory reads it"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
                             "the new entry is refused"),
                     () -> assertEquals(GitPersonDirectory.TOO_MANY_ENTRIES_DETAIL, refused.detail(), "the detail"),
