@@ -197,7 +197,7 @@ The prototype of concurrent saves is listed with the xref:storage-engine.adoc#_o
 * xref:module-structure.adoc[Module Structure] -- the modules, their dependencies, and the foundation shared with
   other clients.
 * xref:../README.adoc#_requirements[Requirements] -- what the libraries must do; how each module does it is in its
-  xref:../README.adoc#_modules[design document].
+  design document, listed in the xref:../README.adoc#_modules[module index].
 
 This concept stops at the library boundary. What an application built on it looks like is documented with that
 application.
