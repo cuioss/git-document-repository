@@ -72,7 +72,7 @@ class DomainTermAbsenceTest {
     @Test
     @DisplayName("Should find public types of git-timestamp and none of them names a domain term of the requirements")
     void shouldCarryNoDomainTermInPublicTypes() throws Exception {
-        var domainTerms = domainTermsOfRequirements();
+        var domainTerms = domainTermsOfSpecification();
         var publicTypes = publicTypesOfMainOutput();
 
         var violations = new ArrayList<String>();
@@ -95,7 +95,7 @@ class DomainTermAbsenceTest {
      *
      * @return the terms in lower case, never empty
      */
-    private static List<String> domainTermsOfRequirements() throws IOException {
+    private static List<String> domainTermsOfSpecification() throws IOException {
         var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
         assertTrue(Files.isRegularFile(GENERAL_REQUIREMENTS), () -> "The requirements document must be readable at " + file);
         Matcher section = SECTION.matcher(Files.readString(GENERAL_REQUIREMENTS));
