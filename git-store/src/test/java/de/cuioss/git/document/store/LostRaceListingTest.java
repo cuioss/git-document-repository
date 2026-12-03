@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,23 +62,8 @@ class LostRaceListingTest {
     /** The design document, relative to the module directory, the working directory of the test under Maven. */
     private static final Path DOCUMENT = Path.of("doc", "design.adoc");
 
-    /**
-     * The recognised set {@code JGitRepositoryOperations.LOST_RACE_MESSAGES} of {@code git-core}. The constant is
-     * package-private, so the test reads it reflectively rather than widening the API of {@code git-core}; the tests run
-     * on the class path, where the field can be made accessible.
-     */
-    private static final Set<String> LOST_RACE_MESSAGES = recognisedSet();
-
-    @SuppressWarnings("unchecked")
-    private static Set<String> recognisedSet() {
-        try {
-            Field field = JGitRepositoryOperations.class.getDeclaredField("LOST_RACE_MESSAGES");
-            field.setAccessible(true);
-            return Set.copyOf((Set<String>) field.get(null));
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("JGitRepositoryOperations.LOST_RACE_MESSAGES cannot be read", e);
-        }
-    }
+    /** The recognised set {@link JGitRepositoryOperations#LOST_RACE_MESSAGES} of {@code git-core}. */
+    private static final Set<String> LOST_RACE_MESSAGES = JGitRepositoryOperations.LOST_RACE_MESSAGES;
 
     /** Reads the design document of this module, also when the test runs from the reactor root. */
     private static String document() throws IOException {
