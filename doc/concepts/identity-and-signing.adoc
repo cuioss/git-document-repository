@@ -158,7 +158,7 @@ verified result. Who may approve is a matter of access, like every other right (
   (decided 2026-11-23): an own encoder of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over Ed25519 of the JDK,
   in place of JGit's SSH signer of `org.eclipse.jgit.ssh.apache`, so the store adds no dependency for signatures
-  (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]).
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-12[the design of GDR-STORE-12]).
 
 [CAUTION]
 ====

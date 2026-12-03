@@ -73,7 +73,8 @@ reads it again whenever the store delivers a new commit of `main`, after a save,
 of `main` that delivers no new commit, a rewind to a commit already delivered or to an ancestor of the subscription's
 start, or a deletion of `main`, calls no listener and does not refresh: the catalogs and the person index stay those
 of the former tip until the next commit of `main`, and every read is answered from them. A rewind needs a force-push,
-which the protection of `main` on the Git server rules out (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]: "`main` is
+which the protection of `main` on the Git server rules out
+(xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]: "`main` is
 protected on the Git server so that only the technical user may push to it and nobody may force-push"). The refusal
 of a deletion of `main` is required of the Git server by
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]. The protected branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion
@@ -160,10 +161,10 @@ The layout of the files is the module's own, since the data layout of `git-forms
   text, because such a name may be a person's name or e-mail address, as <<GDR-DIR-2>> states for the person entries.
 * The file name of an entry file is its id, so the path of a refused entry file whose name is an id holds that id and
   reaches the log; the fixed text cannot cover it, because the module cannot tell an id that is a person's name
-  (`anna-meier`, which matches the form of an id) from any other. GDR-DIR-1 therefore requires of whoever assigns an
-  id that it must not choose a person's name or an e-mail address for it; the form of an id excludes
+  (`anna-meier`, which matches the form of an id) from any other. Whoever assigns an id must therefore not choose a
+  person's name or an e-mail address for it; the form of an id excludes
   `@` and `.`, so an address as written is no id and is replaced by the fixed text, and a person's name in the form of
-  an id is the case left. This requirement is the libraries' own: the concept
+  an id is the case left. This obligation is the libraries' own: the concept
   (xref:../../doc/concepts/directory-and-catalogs.adoc#_layout[Directory and Catalogs, Layout]) states that the catalogs hold
   no personal data, but not how an id is chosen.
 * The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because

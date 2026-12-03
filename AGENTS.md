@@ -290,7 +290,7 @@ Requirements on top, design in the module (the layout is recorded in
 ```
 
 Always build and test through Maven and JUnit; do not call `javac` directly and do not add ad-hoc debug or
-verification classes outside JUnit. CI builds on Java 21 and 25; the compile target is Java 21.
+verification classes outside JUnit. CI builds on Java 21, 25 and 27; the compile target is Java 21.
 
 ## Conventions
 

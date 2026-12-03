@@ -359,6 +359,8 @@ expected blob id that is no full object id, a release subject as the message |`M
 |the lease is refused on every attempt |passed-on `REJECTED` |`save.max-attempts`
 |the remote refuses the push permanently |passed-on `REJECTED` |one
 |the remote cannot be reached, the credentials are invalid |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |one
+|the fetch or the push is refused by policy, such as a redirect outside the remote policy |passed-on
+`REFUSED_BY_POLICY` |one
 |===
 
 A draft whose added or modified paths include a gitlink (mode `160000`, a submodule entry a foreign tool wrote into
@@ -1100,8 +1102,9 @@ The anchor provider candidates are instantiated lazily: `StoreProviders.load` in
 `AnchorProvider` found through `ServiceLoader` is instantiated, so a provider that cannot be loaded does not stop a
 start that does not need it. The selection of `signed` reads the public keys of the anchor key and of the
 commit-signing key from their key sources: a key source that hands out no public key ends it as `UNAVAILABLE` or
-`REFUSED`; a missing `anchor.signed.key`, a key of another type than Ed25519, an anchor key equal to the
-commit-signing key or a candidate that carries the id `signed` as well is `MALFORMED`; an allowed-signers file that
+`REFUSED`; a missing `anchor.signed.key`, an `anchor.signed.key-source`, or its default, that no signing candidate
+or more than one carries, a key of another type than Ed25519, an anchor key equal to the commit-signing key or an
+anchor provider candidate that carries the id `signed` as well is `MALFORMED`; an allowed-signers file that
 cannot be read passes the result of its read on.
 
 [#GDR-STORE-16]

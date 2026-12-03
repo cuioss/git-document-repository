@@ -2,7 +2,7 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "b915713553a83b6e5e717d8ee44ca6d8992132b6cbf0b871a85d2df945552bd3"
+    "tree_sha": "88f417520b6eb8701e75cc5cb141a78b3e4d8fed3557fdf65107c84789662da4"
   },
   "insights": [],
   "internal_dependencies": [],
@@ -23,15 +23,17 @@
         "CatalogSnapshot",
         "SubjectHash",
         "Pseudonyms",
-        "PersonIndex"
+        "PersonIndex",
+        "PersonSave",
+        "PersonYaml"
       ],
-      "description": "The one exported package de.cuioss.git.document.directory. Public API: the closed outcome list DirectoryOutcome with the result DirectoryResult and the LogRecord holder GitDirectoryLogMessages; Catalogs and CatalogEntry (GDR-DIR-1, the CatalogResolver of git-forms, resolution of <catalog>:<id>, GDR-DIR-4); and GitPersonDirectory, the default PersonDirectory of git-store (GDR-DIR-2 read side; write operations REFUSED until PLAN-16). Package-private behind them: DirectoryConfiguration, DirectoryYaml (bounded YAML with a root sequence), MainTip, CatalogSnapshot, SubjectHash, Pseudonyms, PersonIndex."
+      "description": "The one exported package de.cuioss.git.document.directory. Public API: the closed outcome list DirectoryOutcome with the result DirectoryResult and the LogRecord holder GitDirectoryLogMessages; Catalogs and CatalogEntry (GDR-DIR-1, the CatalogResolver of git-forms, resolution of <catalog>:<id>, GDR-DIR-4); and GitPersonDirectory, the default PersonDirectory of git-store, with its attested writes (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). Package-private behind them: DirectoryConfiguration, DirectoryYaml (bounded YAML with a root sequence), MainTip, CatalogSnapshot, SubjectHash, Pseudonyms, PersonIndex, PersonSave, PersonYaml."
     }
   },
   "purpose": "library",
   "purpose_reasoning": "packaging=jar, no main class or application entry point, no Quarkus or deployment signals; exports one package as a library and registers a ServiceLoader provider (module-info provides PersonDirectory with GitPersonDirectory); consumed by an application, depends on git-forms only",
-  "responsibility": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the read side of the person directory git (GDR-DIR-2: subject hash, pseudonyms, person entries, former members). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the tip of main moves. Its write operations answer REFUSED until PLAN-16.",
-  "responsibility_reasoning": "git-directory/pom.xml description and module-info.java (provides PersonDirectory with GitPersonDirectory, requires transitive git-forms), package-info.java, AGENTS.md module table and current-state paragraph, doc/requirements/git-directory.adoc requirement ids GDR-DIR-1, GDR-DIR-2, GDR-DIR-4",
+  "responsibility": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the person directory git with its first login, periodic confirmation, erasure and prefilled entries (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the store delivers a new commit of main. Its writes are the attested methods of GitPersonDirectory.",
+  "responsibility_reasoning": "git-directory/pom.xml description and module-info.java (provides PersonDirectory with GitPersonDirectory, requires transitive git-forms), package-info.java, AGENTS.md module table and current-state paragraph, doc/requirements/git-directory.adoc",
   "skills_by_profile": {
     "implementation": {
       "defaults": [

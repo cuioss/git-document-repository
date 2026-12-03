@@ -136,7 +136,7 @@ would prove that the commits form a monotonic series and replace an external tim
 * One path through the store: one credential type, one signature format, one place for approvals.
 * Integrity and origin of every commit are checkable without the Git server, also with a stock Git installation of
   version 2.35 or later, which checks a key's validity period against the committer timestamp
-  (xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]).
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-14[the design of GDR-STORE-14]).
 * Evidence is portable across Git servers, and no user needs a Git account.
 
 === Accepted costs

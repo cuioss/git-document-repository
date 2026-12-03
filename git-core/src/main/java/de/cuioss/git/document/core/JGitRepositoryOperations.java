@@ -249,12 +249,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * The recognised set of messages of a refused reference update that, on a leased push, mean a lost race on the
-     * remote reference: JGit's {@code failed to lock} and native Git's {@code incorrect old value provided},
-     * {@code failed to update ref}, {@code failed to update refs}, {@code reference already exists} and
-     * {@code reference does not exist}.
+     * remote reference, in the wordings of JGit and of native Git.
      * <p>
      * Each wording is compared whole and with its case against the message of the refused update, never as a part of a
-     * longer message; a leased push refused with one of them is {@link GitOutcome#LEASE_REFUSED}, every other refusal
+     * longer message; a leased push refused with one of them is {@link GitOutcome#LEASE_REFUSED}. A leased push that
+     * the advertisement already refuses, because the remote reference differs from the lease, carries none of them and
+     * is {@code LEASE_REFUSED} as well. A refusal with any other message, a non-fast-forward and a refused deletion are
      * {@link GitOutcome#REJECTED}. The set is immutable.
      */
     public static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,

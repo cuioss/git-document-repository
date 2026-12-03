@@ -16,9 +16,8 @@ repository alias, a commit id, a pseudonym, an operation, a number, a repository
 never a person name, a subject, a subject hash or an e-mail address. The aliases and some of the paths are configured
 values, the aliases of `directory.repository` and `directory.persons.repository` and the file or directory of an
 application catalog, and are logged as configured; they name a repository or a file, no person. The path of a refused
-catalog entry file named like an id holds that id, so
-xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] requires of whoever assigns ids that an id is
-neither a person's name nor an e-mail address.
+catalog entry file named like an id holds that id, so whoever assigns ids must not choose a person's name or an e-mail
+address as an id (xref:design.adoc#GDR-DIR-1[the design of GDR-DIR-1]).
 Debug and trace messages carry no identifier and are not listed.
 
 == INFO Level (1-99)
@@ -59,9 +58,8 @@ replaced by `persons/(file name is no pseudonym)`.
 is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
 file. For an entry file of a catalog directory whose name is no id, which may be a person's name or e-mail address,
 the path is replaced by `<directory>/(file name is no id)`. The file name of an entry file whose name is an id is that
-id, and the path holds it; an id that is also a person's name would reach the log, so
-xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] requires of whoever assigns ids that no id is a
-person's name or e-mail address.
+id, and the path holds it; an id that is also a person's name would reach the log, so whoever assigns ids must not
+choose a person's name or e-mail address as an id (xref:design.adoc#GDR-DIR-1[the design of GDR-DIR-1]).
 |GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, marking the directory stale: %s
 |Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or
 `person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is

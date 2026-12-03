@@ -25,11 +25,13 @@ reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21]; it defines its
 three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
 the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
 (xref:git-store.adoc[`git-store`]). Of the requirements below,
-<<GDR-GEN-1>> is implemented; <<GDR-GEN-5>> is met in part (`git-core` and `git-testing` follow it, while
+<<GDR-GEN-1>> and <<GDR-GEN-2>> are implemented; <<GDR-GEN-4>> is followed by the five modules that log, each
+through `CuiLogger` with its `LogRecord` holder and message catalogue, while `git-testing` logs nothing; <<GDR-GEN-5>>
+is met in part (`git-core` and `git-testing` follow it, while
 `git-store`, `git-forms`, `git-timestamp` and `git-directory` declare no EasyMock and write their test doubles by
 hand); <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
-part of <<GDR-NFR-3>> that the write path, the signature, the release, the index and the listeners touch are covered
-by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
+part of <<GDR-NFR-3>> that the write path, the signature, the release, the index, the listeners and the anchoring
+touch are covered by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
 `CommitSignatureTest`, `IdentityTrailersTest`, and the log and detail assertions of `SaveStepTest`, `ReleaseTest`,
 `StoreIndexTest` and `CommitListenerTest`), and the part that schema validation and the nesting limit of `git-forms`
 touch by its tests `ValidationSecretsTest` and `NestingDepthTest`; and for <<GDR-NFR-4>> `git-core` and `git-forms`
@@ -78,7 +80,8 @@ Design: xref:../../git-core/doc/design.adoc#reactor-build-checks[`git-core`, Rea
 their negative runs and trade-offs) and the section GDR-GEN-1 of each module's design document (the dependencies it
 declares and the owner's approvals).
 
-Every other dependency below is open and needs the owner's approval before it is added:
+The table below lists the third-party dependencies of each module. A dependency that is not declared or decided there
+is open and needs the owner's approval before it is added:
 
 [cols="1,3"]
 |===

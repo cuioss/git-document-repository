@@ -48,7 +48,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[`git-store`, Drafts per
 * After a successful save the draft reference must be deleted only if it still points to the draft commit that was
   applied; a newer draft commit must be kept for the next save.
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
-  unreachable, credentials expired or invalid.
+  unreachable, refused by policy, credentials expired or invalid.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, Explicit Save].
 

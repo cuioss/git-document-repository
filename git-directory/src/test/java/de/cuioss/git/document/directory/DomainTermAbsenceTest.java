@@ -45,14 +45,14 @@ import org.junit.jupiter.api.Test;
  * The terms are not kept here: they are read from the section GDR-GEN-1 of {@code doc/requirements/general.adoc}, from
  * the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain the
  * requirement names. The path is resolved against the module directory, the working directory of Maven Surefire. The
- * test fails, naming the specification, when the file, the section or the sentence cannot be read, or when it yields no
+ * test fails, naming the requirements document, when the file, the section or the sentence cannot be read, or when it yields no
  * term, so it never passes on an empty list.
  */
 @DisplayName("git-directory public types carry no domain term (GDR-GEN-1)")
 class DomainTermAbsenceTest {
 
     /** The general requirements document, relative to the module directory. */
-    private static final Path SPECIFICATION = Path.of("..", "doc", "requirements", "general.adoc");
+    private static final Path GENERAL_REQUIREMENTS = Path.of("..", "doc", "requirements", "general.adoc");
 
     /** The section GDR-GEN-1, up to the anchor of the next section. */
     private static final Pattern SECTION = Pattern.compile("(?s)\\[#GDR-GEN-1]\\R(.*?)\\R\\[#GDR-GEN-2]");
@@ -71,9 +71,9 @@ class DomainTermAbsenceTest {
     private static final String CLASS_SUFFIX = ".class";
 
     @Test
-    @DisplayName("Should find public types of git-directory and none of them names a domain term of the specification")
+    @DisplayName("Should find public types of git-directory and none of them names a domain term of the requirements")
     void shouldCarryNoDomainTermInPublicTypes() throws Exception {
-        var domainTerms = domainTermsOfSpecification();
+        var domainTerms = domainTermsOfRequirements();
         var publicTypes = publicTypesOfMainOutput();
 
         var violations = new ArrayList<String>();
@@ -92,14 +92,14 @@ class DomainTermAbsenceTest {
     }
 
     /**
-     * Reads the domain terms from the section GDR-GEN-1 of the general specification.
+     * Reads the domain terms from the section GDR-GEN-1 of the general requirements.
      *
      * @return the terms in lower case, never empty
      */
-    private static List<String> domainTermsOfSpecification() throws IOException {
-        var file = SPECIFICATION.toAbsolutePath().normalize();
-        assertTrue(Files.isRegularFile(SPECIFICATION), () -> "The specification must be readable at " + file);
-        Matcher section = SECTION.matcher(Files.readString(SPECIFICATION));
+    private static List<String> domainTermsOfRequirements() throws IOException {
+        var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
+        assertTrue(Files.isRegularFile(GENERAL_REQUIREMENTS), () -> "The requirements document must be readable at " + file);
+        Matcher section = SECTION.matcher(Files.readString(GENERAL_REQUIREMENTS));
         if (!section.find()) {
             fail("The section GDR-GEN-1 must be found in " + file);
         }

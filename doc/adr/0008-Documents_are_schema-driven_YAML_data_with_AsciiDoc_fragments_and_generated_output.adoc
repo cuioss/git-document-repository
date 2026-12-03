@@ -77,9 +77,10 @@ YAML 1.2 is a superset of JSON but goes beyond that model with aliases, non-stri
 * Content that does not fit structured fields with free text gains nothing from the layer.
 * A kind of document without a template has no readable output beyond its YAML data.
 * A template is written in an own minimal template language of `git-forms`, a strict subset of the Mustache syntax
-  (owner's decision, 2026-11-23; xref:../requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4]), so a template has
-  no lambdas, no partials loaded at run time and none of the logic of a full template engine; the JSON Schema dialect
-  is decided: Draft 2020-12 (owner's decision, 2026-11-21; xref:../requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2]).
+  (owner's decision, 2026-11-23; xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[the design of GDR-FORMS-4]), so a
+  template has no lambdas, no partials loaded at run time and none of the logic of a full template engine; the JSON
+  Schema dialect is decided: Draft 2020-12 (owner's decision, 2026-11-21;
+  xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[the design of GDR-FORMS-2]).
 
 === When this is revisited
 

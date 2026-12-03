@@ -144,7 +144,7 @@ transactions.
 == Related
 
 * xref:../requirements/git-core.adoc[`git-core`] and xref:../requirements/git-store.adoc[`git-store`] -- the
-  specifications.
+  requirements.
 * xref:schema-driven-documents.adoc[Schema-Driven Documents] -- how one file per field group keeps concurrent edits
   free of conflicts.
 

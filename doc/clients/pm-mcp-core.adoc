@@ -170,11 +170,11 @@ switch-over:
   of a remote (`cloneIfMissing`) is new, and refuses `REFUSED_BY_POLICY` with the detail `not a URL` a URL whose origin
   cannot be stored without its user information, an upper-case scheme followed by `//` and a value starting with `//`
   (the POSIX and UNC form `//server/share/repo.git`, not accepted by the owner's decision) included, also under a
-  local-only policy (xref:../requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3]); `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
+  local-only policy (xref:../../git-core/doc/design.adoc#GDR-CORE-3[the design of GDR-CORE-3]); `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
   7.8.0 ignores the destination of a fetch refspec whose source is an object id (`FetchProcess.expandSingle`); the
   operations log through `CuiLogger`.
 * *Reading a file.* `readFile` reads a blob of at most 16 MiB
-  (xref:../requirements/git-core.adoc#GDR-CORE-8[GDR-CORE-8]). Its outcomes are `OK` with the bytes,
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-8[the design of GDR-CORE-8]). Its outcomes are `OK` with the bytes,
   `REFUSED_BY_POLICY` for a larger blob, refused before its content is read (detail
   `path: larger than the limit of 16 MiB`), `NOT_FOUND` for a commit that is no full commit id or is not in the cache
   and for a path that is no regular file at the commit, `NOT_A_REPOSITORY` for a cache that is no bare repository, and
@@ -206,7 +206,7 @@ switch-over:
 answers with one of the recognised texts, compared whole: `failed to lock` (a JGit remote), or
 `incorrect old value provided`, `failed to update refs`, `reference already exists`, `reference does not exist` or
 `failed to update ref` (a native Git remote), a stale lock on the remote included
-(xref:../requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the facade maps it like a refused lease
+(xref:../../git-core/doc/design.adoc#GDR-CORE-7[the design of GDR-CORE-7]); the facade maps it like a refused lease
 |`REMOTE_ORIGIN_MISMATCH`, `CAPABILITY_MISSING` |`REFUSED_BY_POLICY`; the detail names the remote or the capability
 |`GIT_IDENTITY_AMBIGUOUS` |`AMBIGUOUS`
 |`GIT_IDENTITY_MISMATCH` |`IDENTITY_MISMATCH`
@@ -290,13 +290,13 @@ the size.
 The aspect modules of the document store (`git-store` and the modules above it) change nothing in `pm-mcp-core`: it
 uses `git-core` only, so a changed outcome of `git-store`, such as `MALFORMED` instead of the passed-on `NOT_FOUND`
 for a save whose expected blob id is no full object id
-(xref:../requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5]), or the changed outcomes of a release (`OK` for a tag
+(xref:../../git-store/doc/design.adoc#GDR-STORE-5[the design of GDR-STORE-5]), or the changed outcomes of a release (`OK` for a tag
 the remote already holds at the release commit, `MALFORMED` for a gitlink among its paths, the passed-on `CONFLICT`
 for a numbered entry `main` changed since the previous release,
 xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]) and `REFUSED` for a draft expiry re-entered from a
-callback (xref:../requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]), does not reach it; the client maps none of
-them. Neither does the refused close of a writer issued inside a callback that holds a lock of the clone
-(xref:../requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]).
+callback (xref:../../git-store/doc/design.adoc#GDR-STORE-7[the design of GDR-STORE-7]), does not reach it; the client
+maps none of them. Neither does the refused close of a writer issued inside a callback that holds a lock of the clone
+(xref:../../git-store/doc/design.adoc#GDR-STORE-16[the design of GDR-STORE-16]).
 
 [CAUTION]
 ====
