@@ -1,0 +1,418 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.timestamp;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The documentation layout of {@code doc/README.adoc} holds for {@code git-timestamp}: its {@code README.adoc} and
+ * {@code doc/} exist, every relative link and anchor of its documents resolves, every requirement id its sources cite
+ * is anchored exactly once in {@code doc/requirements/}, the ids of its prefix are numbered from 1 without a gap, and
+ * no file names the former folder of the specifications. The module directory is the working directory of Maven
+ * Surefire. Each rule has a negative test on a fixture text; a fixture id is built from segments, so it is never
+ * itself a citation. The helper is a copy of that of the other modules (see the design document of {@code git-core},
+ * Reactor Build Checks).
+ */
+@DisplayName("Documentation references of git-timestamp")
+class DocumentationReferencesTest {
+
+    /** The prefixes whose numbering this module checks. */
+    private static final List<String> PREFIXES = List.of("TSA");
+
+    /** The module directory, the working directory of Maven Surefire. */
+    private static final Path MODULE = Path.of("").toAbsolutePath();
+
+    /** The reactor root. */
+    private static final Path REACTOR = Objects.requireNonNull(MODULE.getParent(), "the module has a parent");
+
+    /** The start of a requirement id, kept apart so that the fixture ids of this test are no citations. */
+    private static final String ID_START = "GDR-";
+
+    /** The former folder of the specifications, built from segments so that this file does not name it. */
+    private static final String FORMER_FOLDER = String.join("/", "doc", "specification");
+
+    private static final Pattern CITATION = Pattern.compile("\\b" + ID_START + "[A-Z]+-\\d+\\b");
+    private static final Pattern REQUIREMENT_ANCHOR = Pattern.compile("^\\[#(" + ID_START + "[A-Z]+-\\d+)]$");
+    private static final Pattern DELIMITER = Pattern.compile("^(-{4,}|\\.{4,}|/{4,}|\\+{4,})$");
+    private static final Pattern XREF = Pattern.compile("xref:([^\\[\\s]+)\\[");
+    private static final Pattern LINK = Pattern.compile("link:([^\\[\\s]+)\\[");
+    private static final Pattern CROSS_REFERENCE = Pattern.compile("<<([^<>,]+)(?:,[^<>]*)?>>");
+    private static final Pattern MARKDOWN_LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
+    private static final Pattern EXTERNAL = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*:|/|\\+).*|.*\\{.*");
+    private static final Pattern HEADING = Pattern.compile("^={2,6}\\s+(.+?)\\s*$");
+    private static final List<Pattern> ANCHORS = List.of(Pattern.compile("\\[#([^\\].,%\\s]+)"),
+            Pattern.compile("\\[\\[([^\\],\\s]+)(?:,[^\\]]*)?]]"),
+            Pattern.compile("[\\[,]\\s*id=\"?([^,\\]\"\\s]+)"), Pattern.compile("anchor:([^\\[\\s]+)\\["));
+
+    @Test
+    @DisplayName("the module has its README.adoc and its doc directory")
+    void moduleLayout() {
+        assertEquals(List.of(), layoutViolations(MODULE), "the layout of " + MODULE);
+    }
+
+    @Test
+    @DisplayName("every relative link and anchor of the module README and doc resolves")
+    void moduleLinksResolve() throws Exception {
+        var documents = documents(files(MODULE.resolve("README.adoc"), MODULE.resolve("doc")));
+
+        assertFalse(documents.isEmpty(), "the module has documents");
+        assertEquals(List.of(), linkViolations(documents), "unresolved links of the module documents");
+    }
+
+    @Test
+    @DisplayName("every requirement id the sources cite is anchored exactly once in doc/requirements")
+    void citedIdsExist() throws Exception {
+        var anchors = requirementAnchors(REACTOR.resolve(Path.of("doc", "requirements")));
+        var violations = new ArrayList<String>();
+        var cited = 0;
+        for (Path file : files(MODULE.resolve(Path.of("src", "main")), MODULE.resolve(Path.of("src", "test")))) {
+            var text = read(file);
+            cited += (int) CITATION.matcher(text).results().count();
+            violations.addAll(citationViolations(REACTOR.relativize(file).toString(), text, anchors));
+        }
+
+        assertTrue(cited > 0, "the sources cite requirement ids");
+        assertEquals(List.of(), violations, "cited ids without exactly one requirement anchor");
+    }
+
+    @Test
+    @DisplayName("the requirement ids of the module prefix are numbered from 1 without a gap")
+    void idsNumberedWithoutGap() throws Exception {
+        var anchors = requirementAnchors(REACTOR.resolve(Path.of("doc", "requirements")));
+
+        var violations = PREFIXES.stream().flatMap(prefix -> gapViolations(prefix, anchors).stream()).toList();
+
+        assertEquals(List.of(), violations, "requirement numbering");
+    }
+
+    @Test
+    @DisplayName("no file of the module README, doc and src names the former folder of the specifications")
+    void moduleNamesNoFormerFolder() throws Exception {
+        var files = files(MODULE.resolve("README.adoc"), MODULE.resolve("doc"), MODULE.resolve("src"));
+
+        assertEquals(List.of(), formerFolderViolations(files), "files naming the former folder");
+    }
+
+    @Test
+    @DisplayName("a module without README.adoc or doc is reported")
+    void missingLayoutReported(@TempDir Path module) throws Exception {
+        var missing = layoutViolations(module);
+        Files.writeString(module.resolve("README.adoc"), "= Module\n");
+        Files.createDirectory(module.resolve("doc"));
+
+        assertAll(() -> assertEquals(2, missing.size(), "README.adoc and doc are both missing: " + missing),
+                () -> assertEquals(List.of(), layoutViolations(module), "a complete layout passes"));
+    }
+
+    @Test
+    @DisplayName("a broken link, a missing anchor and an unknown cross-reference are reported, a resolving one is not")
+    void brokenLinksReported(@TempDir Path directory) throws Exception {
+        var target = directory.resolve("target.adoc");
+        Files.writeString(target, "= Target\n\n== Section `with` Title\n\n[#explicit]\nText.\n");
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("[[own]]", "xref:target.adoc#_section_with_title[generated id]",
+                "xref:target.adoc#explicit[explicit id]", "<<target.adoc#explicit,explicit>>", "<<own>>",
+                "link:target.adoc[file]", "link:https://example.org/missing.adoc[external]", "xref:missing.adoc[broken]",
+                "xref:target.adoc#nowhere[missing anchor]", "<<absent>>", "----", "xref:in-listing.adoc[listing]", "----",
+                "// xref:in-comment.adoc[comment]"));
+        var markdown = directory.resolve("notes.md");
+        Files.write(markdown, List.of("[file](target.adoc)", "[broken](gone.md)", "`[code](in-code.md)`", "```",
+                "[fenced](in-fence.md)", "```"));
+
+        var violations = linkViolations(List.of(document, markdown));
+
+        assertAll(() -> assertEquals(4, violations.size(), "exactly the four broken targets: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("missing.adoc")), "broken file"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#nowhere")), "missing anchor"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#absent")), "unknown cross-reference"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone.md")), "broken Markdown link"));
+    }
+
+    @Test
+    @DisplayName("an unknown and a twice-anchored id are reported, an id anchored once is not")
+    void unknownIdsReported() {
+        var anchors = Map.of(ID_START + "X-1", 1, ID_START + "X-2", 2);
+        var text = "cites " + ID_START + "X-1, " + ID_START + "X-2 and " + ID_START + "X-99";
+
+        var violations = citationViolations("Fixture.java", text, anchors);
+
+        assertAll(() -> assertEquals(2, violations.size(), "the twice-anchored and the unknown id: " + violations),
+                () -> assertTrue(violations.stream().noneMatch(v -> v.contains(ID_START + "X-1 ")), "X-1 is known"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains(ID_START + "X-99 ")), "X-99 unknown"));
+    }
+
+    @Test
+    @DisplayName("a gap, a twice-anchored id and a prefix without requirements are reported")
+    void gapsReported() {
+        var gap = Map.of(ID_START + "X-1", 1, ID_START + "X-2", 1, ID_START + "X-4", 1);
+        var twice = Map.of(ID_START + "X-1", 1, ID_START + "X-2", 2);
+        var complete = Map.of(ID_START + "X-1", 1, ID_START + "X-2", 1, ID_START + "XY-5", 1);
+
+        assertAll(() -> assertEquals(1, gapViolations("X", gap).size(), "the gap at 3"),
+                () -> assertEquals(1, gapViolations("X", twice).size(), "X-2 anchored twice"),
+                () -> assertEquals(1, gapViolations("Z", complete).size(), "no requirement of Z"),
+                () -> assertEquals(List.of(), gapViolations("X", complete), "X numbered 1 to 2, XY ignored"));
+    }
+
+    @Test
+    @DisplayName("a file naming the former folder is reported, a file naming another folder is not")
+    void formerFolderReported(@TempDir Path directory) throws Exception {
+        var naming = Files.writeString(directory.resolve("naming.adoc"), "see " + FORMER_FOLDER + "/general.adoc");
+        var other = Files.writeString(directory.resolve("other.adoc"), "see doc/requirements/general.adoc");
+
+        var violations = formerFolderViolations(List.of(naming, other));
+
+        assertEquals(List.of(naming.toString()), violations, "only the naming file");
+    }
+
+    /**
+     * @param module a module directory
+     * @return a line per missing part of the layout
+     */
+    static List<String> layoutViolations(Path module) {
+        var violations = new ArrayList<String>();
+        if (!Files.isRegularFile(module.resolve("README.adoc"))) {
+            violations.add(module + " has no README.adoc");
+        }
+        if (!Files.isDirectory(module.resolve("doc"))) {
+            violations.add(module + " has no doc directory");
+        }
+        return violations;
+    }
+
+    /**
+     * @param roots files or directories, a missing one ignored
+     * @return the regular files of the roots, each directory walked in sorted order
+     */
+    static List<Path> files(Path... roots) throws IOException {
+        var result = new ArrayList<Path>();
+        for (Path root : roots) {
+            if (Files.isDirectory(root)) {
+                try (Stream<Path> walk = Files.walk(root)) {
+                    walk.filter(Files::isRegularFile).sorted().forEach(result::add);
+                }
+            } else if (Files.isRegularFile(root)) {
+                result.add(root);
+            }
+        }
+        return result;
+    }
+
+    static List<Path> documents(List<Path> files) {
+        return files.stream().filter(file -> isAsciiDoc(file) || file.toString().endsWith(".md")).toList();
+    }
+
+    static String read(Path file) throws IOException {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * @param documents AsciiDoc and Markdown documents
+     * @return a line per relative link or cross-reference that names no file or no anchor of its file
+     */
+    static List<String> linkViolations(List<Path> documents) throws IOException {
+        var anchorCache = new HashMap<Path, Set<String>>();
+        var violations = new ArrayList<String>();
+        for (Path document : documents) {
+            for (String target : targets(rendered(Files.readAllLines(document), !isAsciiDoc(document)),
+                    isAsciiDoc(document))) {
+                problem(document, target, anchorCache).ifPresent(p -> violations.add(document + ": " + target + p));
+            }
+        }
+        return violations;
+    }
+
+    /** The lines that render: delimited listing, literal, comment and passthrough blocks and comments left out. */
+    static List<String> rendered(List<String> lines, boolean markdown) {
+        var result = new ArrayList<String>();
+        var closing = "";
+        for (String line : lines) {
+            var stripped = line.strip();
+            if (!closing.isEmpty()) {
+                closing = stripped.equals(closing) ? "" : closing;
+            } else if (markdown && stripped.startsWith("```")) {
+                closing = "```";
+            } else if (!markdown && DELIMITER.matcher(stripped).matches()) {
+                closing = stripped;
+            } else if (markdown) {
+                result.add(line.replaceAll("`[^`]*`", ""));
+            } else if (!stripped.startsWith("//")) {
+                result.add(line);
+            }
+        }
+        return result;
+    }
+
+    /** The relative targets, normalised to {@code file}, {@code file#anchor} or {@code #anchor}. */
+    static List<String> targets(List<String> lines, boolean asciiDoc) {
+        var targets = new ArrayList<String>();
+        for (String line : lines) {
+            if (asciiDoc) {
+                collect(XREF.matcher(line), t -> t.contains("#") || t.contains(".") || t.contains("/") ? t : "#" + t,
+                        targets);
+                collect(LINK.matcher(line), t -> t, targets);
+                collect(CROSS_REFERENCE.matcher(line), t -> t.contains("#") ? t : "#" + t, targets);
+            } else {
+                collect(MARKDOWN_LINK.matcher(line), t -> t.startsWith("#") ? "" : t, targets);
+            }
+        }
+        return targets;
+    }
+
+    private static void collect(Matcher matcher, UnaryOperator<String> normalise, List<String> targets) {
+        while (matcher.find()) {
+            var target = matcher.group(1).strip();
+            if (!EXTERNAL.matcher(target).matches() && !normalise.apply(target).isEmpty()) {
+                targets.add(normalise.apply(target));
+            }
+        }
+    }
+
+    private static Optional<String> problem(Path document, String target, Map<Path, Set<String>> anchorCache)
+            throws IOException {
+        var hash = target.indexOf('#');
+        var file = hash < 0 ? target : target.substring(0, hash);
+        var anchor = hash < 0 ? "" : target.substring(hash + 1);
+        var resolved = file.isEmpty() ? document : document.resolveSibling(file).normalize();
+        if (!Files.exists(resolved) && !file.isEmpty() && !file.contains(".")) {
+            resolved = document.resolveSibling(file + ".adoc").normalize();
+        }
+        if (!Files.exists(resolved)) {
+            return Optional.of(" names no file");
+        }
+        if (anchor.isEmpty() || !isAsciiDoc(resolved)) {
+            return Optional.empty();
+        }
+        var known = anchorCache.get(resolved);
+        if (known == null) {
+            known = anchors(rendered(Files.readAllLines(resolved), false));
+            anchorCache.put(resolved, known);
+        }
+        return known.contains(anchor) ? Optional.empty() : Optional.of(" names no anchor of its file");
+    }
+
+    /** The explicit anchors of the lines and the generated ids of their headings. */
+    static Set<String> anchors(List<String> lines) {
+        var ids = new HashSet<String>();
+        for (String line : lines) {
+            for (Pattern pattern : ANCHORS) {
+                pattern.matcher(line).results().forEach(match -> ids.add(match.group(1)));
+            }
+            var heading = HEADING.matcher(line);
+            if (heading.matches()) {
+                ids.add(generatedId(heading.group(1)));
+            }
+        }
+        return ids;
+    }
+
+    /** The id Asciidoctor generates for a section title with the default prefix and separator {@code _}. */
+    static String generatedId(String title) {
+        var id = title.toLowerCase(Locale.ROOT).replaceAll("<[^>]+>", "")
+                .replaceAll("&(?:[a-z][a-z]+\\d{0,2}|#\\d{2,5}|#x[\\da-f]{3,5});", "")
+                .replaceAll("[^ \\p{L}\\p{N}_.\\-]+", "").replaceAll("[ .\\-]+", "_");
+        return "_" + (id.endsWith("_") ? id.substring(0, id.length() - 1) : id);
+    }
+
+    /**
+     * @param directory the requirements directory
+     * @return each requirement anchor with the number of times it is declared
+     */
+    static Map<String, Integer> requirementAnchors(Path directory) throws IOException {
+        var counts = new TreeMap<String, Integer>();
+        for (Path file : files(directory)) {
+            for (String line : isAsciiDoc(file) ? Files.readAllLines(file) : List.<String>of()) {
+                var anchor = REQUIREMENT_ANCHOR.matcher(line.strip());
+                if (anchor.matches()) {
+                    counts.merge(anchor.group(1), 1, Integer::sum);
+                }
+            }
+        }
+        return counts;
+    }
+
+    /**
+     * @return a line per distinct id the text cites that is not anchored exactly once
+     */
+    static List<String> citationViolations(String source, String text, Map<String, Integer> anchors) {
+        var ids = new LinkedHashSet<String>();
+        CITATION.matcher(text).results().forEach(match -> ids.add(match.group()));
+        return ids.stream().filter(id -> anchors.getOrDefault(id, 0) != 1)
+                .map(id -> source + ": " + id + " is anchored " + anchors.getOrDefault(id, 0) + " times").toList();
+    }
+
+    /**
+     * @return a line when the ids of the prefix are missing, not numbered from 1 without a gap, or anchored twice
+     */
+    static List<String> gapViolations(String prefix, Map<String, Integer> anchors) {
+        var start = ID_START + prefix + "-";
+        var ids = anchors.keySet().stream().filter(id -> id.startsWith(start) && id.substring(start.length())
+                .chars().allMatch(Character::isDigit)).toList();
+        var numbers = ids.stream().map(id -> Integer.parseInt(id.substring(start.length()))).sorted().toList();
+        var violations = new ArrayList<String>();
+        if (!numbers.equals(IntStream.rangeClosed(1, numbers.size()).boxed().toList()) || numbers.isEmpty()) {
+            violations.add(prefix + " is numbered " + numbers + ", not from 1 without a gap");
+        }
+        ids.stream().filter(id -> anchors.get(id) != 1)
+                .forEach(id -> violations.add(id + " is anchored " + anchors.get(id) + " times"));
+        return violations;
+    }
+
+    /**
+     * @return the files whose text names the former folder of the specifications
+     */
+    static List<String> formerFolderViolations(List<Path> files) throws IOException {
+        var violations = new ArrayList<String>();
+        for (Path file : files) {
+            if (read(file).contains(FORMER_FOLDER)) {
+                violations.add(file.toString());
+            }
+        }
+        return violations;
+    }
+
+    private static boolean isAsciiDoc(Path file) {
+        return file.toString().endsWith(".adoc");
+    }
+}

@@ -1294,6 +1294,19 @@ The checks accept three trade-offs:
   beside the module it belongs to; the rule cannot stop a module from adding an include, so a new include is checked
   against the graph when the change of the POM is reviewed.
 
+`DocumentationReferencesTest` of every module keeps the documentation layout of
+xref:../../doc/README.adoc#_layout[the documentation index] true: the module's `README.adoc` and `doc/` exist; every
+relative cross-reference and link of its README and of its `doc/*.adoc` resolves to a file and, where it names one, to
+an anchor of that file, an explicit anchor or the generated id of a heading; every `GDR` id its `src/main` and
+`src/test` cite exists exactly once as an anchor in `doc/requirements/`; the ids of its own prefix are numbered from 1
+without a gap; and no text file of its README, `doc/` and `src/` names the former folder of the specifications, a
+pattern the test builds from segments. The test of `git-core` also checks `doc/**/*.adoc`, `README.adoc`, `AGENTS.md`,
+`CLAUDE.md` and the numbering of `GDR-GEN` and `GDR-NFR`. Each rule has a negative test on a fixture text, so removing
+a rule fails a test. The check accepts one trade-off: each module has its own copy of the test and of the helper that
+reads the documents. Reason: as for `DomainTermAbsenceTest`, the only test code the modules share is `git-testing`, a
+published library whose public types are fixtures, so a shared test-support type would add a public type or a
+dependency; a change of a rule is made in all six copies.
+
 [#reactor-dependencies]
 === Third-Party Dependencies of the Reactor
 
