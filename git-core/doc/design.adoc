@@ -1237,8 +1237,15 @@ dependency. Four checks realise the requirement:
   `consumer-isolation`; the check of the declared dependencies has no such filter. A new compile dependency of
   `git-core` is added to both rules, `consumer-isolation` and `direct-dependency-isolation`, only after the owner's
   approval.
-* `DomainTermAbsenceTest` of every module, whose terms and behaviour are stated with
-  xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+* `DomainTermAbsenceTest` of every module, for the domains the requirement
+  xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] names; its terms and behaviour are stated below.
+
+`DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp` and `git-directory`
+loads the classes of the module's main output
+and fails when the simple name or the package name of a public type contains `assessment`, `threat`, `incident` or
+`risk`, compared case-insensitively, or when the scan finds no public type. The test of `git-core` also reads the
+exported packages from the compiled `module-info.class` of its main output and fails when an exported package holds
+no public type of the scan, so both packages of `git-core` are checked.
 
 Each enforcer check was shown to fail by a deliberately wrong edit, run once on 2026-11-23 and not committed:
 
@@ -1282,10 +1289,11 @@ The checks accept three trade-offs:
 
 * Each module has its own `DomainTermAbsenceTest`, and the four domain terms are kept in two ways: the tests of
   `git-core`, `git-testing` and `git-store` carry a copy of the terms, while the tests of `git-forms`, `git-timestamp`
-  and `git-directory` read them from the section xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] at run time.
+  and `git-directory` read them at run time from the description of `DomainTermAbsenceTest` in this section and check
+  each against the domains the requirement xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] names.
   Reason: each test checks the main output of its own
   module, and the only test code the modules share is `git-testing`, a published library whose public types are
-  fixtures, not checks of this repository. A change of the terms is made in that section, which the tests of
+  fixtures, not checks of this repository. A change of the terms is made in that description, which the tests of
   `git-forms`, `git-timestamp` and `git-directory` follow, and in the copies of the tests of `git-core`, `git-testing`
   and `git-store`.
 * The `<include>` edges of `module-layering` mirror the graph of

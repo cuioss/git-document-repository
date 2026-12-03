@@ -41,11 +41,12 @@ import org.junit.jupiter.api.Test;
  * main output directory of the module, located through the code source of {@link GitTimestampLogMessages}, and loads
  * each class without initialising it.
  * <p>
- * The terms are not kept here: they are read from the section GDR-GEN-1 of {@code doc/requirements/general.adoc}, from
- * the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain the
- * requirement names. The path is resolved against the module directory, the working directory of Maven Surefire. The
- * test fails, naming the requirements document, when the file, the section or the sentence cannot be read, or when it yields no
- * term, so it never passes on an empty list.
+ * The terms are not kept here: they are read from the section Reactor Build Checks of {@code git-core/doc/design.adoc},
+ * from the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain
+ * the requirement of the section GDR-GEN-1 of {@code doc/requirements/general.adoc} names. The paths are resolved
+ * against the module directory, the working directory of Maven Surefire. The test fails, naming the document it read,
+ * when a file, a section, the sentence or the requirement cannot be read, or when the sentence yields no term, so it
+ * never passes on an empty list.
  */
 @DisplayName("git-timestamp public types carry no domain term (GDR-GEN-1)")
 class DomainTermAbsenceTest {
@@ -56,7 +57,14 @@ class DomainTermAbsenceTest {
     /** The section GDR-GEN-1, up to the anchor of the next section. */
     private static final Pattern SECTION = Pattern.compile("(?s)\\[#GDR-GEN-1]\\R(.*?)\\R\\[#GDR-GEN-2]");
 
-    /** The sentence of the section that lists the terms the test looks for, between backticks. */
+    /** The design document of {@code git-core}, which holds the reactor-wide design, relative to the module directory. */
+    private static final Path REACTOR_DESIGN = Path.of("..", "git-core", "doc", "design.adoc");
+
+    /** The section Reactor Build Checks of the design, up to the anchor of the next section. */
+    private static final Pattern DESIGN_SECTION = Pattern
+            .compile("(?s)\\[#reactor-build-checks]\\R(.*?)\\R\\[#reactor-dependencies]");
+
+    /** The sentence of the design section that lists the terms the test looks for, between backticks. */
     private static final Pattern TERM_SENTENCE = Pattern.compile(
             "`DomainTermAbsenceTest`[^*]*? contains ((?:`[^`]+`(?:, | or ))*`[^`]+`), compared case-insensitively");
 
@@ -91,23 +99,20 @@ class DomainTermAbsenceTest {
     }
 
     /**
-     * Reads the domain terms from the section GDR-GEN-1 of the general requirements.
+     * Reads the domain terms from the section Reactor Build Checks of the design of {@code git-core} and checks each
+     * against the domains of the section GDR-GEN-1 of the general requirements.
      *
      * @return the terms in lower case, never empty
      */
     private static List<String> domainTermsOfSpecification() throws IOException {
-        var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
-        assertTrue(Files.isRegularFile(GENERAL_REQUIREMENTS), () -> "The requirements document must be readable at " + file);
-        Matcher section = SECTION.matcher(Files.readString(GENERAL_REQUIREMENTS));
-        if (!section.find()) {
-            fail("The section GDR-GEN-1 must be found in " + file);
-        }
-        var text = section.group(1).replaceAll("\\s+", " ");
-        Matcher sentence = TERM_SENTENCE.matcher(text);
+        var design = REACTOR_DESIGN.toAbsolutePath().normalize();
+        var designText = sectionText(REACTOR_DESIGN, DESIGN_SECTION, "Reactor Build Checks");
+        Matcher sentence = TERM_SENTENCE.matcher(designText);
         if (!sentence.find()) {
-            fail("GDR-GEN-1 in " + file + " must state the terms DomainTermAbsenceTest looks for");
+            fail("Reactor Build Checks in " + design + " must state the terms DomainTermAbsenceTest looks for");
         }
-        Matcher requirement = REQUIREMENT.matcher(text);
+        var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
+        Matcher requirement = REQUIREMENT.matcher(sectionText(GENERAL_REQUIREMENTS, SECTION, "GDR-GEN-1"));
         if (!requirement.find()) {
             fail("GDR-GEN-1 in " + file + " must name the domains whose terms no public type may carry");
         }
@@ -115,12 +120,31 @@ class DomainTermAbsenceTest {
         var terms = QUOTED.matcher(sentence.group(1)).results()
                 .map(match -> match.group(1).toLowerCase(Locale.ROOT))
                 .toList();
-        assertFalse(terms.isEmpty(), () -> "GDR-GEN-1 in " + file + " must list at least one domain term");
+        assertFalse(terms.isEmpty(), () -> "Reactor Build Checks in " + design + " must list at least one domain term");
         for (String term : terms) {
             assertTrue(domains.contains(term),
-                    () -> "The term '" + term + "' must belong to a domain GDR-GEN-1 names: " + domains);
+                    () -> "The term '" + term + "' of " + design + " must belong to a domain GDR-GEN-1 in " + file
+                            + " names: " + domains);
         }
         return terms;
+    }
+
+    /**
+     * Reads a section of a document, its white space collapsed.
+     *
+     * @param document the document, relative to the module directory
+     * @param section  the section, its text the first group
+     * @param name     the name of the section, for the failure message
+     * @return the text of the section
+     */
+    private static String sectionText(Path document, Pattern section, String name) throws IOException {
+        var file = document.toAbsolutePath().normalize();
+        assertTrue(Files.isRegularFile(document), () -> "The document must be readable at " + file);
+        Matcher matcher = section.matcher(Files.readString(document));
+        if (!matcher.find()) {
+            fail("The section " + name + " must be found in " + file);
+        }
+        return matcher.group(1).replaceAll("\\s+", " ");
     }
 
     /**
