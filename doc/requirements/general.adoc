@@ -21,10 +21,11 @@ xref:git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:git-store.adoc#GDR-STORE-1
 signature, the identity trailers and the signature verification: xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12],
 xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
 xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18], and, in part, the
-bounded reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21] (the signature verification streams a larger commit
-stored as a loose object, or as a whole object of a pack that is read itself, but loads one whole that a pack stores as
-a delta or that is the delta base of an object it reads, a limit of JGit 7.8.1.202611041320-r the owner accepted on
-2026-12-03); it defines its
+bounded reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21] (reading a blob within the bound that a pack stores as
+a delta against a larger object loads that object, and the signature verification streams a larger commit stored as a
+loose object, or as a whole object of a pack that is read itself, but loads one whole that a pack stores as a delta or
+that is the delta base of an object it reads; a limit of JGit 7.8.1.202611041320-r that on 2026-12-03 the owner
+accepted for commits and chose to record for blobs); it defines its
 three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
 the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
 (xref:git-store.adoc[`git-store`]). Of the requirements below,

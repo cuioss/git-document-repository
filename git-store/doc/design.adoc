@@ -1437,6 +1437,13 @@ loaded, nor one stored whole in a pack that is the delta base of an object the w
 `Pack.load` inflates a delta base and applies a delta into one array whatever the threshold. For those two cases the
 requirement is met in part; the owner accepted the limit on 2026-12-03.
 
+The same limit reaches blob reads. The size check covers the requested object only: for an object that a pack stores as
+a delta, `ObjectReader.getObjectSize` answers the size of the delta's result, while opening it loads the objects of its
+delta chain whole, whatever the stream threshold (JGit 7.8.1.202611041320-r `Pack.getObjectSize` and `Pack.load`, read
+in the sources and not reproduced in a run). A blob within the bound that a pack stores as a delta against a larger
+object therefore still loads that larger object. For such a read the requirement is met in part as well; the owner
+chose on 2026-12-03 to record the limit. No test covers it.
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`
 
