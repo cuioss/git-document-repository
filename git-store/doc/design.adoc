@@ -220,7 +220,10 @@ release, saved onto `main` itself). A `DocumentKey` is the collection with an id
 per-document collection, otherwise an id of the form `[A-Za-z0-9-]+`; `Ulid.next()` creates a ULID from a
 `SecureRandom`, without the optional monotonic mode of the specification. A pseudonym is a reference segment of the
 form `[A-Za-z0-9-]+`; any other is refused as `MALFORMED` with the detail `pseudonym: invalid`, which never names it.
-Every refusal of a name or id is `MALFORMED`, and its detail names the field, never the value.
+Every refusal of a name or id is `MALFORMED`, and its detail names the field, never the value, with one exception:
+`StoreReferences.collections` refuses collections that declare one name twice with the detail
+`collection <name>: declared twice`, which names the collection; `StoreIndex.open` passes that detail on, while
+`StoreWriter.open` replaces it (below).
 `StoreReferences` also builds the release tags of <<GDR-STORE-6>>: `releaseTags(key)` is the prefix
 `refs/tags/<collection>/<id>/`, `releaseTag(key, n)` the tag `v<n>` below it, and `releaseVersion(key, ref)` parses
 `n` back.
@@ -238,7 +241,8 @@ remote into a bare clone if none exists yet, with `PUSH_REF_SPECS` and the crede
 `collections` are the declared collections of the repository, `signing` is the active `SigningKeySource`
 (<<GDR-STORE-12>>). The writer refuses at open, before anything is cloned, collections that declare one name twice,
 checked with `StoreReferences.collections`, as `MALFORMED` with the detail `collections: a name is declared twice`,
-which names the argument and never the collection, as `StoreIndex.open` refuses them for the index; and a
+which names the argument and never the collection (`StoreIndex.open` refuses such collections for the index as well,
+with the detail of `StoreReferences.collections`); and a
 configuration without `signing.key` as `MALFORMED` with the detail `signing.key is missing`. An existing clone is reused only
 when its `origin` has exactly one fetch URL and every push URL (the fetch URL when none is configured) equal to the
 registered remote, read through JGit 7.8.0 `RemoteConfig`, which applies `insteadOf` and `pushInsteadOf`; a clone of
@@ -479,9 +483,10 @@ written or pushed.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6].
 
-The store merges every release itself. `main` is protected on the Git server so that only the technical user may
-push to it and nobody may force-push; a refused push of `main` returns rejected. The release commit carries the
-identity trailers of the user who releases (<<GDR-STORE-13>>), so it names the approver.
+The store merges every release itself. `main` is protected on the Git server as
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] requires; a refused push of `main` returns
+rejected. The release commit carries the identity trailers of the user who releases (<<GDR-STORE-13>>), so it names the
+approver.
 
 `StoreWriter.release(author, attestation, key)` and its pinned form
 `release(author, attestation, key, expectedCommitId)` (see

@@ -85,6 +85,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[`git-store`, Concurrent
 * An existing release tag must never be moved or deleted.
 * A release pinned to the commit a save wrote must publish exactly that commit and must be refused, with nothing
   written or pushed, when the working or collection branch no longer points to it.
+* `main` must be protected on the Git server so that only the technical user may push to it and nobody may force-push.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[`git-store`, Release].
 

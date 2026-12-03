@@ -15,6 +15,7 @@ xref:../../git-directory/doc/design.adoc[`git-directory` Design].
 * The module must keep the catalogs of roles (`role:`) and teams (`team:`) with stable ids; an application must be
   able to add catalogs of its own by configuration (file, id prefix, schema).
 * An entry must be retired (`retired: true`), never deleted.
+* Whoever assigns a catalog id must not choose a person's name or an e-mail address for it.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[`git-directory`, Catalogs].
 
@@ -119,7 +120,6 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-7[`git-directory`, Pref
 * The writer of the persons' repository must be opened with the collection `persons` of kind `MAIN` declared
   (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]), under which every write of the provider saves the file
   `persons/<pseudonym>.yaml` onto `main`.
-* A deletion of `main` is no force-push, and GDR-STORE-6 does not state it; this specification therefore requires of
-  the Git server, as its own requirement, that it also refuse deleting `main` for everyone but the technical user.
+* The Git server must also refuse deleting `main` for everyone but the technical user.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-8[`git-directory`, Wiring].
