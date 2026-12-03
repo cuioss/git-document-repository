@@ -41,6 +41,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevTag;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -240,15 +241,19 @@ public final class SignatureVerification {
     }
 
     /**
-     * The commit the walk starts at: the target of the reference, an annotated tag peeled as {@code RevWalk.parseCommit}
-     * peels it. An object larger than {@link ExplicitSave#BLOB_LIMIT} is not parsed but read as a commit header, so a
-     * larger tag fails as no commit.
+     * The commit the walk starts at: the target of the reference, annotated tags followed to the object they name. The
+     * size of every object is asked before it is parsed, so an object larger than {@link ExplicitSave#BLOB_LIMIT} is
+     * not loaded: it is returned as it is and read as a commit header, so a larger commit is one finding, also behind
+     * tags, and a larger tag fails as no commit. {@code RevWalk.peel} would parse the commit behind a tag before its
+     * size is known.
      */
     private static ObjectId start(ObjectReader reader, RevWalk walk, ObjectId target) throws IOException {
-        if (reader.getObjectSize(target, ObjectReader.OBJ_ANY) > ExplicitSave.BLOB_LIMIT) {
-            return target;
+        ObjectId current = target;
+        while (reader.getObjectSize(current, ObjectReader.OBJ_ANY) <= ExplicitSave.BLOB_LIMIT
+                && walk.parseAny(current) instanceof RevTag tag) {
+            current = tag.getObject().copy();
         }
-        return walk.peel(walk.parseAny(target)).copy();
+        return current;
     }
 
     /**

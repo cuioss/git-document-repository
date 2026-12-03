@@ -1044,7 +1044,11 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   shallow commits are read again after the walk, and a boundary that changed while the walk ran is `INCOMPLETE` with
   the detail `<reference>: shallow boundary changed`, so no result rests on a boundary the check did not see. A commit
   with more than one `gpgsig` header is `INVALID`: stock Git verifies the first header and strips every one from the
-  signed payload, so a second header would travel along unverified. The verification walks the history itself,
+  signed payload, so a second header would travel along unverified. The verification starts at the target of the
+  reference and follows annotated tags to the object they name, asking the size of every object before it is parsed:
+  `RevWalk.peel` would load the commit behind a tag first (checked in the JGit 7.8.1 sources, `RevWalk.peel` and
+  `RevCommit.parseHeaders`). A tag larger than the blob bound is not parsed and ends the verification as the passed-on
+  `FAILED`. The verification walks the history itself,
   newest commit time first as `RevWalk` does, and reads each commit once: its size is asked first
   (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.0); a commit within the blob bound of
   <<GDR-STORE-21>> is read bounded, parsed (`RevCommit.parse`), checked, and its body, which that parse keeps in the pool
@@ -1052,8 +1056,9 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   commit is read beyond that bound. The walk still keeps one `RevCommit` per visited commit in its pool, with its id,
   parents and commit time, so the memory of the verification grows with the number of commits of the history, not with
   the size of their bodies, and the list of findings grows with the number of failing commits. A larger commit is
-  never loaded: it is `MALFORMED`, its header is read as a stream for its parents and its commit time only, and the
-  commits behind it are verified as well, so an oversized commit is one finding and never ends the verification. The
+  never loaded, also when annotated tags name it: it is `MALFORMED`, its header is read as a stream for its parents and
+  its commit time only, and the commits behind it are verified as well, so an oversized commit is one finding and never
+  ends the verification. The
   tests cross-check the signature format against stock `ssh-keygen` and `git` where these are on the `PATH`; a
   cross-check that cannot run logs `GIT_STORE_TEST-1` and is skipped, and fails instead only when the environment
   variable `GIT_STORE_REQUIRE_CROSS_CHECKS` is `true`. No file of this repository sets it: `.github/workflows/maven.yml`
