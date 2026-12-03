@@ -9,8 +9,9 @@
 Git repository, reached through JGit in memory and without working trees, as the persistence of an application in
 which users maintain versioned documents. The modules are released together and consumed separately.
 
-This directory holds the design documentation of the libraries. A statement about an external product, standard or
-law has to cite the source it was checked against; a statement without one is a defect.
+This directory holds the documentation that spans the modules: the concepts, the requirements, the architecture
+decisions and the clients. The design of a module lies in the module itself (see <<_layout>>). A statement about an
+external product, standard or law has to cite the source it was checked against; a statement without one is a defect.
 
 [NOTE]
 ====
@@ -18,6 +19,27 @@ https://github.com/cuioss/Audit-Notary[Audit-Notary], the application built on t
 own repository, https://github.com/cuioss/Audit-Notary[`cuioss/Audit-Notary`]. It is not part of the library
 documentation. Until 2026-11-20 that documentation was `doc/app/` of this repository.
 ====
+
+[[_layout]]
+== Layout
+
+Requirements on top, design in the module:
+
+* `doc/requirements/` holds the requirements, the general ones and one document per module. A requirement is a
+  section whose anchor and title carry its id (prefix `GDR`, numbered per group from 1 without gaps), followed by its
+  "must" statements; design text does not go there.
+* `<module>/doc/design.adoc` holds the design of a module: how it realises its requirements, its behaviour, its tests
+  and its decisions. A section that realises a requirement carries the requirement's id as its anchor and links back
+  to it. The reactor-wide design (the build checks, the platform modules, logging, the test approach and the
+  native-image layout) is in the design document of `git-core`.
+* `<module>/README.adoc` is the entry point of a module; `<module>/doc/LogMessages.adoc` lists the log messages of a
+  module that logs.
+* `doc/concepts/`, `doc/adr/` and `doc/clients/` hold the concepts, the decision records and the clients;
+  `doc/resources/diagrams/` holds the diagrams of all documents.
+
+Each module's test `DocumentationReferencesTest` keeps this layout true: the links and anchors of the module's
+documents resolve, every requirement id its sources cite exists once in `doc/requirements/`, and the ids of its
+prefix are numbered without a gap.
 
 [[_concepts]]
 == Concepts
@@ -109,14 +131,16 @@ application, in its repository, follow the same structure.
 |The libraries record the attestation of an application and call its verifier, and never interpret either
 |===
 
-[[_specification]]
-== Specification
+[[_requirements]]
+== Requirements
 
-One document per module. Each lists the module's requirements (prefix `GDR`, numbered per group without gaps) as
-sections, each with its "must" statements first and the design that realises them after.
+The general requirements and one document per module. Each lists the requirements (prefix `GDR`, numbered per group
+without gaps) as sections with their "must" statements; the design that realises them is in the design document of
+the module (see <<_modules>>).
 Implemented are xref:requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] of the general requirements,
-xref:requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1] and
-xref:requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2] of `git-testing`, and
+xref:requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2],
+xref:requirements/git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and
+xref:requirements/git-testing.adoc#GDR-TEST-4[GDR-TEST-4] of `git-testing`, and
 xref:requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2], xref:requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3],
 xref:requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4], xref:requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5],
 xref:requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6], xref:requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7],
@@ -139,7 +163,8 @@ xref:requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
 xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
 xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
 xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
-with its configuration, its outcome list and its service interfaces; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
+with its configuration, its outcome list and its service interfaces, among them the person directory interface of
+xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
 xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
@@ -147,7 +172,7 @@ holds the kinds of documents as configuration, schema validation, the data layou
 output with its check, the workflow with its transitions over the mechanisms of the store, the deadlines per state
 computed from the index and the history of the state, the identity verification per transition, the typed links checked on save and the running numbers
 allocated on the first save, with its outcome list and its result
-(xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its specification,
+(xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its requirements document,
 xref:requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
 xref:requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
 xref:requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],
@@ -158,7 +183,7 @@ xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 xref:requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
 verification touch is covered by its tests. The module `git-directory` implements every requirement of its
-specification: xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
+requirements document:xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
 xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
 xref:requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], the first login,
 xref:requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms,
@@ -206,4 +231,79 @@ links, running numbers
 
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, resolution, confirmation, erasure, wiring
+|===
+
+[[_modules]]
+== Modules
+
+Each module holds its own README and its design document.
+
+[cols="1,1,1"]
+|===
+|Module |README |Design
+
+|`git-core`
+|xref:../git-core/README.adoc[README]
+|xref:../git-core/doc/design.adoc[Design], with the reactor-wide design
+
+|`git-testing`
+|xref:../git-testing/README.adoc[README]
+|xref:../git-testing/doc/design.adoc[Design]
+
+|`git-store`
+|xref:../git-store/README.adoc[README]
+|xref:../git-store/doc/design.adoc[Design]
+
+|`git-forms`
+|xref:../git-forms/README.adoc[README]
+|xref:../git-forms/doc/design.adoc[Design]
+
+|`git-timestamp`
+|xref:../git-timestamp/README.adoc[README]
+|xref:../git-timestamp/doc/design.adoc[Design]
+
+|`git-directory`
+|xref:../git-directory/README.adoc[README]
+|xref:../git-directory/doc/design.adoc[Design]
+|===
+
+[[_moved_documents]]
+== Moved documents
+
+Until the next release, this table names the new places of the documents of the former folder `specification` of
+this directory. Each was split: its requirements went to `doc/requirements/`, its design to the design document of the
+module.
+
+[cols="1,1,2"]
+|===
+|Former document |Requirements |Design
+
+|`general.adoc`
+|xref:requirements/general.adoc[General]
+|xref:../git-core/doc/design.adoc#reactor-wide-design[`git-core`, Reactor-Wide Design], and the section of the same
+id in each module's design document
+
+|`git-core.adoc`
+|xref:requirements/git-core.adoc[git-core]
+|xref:../git-core/doc/design.adoc[`git-core/doc/design.adoc`]
+
+|`git-testing.adoc`
+|xref:requirements/git-testing.adoc[git-testing]
+|xref:../git-testing/doc/design.adoc[`git-testing/doc/design.adoc`]
+
+|`git-store.adoc`
+|xref:requirements/git-store.adoc[git-store]
+|xref:../git-store/doc/design.adoc[`git-store/doc/design.adoc`]
+
+|`git-forms.adoc`
+|xref:requirements/git-forms.adoc[git-forms]
+|xref:../git-forms/doc/design.adoc[`git-forms/doc/design.adoc`]
+
+|`git-timestamp.adoc`
+|xref:requirements/git-timestamp.adoc[git-timestamp]
+|xref:../git-timestamp/doc/design.adoc[`git-timestamp/doc/design.adoc`]
+
+|`git-directory.adoc`
+|xref:requirements/git-directory.adoc[git-directory]
+|xref:../git-directory/doc/design.adoc[`git-directory/doc/design.adoc`]
 |===

@@ -19,37 +19,41 @@ of an application in which users maintain versioned documents (OWASP SAMM assess
 response reports, ISMS). Git is the persistence only, not a user-facing tool; the libraries build on JGit and work
 in memory, without working trees.
 
-The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, architecture decisions and
-specification.
+The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions;
+the design of each module lies in the module, under `<module>/doc/design.adoc`, and its entry point is the module's
+README.
 The repository is a multi-module Maven reactor whose modules are released together but consumed separately.
 
 [cols="1,3"]
 |===
 |Module |Content
 
-|`git-core`
+|link:git-core/README.adoc[`git-core`]
 |Hardened repositories, remote policy, identity, results, transport, reading, cache repository, in-core writing,
 compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status.
 
-|`git-testing`
+|link:git-testing/README.adoc[`git-testing`]
 |Generators and fixtures: local and in-memory repositories, a local remote.
 
-|`git-store`
+|link:git-store/README.adoc[`git-store`]
 |Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider
 selection; write path (drafts, explicit save with lease and per-attempt step, conflicts and change detection, draft
-expiry), release with tag, in-memory index with contributors, fetch and snapshots, post-commit listeners. Depends on
-`git-core` only.
+expiry), release with tag, in-memory index with contributors, fetch and snapshots, post-commit listeners; commit
+signature and its verification; anchoring (checkpoints, proofs as notes, the provider `signed`, anchor verification).
+Depends on `git-core` only.
 
-|`git-forms`
+|link:git-forms/README.adoc[`git-forms`]
 |Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema
-validation, data layout, YAML codec in schema order. Depends on `git-store` only.
+validation, data layout, YAML codec in schema order, template and generated output with its check, workflow with its
+transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity
+verification per transition, typed links, running numbers. Depends on `git-store` only.
 
-|`git-timestamp`
+|link:git-timestamp/README.adoc[`git-timestamp`]
 |The RFC 3161 anchor provider `rfc3161`: timestamp tokens from an external timestamp authority and their verification
 against the configured trusted certificates, on its own DER/CMS reader and writer, with the HTTPS client of
 `cui-http` 3.2 for the transport. Optional; depends on `git-store` only.
 
-|`git-directory`
+|link:git-directory/README.adoc[`git-directory`]
 |Catalogs of roles, teams and application entries, the default person directory `git` with first login, periodic
 confirmation, erasure and prefilled entries, and the resolution of catalog references and pseudonyms. Optional;
 depends on `git-forms` only.
@@ -66,11 +70,13 @@ checked at start, the codec interface, its own outcome list and result, and the 
 anchor proofs and the person directory with the selection of their providers. On that foundation it holds the write
 path (drafts, the explicit save with its lease, conflicts and change detection, draft expiry), the release of a
 document with its version tag, the in-memory index with consumer contributors, fetch and snapshots, and the
-per-branch post-commit listeners; the commit signature, the identity trailers and the anchoring follow. `git-forms`
+per-branch post-commit listeners, the commit signature with the identity trailers and its verification, and the
+anchoring of releases and checkpoints with the built-in provider `signed`. `git-forms`
 holds the layer of schema-driven documents on top of the store: its own outcome list, result and log messages, the
 kinds of documents loaded from configuration alone, validation against the JSON Schema of a kind (Draft 2020-12), the
-file layout of a document and the YAML codec that writes its data in schema order; generated output, workflow and
-links follow. `git-timestamp` holds the anchor provider `rfc3161` of the store: it obtains an RFC 3161 timestamp token
+file layout of a document and the YAML codec that writes its data in schema order, and on them the generated output
+with its check, the workflow with its stages, conditions, deadlines and identity verification, the typed links and the
+running numbers. `git-timestamp` holds the anchor provider `rfc3161` of the store: it obtains an RFC 3161 timestamp token
 for a release or checkpoint commit from the configured authority and verifies a stored token, with its own DER/CMS
 reader and writer on the JDK; its one further dependency is `cui-http` 3.2, whose HTTPS client, shared across the JVM,
 carries the requests to the authority. `git-directory` holds the directory of the store: the catalogs of roles, teams

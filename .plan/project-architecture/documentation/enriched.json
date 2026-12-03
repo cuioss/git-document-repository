@@ -2,7 +2,7 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+    "tree_sha": "2d3692f8907063fa0566190c4eb7c45cfebe2e2416781347263bd08476c11511"
   },
   "insights": [],
   "internal_dependencies": [],
@@ -15,13 +15,13 @@
     "doc/concepts": {
       "description": "Concept documents describing the architecture; read before changing it, each ends with its open questions."
     },
-    "doc/specification": {
-      "description": "One specification per module stating the GDR requirements together with their design."
+    "doc/requirements": {
+      "description": "The GDR requirements, the general ones and one document per module; their design lies in each module's doc/design.adoc."
     }
   },
   "purpose": "documentation",
   "purpose_reasoning": "build_systems=documentation, only .adoc/.svg files",
-  "responsibility": "AsciiDoc documentation of the libraries: concepts, ADRs and per-module specifications (requirements prefix GDR). The application built on the libraries, TrailHand, documents itself in its own repository (cuioss/TrailHand).",
+  "responsibility": "AsciiDoc documentation of the libraries: concepts, ADRs, requirements (prefix GDR) and per-module design documents. The application built on the libraries, TrailHand, documents itself in its own repository (cuioss/TrailHand).",
   "responsibility_reasoning": "source: AGENTS.md Project section and doc/ layout",
   "skills_by_profile": {
     "documentation": {
