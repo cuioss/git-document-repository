@@ -286,7 +286,8 @@ class SignatureVerificationOversizedTest {
     }
 
     /** Writes the object as a loose object; its id is the SHA-1 of what it stores. */
-    private static ObjectId writeLoose(Path directory, byte[] object) throws IOException {
+    private static ObjectId writeLoose(Path directory, byte[] object)
+            throws IOException, NoSuchAlgorithmException {
         ObjectId id = ObjectId.fromRaw(sha1(object));
         Path file = directory.resolve("objects").resolve(id.name().substring(0, 2)).resolve(id.name().substring(2));
         Files.createDirectories(file.getParent());
@@ -363,11 +364,7 @@ class SignatureVerificationOversizedTest {
         return ByteBuffer.allocate(4).putInt(value).array();
     }
 
-    private static byte[] sha1(byte[] data) throws IOException {
-        try {
-            return MessageDigest.getInstance("SHA-1").digest(data);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException(e);
-        }
+    private static byte[] sha1(byte[] data) throws NoSuchAlgorithmException {
+        return MessageDigest.getInstance("SHA-1").digest(data);
     }
 }
