@@ -381,7 +381,8 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 The third-party dependencies declared in `git-directory` are `cui-java-tools` and `org.snakeyaml:snakeyaml-engine`,
 the latter declared directly because the module reads YAML files whose root is a sequence, which the public codec of
 `git-forms` does not decode, with `git-testing`, JUnit 5, `cui-test-generator` and `cui-test-juli-logger` in its test
-scope; both already reach `git-directory` through `git-forms`, so it adds no artifact to the closure.
+scope. `cui-java-tools` and `org.snakeyaml:snakeyaml-engine` already reach `git-directory` through `git-forms`, so declaring
+them adds no artifact to the closure.
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets

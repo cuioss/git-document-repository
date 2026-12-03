@@ -709,7 +709,7 @@ its `Workflow` and its `DocumentTemplate` or none), the `LinkTargets` that resol
 `null` only for a workflow none of whose transitions requires identity verification. `perform` takes the `Author`, the
 `Attestation` of xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `DocumentKey`, the name of the transition and the
 record `DocumentTransitions.Change` (the caller's edits, the expected blob ids of
-xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4] and the message). The current state is the field `state` of
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] and the message). The current state is the field `state` of
 `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the initial
 state. After the lookup of the transition and, for a transition that requires it, the identity verification
 (<<GDR-FORMS-7>>), the mechanism runs; every save and release commit it writes carries the attestation, marked as
@@ -800,7 +800,7 @@ with the state. A transition that changes only the state thus writes exactly TIP
 earlier intermediate saves held in the draft are kept, being changes of the draft over BASE. The rule is applied on
 every attempt, so a re-applied attempt on a new tip merges again. When the caller edits the file in the call, its
 content is explicit whole-file intent and is DRAFT under the same rule; a caller that needs a concurrent change of the
-file detected passes its expected blob id (xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]).
+file detected passes its expected blob id (xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5]).
 
 A self-loop with no change, such as a transition from `approved` to `approved` that writes identical content, is
 verified before it is released. Its draft changes nothing, so the store calls no step and returns the tip unchanged

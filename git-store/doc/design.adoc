@@ -1406,6 +1406,11 @@ a key reference is set (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-N
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21].
 
+The bound is `ExplicitSave.BLOB_LIMIT`. `ExplicitSave.readBlob` asks the size with `ObjectReader.getObjectSize` before it
+opens the blob (the object header only for the loose objects of a file repository, checked in the JGit 7.8.0 sources,
+`UnpackedObject.getSize`), because `ObjectReader.open` inflates a loose object below the stream threshold of JGit
+whole (`UnpackedObject.open`); the bounded `ObjectLoader.getBytes(int)` is the second check.
+
 A fetched branch, tag or note controls all of the reads the requirement lists but the draft files, which are bounded
 as well so that one rule holds. A larger blob ends the operation as an unreadable object does:
 a save or release as the passed-on `FAILED` naming the class of the exception, a refresh of the index by keeping the

@@ -277,12 +277,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[`git-store`, Configura
 [#GDR-STORE-21]
 == GDR-STORE-21: Bounded reads
 
-* Every blob the store reads into memory must be read bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`), its size taken from the
-  object header before the content is inflated (JGit 7.8.0 `ObjectLoader.getSize`): the documents handed to an index
-  contributor (<<GDR-STORE-9>>), the files a release copies (<<GDR-STORE-6>>), the files of the fetched base a save step
-  sees and the draft files a save writes (<<GDR-STORE-3>>), the notes and kept proofs of the anchoring and the file
-  `refs` of a checkpoint (<<GDR-STORE-16>>, <<GDR-STORE-17>>), the notes the anchor verification reads, and every commit
-  the signature verification checks (<<GDR-STORE-14>>).
+* Every blob the store reads into memory must be read bounded by 16 MiB, its size checked from the object header before
+  the content is loaded: the documents handed to an index contributor (<<GDR-STORE-9>>), the files a release copies
+  (<<GDR-STORE-6>>), the files of the fetched base a save step sees and the draft files a save writes
+  (<<GDR-STORE-3>>), the notes and kept proofs of the anchoring and the file `refs` of a checkpoint (<<GDR-STORE-16>>,
+  <<GDR-STORE-17>>), the notes the anchor verification reads, and every commit the signature verification checks
+  (<<GDR-STORE-14>>).
 * The bound is a limit: a document file of more than 16 MiB can be written to a draft, but not saved, released or indexed.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[`git-store`, Bounded reads].
