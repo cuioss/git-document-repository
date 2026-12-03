@@ -1314,7 +1314,8 @@ of a block or an inline image macro resolves to a file, relative to the `imagesd
 of the document when it sets one, as Asciidoctor 2.0.26 joins them (`AbstractNode#image_uri`,
 `PathResolver#web_path`); a target with a scheme, a leading `/` or `+`, or an attribute reference, and an image under
 such an `imagesdir`, is not checked; links inside comments, listing, literal and passthrough blocks and Markdown code
-fences are not checked, a Markdown fence ending on a line of backticks at least as long as its opening
+fences are not checked, a Markdown fence opening with at least three backticks and no further backtick on its line, or
+with at least three tildes, and ending on a line of that character only, at least as long
 (link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]); every `GDR` id
 its `src/main` and `src/test` cite exists exactly once as an anchor in `doc/requirements/`, an anchor inside a comment
 or one of those blocks not counted; the ids of its own prefix are numbered from 1
