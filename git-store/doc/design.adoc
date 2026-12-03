@@ -1052,19 +1052,21 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   newest commit time first as `RevWalk` does, and reads each commit once: its size is asked first
   (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.0); a commit within the blob bound of
   <<GDR-STORE-21>> is read bounded, parsed (`RevCommit.parse`), checked, and its body, which that parse keeps in the pool
-  of the walk, is released (`RevCommit.disposeBody`), so no commit body is retained beyond its check and no single
-  commit is read beyond that bound. The walk still keeps one `RevCommit` per visited commit in its pool, with its id,
+  of the walk, is released (`RevCommit.disposeBody`), so no commit body is retained beyond its check and no commit
+  above that bound is parsed. The walk still keeps one `RevCommit` per visited commit in its pool, with its id,
   parents and commit time, so the memory of the verification grows with the number of commits of the history, not with
   the size of their bodies, and the list of findings grows with the number of failing commits. A larger commit, also
   one that annotated tags name, is `MALFORMED`: its header is read as a stream for its parents and its commit time
   only, and the commits behind it are verified as well, so an oversized commit is one finding and never ends the
   verification. The walk reads every commit and every annotated tag through its one reader, whose stream threshold the
   verification sets to one byte above the blob bound, for that reader only (`ObjectReader.setStreamFileThreshold`,
-  checked in the JGit 7.8.1.202611041320-r sources), so a larger commit stored as a loose object or as a whole object
-  of a pack is never loaded (`UnpackedObject.open`, `Pack.load`). A larger commit stored as a delta in a pack is still
-  loaded whole before its header is read, because JGit 7.8.1.202611041320-r `Pack.load` applies a delta into one array
-  whatever the threshold; the owner accepted this limit on 2026-12-03 (<<GDR-STORE-21>>). The test of a repository on
-  disk covers the loose and the whole packed commit, not the delta. The
+  checked in the JGit 7.8.1.202611041320-r sources), so a larger commit stored as a loose object is streamed instead of
+  loaded (`UnpackedObject.open`), and so is one stored as a whole object of a pack when it is read itself
+  (`Pack.load`). Two cases still load a larger commit whole: one stored as a delta in a pack, and one stored whole in a
+  pack that is the delta base of an object the walk reads, since loading a delta loads its base. JGit
+  7.8.1.202611041320-r `Pack.load` inflates a delta base and applies a delta into one array whatever the threshold; the
+  owner accepted both cases on 2026-12-03 (<<GDR-STORE-21>>). The test of a repository on disk covers a loose commit
+  and a whole packed commit that no delta is based on, not the two other cases. The
   tests cross-check the signature format against stock `ssh-keygen` and `git` where these are on the `PATH`; a
   cross-check that cannot run logs `GIT_STORE_TEST-1` and is skipped, and fails instead only when the environment
   variable `GIT_STORE_REQUIRE_CROSS_CHECKS` is `true`. No file of this repository sets it: `.github/workflows/maven.yml`
@@ -1429,10 +1431,11 @@ previous entries of that source (`GIT_STORE-113`), a due check as `INCOMPLETE`, 
 passed-on `FAILED`; the signature verification lists a larger commit as `MALFORMED`.
 
 The signature verification reads a larger commit's header as a stream, through a reader whose stream threshold it
-sets to one byte above the bound (<<GDR-STORE-14>>). That keeps a larger commit stored as a loose object or as a whole
-object of a pack from being loaded, not one stored as a delta in a pack: JGit 7.8.1.202611041320-r `Pack.load` applies
-a delta into one array whatever the threshold, so such a commit is loaded whole when its header is read. For
-that case the requirement is met in part; the owner accepted the limit on 2026-12-03.
+sets to one byte above the bound (<<GDR-STORE-14>>). That keeps a larger commit stored as a loose object, or as a whole
+object of a pack that is read itself, from being loaded. It does not keep one stored as a delta in a pack from being
+loaded, nor one stored whole in a pack that is the delta base of an object the walk reads: JGit 7.8.1.202611041320-r
+`Pack.load` inflates a delta base and applies a delta into one array whatever the threshold. For those two cases the
+requirement is met in part; the owner accepted the limit on 2026-12-03.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

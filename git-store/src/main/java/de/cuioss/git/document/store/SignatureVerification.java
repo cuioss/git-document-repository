@@ -72,20 +72,21 @@ import org.jspecify.annotations.Nullable;
  * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.0), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
  * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
- * retained beyond its check and no single commit is read beyond that limit. The walk itself still keeps one
+ * retained beyond its check and no commit above that limit is parsed. The walk itself still keeps one
  * {@code RevCommit} per visited commit in its pool, with its id, parents and commit time, so the memory of the
  * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
  * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
  * a stream for its parents and its commit time only, so the commits behind it are still verified and the verification
  * goes on.
  * <p>
- * The one reader of the walk, through which every commit and every annotated tag of the walk is read, streams every
- * object above {@link ExplicitSave#BLOB_LIMIT} instead of loading it ({@link ObjectReader#setStreamFileThreshold}, for
- * this reader only; checked against JGit 7.8.1.202611041320-r). In a repository on disk a larger commit stored as a
- * loose object or as a whole object of a pack is therefore never loaded ({@code UnpackedObject.open},
- * {@code Pack.load}). A larger commit stored as a delta in a pack is still loaded whole before its header is read:
- * JGit 7.8.1.202611041320-r {@code Pack.load} applies a delta into one array whatever the threshold. The repository
- * on disk keeps its own threshold for every other reader.
+ * The one reader of the walk, through which every commit and every annotated tag of the walk is read, carries a stream
+ * threshold just above {@link ExplicitSave#BLOB_LIMIT} ({@link ObjectReader#setStreamFileThreshold}, for this reader
+ * only; checked against JGit 7.8.1.202611041320-r). In a repository on disk a larger commit stored as a loose object
+ * is therefore streamed instead of loaded ({@code UnpackedObject.open}), and so is one stored as a whole object of a
+ * pack when it is read itself ({@code Pack.load}). Two cases still load a larger commit whole: one stored as a delta in
+ * a pack, and one stored whole in a pack that is the delta base of an object the walk reads, since loading a delta
+ * loads its base. JGit 7.8.1.202611041320-r {@code Pack.load} inflates a delta base and applies a delta into one array
+ * whatever the threshold. The repository on disk keeps its own threshold for every other reader.
  * <p>
  * The verification reads only: it changes no reference and writes no object. A finished verification is logged as
  * {@code GIT_STORE-6} with the counts only, never the reference, whose name may carry a document id.

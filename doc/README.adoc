@@ -207,9 +207,10 @@ nothing.
 xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5] is met in part: `git-core` and `git-testing` follow it, while the
 other four modules declare no EasyMock and write their test doubles by hand.
 xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21] is met in part: the signature verification streams a
-larger commit stored as a loose object or as a whole object of a pack instead of loading it, but loads one stored as a
-delta in a pack whole, because JGit 7.8.1.202611041320-r applies a delta into one array whatever the stream threshold;
-the owner accepted this limit on 2026-12-03. Every other requirement is planned.
+larger commit stored as a loose object, or as a whole object of a pack that is read itself, instead of loading it, but
+loads one whole that a pack stores as a delta or that is the delta base of an object it reads, because JGit
+7.8.1.202611041320-r inflates a delta base and applies a delta into one array whatever the stream threshold; the owner
+accepted this limit on 2026-12-03. Every other requirement is planned.
 
 [cols="1,3"]
 |===

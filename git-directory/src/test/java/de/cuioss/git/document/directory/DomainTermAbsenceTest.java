@@ -107,13 +107,23 @@ class DomainTermAbsenceTest {
      */
     private static List<String> domainTermsOfSpecification() throws IOException {
         var design = REACTOR_DESIGN.toAbsolutePath().normalize();
-        var designText = sectionText(REACTOR_DESIGN, DESIGN_SECTION, "Reactor Build Checks");
-        Matcher sentence = TERM_SENTENCE.matcher(designText);
+        assertTrue(Files.isRegularFile(REACTOR_DESIGN), () -> "The design document must be readable at " + design);
+        Matcher buildChecks = DESIGN_SECTION.matcher(Files.readString(REACTOR_DESIGN));
+        if (!buildChecks.find()) {
+            fail("The section Reactor Build Checks must be found in " + design);
+        }
+        Matcher sentence = TERM_SENTENCE.matcher(buildChecks.group(1).replaceAll("\\s+", " "));
         if (!sentence.find()) {
             fail("Reactor Build Checks in " + design + " must state the terms DomainTermAbsenceTest looks for");
         }
         var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
-        Matcher requirement = REQUIREMENT.matcher(sectionText(GENERAL_REQUIREMENTS, SECTION, "GDR-GEN-1"));
+        assertTrue(Files.isRegularFile(GENERAL_REQUIREMENTS),
+                () -> "The requirements document must be readable at " + file);
+        Matcher section = SECTION.matcher(Files.readString(GENERAL_REQUIREMENTS));
+        if (!section.find()) {
+            fail("The section GDR-GEN-1 must be found in " + file);
+        }
+        Matcher requirement = REQUIREMENT.matcher(section.group(1).replaceAll("\\s+", " "));
         if (!requirement.find()) {
             fail("GDR-GEN-1 in " + file + " must name the domains whose terms no public type may carry");
         }
@@ -128,24 +138,6 @@ class DomainTermAbsenceTest {
                             + " names: " + domains);
         }
         return terms;
-    }
-
-    /**
-     * Reads a section of a document, its white space collapsed.
-     *
-     * @param document the document, relative to the module directory
-     * @param section  the section, its text the first group
-     * @param name     the name of the section, for the failure message
-     * @return the text of the section
-     */
-    private static String sectionText(Path document, Pattern section, String name) throws IOException {
-        var file = document.toAbsolutePath().normalize();
-        assertTrue(Files.isRegularFile(document), () -> "The document must be readable at " + file);
-        Matcher matcher = section.matcher(Files.readString(document));
-        if (!matcher.find()) {
-            fail("The section " + name + " must be found in " + file);
-        }
-        return matcher.group(1).replaceAll("\\s+", " ");
     }
 
     /**

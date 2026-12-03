@@ -1313,11 +1313,11 @@ Asciidoctor 2.0.26 assigns section ids in `Parser.initialize_section` and `Parse
 of a block or an inline image macro resolves to a file, relative to the `imagesdir` attribute
 of the document when it sets one, as Asciidoctor 2.0.26 joins them (`AbstractNode#image_uri`,
 `PathResolver#web_path`); a target with a scheme, a leading `/` or `+`, or an attribute reference, and an image under
-such an `imagesdir`, is not checked; links inside comments, delimited blocks and Markdown code fences are not checked,
-a Markdown fence ending on a line of backticks at least as long as its opening
+such an `imagesdir`, is not checked; links inside comments, listing, literal and passthrough blocks and Markdown code
+fences are not checked, a Markdown fence ending on a line of backticks at least as long as its opening
 (link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]); every `GDR` id
 its `src/main` and `src/test` cite exists exactly once as an anchor in `doc/requirements/`, an anchor inside a comment
-or a delimited block not counted; the ids of its own prefix are numbered from 1
+or one of those blocks not counted; the ids of its own prefix are numbered from 1
 without a gap; and no text file of its README, `doc/` and `src/` names the former folder of the specifications, a
 pattern the test builds from segments. The test of `git-core` also checks `doc/**/*.adoc`, `README.adoc`, `AGENTS.md`,
 `CLAUDE.md` and the numbering of `GDR-GEN` and `GDR-NFR`. Each rule has a negative test on a fixture text, so removing
