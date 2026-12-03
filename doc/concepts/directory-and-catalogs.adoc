@@ -185,4 +185,4 @@ import reduce the drift; they do not remove it. That is why no right depends on 
 
 == Related
 
-* xref:../specification/git-directory.adoc[`git-directory` specification].
+* xref:../requirements/git-directory.adoc[`git-directory` specification].

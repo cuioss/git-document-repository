@@ -158,13 +158,14 @@ xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 xref:requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
 verification touch is covered by its tests. The module `git-directory` implements every requirement of its
-specification: xref:specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
-xref:specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
-xref:specification/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], the first login,
-xref:specification/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms,
-xref:specification/git-directory.adoc#GDR-DIR-5[GDR-DIR-5], the periodic confirmation,
-xref:specification/git-directory.adoc#GDR-DIR-6[GDR-DIR-6], the erasure, and
-xref:specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7], the prefilled entries, with its outcome list and its
+specification: xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
+xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
+xref:requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], the first login,
+xref:requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms,
+xref:requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5], the periodic confirmation,
+xref:requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6], the erasure,
+xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7], the prefilled entries, and
+xref:requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8], the wiring, with its outcome list and its
 result (xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] they touch is covered by its tests.
 xref:requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: the JVM-wide process start of JGit's
@@ -203,6 +204,6 @@ links, running numbers
 |xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
 
-|xref:specification/git-directory.adoc[git-directory]
-|Catalogs, persons, first login, resolution, confirmation, erasure
+|xref:requirements/git-directory.adoc[git-directory]
+|Catalogs, persons, first login, resolution, confirmation, erasure, wiring
 |===

@@ -38,8 +38,8 @@ xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[
 xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
 <<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
 the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
-`git-directory` implements every requirement of xref:../specification/git-directory.adoc[`git-directory`],
-xref:../specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] to xref:../specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7], with its outcome list
+`git-directory` implements every requirement of xref:git-directory.adoc[`git-directory`],
+xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1] to xref:git-directory.adoc#GDR-DIR-8[GDR-DIR-8], with its outcome list
 and result (<<GDR-GEN-3>>): the catalogs, the person directory `git` with its first login (`FirstLoginTest`), its
 prefilled entries (`PrefilledEntryTest`), its periodic confirmation (`ConfirmationTest`) and its erasure
 (`ErasureTest`), and the reference resolution; the part of <<GDR-NFR-3>> they touch, every write path included, is
@@ -355,7 +355,7 @@ application's duty; never in a detail, an exception message or a log
 |===
 
 Design: xref:../../git-core/doc/design.adoc#GDR-NFR-3[`git-core`, Reactor-Wide Design, GDR-NFR-3] (how the tests
-assert the rules) and xref:../specification/git-directory.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (the two rules
+assert the rules) and xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (the two rules
 that rest on parties outside the libraries).
 
 [#GDR-NFR-4]

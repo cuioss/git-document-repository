@@ -217,7 +217,7 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2]
 
 The dialect is JSON Schema Draft 2020-12 with the `$schema` URI `https://json-schema.org/draft/2020-12/schema`
 (link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]). Apart from the person entries of the `git` person directory
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a name
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a name
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), documents hold no personal data beyond pseudonyms and have no encrypted
 field type: a field that names a person holds a pseudonym (`p-…`), resolved for display through the `PersonDirectory`
 of `git-store`.

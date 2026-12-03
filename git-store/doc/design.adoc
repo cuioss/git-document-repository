@@ -52,7 +52,7 @@ KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
 `git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
 |`PersonDirectory` |Pseudonyms, person entries, holders of a role, erasure (<<GDR-STORE-19>>) |`git` in
-xref:../../doc/specification/git-directory.adoc[`git-directory`], or a provider for the operator's own source
+xref:../../doc/requirements/git-directory.adoc[`git-directory`], or a provider for the operator's own source
 |===
 
 Each interface has `String id()`, the value the configuration names the provider by. The operations, each returning a
@@ -283,8 +283,8 @@ The target of a save is the working branch of the document or the collection bra
 target branch that does not exist yet starts at the tip of `main`, which gives the release its merge base; the push
 then expects the branch to be absent on the remote. Content that has no release is saved with the same steps onto
 `main` itself: the person entries and the erasure record of `git-directory`
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], xref:../../doc/specification/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
-xref:../../doc/specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
+xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).
 
 `StoreWriter.save(author, attestation, key, expectedBlobIds, message)` returns a `SaveResult`, a sealed type of three variants a
 caller branches on with a pattern-matching `switch`: `Saved` with the commit the target branch points at,
@@ -1463,4 +1463,4 @@ reachable, and registers each provider class for reflective instantiation
 `ServiceLoaderFeature`], checked on 2026-11-20). Whether a provider module registered only by a `provides` directive
 of its `module-info.java`, without a `META-INF/services` file, is found the same way is not checked here and stays
 open; it concerns the one provider outside `git-store` without such a file, `rfc3161` of `git-timestamp`, since
-`git-directory` ships the file for `git` (xref:../../doc/specification/git-directory.adoc#GDR-NFR-4[`git-directory`, GDR-NFR-4]).
+`git-directory` ships the file for `git` (xref:../../git-directory/doc/design.adoc#GDR-NFR-4[`git-directory`, GDR-NFR-4]).
