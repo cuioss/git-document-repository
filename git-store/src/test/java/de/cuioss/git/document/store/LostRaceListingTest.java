@@ -15,12 +15,12 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.core.JGitRepositoryOperations.LOST_RACE_MESSAGES;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,7 +32,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -61,17 +60,6 @@ class LostRaceListingTest {
 
     /** The design document, relative to the module directory, the working directory of the test under Maven. */
     private static final Path DOCUMENT = Path.of("doc", "design.adoc");
-
-    /** The recognised set {@link JGitRepositoryOperations#LOST_RACE_MESSAGES} of {@code git-core}. */
-    private static final Set<String> LOST_RACE_MESSAGES = JGitRepositoryOperations.LOST_RACE_MESSAGES;
-
-    /** Reads the design document of this module, also when the test runs from the reactor root. */
-    private static String document() throws IOException {
-        Path inModule = DOCUMENT.toAbsolutePath();
-        Path path = Files.isRegularFile(inModule) ? inModule
-                : Path.of("git-store").resolve(DOCUMENT).toAbsolutePath();
-        return Files.readString(path);
-    }
 
     /**
      * Extracts the wordings the listing names.
@@ -128,7 +116,7 @@ class LostRaceListingTest {
     @Test
     @DisplayName("the design document names exactly the recognised lost-race wordings, each once")
     void documentNamesTheRecognisedSet() throws Exception {
-        var documented = wordings(document());
+        var documented = wordings(Files.readString(DOCUMENT));
 
         assertAll(
                 () -> assertEquals(LOST_RACE_MESSAGES, Set.copyOf(documented),
