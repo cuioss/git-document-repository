@@ -1299,8 +1299,17 @@ The checks accept three trade-offs:
 `DocumentationReferencesTest` of every module keeps the documentation layout of
 xref:../../doc/README.adoc#_layout[the documentation index] true: the module's `README.adoc` and `doc/` exist; every
 relative cross-reference and link of its README and of its `doc/*.adoc` resolves to a file and, where it names one, to
-an anchor of that file, an explicit anchor or the generated id of a heading; every `GDR` id its `src/main` and
-`src/test` cite exists exactly once as an anchor in `doc/requirements/`; the ids of its own prefix are numbered from 1
+an anchor of that file, an explicit anchor or the generated id of a heading, which counts only when the heading has no
+explicit id (an id in a block anchor or attribute line before it, or an inline anchor that ends its title, as
+Asciidoctor 2.0.26 assigns section ids in `Parser.initialize_section` and `Parser.parse_section_title`); every target
+of a block or an inline image macro resolves to a file, relative to the `imagesdir` attribute
+of the document when it sets one, as Asciidoctor 2.0.26 joins them (`AbstractNode#image_uri`,
+`PathResolver#web_path`); a target with a scheme, a leading `/` or `+`, or an attribute reference, and an image under
+such an `imagesdir`, is not checked; links inside comments, delimited blocks and Markdown code fences are not checked,
+a Markdown fence ending on a line of backticks at least as long as its opening
+(link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]); every `GDR` id
+its `src/main` and `src/test` cite exists exactly once as an anchor in `doc/requirements/`, an anchor inside a comment
+or a delimited block not counted; the ids of its own prefix are numbered from 1
 without a gap; and no text file of its README, `doc/` and `src/` names the former folder of the specifications, a
 pattern the test builds from segments. The test of `git-core` also checks `doc/**/*.adoc`, `README.adoc`, `AGENTS.md`,
 `CLAUDE.md` and the numbering of `GDR-GEN` and `GDR-NFR`. Each rule has a negative test on a fixture text, so removing

@@ -48,7 +48,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The documentation layout of {@code doc/README.adoc} holds for {@code git-forms}: its {@code README.adoc} and
- * {@code doc/} exist, every relative link and anchor of its documents resolves, every requirement id its sources cite
+ * {@code doc/} exist, every relative link, image and anchor of its documents resolves, every requirement id its sources cite
  * is anchored exactly once in {@code doc/requirements/}, the ids of its prefix are numbered from 1 without a gap, and
  * no file names the former folder of the specifications. The module directory is the working directory of Maven
  * Surefire. Each rule has a negative test on a fixture text; a fixture id is built from segments, so it is never
@@ -80,8 +80,11 @@ class DocumentationReferencesTest {
     private static final Pattern LINK = Pattern.compile("link:([^\\[\\s]+)\\[");
     private static final Pattern CROSS_REFERENCE = Pattern.compile("<<([^<>,]+)(?:,[^<>]*)?>>");
     private static final Pattern MARKDOWN_LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
-    private static final Pattern EXTERNAL = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*:|/|\\+).*|.*\\{.*");
-    private static final Pattern HEADING = Pattern.compile("^={2,6}\\s+(.+?)\\s*$");
+    private static final Pattern EXTERNAL = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|\\+)");
+    private static final Pattern HEADING = Pattern.compile("^={2,6}\\s(.+)$");
+    private static final Pattern IMAGE = Pattern.compile("image::?([^\\[\\s:][^\\[\\s]*)\\[");
+    private static final Pattern IMAGESDIR = Pattern.compile("^:(!?imagesdir!?):(.*)$");
+    private static final Pattern SECTION_ID = Pattern.compile("[\\p{L}_:][\\p{L}\\p{N}_\\-:.]*(?:,.*)?");
     private static final List<Pattern> ANCHORS = List.of(Pattern.compile("\\[#([^\\].,%\\s]+)"),
             Pattern.compile("\\[\\[([^\\],\\s]+)(?:,[^\\]]*)?]]"),
             Pattern.compile("[\\[,]\\s*id=\"?([^,\\]\"\\s]+)"), Pattern.compile("anchor:([^\\[\\s]+)\\["));
@@ -207,6 +210,105 @@ class DocumentationReferencesTest {
         assertEquals(List.of(naming.toString()), violations, "only the naming file");
     }
 
+    @Test
+    @DisplayName("blanks around a heading title keep its id; a target with a scheme, a leading / or + or a { is not checked")
+    void headingBlanksAndUncheckedTargets(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("target.adoc"), "= Target\n\n==    Spaced   Title    \n");
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("xref:target.adoc#_spaced_title[spaced]", "link:mailto:nobody@example.org[scheme]",
+                "link:/absolute/missing.adoc[root]", "link:+missing.adoc[plus]", "xref:{base}/missing.adoc[attribute]",
+                "xref:gone.adoc[broken]"));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(
+                () -> assertEquals(Set.of("_spaced_title", "_"), anchors(List.of("==    Spaced   Title    ", "==    ")),
+                        "the ids of a title with blanks around it and of a title of blanks only"),
+                () -> assertEquals(1, violations.size(), "only the broken relative target: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone.adoc")), "the broken target"));
+    }
+
+    @Test
+    @DisplayName("a requirement anchor inside a delimited block is not counted, the same anchor on a section is")
+    void requirementAnchorInBlockNotCounted(@TempDir Path directory) throws Exception {
+        Files.write(directory.resolve("requirements.adoc"), List.of("----", "[#" + ID_START + "X-1]",
+                "[#" + ID_START + "X-2]", "----", "", "[#" + ID_START + "X-1]", "== " + ID_START + "X-1: Title"));
+
+        var anchors = requirementAnchors(directory);
+
+        assertEquals(Map.of(ID_START + "X-1", 1), anchors, "only the anchor on the section");
+    }
+
+    @Test
+    @DisplayName("a Markdown fence closes only on a line of backticks at least as long as its opening")
+    void longerMarkdownFence(@TempDir Path directory) throws Exception {
+        var markdown = directory.resolve("notes.md");
+        Files.write(markdown, List.of("````", "[inside](in-fence.md)", "```", "[still inside](still-in-fence.md)", "````",
+                "[after](gone.md)"));
+
+        var violations = linkViolations(List.of(markdown));
+
+        assertAll(() -> assertEquals(1, violations.size(), "only the link after the fence: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone.md")), "the link after the fence"));
+    }
+
+    @Test
+    @DisplayName("a target without extension in a parent directory resolves to its AsciiDoc file")
+    void parentTargetWithoutExtension(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("target.adoc"), "= Target\n\n[#explicit]\nText.\n");
+        var document = Files.createDirectory(directory.resolve("sub")).resolve("document.adoc");
+        Files.write(document, List.of("xref:../target#explicit[without extension]", "xref:../gone#explicit[missing]",
+                "xref:../target.adoc#explicit[with extension]"));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(() -> assertEquals(1, violations.size(), "only the missing file: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("../gone#explicit")), "the missing file"));
+    }
+
+    @Test
+    @DisplayName("an explicit id before a heading or at the end of its title replaces the generated id")
+    void explicitIdReplacesGeneratedId(@TempDir Path directory) throws Exception {
+        Files.write(directory.resolve("target.adoc"),
+                List.of("= Target", "", "[#block]", "== Block Title", "", "[[double]]", "", "[.role]", "== Double Title",
+                        "", "== Inline Title [[inline]]", "", "[[listing]]", "----", "code", "----", "== After Listing",
+                        "", "== Plain Title"));
+        var document = directory.resolve("document.adoc");
+        Files.write(document,
+                List.of("xref:target.adoc#block[]", "xref:target.adoc#_block_title[]", "xref:target.adoc#double[]",
+                        "xref:target.adoc#_double_title[]", "xref:target.adoc#inline[]",
+                        "xref:target.adoc#_inline_title[]", "xref:target.adoc#_after_listing[]",
+                        "xref:target.adoc#_plain_title[]"));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(() -> assertEquals(3, violations.size(), "exactly the three replaced ids: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#_block_title")), "block anchor"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#_double_title")), "anchor shorthand"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#_inline_title")), "inline anchor"));
+    }
+
+    @Test
+    @DisplayName("a missing image of either macro form is reported, an existing, external or listed one is not")
+    void imageTargetsResolve(@TempDir Path directory) throws Exception {
+        Files.createDirectory(directory.resolve("images"));
+        Files.writeString(directory.resolve("images").resolve("present.svg"), "<svg/>");
+        Files.writeString(directory.resolve("beside.svg"), "<svg/>");
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("image::beside.svg[block]", "image::absent-block.svg[]",
+                "Text image:beside.svg[inline] and image:absent-inline.svg[].", ":imagesdir: images",
+                "image::present.svg[]", "Text image:present.svg[inline].", "image::beside.svg[now outside imagesdir]",
+                "image::https://example.org/remote.svg[]", "image::{base}/attribute.svg[]", "----",
+                "image::in-listing.svg[]", "----"));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(() -> assertEquals(3, violations.size(), "exactly the three missing images: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("absent-block.svg")), "block image"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("absent-inline.svg")), "inline image"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("images/beside.svg")), "imagesdir"));
+    }
+
     /**
      * @param module a module directory
      * @return a line per missing part of the layout
@@ -264,18 +366,24 @@ class DocumentationReferencesTest {
         return violations;
     }
 
-    /** The lines that render: delimited listing, literal, comment and passthrough blocks and comments left out. */
+    /**
+     * The lines that render: comments and delimited listing, literal, comment and passthrough blocks left out. An
+     * AsciiDoc block is replaced by its opening delimiter, so a block anchor before it stays apart from a heading
+     * after it. A Markdown fence closes on a line of backticks only that is at least as long as its opening (CommonMark
+     * 0.31.2, 4.5 Fenced code blocks).
+     */
     static List<String> rendered(List<String> lines, boolean markdown) {
         var result = new ArrayList<String>();
         var closing = "";
         for (String line : lines) {
             var stripped = line.strip();
             if (!closing.isEmpty()) {
-                closing = stripped.equals(closing) ? "" : closing;
+                closing = closes(stripped, closing, markdown) ? "" : closing;
             } else if (markdown && stripped.startsWith("```")) {
-                closing = "```";
+                closing = "`".repeat(stripped.length() - stripped.replaceFirst("^`+", "").length());
             } else if (!markdown && DELIMITER.matcher(stripped).matches()) {
                 closing = stripped;
+                result.add(stripped);
             } else if (markdown) {
                 result.add(line.replaceAll("`[^`]*`", ""));
             } else if (!stripped.startsWith("//")) {
@@ -285,15 +393,33 @@ class DocumentationReferencesTest {
         return result;
     }
 
-    /** The relative targets, normalised to {@code file}, {@code file#anchor} or {@code #anchor}. */
+    private static boolean closes(String stripped, String closing, boolean markdown) {
+        return markdown ? stripped.length() >= closing.length() && stripped.chars().allMatch(c -> c == '`')
+                : stripped.equals(closing);
+    }
+
+    /**
+     * The relative targets, normalised to {@code file}, {@code file#anchor} or {@code #anchor}; an image target is
+     * resolved against the {@code imagesdir} attribute of the document, as Asciidoctor 2.0.26 joins them
+     * ({@code AbstractNode#image_uri}, {@code PathResolver#web_path}), and is not checked under an external one.
+     */
     static List<String> targets(List<String> lines, boolean asciiDoc) {
         var targets = new ArrayList<String>();
+        var imagesdir = "";
         for (String line : lines) {
             if (asciiDoc) {
                 collect(XREF.matcher(line), t -> t.contains("#") || t.contains(".") || t.contains("/") ? t : "#" + t,
                         targets);
                 collect(LINK.matcher(line), t -> t, targets);
                 collect(CROSS_REFERENCE.matcher(line), t -> t.contains("#") ? t : "#" + t, targets);
+                var entry = IMAGESDIR.matcher(line.strip());
+                if (entry.matches()) {
+                    imagesdir = entry.group(1).contains("!") ? "" : entry.group(2).strip();
+                }
+                var base = imagesdir.isEmpty() || imagesdir.endsWith("/") ? imagesdir : imagesdir + "/";
+                if (!isExternal(base)) {
+                    collect(IMAGE.matcher(line), t -> base + t, targets);
+                }
             } else {
                 collect(MARKDOWN_LINK.matcher(line), t -> t.startsWith("#") ? "" : t, targets);
             }
@@ -304,10 +430,15 @@ class DocumentationReferencesTest {
     private static void collect(Matcher matcher, UnaryOperator<String> normalise, List<String> targets) {
         while (matcher.find()) {
             var target = matcher.group(1).strip();
-            if (!EXTERNAL.matcher(target).matches() && !normalise.apply(target).isEmpty()) {
+            if (!isExternal(target) && !normalise.apply(target).isEmpty()) {
                 targets.add(normalise.apply(target));
             }
         }
+    }
+
+    /** Whether a target is not checked: it starts with a scheme, {@code /} or {@code +}, or holds an attribute. */
+    private static boolean isExternal(String target) {
+        return EXTERNAL.matcher(target).find() || target.contains("{");
     }
 
     private static Optional<String> problem(Path document, String target, Map<Path, Set<String>> anchorCache)
@@ -316,7 +447,7 @@ class DocumentationReferencesTest {
         var file = hash < 0 ? target : target.substring(0, hash);
         var anchor = hash < 0 ? "" : target.substring(hash + 1);
         var resolved = file.isEmpty() ? document : document.resolveSibling(file).normalize();
-        if (!Files.exists(resolved) && !file.isEmpty() && !file.contains(".")) {
+        if (!Files.exists(resolved) && !file.isEmpty() && !file.substring(file.lastIndexOf('/') + 1).contains(".")) {
             resolved = document.resolveSibling(file + ".adoc").normalize();
         }
         if (!Files.exists(resolved)) {
@@ -333,19 +464,45 @@ class DocumentationReferencesTest {
         return known.contains(anchor) ? Optional.empty() : Optional.of(" names no anchor of its file");
     }
 
-    /** The explicit anchors of the lines and the generated ids of their headings. */
+    /**
+     * The explicit anchors of the lines and the generated ids of their headings without an explicit id. As Asciidoctor
+     * 2.0.26 reads a section ({@code Parser.parse_block_metadata_lines}, {@code Parser.parse_section_title},
+     * {@code Parser.initialize_section}), an id in a block anchor or attribute line before the heading, blank lines,
+     * block titles and attribute entries between them allowed, or an inline anchor that ends the title replaces the
+     * generated id.
+     */
     static Set<String> anchors(List<String> lines) {
         var ids = new HashSet<String>();
+        var explicitId = false;
         for (String line : lines) {
-            for (Pattern pattern : ANCHORS) {
-                pattern.matcher(line).results().forEach(match -> ids.add(match.group(1)));
-            }
+            var found = ANCHORS.stream().flatMap(pattern -> pattern.matcher(line).results()).map(m -> m.group(1))
+                    .toList();
+            ids.addAll(found);
             var heading = HEADING.matcher(line);
             if (heading.matches()) {
-                ids.add(generatedId(heading.group(1)));
+                var title = heading.group(1).trim();
+                if (!explicitId && !endsWithInlineId(title)) {
+                    ids.add(generatedId(title));
+                }
+                explicitId = false;
+            } else {
+                explicitId = metadata(line.strip()) && (explicitId || !found.isEmpty());
             }
         }
         return ids;
+    }
+
+    /** Whether a line may stand between a block anchor or attribute line and the section it applies to. */
+    private static boolean metadata(String stripped) {
+        return stripped.isEmpty() || stripped.startsWith("[") && stripped.endsWith("]") || stripped.startsWith(":")
+                || stripped.length() > 1 && stripped.startsWith(".") && !Character.isWhitespace(stripped.charAt(1));
+    }
+
+    /** Whether a section title ends with an inline anchor, {@code [[id]]} after a blank, that sets the section id. */
+    private static boolean endsWithInlineId(String title) {
+        var open = title.lastIndexOf(" [[");
+        return title.endsWith("]]") && open >= 0
+                && SECTION_ID.matcher(title.substring(open + 3, title.length() - 2)).matches();
     }
 
     /** The id Asciidoctor generates for a section title with the default prefix and separator {@code _}. */
@@ -358,12 +515,13 @@ class DocumentationReferencesTest {
 
     /**
      * @param directory the requirements directory
-     * @return each requirement anchor with the number of times it is declared
+     * @return each requirement anchor that renders, outside comments and delimited blocks, with the number of times it
+     *         is declared
      */
     static Map<String, Integer> requirementAnchors(Path directory) throws IOException {
         var counts = new TreeMap<String, Integer>();
         for (Path file : files(directory)) {
-            for (String line : isAsciiDoc(file) ? Files.readAllLines(file) : List.<String>of()) {
+            for (String line : isAsciiDoc(file) ? rendered(Files.readAllLines(file), false) : List.<String>of()) {
                 var anchor = REQUIREMENT_ANCHOR.matcher(line.strip());
                 if (anchor.matches()) {
                     counts.merge(anchor.group(1), 1, Integer::sum);
