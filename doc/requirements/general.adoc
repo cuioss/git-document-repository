@@ -20,11 +20,12 @@ xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7] and xref:git-store.adoc#GDR-STORE-8
 xref:git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10], and the commit
 signature, the identity trailers and the signature verification: xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12],
 xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
-xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18]; it defines its
+xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18], and the bounded
+reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21]; it defines its
 three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
 the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
 (xref:git-store.adoc[`git-store`]). Of the requirements below,
-<<GDR-GEN-1>> is implemented; <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
+<<GDR-GEN-1>> is implemented; the tests of every module follow <<GDR-GEN-5>>; <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
 part of <<GDR-NFR-3>> that the write path, the signature, the release, the index and the listeners touch are covered
 by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
 `CommitSignatureTest`, `IdentityTrailersTest`, and the log and detail assertions of `SaveStepTest`, `ReleaseTest`,

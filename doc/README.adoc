@@ -137,7 +137,8 @@ application, in its repository, follow the same structure.
 The general requirements and one document per module. Each lists the requirements (prefix `GDR`, numbered per group
 without gaps) as sections with their "must" statements; the design that realises them is in the design document of
 the module (see <<_modules>>).
-Implemented are xref:requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] of the general requirements,
+Implemented are xref:requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] and
+xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5] of the general requirements,
 xref:requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2],
 xref:requirements/git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and
 xref:requirements/git-testing.adoc#GDR-TEST-4[GDR-TEST-4] of `git-testing`, and
@@ -164,7 +165,8 @@ xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/g
 xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
 xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
 with its configuration, its outcome list and its service interfaces, among them the person directory interface of
-xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
+xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19], and the bounded reads
+xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
 xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
@@ -183,7 +185,7 @@ xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
 xref:requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
 tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
 verification touch is covered by its tests. The module `git-directory` implements every requirement of its
-requirements document:xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
+requirements document: xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
 xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
 xref:requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], the first login,
 xref:requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms,
