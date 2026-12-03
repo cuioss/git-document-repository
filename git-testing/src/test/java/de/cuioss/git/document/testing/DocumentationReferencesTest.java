@@ -80,7 +80,8 @@ class DocumentationReferencesTest {
     private static final Pattern MARKDOWN_LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
     private static final Pattern EXTERNAL = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|\\+)");
     private static final Pattern HEADING = Pattern.compile("^={2,6}\\s(.+)$");
-    private static final Pattern IMAGE = Pattern.compile("image::?([^\\[\\s:][^\\[\\s]*)\\[");
+    private static final Pattern IMAGE = Pattern.compile("image::?([^\\[\\s:][^\\[]*+)(?<!\\s)\\[");
+    private static final Pattern FENCE = Pattern.compile("^(?:(`{3,}+)[^`]*+|(~{3,}+).*)$");
     private static final Pattern IMAGESDIR = Pattern.compile("^:(!?imagesdir!?):(.*)$");
     private static final Pattern SECTION_ID = Pattern.compile("[\\p{L}_:][\\p{L}\\p{N}_\\-:.]*(?:,.*)?");
     private static final List<Pattern> ANCHORS = List.of(Pattern.compile("\\[#([^\\].,%\\s]+)"),
@@ -307,6 +308,52 @@ class DocumentationReferencesTest {
                 () -> assertTrue(violations.stream().anyMatch(v -> v.contains("images/beside.svg")), "imagesdir"));
     }
 
+    @Test
+    @DisplayName("a comment block between a block anchor and its heading keeps the anchor as the id of the section")
+    void commentBlockKeepsExplicitId(@TempDir Path directory) throws Exception {
+        Files.write(directory.resolve("target.adoc"),
+                List.of("= Target", "", "[#custom]", "////", "== In Comment", "////", "== Commented Title"));
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("xref:target.adoc#custom[]", "xref:target.adoc#_commented_title[]",
+                "xref:target.adoc#_in_comment[]"));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(() -> assertEquals(2, violations.size(), "the replaced and the commented id: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#_commented_title")), "replaced id"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#_in_comment")), "commented heading"));
+    }
+
+    @Test
+    @DisplayName("a missing image whose path holds a blank is reported, an existing one is not")
+    void imageTargetWithBlank(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("a present.svg"), "<svg/>");
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("image::a present.svg[block]", "image::an absent.svg[]",
+                "Text image:a present.svg[inline] and image:one absent.svg[].", "The image: no macro [here]."));
+
+        var violations = linkViolations(List.of(document));
+
+        assertAll(() -> assertEquals(2, violations.size(), "the two missing images: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("an absent.svg")), "block image"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("one absent.svg")), "inline image"));
+    }
+
+    @Test
+    @DisplayName("a line starting with an inline code span of three backticks opens no Markdown fence, tildes do")
+    void markdownFenceOpenings(@TempDir Path directory) throws Exception {
+        var markdown = directory.resolve("notes.md");
+        Files.write(markdown, List.of("```x``` is the form", "[after the span](gone-after-span.md)", "~~~ text",
+                "[in tildes](in-tildes.md)", "```", "[still in tildes](still-in-tildes.md)", "~~~~",
+                "[after the tildes](gone-after-tildes.md)"));
+
+        var violations = linkViolations(List.of(markdown));
+
+        assertAll(() -> assertEquals(2, violations.size(), "the two links outside the fence: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-after-span.md")), "after the span"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-after-tildes.md")), "after tildes"));
+    }
+
     /**
      * @param module a module directory
      * @return a line per missing part of the layout
@@ -365,23 +412,28 @@ class DocumentationReferencesTest {
     }
 
     /**
-     * The lines that render: comments and delimited listing, literal, comment and passthrough blocks left out. An
-     * AsciiDoc block is replaced by its opening delimiter, so a block anchor before it stays apart from a heading
-     * after it. A Markdown fence closes on a line of backticks only that is at least as long as its opening (CommonMark
-     * 0.31.2, 4.5 Fenced code blocks).
+     * The lines that render: comments and delimited listing, literal, comment and passthrough blocks left out. A
+     * listing, literal or passthrough block is replaced by its opening delimiter, so a block anchor before it stays
+     * apart from a heading after it. A comment block leaves nothing, so a block anchor before it still applies to the
+     * section after it (Asciidoctor 2.0.26, {@code Parser.parse_block_metadata_line}). A Markdown fence opens with at
+     * least three backticks and no further backtick on the line, or with at least three tildes, and closes on a line of
+     * that character only, at least as long (CommonMark 0.31.2, 4.5 Fenced code blocks).
      */
     static List<String> rendered(List<String> lines, boolean markdown) {
         var result = new ArrayList<String>();
         var closing = "";
         for (String line : lines) {
             var stripped = line.strip();
+            var fence = FENCE.matcher(stripped);
             if (!closing.isEmpty()) {
                 closing = closes(stripped, closing, markdown) ? "" : closing;
-            } else if (markdown && stripped.startsWith("```")) {
-                closing = "`".repeat(stripped.length() - stripped.replaceFirst("^`+", "").length());
+            } else if (markdown && fence.matches()) {
+                closing = Objects.requireNonNullElse(fence.group(1), fence.group(2));
             } else if (!markdown && DELIMITER.matcher(stripped).matches()) {
                 closing = stripped;
-                result.add(stripped);
+                if (!stripped.startsWith("/")) {
+                    result.add(stripped);
+                }
             } else if (markdown) {
                 result.add(line.replaceAll("`[^`]*`", ""));
             } else if (!stripped.startsWith("//")) {
@@ -392,14 +444,16 @@ class DocumentationReferencesTest {
     }
 
     private static boolean closes(String stripped, String closing, boolean markdown) {
-        return markdown ? stripped.length() >= closing.length() && stripped.chars().allMatch(c -> c == '`')
+        return markdown ? stripped.length() >= closing.length() && stripped.chars().allMatch(c -> c == closing.charAt(0))
                 : stripped.equals(closing);
     }
 
     /**
      * The relative targets, normalised to {@code file}, {@code file#anchor} or {@code #anchor}; an image target is
      * resolved against the {@code imagesdir} attribute of the document, as Asciidoctor 2.0.26 joins them
-     * ({@code AbstractNode#image_uri}, {@code PathResolver#web_path}), and is not checked under an external one.
+     * ({@code AbstractNode#image_uri}, {@code PathResolver#web_path}), and is not checked under an external one. An
+     * image target may hold blanks, but neither begins nor ends with one (Asciidoctor 2.0.26,
+     * {@code BlockMediaMacroRx}, {@code InlineImageMacroRx}).
      */
     static List<String> targets(List<String> lines, boolean asciiDoc) {
         var targets = new ArrayList<String>();
