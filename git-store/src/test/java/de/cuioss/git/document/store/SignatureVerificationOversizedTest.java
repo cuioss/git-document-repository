@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
 
+
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
 import de.cuioss.test.generator.Generators;
@@ -321,7 +322,7 @@ class SignatureVerificationOversizedTest {
         pack.write(packChecksum);
 
         var index = new ByteArrayOutputStream();
-        index.write(new byte[] {(byte) 0xff, 't', 'O', 'c'});
+        index.write(new byte[]{(byte) 0xff, 't', 'O', 'c'});
         index.write(int32(2));
         for (int bucket = 0; bucket < 256; bucket++) {
             index.write(int32(bucket >= id.getFirstByte() ? 1 : 0));
