@@ -600,7 +600,7 @@ attempt with its passed-on `MALFORMED`, and so does an output whose UTF-8 size e
 below reads a file to, with the detail `<output path>: too large, more than 16777216 bytes`, in the form the check uses
 for a file it refuses unread; so the save never commits an output the check could not read back. The step reads the
 files of the attempt through the view of the store, which reads every blob bounded by `ExplicitSave.BLOB_LIMIT`
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); that bound is 16 MiB, equal to `OutputCheck.MAX_FILE_BYTES`, so a file
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]); that bound is 16 MiB, equal to `OutputCheck.MAX_FILE_BYTES`, so a file
 the step reads is never one the check refuses, and a draft that puts a file of one byte more ends the save with the
 passed-on `FAILED` of the store and nothing committed. Data that, joined with their split parts, are nested deeper than 128 levels refuse the attempt with the
 passed-on `MALFORMED` of `DocumentLayout.join` (<<GDR-FORMS-3>>), so such a save ends with that result and not with a
