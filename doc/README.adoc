@@ -165,7 +165,7 @@ xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/g
 xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
 xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
 with its configuration, its outcome list and its service interfaces, among them the person directory interface of
-xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19], and the bounded reads
+xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19], and, in part, the bounded reads
 xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
 xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
@@ -205,7 +205,11 @@ its own; `git-directory` ships none either, since it uses none of its own and va
 xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4] is followed by the five modules that log, while `git-testing` logs
 nothing.
 xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5] is met in part: `git-core` and `git-testing` follow it, while the
-other four modules declare no EasyMock and write their test doubles by hand. Every other requirement is planned.
+other four modules declare no EasyMock and write their test doubles by hand.
+xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21] is met in part: the signature verification streams a
+larger commit stored as a loose object or as a whole object of a pack instead of loading it, but loads one stored as a
+delta in a pack whole, because JGit 7.8.1.202611041320-r applies a delta into one array whatever the stream threshold;
+the owner accepted this limit on 2026-12-03. Every other requirement is planned.
 
 [cols="1,3"]
 |===

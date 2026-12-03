@@ -75,9 +75,17 @@ import org.jspecify.annotations.Nullable;
  * retained beyond its check and no single commit is read beyond that limit. The walk itself still keeps one
  * {@code RevCommit} per visited commit in its pool, with its id, parents and commit time, so the memory of the
  * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
- * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED} and is never loaded: its
- * header is read as a stream for its parents and its commit time only, so the commits behind it are still verified
- * and the verification goes on.
+ * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
+ * a stream for its parents and its commit time only, so the commits behind it are still verified and the verification
+ * goes on.
+ * <p>
+ * The one reader of the walk, through which every commit and every annotated tag of the walk is read, streams every
+ * object above {@link ExplicitSave#BLOB_LIMIT} instead of loading it ({@link ObjectReader#setStreamFileThreshold}, for
+ * this reader only; checked against JGit 7.8.1.202611041320-r). In a repository on disk a larger commit stored as a
+ * loose object or as a whole object of a pack is therefore never loaded ({@code UnpackedObject.open},
+ * {@code Pack.load}). A larger commit stored as a delta in a pack is still loaded whole before its header is read:
+ * JGit 7.8.1.202611041320-r {@code Pack.load} applies a delta into one array whatever the threshold. The repository
+ * on disk keeps its own threshold for every other reader.
  * <p>
  * The verification reads only: it changes no reference and writes no object. A finished verification is logged as
  * {@code GIT_STORE-6} with the counts only, never the reference, whose name may carry a document id.
@@ -183,6 +191,8 @@ public final class SignatureVerification {
                 // the walk only parses: JGit 7.8.0 RevWalk.setRetainBody(false) keeps no body of what parseAny reads
                 walk.setRetainBody(false);
                 ObjectReader reader = walk.getObjectReader();
+                // stream every object above the read bound; never raise a lower threshold the repository already sets
+                reader.setStreamFileThreshold(Math.min(reader.getStreamFileThreshold(), ExplicitSave.BLOB_LIMIT + 1));
                 PriorityQueue<Walked> queue = new PriorityQueue<>(NEWEST_FIRST);
                 Set<ObjectId> seen = new HashSet<>();
                 ObjectId start = start(reader, walk, ref.getObjectId());

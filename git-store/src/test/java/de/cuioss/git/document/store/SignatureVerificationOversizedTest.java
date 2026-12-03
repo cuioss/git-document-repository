@@ -16,20 +16,30 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-
+import java.util.stream.Stream;
+import java.util.zip.CRC32;
+import java.util.zip.DeflaterOutputStream;
 
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
@@ -37,15 +47,19 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -54,7 +68,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * are verified as well. The repository streams
  * every object above 1 MiB (JGit 7.8.1 {@code DfsReaderOptions.setStreamFileThreshold}), so a walk that loaded the
  * oversized commit would fail with JGit's {@code LargeObjectException} instead of reporting it. The reference
- * {@code refs/heads/main} is the specified layout and kept as a literal; names and contents are generated.
+ * {@code refs/heads/main} is the specified layout and kept as a literal; names and contents are generated. A
+ * repository on disk is covered for a commit stored as a loose object and as a whole object of a pack; a commit stored
+ * as a delta in a pack is not, because JGit loads it whole whatever the stream threshold.
  */
 @EnableGeneratorController
 @DisplayName("Signature verification of an oversized commit (GDR-STORE-14)")
@@ -172,6 +188,185 @@ class SignatureVerificationOversizedTest {
             assertEquals(List.of(new UnverifiedCommit(oversized.name(), Reason.MALFORMED),
                             new UnverifiedCommit(root.name(), Reason.UNSIGNED)), result.value(),
                     "the oversized commit is one finding, and the commit behind it is verified");
+        }
+    }
+
+    /** How the oversized commit is stored in the repository on disk. */
+    enum Storage {
+        /** A loose object under {@code objects/}. */
+        LOOSE,
+        /** A whole, not deltified, object of a pack. */
+        PACKED_WHOLE
+    }
+
+    /** The size the oversized commit declares: one byte above the read bound. */
+    private static final long DECLARED_SIZE = ExplicitSave.BLOB_LIMIT + 1L;
+
+    static Stream<Arguments> storagesAndTags() {
+        return Stream.of(Storage.values()).flatMap(storage -> Stream.of(Arguments.of(storage, 0),
+                Arguments.of(storage, 1)));
+    }
+
+    /**
+     * A repository on disk, read through JGit's file object database, whose stream threshold is that of the JVM, 50
+     * MiB by default (JGit 7.8.1.202611041320-r {@code WindowCacheConfig},
+     * {@code PackConfig.DEFAULT_BIG_FILE_THRESHOLD}). The oversized commit declares {@link #DECLARED_SIZE} bytes but stores a complete zlib stream of its header and a
+     * short message only, so a reader that loads it whole fails (JGit 7.8.1.202611041320-r {@code UnpackedObject.open}
+     * reads the declared size fully, {@code Pack.load} throws when the inflated size differs), while a reader that
+     * streams it reads its header, which comes first, without reaching the end. The verification can therefore only
+     * report the commit if it streams it. A delta packed commit is not covered: JGit inflates it whole whatever the
+     * threshold.
+     */
+    @ParameterizedTest(name = "{0}, through {1} annotated tag(s)")
+    @MethodSource("storagesAndTags")
+    @DisplayName("GDR-STORE-14: on disk, an oversized loose or whole packed commit is streamed and MALFORMED")
+    void oversizedCommitOnDiskIsStreamed(Storage storage, int tags) throws Exception {
+        Path directory = temp.resolve(word() + ".git");
+        long time = Generators.integers(1_000_000_000, 1_500_000_000).next();
+        ObjectId root;
+        ObjectId oversized;
+        List<UnverifiedCommit> newer;
+        String reference;
+        try (Repository repository = FileRepositoryBuilder.create(directory.toFile())) {
+            repository.create(true);
+            root = commit(repository, word(), time);
+            byte[] object = oversizedCommit(repository, root, time + 1);
+            oversized = storage == Storage.LOOSE ? writeLoose(directory, object) : writePack(directory, object);
+            if (tags == 0) {
+                ObjectId tip = commit(repository, word(), time + 2, oversized);
+                newer = List.of(new UnverifiedCommit(tip.name(), Reason.UNSIGNED));
+                reference = StoreReferences.MAIN;
+                point(repository, reference, tip);
+            } else {
+                newer = List.of();
+                reference = Constants.R_TAGS + word();
+                point(repository, reference, tag(repository, oversized, Constants.OBJ_COMMIT, time + 2));
+            }
+        }
+        ObjectId stored = oversized;
+        try (Repository repository = FileRepositoryBuilder.create(directory.toFile());
+             ObjectReader reader = repository.newObjectReader()) {
+            assertEquals(DECLARED_SIZE, reader.getObjectSize(stored, Constants.OBJ_COMMIT),
+                    "the oversized commit is stored and declares one byte above the read bound");
+            // loading it whole fails: loose with the EOFException of the short stream, packed as missing, since the
+            // pack directory treats the short stream as a transient error of the pack and finds the object nowhere
+            Class<? extends IOException> loadFailure =
+                    storage == Storage.LOOSE ? EOFException.class : MissingObjectException.class;
+            assertThrows(loadFailure,
+                    () -> reader.open(stored, Constants.OBJ_COMMIT),
+                    "the fixture cannot be loaded whole, so only a streaming read reaches its header");
+            reader.setStreamFileThreshold((int) DECLARED_SIZE);
+            assertTrue(reader.open(stored, Constants.OBJ_COMMIT).isLarge(),
+                    "at a threshold of its size the same commit is streamed");
+        }
+        try (Repository repository = FileRepositoryBuilder.create(directory.toFile())) {
+            var result = verifyWithoutSigners(repository, reference);
+
+            assertTrue(result.isOk(), () -> "the verification ends with a report: " + result.detail());
+            var expected = Stream.concat(newer.stream(),
+                    Stream.of(new UnverifiedCommit(oversized.name(), Reason.MALFORMED),
+                            new UnverifiedCommit(root.name(), Reason.UNSIGNED))).toList();
+            assertEquals(expected, result.value(),
+                    "the oversized commit is one finding, and the commit behind it is verified");
+        }
+    }
+
+    /** The raw oversized commit with its object header: it declares {@link #DECLARED_SIZE} bytes and holds fewer. */
+    private static byte[] oversizedCommit(Repository repository, ObjectId parent, long time) throws IOException {
+        ObjectId tree;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            tree = inserter.insert(new TreeFormatter());
+            inserter.flush();
+        }
+        String ident = word() + " <> " + time + " +0000";
+        String content = "tree " + tree.name() + "\nparent " + parent.name() + "\nauthor " + ident + "\ncommitter "
+                + ident + "\n\n" + word().repeat(64);
+        return ("commit " + DECLARED_SIZE + "\0" + content).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /** Writes the object as a loose object; its id is the SHA-1 of what it stores. */
+    private static ObjectId writeLoose(Path directory, byte[] object) throws IOException {
+        ObjectId id = ObjectId.fromRaw(sha1(object));
+        Path file = directory.resolve("objects").resolve(id.name().substring(0, 2)).resolve(id.name().substring(2));
+        Files.createDirectories(file.getParent());
+        Files.write(file, deflate(object));
+        return id;
+    }
+
+    /**
+     * Writes the object as the one whole object of a new pack (version 2) with its index (version 2), in the layout of
+     * the Git pack format; its id is the SHA-1 of the object with its header.
+     */
+    private static ObjectId writePack(Path directory, byte[] object) throws Exception {
+        ObjectId id = ObjectId.fromRaw(sha1(object));
+        int start = indexOf(object, (byte) 0) + 1;
+        var entry = new ByteArrayOutputStream();
+        long size = DECLARED_SIZE;
+        int next = Constants.OBJ_COMMIT << 4 | (int) (size & 15);
+        size >>>= 4;
+        while (size != 0) {
+            entry.write(next | 0x80);
+            next = (int) (size & 0x7f);
+            size >>>= 7;
+        }
+        entry.write(next);
+        entry.write(deflate(Arrays.copyOfRange(object, start, object.length)));
+        var pack = new ByteArrayOutputStream();
+        pack.write("PACK".getBytes(StandardCharsets.US_ASCII));
+        pack.write(int32(2));
+        pack.write(int32(1));
+        int offset = pack.size();
+        pack.write(entry.toByteArray());
+        byte[] packChecksum = sha1(pack.toByteArray());
+        pack.write(packChecksum);
+
+        var index = new ByteArrayOutputStream();
+        index.write(new byte[] {(byte) 0xff, 't', 'O', 'c'});
+        index.write(int32(2));
+        for (int bucket = 0; bucket < 256; bucket++) {
+            index.write(int32(bucket >= id.getFirstByte() ? 1 : 0));
+        }
+        id.copyRawTo(index);
+        var crc = new CRC32();
+        crc.update(entry.toByteArray());
+        index.write(int32((int) crc.getValue()));
+        index.write(int32(offset));
+        index.write(packChecksum);
+        index.write(sha1(index.toByteArray()));
+
+        Path packs = Files.createDirectories(directory.resolve("objects").resolve("pack"));
+        String name = "pack-" + ObjectId.fromRaw(packChecksum).name();
+        Files.write(packs.resolve(name + ".pack"), pack.toByteArray());
+        Files.write(packs.resolve(name + ".idx"), index.toByteArray());
+        return id;
+    }
+
+    private static int indexOf(byte[] data, byte value) {
+        for (int position = 0; position < data.length; position++) {
+            if (data[position] == value) {
+                return position;
+            }
+        }
+        throw new IllegalArgumentException("no such byte");
+    }
+
+    private static byte[] deflate(byte[] data) throws IOException {
+        var out = new ByteArrayOutputStream();
+        try (var deflater = new DeflaterOutputStream(out)) {
+            deflater.write(data);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] int32(int value) {
+        return ByteBuffer.allocate(4).putInt(value).array();
+    }
+
+    private static byte[] sha1(byte[] data) throws IOException {
+        try {
+            return MessageDigest.getInstance("SHA-1").digest(data);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException(e);
         }
     }
 }
