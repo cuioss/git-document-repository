@@ -269,10 +269,12 @@ Requirements on top, design in the module (the layout is recorded in
   documents.
 - A link to a requirement targets `doc/requirements/<name>.adoc#GDR-X-n`; a link to design text targets the module
   design document. A test that reads a document by path moves in the same commit as the document.
-- `DocumentationReferencesTest` of each module checks its `README.adoc`, its `doc/` and its sources: every link and
-  anchor resolves, every cited `GDR` id exists once in `doc/requirements/`, the ids of its prefix have no gap, and no
-  file names the former documentation folder; that of `git-core` also checks `doc/`, `README.adoc`, `AGENTS.md`,
-  `CLAUDE.md` and the `GDR-GEN` and `GDR-NFR` numbering.
+- `DocumentationReferencesTest` of each module checks that the module has its `README.adoc` and `doc/`, that every
+  relative link and anchor of those documents resolves, that every `GDR` id its sources cite exists once in
+  `doc/requirements/`, that the ids of its prefix have no gap, and that neither those documents nor its sources name
+  the former documentation folder. That of `git-core` also checks the links of `doc/`, `README.adoc`, `AGENTS.md` and
+  `CLAUDE.md`, that none of them names the former folder, and the `GDR-GEN` and `GDR-NFR` numbering. An id cited only
+  in a document is not checked.
 
 ## Build
 

@@ -189,7 +189,7 @@ such a signature is signed outside the application.
 * xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
   -- the attestation and the verifier.
 * xref:../requirements/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14] and
-  xref:../requirements/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the specifications.
+  xref:../requirements/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the requirements.
 
 == Sources
 

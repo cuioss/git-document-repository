@@ -163,7 +163,7 @@ into separate repositories; the concrete cut is the decision of the application.
 == Related
 
 * xref:../requirements/git-store.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19] and
-  xref:../requirements/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-8] -- the specifications.
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-8] -- the requirements.
 
 == Sources
 

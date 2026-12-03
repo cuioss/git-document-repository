@@ -1136,7 +1136,8 @@ every other third-party dependency are described in <<reactor-build-checks>>.
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
-`git-core` ships both files under `META-INF/native-image/de.cuioss/git-core/`. JGit 7.8.0.202609011348-r ships no
+`git-core` ships `reflect-config.json` and `resource-config.json` (<<native-image-layout>>) under
+`META-INF/native-image/de.cuioss/git-core/`. JGit 7.8.0.202609011348-r ships no
 native-image metadata of its own (its jar holds no `META-INF/native-image/` entry), and its `TranslationBundle` fills
 the public fields of a translation class reflectively from the resource bundle of the same name
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/nls/TranslationBundle.java[JGit
@@ -1202,7 +1203,8 @@ document.
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The reactor dependencies are the edges of the graph. The build checks them with the `maven-enforcer-plugin` 3.6.3 that
+The reactor dependencies are the edges of the module graph
+(xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]). The build checks them with the `maven-enforcer-plugin` 3.6.3 that
 `cui-parent-pom` 1.7.7 manages and binds in every module, inherited through `cui-java-parent` 1.7.7
 (link:https://repo1.maven.org/maven2/de/cuioss/cui-parent-pom/1.7.7/cui-parent-pom-1.7.7.pom[`cui-parent-pom` 1.7.7
 POM]), and its built-in rule `bannedDependencies`

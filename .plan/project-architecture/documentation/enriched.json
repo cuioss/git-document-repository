@@ -2,7 +2,7 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "2d3692f8907063fa0566190c4eb7c45cfebe2e2416781347263bd08476c11511"
+    "tree_sha": "2c5a0b4e7c58a38f078e754aab634d930c1952bcc7c825d246eea2faea3a7635"
   },
   "insights": [],
   "internal_dependencies": [],
@@ -21,7 +21,7 @@
   },
   "purpose": "documentation",
   "purpose_reasoning": "build_systems=documentation, only .adoc/.svg files",
-  "responsibility": "AsciiDoc documentation of the libraries: concepts, ADRs, requirements (prefix GDR) and per-module design documents. The application built on the libraries, TrailHand, documents itself in its own repository (cuioss/TrailHand).",
+  "responsibility": "AsciiDoc documentation of the libraries: concepts, ADRs, requirements (prefix GDR) and per-module design documents. The application built on the libraries, Audit-Notary, documents itself in its own repository (cuioss/Audit-Notary).",
   "responsibility_reasoning": "source: AGENTS.md Project section and doc/ layout",
   "skills_by_profile": {
     "documentation": {

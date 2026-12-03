@@ -78,8 +78,8 @@ protected on the Git server so that only the technical user may push to it and n
 of a deletion of `main` is required of the Git server by
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]. The protected branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion
 (xref:../../doc/concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection], the
-sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; this
-specification does not check the other servers. Each read is published whole as an immutable value. A read after a
+sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; the other
+servers are not checked. Each read is published whole as an immutable value. A read after a
 commit of `main` that fails, an unchecked failure included, marks the catalogs or the person directory stale and is
 logged (`GIT_DIRECTORY-102`): while stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
 with the fixed detail `directory: stale, the last read of main failed`, and no data of the previous value is served;
@@ -163,7 +163,7 @@ The layout of the files is the module's own, since the data layout of `git-forms
   (`anna-meier`, which matches the form of an id) from any other. GDR-DIR-1 therefore requires of whoever assigns an
   id that it must not choose a person's name or an e-mail address for it; the form of an id excludes
   `@` and `.`, so an address as written is no id and is replaced by the fixed text, and a person's name in the form of
-  an id is the case left. This is the requirement of this specification: the concept
+  an id is the case left. This requirement is the libraries' own: the concept
   (xref:../../doc/concepts/directory-and-catalogs.adoc#_layout[Directory and Catalogs, Layout]) states that the catalogs hold
   no personal data, but not how an id is chosen.
 * The module must bound a numeric scalar of a catalog or erasure file as the YAML reader of `git-forms` does, because
