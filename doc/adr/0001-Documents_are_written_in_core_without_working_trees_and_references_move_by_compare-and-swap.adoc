@@ -24,8 +24,13 @@ same document. The question is how the server turns an edit into a commit.
 *The decision:* the store keeps no working tree. It writes blobs, trees and commits directly into the object database
 through an in-core index. It then moves the reference with a compare-and-swap: the reference moves only if it still
 points to the commit the change was built on. A save applies the draft's changes onto the current branch tip as one
-commit whose only parent is that tip: a squash merge in core. A writer that loses the race re-applies its operation
-onto the new tip (re-apply).
+commit whose only parent is that tip: it replays the draft's path-level edits in core through `InCoreWriter`, without
+a merge. Only the release merges, through `InCoreMerger` (in `DocumentRelease` of `git-store`). A writer that loses
+the race re-applies its operation onto the new tip (re-apply).
+
+NOTE: Corrected on 2026-12-04: this passage called the save "a squash merge in core". The code never merged on a
+save: `ExplicitSave` replays the draft's edits per path through `InCoreWriter`, and `InCoreMerger` is called by the
+release alone. The decision is unchanged.
 
 The mechanism is described in xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working
 Trees].
@@ -71,7 +76,14 @@ The losing writer could merge its commit textually into the winner's commit inst
 === Properties of the design
 
 * Any number of users and drafts exist at the same time without any disk state per user.
-* Concurrent writers are safe without application-level locks.
+* Concurrent writers in different processes or on different servers are safe without a shared lock: the
+  compare-and-swap and the push with lease carry their correctness. Within one process the writers of a clone are in
+  addition serialised by in-process locks of `git-store` (a lock per draft reference, a transport lock per save or
+  release attempt, a maintenance lock for the draft expiry), which give order, not correctness across processes.
+
+NOTE: Corrected on 2026-12-04: this point read "Concurrent writers are safe without application-level locks". The
+store does hold in-process locks; what it needs no lock for is the correctness against other processes, which is what
+the rejected alternative "A lock per document" was about. The decision is unchanged.
 
 === Accepted costs
 

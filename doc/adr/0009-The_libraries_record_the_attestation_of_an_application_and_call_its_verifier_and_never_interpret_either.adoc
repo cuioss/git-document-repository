@@ -73,8 +73,14 @@ evidence trailer `Identity-Verification: performed` and its factory `Attestation
 This decision amends the identity part of ADR-0005 (the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and
 the step-up default) and the person key of ADR-0006 (issuer and `sub`, now `authority` and `subject`). Everything else
 in both stays: the technical user, the signature of every commit by the application, the pseudonym in `Actor`, the
-person directory and its erasure. This ADR is the one document of the libraries that names the protocol terms it
-amends; every other document describes the two seams in neutral terms.
+person directory and its erasure. Outside this ADR, the protocol terms it amends appear only in the history of
+ADR-0005 and ADR-0006: their amendment banners, their dated correction notes and the rejected alternative "`sub` and
+`sid` in clear text as trailers" of ADR-0005. No Decision, concept, requirement or design document prescribes them;
+each describes the two seams in neutral terms.
+
+NOTE: Corrected on 2026-12-04: this paragraph said that this ADR is the one document naming the protocol terms. That
+was not true while the Decisions of ADR-0005 and ADR-0006 still prescribed them; both were corrected on the same day,
+and their correction notes name the terms they replaced.
 
 See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
 
