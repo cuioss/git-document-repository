@@ -257,7 +257,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * is {@code LEASE_REFUSED} as well. A refusal with any other message, a non-fast-forward and a refused deletion are
      * {@link GitOutcome#REJECTED}. The set is immutable.
      */
-    public static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
+    static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
             REMOTE_FAILED_TO_UPDATE_REF, REMOTE_FAILED_TO_UPDATE_REFS, REMOTE_REFERENCE_EXISTS,
             REMOTE_REFERENCE_MISSING);
 
