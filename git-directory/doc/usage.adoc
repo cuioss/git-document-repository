@@ -1,0 +1,264 @@
+= Using `git-directory`
+:toc: macro
+
+How an application uses `git-directory`: the configuration, the wiring of the catalogs and the person directory `git`
+onto the store, and their operations. The behaviour behind every statement is in the xref:design.adoc[`git-directory`
+Design], the requirements are in xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements], and
+where the application plugs in its own code is in xref:extending.adoc[Extending `git-directory`].
+
+toc::[]
+
+== Overview
+
+The module has two entry types, each built from the shared configuration map and then attached to a `StoreWriter` of
+`git-store` and its bare clone:
+
+* `Catalogs` reads the catalogs of roles, teams and those of the application from the tip of `main` of the directory's
+  repository (`directory.repository`), resolves a reference `<catalog>:<id>` to a `CatalogEntry`, and is the
+  `CatalogResolver` `git-forms` checks catalog links with.
+* `GitPersonDirectory` is the person directory `git` of the store. It reads the person entries and the former members
+  from the tip of `main` of the persons' repository (`directory.persons.repository`), resolves an authority and a
+  subject to a pseudonym, a pseudonym to its entry or former member and a role in a team to its holders, and writes
+  the first login, the prefilled entries, the confirmation and the erasure onto that `main`.
+
+Both read the tip of `main` when attached and again whenever the store delivers a new commit of `main` to them, and
+answer every resolution from memory. Every expected outcome is a result: `DirectoryResult` for the operations of the
+module, `StoreResult` for those of the interfaces of `git-store` and `git-forms`.
+
+== Setup
+
+Add the dependency (see xref:../README.adoc[the README] for the coordinates) and require the module:
+
+[source,java]
+----
+module my.application {
+    requires de.cuioss.git.document.directory;
+}
+----
+
+`git-forms`, `git-store` and `git-core` are required transitively. The configuration is the section `directory` of
+the same already-parsed nested map the application hands to `StoreConfiguration.from`:
+
+[cols="2,1,4"]
+|===
+|Key |Required |Meaning
+
+|`directory.repository` |yes |The alias of the directory's repository, which holds `catalog/`; `[a-z0-9-]+`.
+|`directory.persons.repository` |no |The alias of the persons' repository, which holds `persons/` and
+`erasures.yaml`; it defaults to `directory.repository`.
+|`directory.catalogs` |no |The list of application catalogs, each with `name` (the prefix of its references,
+`[a-z0-9-]+`, neither `role` nor `team`, unique), exactly one of `file` (a list file) and `directory` (one file
+`<id>.yaml` per entry), and `schema` (the JSON Schema of Draft 2020-12 every entry is validated against); every path is
+relative to the root of the directory's repository.
+|`directory.confirmation-interval` |no |The confirmation interval of the bound person entries, an ISO 8601 period as
+`java.time.Period.parse` reads it; absent disables the periodic confirmation.
+|===
+
+The store's own key `directory.persons.provider` (default `git`) names the active person directory. A refusal of the
+section is `MALFORMED` with a detail naming the key path and the rule, never the value, for example
+`directory.catalogs[1].file: not a relative path`.
+
+A catalog section of the tests, with one list-file catalog and one directory catalog:
+
+[source,java]
+----
+section.put("catalogs", List.of(
+        Map.of("name", "system", "file", "catalog/systems.yaml", "schema", "schemas/system.json"),
+        Map.of("name", "standard", "directory", "catalog/standards", "schema", "schemas/standard.json")));
+----
+
+Source: `CatalogsTest.section`.
+
+== Wiring order
+
+. *Build the store configuration and the providers.* `GitPersonDirectory.from(tree)` builds the person directory from
+  the configuration map, unattached; it is passed to `StoreProviders.select` as a candidate person directory, so that it
+  replaces the unconfigured instance `ServiceLoader` creates:
++
+[source,java]
+----
+StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing), List.of(),
+        List.of(persons)));
+----
++
+Source: `DirectoryFixtures.openPersons`.
+
+. *Open the writer of the persons' repository* with the collection `persons` of kind `MAIN` declared
+  (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]); the writes of the person directory are saves
+  of that collection:
++
+[source,java]
+----
+var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
+        List.of(new DocumentCollection("persons", DocumentCollection.Kind.MAIN)), providers,
+        new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
+Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+----
++
+Source: `DirectoryFixtures.openPersons`, where the collection is the package-private constant `PersonSave.PERSONS`.
+
+. *Attach* the person directory and the catalogs to the writer of their repository and that writer's own bare clone.
+  `attach` reads the tip of `main` and subscribes to the new commits of `main`; it returns the subscription:
++
+[source,java]
+----
+value(persons.attach(opened.writer(), opened.repository()));
+value(catalogs.attach(opened.writer(), opened.repository()));
+----
++
+Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`.
+
+. *Pass the catalogs to `git-forms`* as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, so that the
+  catalog links of a document are checked on every save.
+
+An instance attached a second time is `REFUSED`; a writer of another repository than the configured alias is
+`MALFORMED` (`directory.persons.repository: another repository`, `directory.repository: another repository`). Before
+`attach`, every read is `UNAVAILABLE` with the detail `directory: not attached`.
+
+== Tasks
+
+=== Resolve a catalog reference
+
+`Catalogs.entry` resolves a reference `<catalog>:<id>` to a `CatalogEntry`: catalog, id, name, an optional
+description, the flag `retired`, an optional `parent` and the further fields of the entry:
+
+[source,java]
+----
+var champion = value(catalogs.entry("role:security-champion"));
+var billing = value(catalogs.entry("system:billing"));
+----
+
+Source: `CatalogsTest#shouldResolveReferencesToEntries`; `billing.fields()` holds the field `owner` the schema of
+the catalog `system` requires, and `billing.reference()` returns `system:billing`. An unknown reference is the
+passed-on `NOT_FOUND`, a malformed one `MALFORMED`. `Catalogs.resolve(catalog, id)` is the check of `CatalogResolver`:
+`OK` with `true` for an existing entry, a retired one included.
+
+The layout of the directory's repository is `catalog/roles.yaml` and `catalog/teams.yaml` for the built-in catalogs,
+and the file or directory each application catalog names; ids match `[A-Za-z0-9_-]+`.
+
+=== Resolve persons
+
+* `pseudonym(authority, subject)` returns the pseudonym of the pair: that of the bound entry whose subject hash matches,
+  otherwise a new one the instance holds in memory until the first login saves an entry. The subject hash is the
+  SHA-256 over authority, a line feed and subject; it is the only form in which the pair reaches the repository.
+* `entry(pseudonym)` returns a `PersonEntry`: a member with name and memberships, or, for a pseudonym listed in
+  `erasures.yaml`, a former member with the memberships recorded there. A pseudonym without an entry is the passed-on
+  `NOT_FOUND`.
+* `holders(team, role)` returns the pseudonyms holding a role in a team.
+
+=== First login
+
+`login(authority, subject)` answers `OK` with the pseudonym for a bound pair and `ENTRY_REQUIRED` otherwise. For a
+pair without an entry the application then either creates a bound entry or binds a prefilled one it found among
+`unbound(memberships)`:
+
+[source,java]
+----
+String held = value(persons.pseudonym(AUTHORITY, subject));
+var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+var login = recorded(persons.login(AUTHORITY, subject));
+----
+
+Source: `FirstLoginTest#shouldCreateBoundEntry`, with `AUTHORITY = "https://idp.example"` and memberships of
+`team:payments` and `role:security-champion`. The created entry carries the pseudonym held before. `bind(pseudonym,
+authority, subject, name, memberships, attestation)` binds a prefilled entry instead; an entry that is bound or holds
+none of the entered memberships is `NOT_BINDABLE` (`pseudonym: not bindable`). When another instance saved an entry
+for the same subject hash meanwhile, `create` and `bind` answer `OK` with the pseudonym of that entry.
+
+When the application ends a first login without an entry, it calls `drop(authority, subject)` to release the held
+pseudonym. At most 10000 pseudonyms are held; beyond that `pseudonym` is `REFUSED`
+(`pseudonym: too many held in memory`).
+
+=== Prefilled entries
+
+An administrator saves unbound entries with `saveUnbound(administrator, attestation, name, memberships)`, which
+returns the new pseudonym, and changes an entry with `save(administrator, attestation, member)`:
+
+[source,java]
+----
+String prefilled = value(persons.saveUnbound(Author.of(new Pseudonyms().next()), attestation(), word(), withHash));
+var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
+----
+
+Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`. An author whose pseudonym names an
+unbound entry is refused (`author: names an unbound entry`).
+
+=== Periodic confirmation
+
+With `directory.confirmation-interval` set, `unconfirmed()` lists the bound entries whose `confirmed` date lies more
+than the interval before today, and `confirm(pseudonym, author, attestation)` sets it to today, keeping every other
+line of the file:
+
+[source,java]
+----
+var before = value(persons.unconfirmed());
+var confirmed = persons.confirm(due, Author.of(due), attestation());
+----
+
+Source: `ConfirmationTest#shouldConfirmEntry`. Without the interval, `unconfirmed()` lists nothing. The module
+schedules nothing: the application decides when to list and how to ask the user.
+
+=== Erasure
+
+`erase(pseudonym, administrator, attestation)` deletes the entry and appends the pseudonym with its memberships to
+`erasures.yaml` in one commit; the pseudonym then resolves as a former member:
+
+[source,java]
+----
+var result = persons.erase(erased, administrator, attestation());
+----
+
+Source: `ErasureTest#shouldEraseInOneCommit`. A later login with the same authority and subject is `ENTRY_REQUIRED`
+and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`).
+
+=== The writes go through the concrete class
+
+Every write takes an `Attestation` of the application and saves onto `main` of the persons' repository, with the
+trailer `Actor` naming the author. The writes of the `PersonDirectory` interface without an attestation (`save`,
+`saveUnbound`, `bind`, `erase`) answer `REFUSED` with the detail
+`<operation>: needs an author and an attestation, use the attested methods of GitPersonDirectory`; an application
+holds the instance as `GitPersonDirectory` to write.
+
+== Outcomes
+
+`DirectoryResult` carries a `DirectoryOutcome` or a store outcome passed on as `DirectoryResult.PassedOn`:
+
+[cols="1,3"]
+|===
+|Outcome |Meaning
+
+|`OK` |The operation succeeded; the value is its result.
+|`ENTRY_REQUIRED` |`login`: the pair has no bound entry; the application creates or binds one.
+|`NOT_BINDABLE` |`bind`: the chosen entry cannot be bound to the pair.
+|passed-on `UNAVAILABLE` |Not attached, not configured, or stale after a failed read of `main`.
+|passed-on `REFUSED`, `MALFORMED`, `NOT_FOUND` |A bound, a refusal of the module, malformed input or data, or a
+missing entry; the detail names the rule, never a person's name, a subject or a subject hash.
+|any other passed-on store outcome |The save of a write ended with it, for example `CONFLICT` or `UNREACHABLE`.
+|===
+
+== Limits
+
+* At most 10000 entry files are read per catalog directory and from `persons/`, and at most 10000 pseudonyms are held
+  in memory.
+* A failed read after a new commit of `main` marks the instance stale and logs `GIT_DIRECTORY-102`: every read then
+  answers `UNAVAILABLE` with `directory: stale, the last read of main failed`, until a later commit of `main` is read
+  successfully. A rewind or deletion of `main` delivers no commit and leaves the last published state.
+
+What the application owes:
+
+* *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached.
+* *Pass the writer's own clone* to `attach`; the module cannot check it, since `git-store` offers no accessor for it.
+* *Initialise `erasures.yaml` as a block sequence* when it creates it: a flow sequence `[]` is read, but every erasure
+  is refused with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
+* *Keep `main` protected* on the Git server: only the technical user may push, nobody may force-push and nobody but the
+  technical user may delete it
+  (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]).
+* *Assign no person's name or e-mail address as a catalog id*: the path of a catalog entry file holds its id and can
+  reach the log.
+
+== Known gaps
+
+* The author of a save of `git-store` is passed by the caller and not read from the person directory (open defect of
+  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+* The catalogs are read-only: the module offers no write of a catalog entry.

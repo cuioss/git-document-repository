@@ -266,8 +266,12 @@ Requirements on top, design in the module (the layout is recorded in
 - Its design lives in `<module>/doc/design.adoc`, in a section with the same anchor `[#GDR-X-n]` that links back to the
   requirement: realisation, behaviour, tests and decisions. The reactor-wide design (build checks, platform modules,
   logging, test approach, native-image layout) is in `git-core/doc/design.adoc`.
-- Every module has a `README.adoc` and a `doc/` directory; `doc/resources/diagrams/` holds the diagrams of all
-  documents.
+- Beside the design document, `<module>/doc/usage.adoc` describes how a consumer uses the module (setup,
+  configuration keys, wiring order, tasks with examples, outcomes, limits, known gaps) and `<module>/doc/extending.adoc`
+  where a consumer plugs in its own code (the extension points, each with contract, implementation, registration and
+  failure behaviour, and what is not an extension point). Every example names its source, a test or main class.
+- Every module has a `README.adoc` and a `doc/` directory with `design.adoc`, `usage.adoc` and `extending.adoc`;
+  `doc/resources/diagrams/` holds the diagrams of all documents.
 - A link to a requirement targets `doc/requirements/<name>.adoc#GDR-X-n`; a link to design text targets the module
   design document.
 - No unit test reads or verifies a document of this repository, and none may be added (owner's decision of

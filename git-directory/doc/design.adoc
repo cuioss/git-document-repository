@@ -8,7 +8,9 @@
 default person directory `git` of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
 `git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved directly on
 `main`, without a release workflow. Rationale: xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs].
-Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements].
+Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]. How the module is used
+and extended: xref:usage.adoc[Using `git-directory`] and xref:extending.adoc[Extending `git-directory`]. No statement
+of this document depends on a JGit API beyond the `Repository` of a bare clone, so it cites no JGit version.
 
 Every requirement of this module is implemented: <<GDR-DIR-1>> to <<GDR-DIR-8>>, with the outcome list
 `DirectoryOutcome` and the result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
@@ -87,7 +89,7 @@ with the fixed detail `directory: stale, the last read of main failed`, and no d
 the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
 clears the mark, for the person directory the read after a save of the same instance included. The store reports a
 save once the remote accepted it, also when the local `main` of the clone could not be moved to the saved commit
-afterwards (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]); when the read after a save of the person directory does not
+afterwards (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, Explicit Save]); when the read after a save of the person directory does not
 observe the saved commit, the provider fetches and reads again, and when `main` of the clone still lacks it, the
 directory is marked stale and logged (`GIT_DIRECTORY-102`) and only a read of a tip that is the saved commit or
 descends from it clears the mark, so no read serves an index without a commit a save reported saved; the save itself
@@ -366,7 +368,7 @@ its binding.
 [source,yaml]
 ----
 # persons/<pseudonym>.yaml, prefilled: no subject-hash, no confirmed
-name: Erika Example
+name: Payments Lead
 memberships:
   - team: team:payments
     role: role:security-champion
@@ -412,6 +414,6 @@ directory `git` both by the `provides` directive of its `module-info.java` and b
 `META-INF/services/de.cuioss.git.document.store.PersonDirectory` (operator's decision), so the `ServiceLoaderFeature`
 of the native-image builder adds that file and registers `GitPersonDirectory` for reflective instantiation as it does
 for the providers of `git-store`; the open question of `git-store`, a provider registered by the directive
-alone, no longer concerns `git-directory`. Either way it concerns only the unconfigured instance, since an application
+alone, does not concern `git-directory`. Either way it would concern only the unconfigured instance, since an application
 builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select` directly
 (<<GDR-DIR-8>>).

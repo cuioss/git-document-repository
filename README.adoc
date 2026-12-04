@@ -19,9 +19,10 @@ of an application in which users maintain versioned documents (OWASP SAMM assess
 response reports, ISMS). Git is the persistence only, not a user-facing tool; the libraries build on JGit and work
 in memory, without working trees.
 
-The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions;
-the design of each module lies in the module, under `<module>/doc/design.adoc`, and its entry point is the module's
-README.
+The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions.
+The documents of each module lie in the module, and its entry point is the module's README: the design under
+`<module>/doc/design.adoc`, the usage guide under `<module>/doc/usage.adoc` (setup, configuration, wiring and tasks
+with examples) and the extension guide under `<module>/doc/extending.adoc` (where a consumer plugs in its own code).
 The repository is a multi-module Maven reactor whose modules are released together but consumed separately.
 
 [cols="1,3"]
