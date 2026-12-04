@@ -9,7 +9,7 @@
 module of the reactor. Its third-party dependencies are JGit (`requires transitive org.eclipse.jgit`, because JGit
 types such as `Repository`, `URIish`, `FS` and `CredentialsProvider` are part of its API), `cui-java-tools` for
 `CuiLogger`, Lombok (scope `provided`, `requires static`) and `org.jspecify:jspecify` (`requires static`); see
-xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The code is a plain copy of the repository part of `pm-provider-git`
+<<GDR-GEN-1>>. The code is a plain copy of the repository part of `pm-provider-git`
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]).
 <<GDR-CORE-2>> to <<GDR-CORE-15>> are implemented. <<GDR-CORE-1>> is met except the one JVM-wide process start of
 JGit's `SystemReader`, which `git-core` does not prevent by itself; installing `RefusingFS.systemReader` closes it and
@@ -145,7 +145,7 @@ logged with the `REMOTE_REFUSED` warning. A fetch does not recurse into submodul
 
 `RedirectEndToEndTest` checks the refusal end to end against the CUI MockWebServer
 (`de.cuioss.test:cui-test-mockwebserver-junit5`, test scope, approved by the owner; see
-xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) over HTTPS on the loopback interface. The server answers the first request
+<<GDR-GEN-1>>) over HTTPS on the loopback interface. The server answers the first request
 (`GET .../info/refs?service=git-upload-pack`) with a `302` to the same server under the host `127.0.0.1`, while the
 policy admits `https://localhost:<port>` only. Both `fetchCommit` on a cache and `fetch` of a named remote end
 `REFUSED_BY_POLICY` with the detail `redirect to 127.0.0.1 is outside the remote policy`, the server receives exactly
@@ -814,7 +814,7 @@ the parents of the listed commits does not affect the result; a missing parent o
 
 The package `de.cuioss.git.document.core.worktrees` of `git-core` holds the linked working trees. It builds on the
 package `de.cuioss.git.document.core` and adds no third-party dependency to those of `git-core`, see
-xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The document store does not use it; clients that work on files on disk do.
+<<GDR-GEN-1>>. The document store does not use it; clients that work on files on disk do.
 <<GDR-CORE-12>>, <<GDR-CORE-13>>, <<GDR-CORE-14>> and <<GDR-CORE-15>> are implemented. The JGit APIs named here are
 checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). JGit 7.8.0 has no
 command that creates a linked working tree: its `api` package holds no worktree command
@@ -1124,9 +1124,12 @@ named reservation only (`onlyNamedReservation`).
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-core` are JGit, `cui-java-tools` and Lombok, with `git-testing`,
-JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, `cui-test-mockwebserver-junit5`, EasyMock and ArchUnit in its
-test scope.
+Besides `org.jspecify:jspecify`, which every module declares (<<reactor-dependencies>>), the third-party dependencies
+declared in `git-core` are JGit (`requires transitive`), `cui-java-tools` for `CuiLogger` and Lombok (scope
+`provided`), with `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` for the log capture of
+<<GDR-NFR-3>>, `cui-test-mockwebserver-junit5` for the end-to-end redirect test, EasyMock for the test doubles and
+ArchUnit for the check of the domain terms in its test scope; their approvals of 2026-11-17 and 2026-12-04 are
+recorded in <<reactor-dependencies>>.
 The owner approved `de.cuioss.test:cui-test-mockwebserver-junit5` (the CUI MockWebServer, test scope of `git-core`
 only, for the end-to-end redirect test of <<GDR-CORE-2>>) on 2026-11-19, which brings OkHttp's `mockwebserver3` and
 `okhttp-tls` with it, in that test scope as well. The build checks that keep a consumer of `git-core` alone free of
@@ -1172,7 +1175,7 @@ the requirement it checks. Two tests guard contracts that span the module:
   while a linked one has its name, a detached addition has no branch but a head, and the main working tree of an
   unborn repository has no head but its branch.
 
-Test doubles are EasyMock doubles (scope `test`, xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]): the HTTP connection of the
+Test doubles are EasyMock doubles (scope `test`, <<GDR-GEN-1>>): the HTTP connection of the
 recording connection factory and the failing signer of `InCoreWriterTest`, the reference update and the partially
 mocked repository through which `ReferenceUpdaterTest` observes that compare-and-swap never sets the force flag and
 that both operations disable the reflog, and the tracking reference update without a result of
@@ -1226,7 +1229,7 @@ rule and one ArchUnit rule:
   check, in place of a separate test consumer project (owner's decision, 2026-11-19): it asserts the same compile and
   runtime closure a consumer of `git-core` alone resolves, publishes nothing extra, and needs no new plugin or
   dependency, where a consumer project would be a new module of the reactor that needs a test harness or a parser of
-  its dependency tree.
+  its dependency tree. The closure can also be read by hand with `mvn dependency:tree` of `git-core`.
 * The execution `direct-dependency-isolation` of `git-core` (phase `validate`, declared dependencies only,
   `searchTransitive=false`) bans every direct dependency in scope `compile` or `runtime` outside
   `org.jspecify:jspecify`, JGit and `de.cuioss:cui-java-tools`, whatever its `optional` flag. Reason: the transitive
@@ -1309,16 +1312,18 @@ The checks accept three trade-offs:
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared are
-`org.jspecify:jspecify`, in every module (scope `compile` as managed by `cui-java-parent`,
+The third-party dependency every module declares is
+`org.jspecify:jspecify`, annotations only (scope `compile` as managed by `cui-java-parent`,
 `requires static org.jspecify` in every `module-info.java`; see <<GDR-GEN-2>>); the dependencies each module declares
-besides, and the owner's approvals of them, are listed in the section GDR-GEN-1 of that module's document. The owner
+besides, the decisions against alternatives and the owner's approvals of them, are listed in the section GDR-GEN-1 of
+that module's document (`git-core`: <<GDR-GEN-1>>). A dependency that is declared or decided in none of these sections
+is open (xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]). The owner
 approved JGit 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and `cui-test-juli-logger` on
 2026-11-17, and `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule of
 <<reactor-build-checks>>, on 2026-12-04. The versions of JGit and JOL are managed in the root POM, the versions of the
 others by `cui-java-parent`, that of ArchUnit through `cui-java-bom`.
-The root POM manages JGit `7.8.1.202611041320-r` (its comment still names 7.8.0); the JGit citations of these
-documents name 7.8.0, the release they were checked against.
+The root POM manages JGit `7.8.1.202611041320-r`. A JGit citation of the module design documents names the release it
+was checked against: 7.8.0 for most, 7.8.1.202611041320-r where a passage was checked against that release.
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety
@@ -1362,8 +1367,8 @@ beside its code. Debug and trace messages use `CuiLogger` directly, without iden
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
 Tests are to assert the rules with a JUL log capture (`cui-test-juli-logger`, declared in the test scope of `git-core`,
-`git-store`, `git-forms`, `git-timestamp` and `git-directory`, see
-xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]) and with checks of result details.
+`git-store`, `git-forms`, `git-timestamp` and `git-directory`, see the section GDR-GEN-1 of each module's document)
+and with checks of result details.
 
 [#native-image-layout]
 === Native-Image Metadata

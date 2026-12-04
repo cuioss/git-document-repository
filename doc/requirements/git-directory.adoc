@@ -5,7 +5,8 @@
 
 `git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides the
 default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
-`git-forms`; its third-party dependencies are listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+`git-forms`; its third-party dependencies are listed in
+xref:../../git-directory/doc/design.adoc#GDR-GEN-1[`git-directory`, GDR-GEN-1]. Rationale:
 xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs]. Design and behaviour:
 xref:../../git-directory/doc/design.adoc[`git-directory` Design].
 

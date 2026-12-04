@@ -7,8 +7,7 @@
 `git-testing` (module `de.cuioss.git.document.testing`) provides test support for consumers of the reactor. It is a
 regular artifact consumed in test scope and depends on no other module of the reactor. It declares JGit,
 `cui-test-generator` and JUnit Jupiter in compile scope, so that a consumer that adds `git-testing` in test scope
-receives them with it; the third-party dependencies are listed in
-xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] and <<GDR-GEN-1>>. Requirements:
+receives them with it; the third-party dependencies are listed in <<GDR-GEN-1>>. Requirements:
 xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
 
@@ -273,13 +272,18 @@ expectations repeated or hidden in a helper.
 
 `GitCredentialGeneratorTest` holds no test double.
 
-EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17
-(xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]), and its version is managed by `cui-java-parent`.
+EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17 (<<GDR-GEN-1>>), and its
+version is managed by `cui-java-parent`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-testing`
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-testing` are JGit, `cui-test-generator` and JUnit 5, with EasyMock and
-ArchUnit in its test scope.
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
+third-party dependencies declared in `git-testing` are JGit, declared directly because `git-testing` depends on no
+module of the reactor, `cui-test-generator` and JUnit 5, each in scope `compile`, with EasyMock for the test doubles
+and ArchUnit for the check of the domain terms in its test scope; their approvals of 2026-11-17 and 2026-12-04 are
+recorded in xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the
+Reactor].

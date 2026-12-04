@@ -278,6 +278,8 @@ outcome of the call. A refused or failed save leaves the draft reference of its 
 pushed, until the draft expiry of the store removes it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). The commit
 message names the operation and the pseudonym only, never a name, a subject or a subject hash.
 
+`FirstLoginTest` covers the first login.
+
 [#GDR-DIR-4]
 == GDR-DIR-4: Reference Resolution
 
@@ -306,6 +308,8 @@ is bound on the tip: a missing entry is `NOT_FOUND`, an unbound one `REFUSED`, a
 than the 1 MiB the reading reads `MALFORMED`, nothing written. A file that cannot be edited line by line and whose
 canonical form would drop a comment, a `#` outside every quoted value (<<GDR-DIR-3>>), or a further key at any depth,
 one inside an item of the memberships `confirm` does not own included, is `REFUSED`, nothing written (<<GDR-DIR-3>>).
+
+`ConfirmationTest` covers the periodic confirmation.
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
@@ -344,6 +348,8 @@ name, a subject or a subject hash. After
 the erasure the pseudonym resolves to the former member, and the pair of a bound entry gets a new pseudonym at its next
 login that nothing links to the erased one.
 
+`ErasureTest` covers the erasure.
+
 [#GDR-DIR-7]
 == GDR-DIR-7: Prefilled Entries
 
@@ -373,21 +379,30 @@ memberships:
 since: 2026-11-17
 ----
 
+`PrefilledEntryTest` covers the prefilled entries.
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-directory`
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-directory` are `cui-java-tools` and `org.snakeyaml:snakeyaml-engine`,
-the latter declared directly because the module reads YAML files whose root is a sequence, which the public codec of
-`git-forms` does not decode, with `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit in
-its test scope. `cui-java-tools` and `org.snakeyaml:snakeyaml-engine` already reach `git-directory` through `git-forms`, so declaring
-them adds no artifact to the closure.
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
+third-party dependencies declared in `git-directory` are `cui-java-tools` for `CuiLogger` and
+`org.snakeyaml:snakeyaml-engine`, the latter declared directly because the module reads YAML files whose root is a
+sequence, which the public codec of `git-forms` does not decode, with `git-testing`, JUnit 5, `cui-test-generator`,
+`cui-test-juli-logger` and ArchUnit for the check of the domain terms in its test scope; it requires `git-forms`
+transitively. `cui-java-tools` and `org.snakeyaml:snakeyaml-engine` already reach `git-directory` through `git-forms`,
+so declaring them adds no artifact to the closure, and the version of snakeyaml-engine is managed in the root POM. The
+owner approved ArchUnit on 2026-12-04; the module adds no dependency beyond those of `git-forms`.
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The part of the requirement that the catalogs, the person directory and its writes touch, every write path included, is
+covered by the test `DirectorySecretsTest`.
 
 Two rules of `git-directory` rest on parties outside the libraries. A rewind or a deletion of `main` of the persons'
 repository is outside what the module can prevent: the Git server must let nobody force-push `main`
