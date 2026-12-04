@@ -79,7 +79,8 @@ Not every commit, but two kinds of subject:
 
 * *Releases*: the commit of every release tag, right after the tag exists. Releases are the states an auditor asks
   for.
-* *Checkpoints*: at most once per interval (default one day) and only when something changed, the store writes a
+* *Checkpoints*: at most once per interval (the configuration key `anchor.checkpoint-interval`, default one day) and
+  only when something changed, the store writes a
   checkpoint commit that lists every pushed reference with its object id (the checkpoint tags and the anchor notes
   excepted), chained to the previous checkpoint and tagged `refs/tags/checkpoints/<n>`.
   Because Git is hash-chained, one proof for a checkpoint proves every commit reachable
@@ -101,7 +102,8 @@ anchor key is separate from the commit-signing key and should lie under another 
 administration; the proofs form a chain (sequence number and hash of the previous proof), and the time never runs
 backwards; every proof is also written as a log record, so the operator's log pipeline, often a SIEM under the
 security team, keeps a copy outside Git
-|A key source (KMS, HSM or key file); no further service
+|A key source: the key file source `file` that `git-store` ships, or a source the application provides, over a KMS
+or HSM for example; no further service
 
 |`rfc3161` (`git-timestamp`)
 |That an independent timestamp authority saw the hash at the time it signed. Only a qualified electronic timestamp,
@@ -156,7 +158,8 @@ The truth then sorts as follows:
   checkpoints and anchor proofs as notes.
 * *Derived*: index and search, volatile and rebuildable.
 * *Complementary*: the identity provider (authentication, groups), an operator's own person directory where one is
-  plugged in, the ticket system, the KMS (keys), the SIEM (read-access log).
+  plugged in, the ticket system, a KMS where the application's key source uses one (keys), the SIEM (read-access
+  log).
 * *Assuring*: the anchor proofs and their copies outside Git.
 
 [CAUTION]
@@ -169,7 +172,9 @@ control the anchor turns a silent rewrite into a detectable one, nothing more; n
 == Open Questions
 
 . Whether the checkpoint interval of one day suits audits, or whether deployments with frequent changes need a
-  shorter one.
+  shorter one. Closed: the interval is configuration, `anchor.checkpoint-interval` with the default of one day
+  (xref:../requirements/git-store.adoc#GDR-STORE-20[`git-store`, Configuration]), so a deployment with frequent
+  changes sets a shorter one; which interval its audits need is the operator's decision.
 
 == Related
 
