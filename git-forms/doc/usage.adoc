@@ -389,18 +389,18 @@ operation is restored instead, best effort (Javadoc of `DocumentTransitions`).
 |`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, or a save changes
 a completed stage.
 |Nothing was saved. `Result.Refused` holds a `Violation` per finding at its JSON Pointer; correct the data, or reopen
-the stage, and perform again. The same input is refused again.
+the stage, and perform again.
 |`MANDATORY_FIELDS_MISSING` |A field `required` by the schema is missing when a transition leaves the initial state,
 on every release and on `complete`.
 |Nothing was saved. `Result.Refused` holds the JSON Pointers of the missing fields; fill them and perform again.
 |`MISMATCH` |`OutputCheck` found an output that differs from the one regenerated, or is missing.
 |The check writes nothing; the detail names the output paths only. The committed output does not match what the
 template the check was given generates from the data of that commit: it was written outside a save of `git-forms`, or
-under another template. A save through `DocumentTransitions` regenerates the output of its document from the data of
-the attempt.
+under another template or schema. A save through `DocumentTransitions` regenerates the output of its document from the
+data of the attempt.
 |`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, or a stage
 does not apply, is already completed or is not completed.
-|Nothing was written. Performing the same call again is refused again until the state of the document or the status of
+|Nothing was saved. Performing the same call again is refused again until the state of the document or the status of
 the stage changes; read the current state and choose a transition or stage operation it allows.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing was written. Perform again once the application has verified the user; the verifier is called again on every
@@ -410,21 +410,23 @@ perform.
 numbered entry, perform it under the key of `Result.NotPerformed.allocatedKey()`, which allocates no second number.
 |`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or releases, or a predecessor
 is open on `complete`.
-|Nothing was written. The detail names the open stages by their configured names (`stages: open: <name>, <name>`);
+|Nothing was saved. The detail names the open stages by their configured names (`stages: open: <name>, <name>`);
 complete them and perform again.
 |passed on |`MALFORMED` for a configuration file, document or template the module refuses; `UNAVAILABLE` for a
 verifier that cannot decide; `FAILED` for a verifier or a catalog resolver that throws; `CONFLICT`, `REJECTED` and the
 other outcomes of the store and of Git.
-|`CONFLICT` arrives as `Result.Conflicting` with the conflicting paths: read again, resolve and perform again.
-`UNAVAILABLE` of the verifier leaves the draft and the branches unchanged; perform again later. `FAILED` of the verifier
-names the class of the throwable only and leaves the draft and the branches unchanged; `FAILED` of a catalog resolver
-ends the save, the draft staying. Either is a fault of that code of the application, not of the data. `MALFORMED` is refused again with the same input. Every
-other passed-on outcome, `REJECTED` included, is handled as the store states it in
+|A conflicting save arrives as `Result.Conflicting` with the conflicting paths: read again, resolve and perform again.
+A release conflict and a draft write that lost every attempt arrive as `Result.NotPerformed` with the passed-on
+`CONFLICT`; after a release conflict the saved state stays on the branch. `UNAVAILABLE` of the verifier leaves the draft
+and the branches unchanged; perform again later. `FAILED` of the verifier leaves the draft and the branches unchanged;
+`FAILED` of a catalog resolver ends the save, and the draft is handled as after any save that did not succeed. Either is
+a fault of that code of the application, not of the data. `MALFORMED` is refused again with the same input. Every other
+passed-on outcome, `REJECTED` included, is handled as the store states it in
 xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`, Outcomes and how to handle
 them].
 |===
 
-A detail never carries a data value, an attested value or a configured value. A detail passed on from the store can
+A detail never carries a data value or an attested value. A detail passed on from the store can
 name a draft reference, `refs/drafts/<pseudonym>/<collection>/<id>`, for example after a failed draft write, and with
 it the pseudonym of the user; log a detail only where a pseudonym may appear. Violations, JSON Pointers and
 conflicting paths are data of the result. The log messages are listed in xref:LogMessages.adoc[Log Messages for

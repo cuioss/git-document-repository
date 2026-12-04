@@ -77,13 +77,15 @@ naming the class; or an instance passed to `StoreProviders.select` as a candidat
 detail is never passed on. `UNAVAILABLE` ends the operation as `UNAVAILABLE`, every other non-success as `REFUSED`, and
 the detail depends on the method that failed:
 
-* `publicKey`, read once before the operation: the detail `signing: key source unavailable` or
-  `signing: key source refused`; a `RuntimeException` of `publicKey` is isolated as `REFUSED` with
-  `signing: key source refused` (`CommitSignatures.prepare`).
+* `publicKey`, read once for an operation, when its first attempt writes a commit, and not at all by an operation that
+  writes none: the detail `signing: key source unavailable` or `signing: key source refused`; a `RuntimeException` of
+  `publicKey` is isolated as `REFUSED` with `signing: key source refused`, and a public key of a type that is not
+  supported ends as `REFUSED` with `signing: key type not supported` (`CommitSignatures.prepare`).
 * `sign`, called per commit: a non-success, a `RuntimeException` or a signature that does not verify with the public
   key read for the operation is captured by the signer (`SourceSigner`) and ends the operation with the outcome of the
-  source, `REFUSED` for the exception and the mismatch, and the detail `<reference>: signing: not signed`, naming the
-  reference the operation writes (`CommitSignatures.outcomeOf`, tested in `CommitSignatureTest`).
+  source, `REFUSED` for the exception and the mismatch, and the detail `<reference>: signing: not signed`
+  (`CommitSignatures.outcomeOf`). For a release the reference is the working or collection branch released from
+  (`CommitSignatureTest`).
 
 No detail names the key reference or key material.
 

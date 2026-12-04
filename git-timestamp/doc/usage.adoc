@@ -227,20 +227,23 @@ them]):
 
 |`OK` |`from` built the provider; `obtain` returned a verified token; `verify` accepted a token
 |Pass the built provider to `StoreProviders.select` as a candidate. The store keeps and publishes the proof of
-`obtain`; `verify` gives the time the token establishes.
+`obtain`.
 |`MALFORMED` |`from`: a key of the section `timestamp` is missing or malformed
-|The detail names the key, never its value. Correct the configuration; the same section is refused again.
+|The detail names the key, never its value. Correct the configuration or the file it names.
 |`UNAVAILABLE` |`obtain`: the authority cannot be reached in time
-|Nothing for the caller: the store leaves the subject pending, ends the due check and logs `GIT_STORE-111`; a later due
-check, after the next save, release or fetch or after `anchor.retry-interval`, asks again.
+|The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. A later due check asks again: one
+the application runs with `anchor()` or, while a schedule of `anchorPeriodically` is registered, one of that schedule
+at `anchor.retry-interval` or after a save, a release or a fetch.
 |`REFUSED` |`obtain`: the authority refused, the reply or token is not acceptable, a credentialed request under
 debug logging, or the unconfigured instance
 |Handled by the store as `UNAVAILABLE` is: the subject stays pending and a later due check asks again. A refusal for a
-credentialed request under debug logging repeats while the debug switch of `jdk.httpclient.HttpClient.log` or
-`javax.net.debug` that caused it stays as it is, one of the unconfigured instance until the provider is built by `from`.
+credentialed request under debug logging repeats while the switch of `jdk.httpclient.HttpClient.log` or
+`javax.net.debug` that caused it is set: restart the application without it. Clearing the property at run time is no
+remedy, since the JDK caches the setting and the request would then pass while the JDK may still log it (Javadoc of
+`TimestampTransport`). A refusal of the unconfigured instance repeats until the provider is built by `from`.
 |`SIGNATURE_INVALID` |`verify`: the token breaks a rule of GDR-TSA-2, or the unconfigured instance
-|The anchor verification reports the proof as a `PROOF_REJECTED` finding with this outcome and goes on; `VerifyAnchors`
-exits `1`. No due check replaces a stored proof.
+|`AnchorVerification.verifyAnchors` reports the proof as a `PROOF_REJECTED` finding with this outcome and goes on. No due
+check replaces a stored proof.
 |`IMPRINT_MISMATCH` |`verify`: a valid token about another object
 |As `SIGNATURE_INVALID`: a `PROOF_REJECTED` finding with this outcome.
 |===

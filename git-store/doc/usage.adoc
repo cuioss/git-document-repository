@@ -311,15 +311,16 @@ clone; call again after the callback returned.
 |`INCOMPLETE` |A release whose tag is missing, a due check that ended early, or a verification of a shallow history;
 release again, or let the next due check repair it.
 |`NO_PROOF` |A finding of `AnchorVerification.verifyAnchors` (`Finding.kind()`), inside a successful report: a
-checkpoint or release commit has no note of the provider. The subject is pending: a due check, `anchor()` or the
-schedule of `anchorPeriodically`, derives the pending subjects from the checkpoint and release commits without a note
-of the provider on the remote, so a later due check with that provider active obtains its proof. A repository anchored with `anchor.releases` false reports one per release, which
-the caller filters (see _Limits_).
+checkpoint or release commit has no note of the provider. A due check, `anchor()` or the schedule of
+`anchorPeriodically`, derives the pending subjects from the checkpoint commits and, unless `anchor.releases` is false,
+the release commits that have no note of the provider on the remote, so a later due check with that provider active
+obtains their proofs. With `anchor.releases` false a release is no pending subject: the verification reports one
+`NO_PROOF` per release, which stays and which the caller filters (see _Limits_).
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The outcome of a `PROOF_REJECTED` finding
 (`Finding.outcome()`), returned by the provider's `verify` for a stored proof; `SIGNATURE_INVALID` also for a note that
-is no base64. The verification writes nothing, and no due check replaces the proof, since a commit with a note is not
-pending: every later verification reports the finding again, and the stored proof is the operator's to examine.
-`VerifyAnchors` exits `1`.
+is no base64 and for a `verify` that throws. The verification writes nothing, and no due check replaces the proof, since
+a commit with a note is not pending: a later verification with the same provider and trust configuration reports the
+finding again, and the stored proof is the operator's to examine. For the provider `signed`, `VerifyAnchors` exits `1`.
 |`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
 entries or a binding (`NOT_SUPPORTED`) and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the change
 in that source, and an erasure there.
