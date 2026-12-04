@@ -37,10 +37,6 @@ Requirements on top, design in the module:
 * `doc/concepts/`, `doc/adr/` and `doc/clients/` hold the concepts, the decision records and the clients;
   `doc/resources/diagrams/` holds the diagrams of all documents.
 
-Each module's test `DocumentationReferencesTest` keeps this layout true: the links, images and anchors of the module's
-documents resolve, every requirement id its sources cite exists once in `doc/requirements/`, and the ids of its
-prefix are numbered without a gap.
-
 [[_concepts]]
 == Concepts
 

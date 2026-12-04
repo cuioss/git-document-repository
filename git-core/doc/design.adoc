@@ -1160,11 +1160,8 @@ consumer.
 
 The tests of `git-core` run on the class path against the fixtures of
 xref:../../git-testing/doc/design.adoc[`git-testing`]; each names
-the requirement it checks. Three tests guard contracts that span the module:
+the requirement it checks. Two tests guard contracts that span the module:
 
-* `GitOutcomeSpecificationTest` reads the `GitOutcome` table of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] and asserts that
-  its first column lists exactly the constants of `GitOutcome`, in their order, so a constant added without a row, a
-  row without a constant, a renamed or a reordered one fails the build.
 * `AbsenceContractsTest` of the package `de.cuioss.git.document.core` asserts the `@Nullable` values of the results on
   absences that real operations produce: opening a bare repository yields no working-tree root, `init` an unborn
   branch without head, a detached `HEAD` no branch, a push that creates the remote reference no old id, a failed
@@ -1287,15 +1284,10 @@ passes; the two other rows are repeated the same way with their own edit and mod
 
 The checks accept three trade-offs:
 
-* Each module has its own `DomainTermAbsenceTest`, and the four domain terms are kept in two ways: the tests of
-  `git-core`, `git-testing` and `git-store` carry a copy of the terms, while the tests of `git-forms`, `git-timestamp`
-  and `git-directory` read them at run time from the description of `DomainTermAbsenceTest` in this section and check
-  each against the domains the requirement xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] names.
-  Reason: each test checks the main output of its own
-  module, and the only test code the modules share is `git-testing`, a published library whose public types are
-  fixtures, not checks of this repository. A change of the terms is made in that description, which the tests of
-  `git-forms`, `git-timestamp` and `git-directory` follow, and in the copies of the tests of `git-core`, `git-testing`
-  and `git-store`.
+* Each module has its own `DomainTermAbsenceTest`, which holds its own copy of the four domain terms as a constant.
+  Reason: each test checks the main output of its own module, and the only test code the modules share is
+  `git-testing`, a published library whose public types are fixtures, not checks of this repository. A change of the
+  terms is made in every copy.
 * The `<include>` edges of `module-layering` mirror the graph of
   xref:../../doc/concepts/module-structure.adoc[Module Structure] by hand. Reason: no build step reads the graph from the
   document, which would need a plugin or a parser this repository does not have; a change of the graph has to be made
@@ -1303,46 +1295,6 @@ The checks accept three trade-offs:
 * A module widens its own edges in its own POM. Reason: appending the includes in the module's own POM keeps each edge
   beside the module it belongs to; the rule cannot stop a module from adding an include, so a new include is checked
   against the graph when the change of the POM is reviewed.
-
-`DocumentationReferencesTest` of every module keeps the documentation layout of
-xref:../../doc/README.adoc#_layout[the documentation index] true: the module's `README.adoc` and `doc/` exist; every
-relative cross-reference and link of its README and of its `doc/*.adoc` resolves to a file and, where it names one, to
-an anchor of that file, an explicit anchor or the generated id of a heading, which counts only when the heading has no
-explicit id (an id in a block anchor or attribute line before it, or an inline anchor that ends its title, as
-Asciidoctor 2.0.26 assigns section ids in `Parser.initialize_section` and `Parser.parse_section_title`); every target
-of a block or an inline image macro resolves to a file, relative to the `imagesdir` attribute
-of the document when it sets one, as Asciidoctor 2.0.26 joins them (`AbstractNode#image_uri`,
-`PathResolver#web_path`); a target with a scheme, a leading `/` or `+`, or an attribute reference, and an image under
-such an `imagesdir`, is not checked; links inside comments, listing, literal and passthrough blocks and Markdown code
-fences are not checked. The delimiter of such a block starts its line (Asciidoctor 2.0.26, `Parser.is_delimited_block?`);
-a Markdown fence opens with at least three backticks and no further backtick on its line, or with at least three tildes,
-and ends on a line of that character only, at least as long, either line indented by at most three spaces
-(link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]). An anchor written
-as `+[#id]+` or `+id=+` counts only on a line that starts with `+[+` and ends with `+]+`, the outline of a block
-attribute line (Asciidoctor 2.0.26, `BlockAttributeLineRx`, which also restricts what follows the opening bracket), while
-`+[[id]]+` and the anchor macro count anywhere in a line. A cross-reference target may hold blanks, as Asciidoctor reads
-it (`InlineXrefMacroRx`), a link target none (`InlineLinkMacroRx`). In Markdown the destination of an inline link, with
-or without a title, and of a link reference definition is checked.
-
-The check reads each document line by line and is no AsciiDoc or CommonMark parser, so it differs from both in places.
-Known cases in which a broken link passes: a cross-reference in double angle brackets that runs over two lines or holds
-an angle bracket in its label; a Markdown inline link broken after its `+](+` or after its destination; a link reference
-definition whose destination is on a later line, or that stands inside a block quote or indented further inside a list; a
-Markdown link caught between the backticks of code spans that run over lines; and an HTML link. Known cases in which an
-anchor counts that Asciidoctor does not declare: a `+[[id]]+` inside an inline passthrough, and an id on a line that
-starts and ends like a block attribute line but is none. Known cases in which a correct document is reported: a link to a
-phrase anchor written as `+[#id]#text#+`, and a broken link shown in a Markdown fence inside a block quote or indented
-further inside a list.
-
-Every `GDR` id the `src/main` and `src/test` of the module cite exists exactly once as an anchor in `doc/requirements/`,
-an anchor inside a comment or a listing, literal or passthrough block not counted; the ids of its own prefix are numbered
-from 1 without a gap; and no text file of its README, `doc/` and `src/` names the former folder of the specifications, a
-pattern the test builds from segments. The test of `git-core` also checks `doc/**/*.adoc`, `README.adoc`, `AGENTS.md`,
-`CLAUDE.md` and the numbering of `GDR-GEN` and `GDR-NFR`. Each rule has a negative test on a fixture text, so removing
-a rule fails a test. The check accepts one trade-off: each module has its own copy of the test and of the helper that
-reads the documents. Reason: as for `DomainTermAbsenceTest`, the only test code the modules share is `git-testing`, a
-published library whose public types are fixtures, so a shared test-support type would add a public type or a
-dependency; a change of a rule is made in all six copies.
 
 [#reactor-dependencies]
 === Third-Party Dependencies of the Reactor
