@@ -826,9 +826,9 @@ its release failed or released no saved state (<<GDR-FORMS-9>>), `null` for ever
 its constructor of outcome and detail, which passes `null`.
 A step refusal of the save,
 `REFUSED` without text in `git-store`, is mapped to what the step captured on that attempt, a fresh capture per
-attempt. A detail names a path of the document, a reference or the problem, never a data value, a pseudonym or an
-attested value;
-every result is logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism and the commit id or the name of the
+attempt. A detail names a path of the document, a reference or the problem, never a data value or an attested value.
+A detail passed on from the store can name a draft reference, for example after a failed draft write, and with it the
+pseudonym the reference holds. Every result is logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism and the commit id or the name of the
 outcome only (`git-forms/doc/LogMessages.adoc`).
 
 [#stages]

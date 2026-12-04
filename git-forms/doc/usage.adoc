@@ -398,7 +398,9 @@ verifier that cannot decide; `FAILED` for a verifier or a catalog resolver that 
 other outcomes of the store and of Git.
 |===
 
-A detail never carries a data value, a pseudonym, an attested value or a configured value; violations, JSON Pointers and
+A detail never carries a data value, an attested value or a configured value. A detail passed on from the store can
+name a draft reference, `refs/drafts/<pseudonym>/<collection>/<id>`, for example after a failed draft write, and with
+it the pseudonym of the user; log a detail only where a pseudonym may appear. Violations, JSON Pointers and
 conflicting paths are data of the result. The log messages are listed in xref:LogMessages.adoc[Log Messages for
 git-forms].
 
