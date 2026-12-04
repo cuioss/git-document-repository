@@ -294,7 +294,9 @@ Inside an application, `SignatureVerification.verify` and `AnchorVerification.ve
 
 A `StoreResult` carries a constant of the closed list `StoreOutcome`, or a non-success Git outcome of `git-core`
 passed on as `StoreResult.PassedOn`. `isOk()` tells success; `value()` is set for a success, `detail()` for every
-non-success, and a detail never names a path, a content, a pseudonym or a credential.
+non-success. A detail never carries a content, a credential, key material, the subject, name or e-mail address of a
+person, or an attested value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A detail of a draft
+operation can name the draft reference, which holds the pseudonym of its user.
 
 [cols="1,3"]
 |===
@@ -316,8 +318,8 @@ draft write that lost every attempt, or a skipped garbage collection: read again
 |`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, or the remote refused the push
 permanently (a protected branch, a hook); the draft is kept.
 |`PassedOn(UNREACHABLE)`, `PassedOn(CREDENTIALS_INVALID)` |Transport failures; retry later or renew the credentials.
-|`PassedOn(NOT_FOUND)`, `PassedOn(FAILED)`, other passed-on outcomes |As defined by `git-core`; `FAILED` names the
-class of the failure only.
+|`PassedOn(NOT_FOUND)`, `PassedOn(FAILED)`, other passed-on outcomes |As defined by `git-core`; a detail of `FAILED`
+names the class of the failure, or a reference with what was reported for it.
 |===
 
 == Limits
