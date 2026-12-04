@@ -351,3 +351,34 @@ Nine candidate lessons of `plan-16-directory-login-lifecycle` and the landing. S
 | `plan-16-...-009.md` | promoted (new) | `libraries-initial-implementation-174.md` (a leaf closed a finalize step with `mark-step-done --force`) |
 | `plan-16-...-010.md` | folded (recurrence) | `libraries-initial-implementation-134.md` amended, revision 2 (a `[DISPATCH]` line for every finalize step firing, `step_id` on each boundary row) |
 | `plan-16-...-011.md` | landing | reconciled, `landings/PLAN-16.md` |
+
+## Drain of 2026-12-04 (PLAN-30): 83 candidate lessons, one finding, the landing
+
+Eighty-three candidate lessons of `plan-30-docs-restructure`, mostly raw Q-Gate records sent unclassified. One read-only level-3 leaf grouped them into 22 clusters (83 read, 83 assigned); the orchestrator adjudicated and filed them. Standing rule 2: 5 new messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (175 to 179) and 10 recurrences by `inbox amend`; standing rule for this repository: 5 local lessons. The raw records are in `inbox/archive/plan-30-docs-restructure/`.
+
+| Messages (`plan-30-docs-restructure-`) | Disposition | Where |
+|---|---|---|
+| 001, 026 | discarded | run-only records, resolved in the run |
+| 002, 016 | promoted (new) | 175 (no verb removes a stale `key_packages` entry) |
+| 003 to 008 | promoted (new) | 176 (`keyword_drift` ignores referenced outline sections) |
+| 009 | folded | `epic.md` open item: empty `skills_by_profile` (documentation module testing and the `git-store`, `git-forms`, `git-timestamp` profiles; current state not re-checked) |
+| 010 to 015 | folded (recurrence) | 170 revision 1 (module-mapping validator on a documentation move) |
+| 017 to 020 | promoted (local) | `2026-12-04-10-001` (status lists wrong in both directions) |
+| 021 to 023, 030, 068 | promoted (local) | `2026-12-04-10-002` (statements contradicting code) |
+| 024, 025, 031 to 033, 065, 067, 073 | promoted (local) | `2026-12-04-10-003` (splitting requirements from design) |
+| 027 to 029, 038, 043 to 045 | folded (recurrence) | 156 revision 1 (`weakened_test` on moved assertions) |
+| 034, 036, 041, 047, 069 | promoted (local) | `2026-12-04-10-004` (a never-loaded bound on every read path) |
+| 035, 040, 046, 051, 055, 080 | folded (recurrence) | 155 revision 1 (an accepted change re-raised at every head) |
+| 037, 042 | promoted (new) | 177 (review state in the PR-body draft goes stale) |
+| 039, 048 to 050, 052 to 054, 056 to 064, 066, 070 to 072 | promoted (local) | `2026-12-04-10-005` (the reference check failing open) |
+| 074 | folded (recurrence) | 130 revision 2 (`qgate query`) |
+| 075 | folded (recurrence) | 131 revision 1 (`get-deliverable --number`) |
+| 076 | promoted (new) | 178 (phase transition refused late for missing ledger rows) |
+| 077 | folded (recurrence) | 129 revision 2 (`architecture` flags) |
+| 078 | promoted (new) | 179 (`review_completeness` bot flag shapes) |
+| 079 | folded (recurrence) | 164 revision 2 (unbounded review of a fail-open check) |
+| 081 | folded (recurrence) | 166 revision 2 (resolved gate differs from the documented one) |
+| 082 | folded (recurrence) | 140 revision 2 (build time and tokens unmeasured) |
+| 083 | folded (recurrence) | 125 revision 1 (leaves without search tools) |
+| 084 | landing | reconciled, `landings/PLAN-30.md` |
+| 085 | observed (finding) | the landing's correction, used in the report |

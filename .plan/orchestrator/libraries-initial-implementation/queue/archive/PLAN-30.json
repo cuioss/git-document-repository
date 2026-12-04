@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-30",
+  "slug": "docs-restructure",
+  "workstream": "WS-06",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-30-docs-restructure",
+  "pr": "104",
+  "landing": "landings/PLAN-30.md",
+  "seq": 30
+}

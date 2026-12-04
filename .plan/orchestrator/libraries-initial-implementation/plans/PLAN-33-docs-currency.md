@@ -13,7 +13,7 @@ Bring the concepts and the architecture decision records back in line with the c
 concept, ADR, requirement document and index at `a8a53a7`; the findings are in `epic.md` Open Defects, "documentation currency"). The documents were written
 before the code; the core decisions all hold, but eight concepts and eight ADRs carry statements the code has since answered, narrowed, widened or reversed.
 Where the TEXT is wrong this plan corrects it; where the CODE is wrong or the question is open it does not change the text to fit and puts the question to the
-owner. The requirement statements are corrected in the split of PLAN-30, not here. **Held back from `next` until PLAN-30 has landed** (the links of every
+owner. The requirement statements are corrected in the split of PLAN-30, not here. **PLAN-30 has landed (PR #104, 2026-12-04); held back from `next` until the operator runs the emitted command** (the links of every
 concept and ADR change there).
 
 ## Deliverables
@@ -58,7 +58,12 @@ concept and ADR change there).
 3. The JGit citations: every "checked against JGit 7.8.0 (tag v7.8.0.202609011348-r)" in the concepts, ADRs and `doc/clients/pm-mcp-core.adoc` is re-checked against JGit
    7.8.1.202611041320-r (the version in `pom.xml` 46, since #62) at the source or documentation it cites, and either updated with the version named or kept
    with the reason the older source is the one that matters; the stale comment above the dependency in `pom.xml` 42 is corrected (a comment, no behaviour). The
-   requirement and specification documents' citations are PLAN-30's moved text and are re-checked by PLAN-34 for their modules.
+   requirement documents' citations under `doc/requirements/` are re-checked here; those of the module design documents PLAN-30 moved are re-checked by PLAN-34.
+   Also the documentation defects PLAN-30 left for later that sit above the modules (PR #104 body): the status lists of `doc/README.adoc` do not name GDR-STORE-20 as
+   built and name GDR-STORE-19 without its open defect; `doc/clients/pm-mcp-core.adoc` has one link that targets a design for a requirement fact; the requirement
+   documents still carry test, decision and implementation text (GDR-GEN-1 in particular) and open-defect `NOTE:`s that name no place tracking them; GDR-STORE-21
+   is met in part with no `NOTE:` under it; GDR-GEN-5 is not written as "must" statements (a requirement change is the owner's word); the "Moved documents" table of
+   `doc/README.adoc` is meant to last one release and nothing removes it (record who removes it).
    - Skills: pm-documents:ref-documentation, pm-dev-java:java-core
    - Persona: documenter
 4. The open questions: for each Open Question of a concept (nine at `a8a53a7`) the analysis said answered, obsolete or still open; the answered ones are closed with a link to
@@ -75,7 +80,15 @@ concept and ADR change there).
   documentation) the analysis could not re-read ("not shown by reading") is NOT silently changed or confirmed: it stays, and the PR names which were not re-checked.
 - A decision record is corrected so that a reader of it alone gets the current design; what was decided and why stays visible (a dated note, not a deleted history).
 - The analysis' findings are leads until re-read: the plan re-reads each against the code at its file and line and records which findings it could not confirm.
-- Build through the canonical commands in `CLAUDE.md`; the reference check of PLAN-30 must stay green.
+- **No test verifies a document** (owner's decision of 2026-12-04, PR #105: such tests are too unstable and cost more than they benefit). This plan adds, requires,
+  assumes and extends NO unit test, helper, script, build step or CI integration that reads or checks an AsciiDoc or Markdown file. The review lesson "a rule that a
+  spec states needs a test that fails when the rule is removed" does not apply to documentation. A review finding that asks for such a test is answered with this
+  decision, not implemented. Corrections are checked by reading against the code; links once at the head with the existing skill `pm-documents:ref-asciidoc`, run
+  by the plan during its own work and never wired into the build.
+- **Existing tools first, and no open-ended review** (the lesson of PLAN-30, which spent most of 144M tokens and 39 hours on a checker that duplicated a configured skill): before writing
+  any code that checks or generates something, the plan compares it with the configured skills and tools, states the overlap and asks the owner. When review rounds on
+  one artifact still find new cases after the second round, the plan stops and puts ship, cut or redesign to the owner; it does not take another fix round on its own.
+- Build through the canonical commands in `CLAUDE.md`.
 - Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION — the
   question tool names each finding key, the progress record records the selection as `operator-selected: {issue-key}: {reason}`, and the key is
   transmitted through `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
@@ -84,8 +97,9 @@ concept and ADR change there).
 
 ## Done when
 
-- `verify` passes at the plan's head with the reference check green, and a second read of the eight concepts and eight ADRs against the code finds no statement the
-  analysis listed still standing (the PR body lists each finding with "corrected", "not confirmed" or "owner decision" and where).
+- `verify` passes at the plan's head, and a second read of the eight concepts and eight ADRs against the code finds no statement the analysis listed still standing
+  (the PR body lists each finding with "corrected", "not confirmed" or "owner decision" and where); one run of `pm-documents:ref-asciidoc` at the head reports no
+  broken link (quoted in the PR body; it is not a test).
 - The Sonar open-finding read at the head (open new-code issues plus security hotspots to review, and the rules left open) is `0` or every key is
   operator-selected; a failed read is `unknown`, never `0`.
 
@@ -93,26 +107,27 @@ concept and ADR change there).
 
 - OBSERVED: the ADR-0005 Decision still lists the trailers `Actor-Issuer`, `Auth-Time`, `Auth-Context` and "Releases require step-up by default" (`0005-*.adoc` 32, 35-36) and its
   metadata summary and tag `step-up` (9-10), while ADR-0009 amends the identity part (`0005` 15), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: doc/adr/0005 still lists Actor-Issuer, Auth-Time and the step-up default (lines 32-36); no ADR changed since a8a53a7 (git diff --stat empty)
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: doc/adr/0005 still lists Actor-Issuer, Auth-Time, Auth-Context and the step-up default
 - OBSERVED: `YamlWriter` double-quotes every string that is not plain, escaping line breaks (`YamlWriter.java` 42-46), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: YamlWriter.java 42 says every other string is double-quoted with line breaks escaped; file unchanged since a8a53a7
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: YamlWriter Javadoc 42 says every other string is double-quoted with line breaks escaped
 - OBSERVED: the `pom.xml` comment says "JGit 7.8.0" above the version `7.8.1.202611041320-r` (`pom.xml` 42-46), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: pom.xml 42 comment names JGit 7.8.0, line 46 version is 7.8.1.202611041320-r
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: pom.xml 42 comment still names JGit 7.8.0 above 7.8.1.202611041320-r; PR 107 added its entry below
 - OBSERVED: `InCoreMerger` is used by `DocumentRelease` only among the main sources of `git-store` (`git grep -l InCoreMerger`), re-read at `a8a53a7`.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: git grep -l InCoreMerger over src/main lists InCoreMerger.java and git-store DocumentRelease.java only (PLAN-16 added no use)
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: git grep -l InCoreMerger over src/main lists InCoreMerger.java and git-store DocumentRelease.java only
 - HYPOTHESIS: the remaining findings of the analysis (the concept and ADR items above not marked as re-read) hold as the leaves reported them; the plan re-reads each.
 
 ## Expected Surface
 
 - OBSERVED: `doc/concepts/`
 - OBSERVED: `doc/adr/`
+- OBSERVED: `doc/requirements/` (citations, status text and `NOTE:`s of the left-for-later items; a requirement bullet changes only on the owner's word)
 - OBSERVED: `doc/clients/pm-mcp-core.adoc`
 - OBSERVED: `pom.xml` (one comment)
 - HYPOTHESIS: `doc/README.adoc` (concept and ADR summaries if a title or status changes)
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-30 (the links of the concepts and ADRs change there; the layout of the requirements they point to) — strictly sequential — and therefore on PLAN-27 and PLAN-16.
+- Depends on: PLAN-30 (**shipped, PR #104 `bd259b2`, `landings/PLAN-30.md`**: the links of the concepts and ADRs changed there; the requirements are in `doc/requirements/`) and through it PLAN-27 and PLAN-16.
 - Overlaps with: PLAN-34 only on `doc/README.adoc`; disjoint from it by directory.
 
 ## Hand-Off Command
