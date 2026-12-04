@@ -926,7 +926,9 @@ for signatures: SSHSIG and Ed25519 come from the JDK (xref:../../doc/requirement
 
 The signing key source is third-party code: a `RuntimeException` of its `publicKey` or `sign` is isolated by
 `CommitSignatures` and `SourceSigner` as `StoreProviders` isolates a provider, ending the save, release, checkpoint or
-note as `REFUSED` with `signing: key source refused`, logged by its class name only and without the throwable.
+note as `REFUSED`, logged by its class name only and without the throwable. A `RuntimeException` of `publicKey` carries
+the detail `signing: key source refused`; one of `sign` is captured by `SourceSigner` as a failed signature and carries
+the detail `<reference>: signing: not signed` (`CommitSignatureTest`).
 `GIT_STORE-110` names the alias, the class of the reference (`main`, `branch`, `tag`, `checkpoint tag`,
 `notes reference`) and the outcome, never the reference name.
 
