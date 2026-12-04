@@ -87,27 +87,32 @@ is open and needs the owner's approval before it is added:
 |every module |`org.jspecify:jspecify` (declared), annotations only
 |`git-core` |JGit (`requires transitive`), `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
 `cui-test-juli-logger` for the log capture of <<GDR-NFR-3>>, `cui-test-mockwebserver-junit5` for the end-to-end
-redirect test, `cui-test-generator`, JUnit 5 and EasyMock for the test doubles (each declared)
+redirect test, `cui-test-generator`, JUnit 5, EasyMock for the test doubles and ArchUnit for the check of the domain
+terms (each declared; ArchUnit decided 2026-12-04)
 |`git-testing` |JGit (declared directly, because `git-testing` depends on no module of the reactor),
-`cui-test-generator`, JUnit 5 (each declared, in scope `compile`); in test scope EasyMock for the test doubles
-(declared)
+`cui-test-generator`, JUnit 5 (each declared, in scope `compile`); in test scope EasyMock for the test doubles and
+ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04)
 |`git-store` |JGit through `git-core`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
-`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and `jol-core` for the footprint test of
-<<GDR-NFR-1>> (each declared); no dependency for signatures (decided 2026-11-23): the SSH signature format (SSHSIG)
-is an own encoder of `git-store` and Ed25519 comes from the JDK, JGit's `org.eclipse.jgit.ssh.apache` is not adopted
+`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5, `jol-core` for the footprint test of
+<<GDR-NFR-1>> and ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04); no
+dependency for signatures (decided 2026-11-23): the SSH signature format (SSHSIG) is an own encoder of `git-store` and
+Ed25519 comes from the JDK, JGit's `org.eclipse.jgit.ssh.apache` is not adopted
 (xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12])
 |`git-forms` |`git-store`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope `git-testing`,
-`cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); `org.snakeyaml:snakeyaml-engine` and
-`dev.harrel:json-schema` (each declared, decided); no template engine (decided 2026-11-23)
+`cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and ArchUnit for the check of the domain terms
+(each declared; ArchUnit decided 2026-12-04); `org.snakeyaml:snakeyaml-engine` and `dev.harrel:json-schema` (each
+declared, decided); no template engine (decided 2026-11-23)
 |`git-timestamp` |`git-store` (`requires transitive`), `cui-java-tools` for `CuiLogger`, `cui-http` for the HTTPS
 client of the transport (declared, decided 2026-11-30, version managed by `cui-java-parent`); in test scope
-`git-testing`, `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); no dependency for RFC 3161
-(decided 2026-11-24): the time-stamp request and the verification of the token are an own DER/CMS reader and writer of
+`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and ArchUnit for the check of the domain terms
+(each declared; ArchUnit decided 2026-12-04); no dependency for RFC 3161 (decided 2026-11-24): the time-stamp request
+and the verification of the token are an own DER/CMS reader and writer of
 `git-timestamp` on the JDK (`java.security`), Bouncy Castle is not adopted (xref:../../git-timestamp/doc/design.adoc[`git-timestamp`])
 |`git-directory` |`git-forms` (`requires transitive`), `cui-java-tools` for `CuiLogger` and
 `org.snakeyaml:snakeyaml-engine` (each declared, both already in the closure of `git-forms`, version of
-snakeyaml-engine managed in the root POM); in test scope `git-testing`, `cui-test-juli-logger`, `cui-test-generator`
-and JUnit 5 (each declared); none beyond those of `git-forms`
+snakeyaml-engine managed in the root POM); in test scope `git-testing`, `cui-test-juli-logger`, `cui-test-generator`,
+JUnit 5 and ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04); none beyond those
+of `git-forms`
 |===
 
 [#GDR-GEN-2]
