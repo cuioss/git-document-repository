@@ -11,6 +11,10 @@ receives them with it; the third-party dependencies are listed in
 xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] and <<GDR-GEN-1>>. Requirements:
 xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
+The JGit citations of this document name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the release the reactor manages;
+every source file they cite is unchanged from 7.8.0, compared between the source jars of both releases on 2026-12-04.
+How a test uses the module is in xref:usage.adoc[Using `git-testing`], how it is extended in
+xref:extending.adoc[Extending `git-testing`].
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures
@@ -31,12 +35,12 @@ and each annotated parameter receives a fixture of its own. The annotation regis
 per annotated parameter, closed and deleted when the test ends, also when it fails
 |in-memory repository |`@InMemory` |`InMemoryRepositoryExtension` |A JGit in-memory repository of JGit's DFS
 (distributed file system) storage
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/package-info.java[JGit 7.8.0, package `dfs`]: "Distributed file system based repository storage").
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/package-info.java[JGit 7.8.1, package `dfs`]: "Distributed file system based repository storage").
 JGit's `org.eclipse.jgit.internal.storage.dfs.InMemoryRepository` lives in that internal package: the fixture wraps
 it and exposes only `org.eclipse.jgit.lib.Repository`, so no consumer depends on the internal type. The fixture
 initialises the repository with `create(true)`, so it starts like the bare fixtures, with `HEAD` linked to the unborn
 branch `refs/heads/master`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit 7.8.0, `DfsRepository#create`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit 7.8.1, `DfsRepository#create`]).
 No directory is created; the repository is closed when the test ends
 |local remote |`@Remote` |`LocalRemoteExtension` |A `LocalRemote` record holding a second bare repository and the
 `file:` URL (`URIish`) it is reached by, which the remote policy local only admits; closed and deleted when the test
@@ -91,8 +95,8 @@ that runs the build, such as `http.followRedirects` in `~/.gitconfig`, reaches e
 annotation `@HermeticGitConfiguration`, on a test class or method, registers `HermeticGitConfigurationExtension`, which
 installs before each test method a `SystemReader.Delegate` that delegates to the reader installed before but opens an
 empty user, system and JGit configuration, backed by no file, and restores the previous reader after the test method
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-7.8.0 `SystemReader`]). The configuration of a repository itself is read as before. `@BeforeEach` and `@AfterEach`
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+7.8.1 `SystemReader`]). The configuration of a repository itself is read as before. `@BeforeEach` and `@AfterEach`
 methods run inside the isolation, `@BeforeAll` and `@AfterAll` methods outside it. The previous reader is restored only
 when the extension stored one: Jupiter calls its `afterEach` also when an earlier `BeforeEachCallback` failed and its
 own `beforeEach` never ran, and `SystemReader.setInstance(null)` would then install JGit's default reader in place of
@@ -124,13 +128,13 @@ nor a Surefire `parallel` or `forkCount` setting is declared in this repository.
 A test reads the configuration of the host when it opens a repository on disk: JGit's `FileRepository` takes the user
 configuration from `SystemReader.getInstance().getUserConfig()` as the base of the repository configuration, in its
 constructor and again in `getConfig()`, and the user configuration itself has the system configuration as its base
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
-7.8.0, `FileRepository`]). The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
+7.8.1, `FileRepository`]). The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a
 `FileRepositoryBuilder` and the operations of `git-core` that open a repository on disk all construct one. An in-memory
 repository does not: JGit's `DfsRepository` holds a `DfsConfig` without a base configuration, and no `SystemReader`
 call
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
-7.8.0, `DfsRepository`]), so a test on `@InMemory` alone reads nothing of the host.
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
+7.8.1, `DfsRepository`]), so a test on `@InMemory` alone reads nothing of the host.
 
 Every test class of `git-core` and `git-testing` that opens a repository on disk carries `@HermeticGitConfiguration`,
 so that a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedirects` of the machine that runs
@@ -171,9 +175,10 @@ requires static org.jspecify;
 ----
 
 JGit and `cui-test-generator` ship no module descriptor; both are automatic modules, named by the
-`Automatic-Module-Name` entry of their manifests. Checked with `jar --describe-module` of JDK 25.0.3:
-`org.eclipse.jgit-7.8.0.202609011348-r.jar` describes as `org.eclipse.jgit@7.8.0.202609011348-r automatic`, and
-`cui-test-generator-3.0.2.jar` as `de.cuioss.test.generator@3.0.2 automatic`. A JAR becomes an automatic module only
+`Automatic-Module-Name` entry of their manifests: the manifest of `org.eclipse.jgit-7.8.1.202611041320-r.jar` names
+`org.eclipse.jgit` and the jar holds no `module-info.class` (read from the jar on 2026-12-04), and
+`cui-test-generator-3.0.2.jar` describes as `de.cuioss.test.generator@3.0.2 automatic` (`jar --describe-module` of
+JDK 25.0.3). A JAR becomes an automatic module only
 on the module path; on the class path its types belong to the unnamed module, and a named module cannot declare a
 dependence on the unnamed module
 (link:https://openjdk.org/jeps/261[JEP 261: Module System], sections _Automatic modules_ and _The unnamed module_).
@@ -190,7 +195,7 @@ class path every class of the module belongs to the unnamed module (JEP 261, sec
 of this module exercises the descriptor*: neither the `requires` directives above nor the `exports` directive are
 resolved by any test run of `git-testing`.
 
-A consumer module such as `git-core` that tests on the module path has to do two things, because `git-testing` is a
+A consumer module that tests on the module path has to do two things, because `git-testing` is a
 test-scope dependency and so appears in no `requires` directive of the consumer's descriptor:
 
 * Make its tests read `de.cuioss.git.document.testing` in its test configuration, with the option
@@ -226,8 +231,8 @@ because one instance serves every test of such a class.
 `TemporaryDirectoriesTest` asserts that a tree holding a dangling symbolic link is deleted as a whole: JGit's
 `FileUtils#delete` with `SKIP_MISSING` returns early only for a path its existence check reports missing, and that
 check does not follow symbolic links
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FileUtils.java[JGit
-7.8.0, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]); the test confirms it on
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FileUtils.java[JGit
+7.8.1, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]); the test confirms it on
 Linux. It is skipped only where the platform refuses to create a symbolic link.
 
 === Accepted Exceptions to EasyMock
@@ -254,9 +259,9 @@ code and less clear.
 |Both replace JGit's global `SystemReader` through `SystemReader.Delegate`. `FailingPlatformQuery` must stay silent
 while `SystemReader.setInstance` queries the platform itself and fail only afterwards; a strict EasyMock mock could
 express that only by pinning the number of platform queries JGit makes internally
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-7.8.0, `SystemReader#setInstance`, which initialises the new reader, and `#setPlatformChecker`, which asks
-`isWindows()` and `isMacOS()`]), which would tie the test to JGit 7.8.0.
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+7.8.1, `SystemReader#setInstance`, which initialises the new reader, and `#setPlatformChecker`, which asks
+`isWindows()` and `isMacOS()`]), which would tie the test to one JGit release.
 
 |`InMemoryClosingObserver`, `CountingClosing` (in `PerClassLifecycleTest`)
 |A JUnit extension that, once the per-class instance exists, replaces the closing the in-memory resolver stored in the
