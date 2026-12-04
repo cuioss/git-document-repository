@@ -612,9 +612,9 @@ class DocumentationReferencesTest {
      * 2.0.26 reads a section ({@code Parser.parse_block_metadata_lines}, {@code Parser.parse_section_title},
      * {@code Parser.initialize_section}), an id in a block anchor or attribute line before the heading, blank lines,
      * block titles and attribute entries between them allowed, or an inline anchor that ends the title replaces the
-     * generated id. An id written as {@code [#id]} or {@code id=} is read from a block attribute line only, one that
-     * starts with {@code [} and ends with {@code ]} ({@code BlockAttributeLineRx}); {@code [[id]]} and the anchor
-     * macro are read anywhere in a line.
+     * generated id. An id written as {@code [#id]} or {@code id=} is read only from a line that starts with {@code [}
+     * and ends with {@code ]}, the outline of a block attribute line ({@code BlockAttributeLineRx}, which restricts it
+     * further); {@code [[id]]} and the anchor macro are read anywhere in a line.
      */
     static Set<String> anchors(List<String> lines) {
         var ids = new HashSet<String>();
