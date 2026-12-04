@@ -10,14 +10,15 @@ workstream: WS-06
 ## Objective
 
 Give every module the module documentation the owner asked for on 2026-12-01 ("at least a README and a doc section: specification, how to use, how to extend"):
-a `README.adoc` at the module root and, in `<module>/doc/`, the specification (design and behaviour, moved there by PLAN-30), a **usage guide** and an
-**extension guide**. Written from the code as it is ("the implementation is the specification"): every statement checked against the source, every code example
-the body of a test, and nothing planned described in the present tense. This plan replaces the two staged plans PLAN-31 (`git-core`, `git-testing`,
+a `README.adoc` at the module root and, in `<module>/doc/`, the design document (`design.adoc`, moved there by PLAN-30, which also left a short index
+`README.adoc` of 9 to 12 lines in every module; this plan extends it), a **usage guide** and an **extension guide**. Written from the code as it is ("the implementation is the specification"): every statement checked against the source by reading, every code example
+taken from the code or an existing test, and nothing planned described in the present tense. **No unit test verifies a document** (owner's decision of 2026-12-04,
+PR #105 `f1e4e9f`; see Standing Constraints). This plan replaces the two staged plans PLAN-31 (`git-core`, `git-testing`,
 `git-store`) and PLAN-32 (`git-forms`, `git-timestamp`, `git-directory`), which the owner had merged on 2026-12-01: the six modules are the same job done six times
 to one template, one reviewer reads the six guides against each other for a consistent shape, and two plans would have overlapped on `AGENTS.md`,
-`README.adoc` and `doc/README.adoc`. The seven deliverables are above the six that presumptively split a plan; the rationale is recorded here and in `epic.md`
-Decisions. The three modules whose behaviour was still moving (`git-forms` with PLAN-27, `git-directory` with PLAN-16) are described as they are when this
-plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and the `<module>/doc/` files it creates), and therefore until PLAN-27 and PLAN-16 have landed.
+`README.adoc` and `doc/README.adoc`. The six deliverables sit at the split guard; the seventh deliverable (every example the body of a named test, and an extension of
+PLAN-30's reference check) was removed on the owner's word of 2026-12-04. The three modules whose behaviour was still moving (`git-forms` with PLAN-27, `git-directory` with PLAN-16) are described as they are when this
+plan starts. **PLAN-30 has landed (PR #104, 2026-12-04), and with it PLAN-27 and PLAN-16; held back from `next` until the operator runs the emitted command.**
 
 ## Deliverables
 
@@ -26,7 +27,7 @@ plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and 
    `cui-java-tools` only), the packages and their entry types (`RepositoryOperations`/`JGitRepositoryOperations`, `RemotePolicy` and `RefusingFS`,
    `InCoreWriter`/`TreeEdit`/`CommitMetadata`, `ReferenceUpdater`, `InCoreMerger`/`MergeResult`, `RepositoryReader`, `GitNotes`, `GitIdentity`, `GitResult`/
    `GitOutcome`, the `worktrees` package); how to open, clone, read, write and compare-and-swap with a short example for each; how a caller handles each
-   `GitOutcome`; the limits an integrator must know (the JVM-wide `SystemReader` caveat of GDR-CORE-1, `READ_FILE_LIMIT_BYTES`, `LOST_RACE_MESSAGES`); the
+   `GitOutcome`; the limits an integrator must know (the JVM-wide `SystemReader` caveat of GDR-CORE-1, `READ_FILE_LIMIT_BYTES`, the recognised set of lost-race wordings of GDR-CORE-8, whose constant `LOST_RACE_MESSAGES` is package-private again since PR #105); the
    extension points (what a caller can supply: the remote policy, the commit metadata and signing, the tree operation) and what is NOT an extension point.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-dev-java:java-core
    - Persona: documenter
@@ -77,19 +78,27 @@ plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and 
    keeps the one `main` protection the module requires; and that a failed refresh marks the instance stale until the store delivers a later commit of `main`.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-dev-java:java-core
    - Persona: documenter
-7. The examples are true, for all six modules: every code block of the six guides is either the verbatim body of a named test (the way `KindConfigurationTest`
-   carries the GDR-FORMS-1 example) or is not code (a configuration excerpt is checked by the test that parses it); the reference check of PLAN-30 is extended to
-   the new documents (links, anchors, a `README.adoc` and a `doc/` directory in every module).
-   - Skills: pm-dev-java:junit-core, pm-dev-java:java-core
-   - Persona: module-tester
 
 ## Standing Constraints
+
+- **No test verifies a document** (owner's decision of 2026-12-04, PR #105: such tests are too unstable and cost more than they benefit). This plan adds, requires,
+  assumes and extends NO unit test, helper, script, build step or CI integration that reads or checks an AsciiDoc or Markdown file, and no test that mirrors a
+  guide's example. The review lesson "a rule that a spec states needs a test that fails when the rule is removed" does not apply to documentation, and "a document that a
+  test reads is moved with its test" is obsolete. A review finding that asks for such a test is answered with this decision, not implemented.
+- Examples are checked by reading them against the code and the existing tests; the PR body names the source of each. Links are checked once at the head with the
+  existing skill `pm-documents:ref-asciidoc` (it verifies `xref:`, `<<>>` and relative `link:` references and generated section ids; not image targets, not Markdown),
+  run by the plan during its own work and never wired into the build.
+- No file under `*/src/test/` is added or changed for documentation; the only edits to test sources are comment wordings named in the Claim Labels.
+- **Existing tools first, and no open-ended review** (the lesson of PLAN-30, which spent most of 144M tokens and 39 hours on a checker that duplicated a configured skill): before writing
+  any code that checks or generates something, the plan compares it with the configured skills and tools, states the overlap and asks the owner. When review rounds on
+  one artifact still find new cases after the second round, the plan stops and puts ship, cut or redesign to the owner; it does not take another fix round on its own.
 
 - Conventions of `AGENTS.md`; no behaviour change: a defect found while writing is reported (the PR body and the inbox message), not fixed here. This
   includes the open questions of the currency analysis (`GitIdentity` throwing `IOException`, the `PersonDirectory` author not read by `git-store`): the guides
   describe the code AS IT IS and name the gap in a note.
 - Every statement about an external product, standard or law cites the source it was checked against (RFC 3161 and the other citations `git-timestamp`'s
-  specification carries keep theirs); a JGit behaviour is checked against JGit 7.8.1 source or documentation and the version named (CLAUDE.md).
+  design document carries keep theirs); a JGit behaviour is checked against JGit 7.8.1 source or documentation and the version named (CLAUDE.md), and the
+  JGit citations PLAN-30 moved into each module's `doc/design.adoc` are re-checked against 7.8.1 by that module's deliverable.
 - Documentation says what the code does: a guide never describes a planned feature in the present tense (the analysis found this for the directory;
   `git-store` documents `PersonDirectory` as an interface and points to `git-directory` for the `git` provider).
 - Secrets (GDR-NFR-3): no example contains a token, password, key material, subject of a person, e-mail address or person name; the examples use the
@@ -105,49 +114,60 @@ plan starts. **Held back from `next` until PLAN-30 has landed** (the layout and 
 
 ## Done when
 
-- `verify` passes at the plan's head with the reference check green, and each of the six modules has `README.adoc`, `doc/usage.adoc` and
-  `doc/extending.adoc` besides the specification PLAN-30 moved; every code example of the guides is traced to a test by name.
+- `verify` passes at the plan's head, and each of the six modules has `README.adoc`, `doc/usage.adoc` and `doc/extending.adoc` besides the `design.adoc` PLAN-30
+  moved; the PR body names the source of every code example, and one run of `pm-documents:ref-asciidoc` over `doc/`, the six modules and `README.adoc` at the head
+  reports no broken link (the run is quoted; it is not a test).
 - The Sonar open-finding read at the head (open new-code issues plus security hotspots to review, and the rules left open) is `0` or every key is
   operator-selected; a failed read is `unknown`, never `0`.
 
 ## Claim Labels
 
-- OBSERVED: no module has a `README.adoc`; `git-testing` has no `doc/` directory and the other five hold only `doc/LogMessages.adoc`; the usage and extension
-  knowledge sits in `AGENTS.md`'s "Current state" paragraph and in the specification documents (`ls <module>` at `a8a53a7`).
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: no module has README.adoc; git-testing has no doc/; the other five hold only doc/LogMessages.adoc
+- OBSERVED: since PLAN-30 every module has a short index `README.adoc` (9 to 12 lines) and `doc/design.adoc`; no module has `doc/usage.adoc` or
+  `doc/extending.adoc`; the usage and extension knowledge sits in `AGENTS.md`'s "Current state" paragraph and in the design documents (`ls <module>`
+  and `wc -l` at `bd259b2`).
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: the six modules have README.adoc and doc/design.adoc; none has doc/usage.adoc or doc/extending.adoc
 - OBSERVED: the extension points of `git-store` are the interfaces `SigningKeySource`, `AnchorProvider`, `PersonDirectory`, `Codec`, `IndexContributor`,
   `SaveStep` and `CommitListener`, selected through `StoreProviders.select` (`AGENTS.md` "Current state"; the `module-info.java` `uses` directives).
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3: git-store module-info.java 59-61 uses SigningKeySource, AnchorProvider and PersonDirectory; Codec, IndexContributor, SaveStep and CommitListener are interfaces passed to StoreWriter (AGENTS.md Current state)
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: git-store module-info has its three uses directives
 - OBSERVED: the `git` provider of `git-directory` and the `rfc3161` provider of `git-timestamp` are found through `ServiceLoader` as an UNCONFIGURED instance
   that cannot attach or reach the network; an application passes its own configured instance as a candidate to `StoreProviders.select`
-  (`git-directory.adoc` 102-109 after PLAN-16 and `git-timestamp.adoc` 105-108, re-read at `2036ac3`) — a guide that says the provider is "found by configuration"
+  (`git-directory/doc/design.adoc` 106 ff. and `git-timestamp/doc/design.adoc` 104 ff., re-read at `bd259b2`) — a guide that says the provider is "found by configuration"
   alone is wrong. PLAN-16 added `META-INF/services/de.cuioss.git.document.store.PersonDirectory` beside the `provides` directive (the operator's decision recorded in
-  `git-directory.adoc` 102-109), so the class path finds the unconfigured `GitPersonDirectory` (`ServiceLookupTest`); the module-path lookup has no test.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3 by the leaf: GitPersonDirectory attach REFUSED NOT_CONFIGURED for the ServiceLoader instance (395-399), the services file and module-info provides name the same class (ServiceLookupTest); git-directory.adoc 102-109
+  `git-directory/doc/design.adoc`), so the class path finds the unconfigured `GitPersonDirectory` (`ServiceLookupTest`); the module-path lookup has no test.
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: git-directory/doc/design.adoc 106 and git-timestamp/doc/design.adoc 104 describe the unconfigured ServiceLoader instances
 - OBSERVED: the first login of `git-directory` is reachable only through the concrete `GitPersonDirectory` (`login`, `pseudonym`, `unbound`, `create`, `bind` with six arguments, `drop`),
   with the outcomes `ENTRY_REQUIRED` and `NOT_BINDABLE` of `DirectoryOutcome`; the interface methods `save`, `saveUnbound`, `bind` and `erase` of `PersonDirectory` answer
   `StoreOutcome.REFUSED` naming the attested methods (`GitPersonDirectory` 855-857, 874-889, 1024-1026), so a consumer holding only the interface from `StoreProviders.select` cannot reach
-  it; the requirement GDR-DIR-3 was rewritten by PLAN-16 to match (`git-directory.adoc` 236-256), re-read at `2036ac3`.
-  - verdict: corroborated | checked_at: 2036ac3d3e19c24d9715dc2e629e1e81aa0bb081 | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 2036ac3 by the leaf and the orchestrator: GitPersonDirectory 874-889 login ENTRY_REQUIRED, 1024-1026 NOT_BINDABLE, 855-857 interface methods REFUSED; git-directory.adoc 236-256
-- HYPOTHESIS: the unit tests are a sufficient source for every example; where an example needs a fixture the guide shows the test's setup, not an invented one.
+  it; the requirement GDR-DIR-3 was rewritten by PLAN-16 to match (now `doc/requirements/git-directory.adoc` § GDR-DIR-3, line 45 ff.).
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: re-read at 4fc605b: doc/requirements/git-directory.adoc GDR-DIR-3 at line 45; no main source of git-directory changed since bd259b2 but for comments and tests
+- OBSERVED: the documentation defects PLAN-30's review left for later, each fixed by the deliverable of the module it names (PR #104 body, "Found by the code review
+  and left for later", and `landings/PLAN-30.md`): links in a module design that target a requirement anchor for a fact only a design states; citations of a requirement
+  that no longer holds the cited text; outdated passages of the designs (superseded behaviour; the `git-store` design words existing non-functional tests as planned; the
+  `git-testing` design names `git-core` as a consumer that tests on the module path); the two native-image sections of the `git-timestamp` design that refer to each other;
+  the `git-timestamp` log catalogue entry `GIT_TIMESTAMP-101` omitting the refusal under `javax.net.debug`; the `git-core` `readFile` bound described without the delta-base
+  limit; the `git-store` design introduction and § GDR-STORE-19 naming the person directory interface as implemented without the open defect of the requirement's
+  `NOTE:`; Javadoc and test messages that still speak of a "specification" (`StoreConfiguration`, `Workflow` 53 and 141, `KindConfigurationTest`, `WorkflowTest`); the
+  Javadoc of `SignatureVerificationOversizedTest` and `SignatureVerification.read` not naming the delta-base case.
+  - verdict: corroborated | checked_at: 4fc605b75438ca92249b5376cda12870634b707b | by: libraries-initial-implementation/cleanup | rescoped: n/a | evidence: the left-for-later list is PR 104's own; PR 105 to 107 changed the documents it names only for the removed tests, ArchUnit and a managed version; the plan re-reads each item
+- HYPOTHESIS: the code and the existing unit tests are a sufficient source for every example; where an example needs a fixture the guide shows an existing test's setup, not an invented one.
 - HYPOTHESIS: PLAN-27 and PLAN-16 have landed when this plan starts; their landing reports (`landings/PLAN-27.md`, `landings/PLAN-16.md`) are read at the outline
   and name what the guides may describe.
 
 ## Expected Surface
 
-- HYPOTHESIS: `git-core/` (README, `doc/usage.adoc`, `doc/extending.adoc`, test references)
-- HYPOTHESIS: `git-testing/` (README, `doc/`)
-- HYPOTHESIS: `git-store/` (README, `doc/usage.adoc`, `doc/extending.adoc`)
-- HYPOTHESIS: `git-forms/` (README, `doc/usage.adoc`, `doc/extending.adoc`)
-- HYPOTHESIS: `git-timestamp/` (README, `doc/`)
-- HYPOTHESIS: `git-directory/` (README, `doc/`)
+- HYPOTHESIS: `git-core/` (the module README, usage and extension guides, design corrections)
+- HYPOTHESIS: `git-testing/` (the module README, guides and design corrections)
+- HYPOTHESIS: `git-store/` (the module README, guides, design corrections and Javadoc)
+- HYPOTHESIS: `git-forms/` (the module README, guides, design corrections and Javadoc)
+- HYPOTHESIS: `git-timestamp/` (the module README, guides, design and log catalogue corrections)
+- HYPOTHESIS: `git-directory/` (the module README, guides and design corrections)
 - OBSERVED: `AGENTS.md`
 - OBSERVED: `README.adoc`
 - HYPOTHESIS: `doc/README.adoc` (links to the module documentation)
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-30 (the layout, `<module>/doc/specification.adoc`, the reference check) — strictly sequential — and therefore on PLAN-27 and PLAN-16, whose behaviour the guides describe.
+- Depends on: PLAN-30 (**shipped, PR #104 `bd259b2`, `landings/PLAN-30.md`**: the layout, `<module>/doc/design.adoc`, the module `README.adoc` files; its reference check and every other test that verified a document were removed by PR #105 `f1e4e9f` and must not come back) and through it PLAN-27 and PLAN-16, whose behaviour the guides describe.
 - Overlaps with: PLAN-33 only on `doc/README.adoc`; disjoint from it by directory.
 
 ## Hand-Off Command
