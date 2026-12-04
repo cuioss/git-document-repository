@@ -17,8 +17,9 @@ application adds, and a small directory of persons under pseudonyms, all referen
   its login.
 * *Hence no staging.* An assignment a user makes is valid at once; there is no pending state and no confirmation by a
   team lead or an administrator. The history of the directory shows who changed what.
-* *Roles and teams come from a catalog.* A user picks them; free text is not allowed. A missing entry is requested
-  and added to the catalog by a user the application lets change it.
+* *Roles and teams come from a catalog.* The application offers them for the user to pick, not free text; the person
+  directory itself checks only that team and role are not blank. A missing entry is requested, and added to the
+  catalog by a commit outside the libraries (see <<_catalogs>>).
 
 A later iteration may derive rights from roles. Then a self-chosen role must not grant them: assignments of such roles
 need a confirmation by a team lead or an administrator, or come from the application's login, and a workflow counts
@@ -32,12 +33,14 @@ The directory gets a repository of its own:
 directory (repository)
   catalog/roles.yaml            ← catalog of roles, not personal
   catalog/teams.yaml            ← catalog of teams, not personal
-  catalog/…                     ← catalogs the application declares, not personal
+  catalog/…                     ← for example, catalogs the application declares, not personal
   persons/<pseudonym>.yaml      ← one entry per person: name, memberships, hash of the login, no authority, no subject
-  erasures.yaml                 ← erased pseudonyms with their date, no person
+  erasures.yaml                 ← erased pseudonyms with their date and memberships, no name
 ----
 
-The catalogs are widely readable and hold no personal data. One file per person keeps concurrent saves free of
+The catalogs of roles and teams lie at the fixed paths above. A catalog the application declares lies at whatever path
+of the repository its configuration names (next section); `catalog/` is only a convention for it. The catalogs are
+widely readable and hold no personal data. One file per person keeps concurrent saves free of
 conflicts. The entries of persons belong to the default person directory `git`; an organisation can give them a
 repository of their own with a smaller circle of readers, or plug in its own source instead (see
 xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
@@ -62,15 +65,28 @@ xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Dire
 
 * *Stable ids instead of names.* Documents refer to `role:security-champion` and `team:payments`; renaming an entry
   breaks no reference.
-* *Retire instead of delete.* An entry gets `retired: true`; old documents keep referring to a retired team.
-* *Changes are signed saves.* A new or renamed entry is validated against the catalog's schema and saved in a signed
-  commit; which users may change a catalog is the application's decision. Whether the change also passes a review and
-  a release is open (see <<_open_questions>>).
-* *Further catalogs are configuration.* An application declares its own catalogs (for example of its services) with a
-  file, an id prefix and a schema; references of the form `<catalog>:<id>` resolve the same way.
+* *Retire instead of delete.* An entry gets `retired: true`; old documents keep referring to a retired team, and a
+  reference resolves to a retired entry like to any other
+  (xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]). The rule is a requirement on whoever changes a
+  catalog (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the libraries only read catalogs, so they do
+  not enforce it.
+* *Read, not written, by the libraries.* `git-directory` reads the catalogs from the tip of `main` of the directory's
+  repository and resolves references against what it read; it offers no operation that changes a catalog. A catalog
+  file is changed by a commit made outside the libraries, and which users may make it is the operator's and the
+  application's matter. Whether the libraries get a way to write catalogs, and where such a change would be saved, is
+  open (see <<_open_questions>>).
+* *Further catalogs are configuration.* An application declares its own catalogs (for example of its services) by a
+  name, which is the prefix of their references, either one list file or a directory of one file per entry, and a
+  schema, each at a path relative to the root of the directory's repository; references of the form `<catalog>:<id>`
+  resolve the same way.
 
-The catalogs are xref:schema-driven-documents.adoc[schema-driven documents]: form, workflow and validation come from
-`git-forms`, so they need no mechanism of their own.
+The catalogs are not xref:schema-driven-documents.adoc[schema-driven documents]: they have no kind, no workflow and no
+release, and their list files follow neither document layout of `git-forms`
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]). `git-directory`
+reads them with its own bounded YAML reader and checks the common fields of an entry (`id`, `name`, `description`,
+`retired`) and the rules of roles and teams (no further field, a team's `parent` naming another team, no cycle of
+parents) itself; it uses `git-forms` only to validate the entries of an application catalog against that catalog's
+schema, and offers the catalogs to `git-forms` as its `CatalogResolver` for the links of documents.
 
 == The Directory of Persons
 
@@ -108,20 +124,22 @@ on the prefilled one behind. The first login therefore offers to *bind* the logi
 === First Login
 
 . The application logs the user in with the mechanism of its choice and calls the person directory with the
-  authority and the subject of the user, and usually the name. A person is keyed by that pair, because a subject is
-  unique only within its authority; what an authority is, an issuer of tokens or any other source of identities, is
-  the application's choice. The person directory finds no bound entry for the hash of authority and subject, creates
-  a random pseudonym, held in memory until the entry is saved, and asks the application to show the entry form.
-. The form is prefilled with the name the application passed. The user confirms the name and picks team and role from the
-  catalogs; a missing entry can be requested for the catalog.
-. Before saving, the directory looks for unbound entries that hold at least one of the entered memberships. If it
-  finds any, it shows them with name and memberships, and the user chooses: *bind* to one of them, or *create* a new
-  entry.
-. Saving is a commit on `main`, signed by the application like every other, without a release workflow; the entry is
-  valid at once. Binding writes the subject hash and the entered data into the chosen entry: the user takes over its
-  pseudonym, and the in-memory one is dropped. Creating saves a new entry under the in-memory pseudonym. A bound entry
-  is never offered again. A first login interrupted before this step leaves nothing behind.
-. Later the user changes the own entry through the same form.
+  authority and the subject of the user. A person is keyed by that pair, because a subject is unique only within its
+  authority; what an authority is, an issuer of tokens or any other source of identities, is the application's
+  choice. When the person directory finds no bound entry for the hash of authority and subject, it answers that an
+  entry is required and holds a random pseudonym for the pair in memory until the entry is saved.
+. The application shows its entry form, prefilled with what it knows, for example the name from its login. The user
+  confirms the name and picks team and role from the catalogs; a missing entry can be requested for the catalog.
+. Before saving, the application asks the directory for the unbound entries that hold at least one of the entered
+  memberships. If there are any, it shows them with name and memberships, and the user chooses: *bind* to one of them,
+  or *create* a new entry.
+. Saving is a commit on `main`, signed like every other, without a release workflow; the entry is valid at once.
+  Binding writes the subject hash and the entered data into the chosen entry: the user takes over its pseudonym, and
+  the in-memory one is dropped. Creating saves a new entry under the in-memory pseudonym. A bound entry is never
+  offered again. A first login interrupted before this step leaves nothing behind.
+
+Once an entry is bound, the default provider changes it only by its periodic confirmation (see <<_staying_current>>)
+and erases it; it offers no operation that changes the name or the memberships of a bound entry.
 
 [CAUTION]
 ====
@@ -144,15 +162,19 @@ Self-entered data age: teams change and nobody updates. Hence:
   for example, provisions users and groups to an application's SCIM endpoint
   (link:https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups[Microsoft
   Entra ID: SCIM provisioning]);
-* a periodic confirmation, yearly or on the first login after a reorganisation: "Is your team still right?"
+* a periodic confirmation, "Is your team still right?": the default provider lists the bound entries whose last
+  confirmation is older than the configured interval, for example a year, and records a confirmation
+  (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]); asking again on the first login after a
+  reorganisation is the application's to decide.
 
 == What It Means for the Architecture
 
 * Documents refer to roles and teams instead of persons, and the directory resolves `<catalog>:<id>` to entries and a
   role in a team to persons, whether or not the application knows groups from its login.
 * Every kind of document that names persons, roles or teams needs it, so it is a shared part, not one kind among
-  others: the optional module `git-directory` (see xref:module-structure.adoc[Module Structure]). It is built on
-  `git-forms`; `git-directory` also provides the default person directory `git`.
+  others: the optional module `git-directory` (see xref:module-structure.adoc[Module Structure]). It depends on
+  `git-forms` for the schema validation of application catalog entries and the `CatalogResolver` it implements;
+  `git-directory` also provides the default person directory `git`.
 
 [CAUTION]
 ====
@@ -162,13 +184,24 @@ import reduce the drift; they do not remove it. That is why no right depends on 
 
 == Open Questions
 
-. Whether a binding of a prefilled entry takes effect at once or only after an administrator confirms it, and how a
-  wrong binding is undone.
-. Whether an unbound entry that nobody binds expires, and after which period.
-. Whether a catalog change is saved directly on `main`, like a person entry, or on a working branch with review and
-  release. The list files `catalog/roles.yaml` and `catalog/teams.yaml` follow neither document layout of
-  xref:../requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3], so `git-directory` has to declare their layout
-  either way.
+. How a wrong binding of a prefilled entry is undone. Whether a binding takes effect at once is answered: it does,
+  with its save on `main` (xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]), and no administrator
+  confirms it. The default provider offers no operation that unbinds an entry; the erasure
+  (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]) removes the entry altogether, so the pseudonym the
+  documents name resolves to a former member afterwards rather than back to an unbound entry.
+. Whether an unbound entry that nobody binds expires, and after which period. Today none expires; what the default
+  provider does with an unbound entry is listed in
+  xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
+. Whether the libraries get a way to write catalogs at all. Today `git-directory` only reads them
+  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1],
+  xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]), and every catalog change is a commit made outside the
+  libraries, which therefore neither validate it before it is saved nor enforce the rule "retire, never delete".
+. Where a catalog change would be saved: directly on `main`, like a person entry, or on a working branch with review
+  and release. Part of the ground is known: the list files `catalog/roles.yaml` and `catalog/teams.yaml` follow
+  neither document layout of `git-forms`
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]), and
+  `git-directory` reads them with a reader of its own, so a review and release of `git-forms` would not apply to them
+  as they are.
 . Which legal basis does the directory rest on, legitimate interest or employee data protection? Each operator
   settles this with their data protection officer; the library cannot. The German rule on employee data protection
   (link:https://www.gesetze-im-internet.de/bdsg_2018/__26.html[§ 26 BDSG]) is in force, but its general clause in

@@ -30,12 +30,18 @@ code.
 
 == Schema
 
-A *JSON Schema* per kind of document produces the form and validates the data before every save. Mandatory fields
+A *JSON Schema* per kind of document drives the form and validates the data before every save. Mandatory fields
 are the exception: a save accepts a document with mandatory fields missing, so that unfinished work can be shared,
 and a transition out of the workflow's first state, such as submitting for review, or into a release refuses it. The
 dialect is JSON Schema Draft 2020-12 (owner's decision, 2026-11-21;
-link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]), so any validator that supports Draft 2020-12
-can check the same data outside the application.
+link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]). The schema file is plain JSON Schema, so any
+validator that supports Draft 2020-12 can check the same data outside the application. The reverse does not hold:
+`git-forms` accepts only a subset of the schemas the dialect allows and refuses the others when it loads the schema,
+for example a reference outside the schema file and `required` under `if`, `then` and `else`
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[`git-forms`, Schema Validation]).
+
+The form itself is the application's: the libraries hold no form and render none, so the choice of a form renderer
+belongs to the application, not to the libraries.
 
 == Data, Free Text and Generated Output
 
@@ -49,13 +55,15 @@ layer therefore separates truth from output:
   report.adoc          ← generated: a template joins the YAML and the fragments
 ----
 
-The single `document.yaml` is the default. A kind whose schema declares a split stores its structured fields in one
-YAML file per independently edited part instead (see below).
+The single `document.yaml` is the default. A kind whose schema declares a split with the keyword `gdr-split` stores
+its structured fields in one YAML file per independently edited part instead
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]).
 
 * *The structured data stay in YAML.* Free text may be AsciiDoc with tables and images.
 * *AsciiDoc is the output, not the truth.* `report.adoc` is generated reproducibly and committed as readable evidence;
-  a check regenerates it and compares the result with the committed file, also without the application. PDF for
-  external readers is generated from it as well.
+  a check regenerates it and compares the result with the committed file, also without the application. The
+  libraries generate no other format; a PDF for external readers, rendered from the AsciiDoc output, is the
+  application's to build.
 * *Deterministic serialisation.* Fixed key order and stable formatting make diffs show real changes only.
 * *One file per independently edited part.* A document that several people edit at once (one file per section,
   practice or entry) keeps concurrent saves free of conflicts (see xref:storage-engine.adoc[Storage Engine]).
@@ -107,7 +115,8 @@ of the user; how the identity is verified is the application's decision. By defa
 every approval, requires it and no other transition does; an intermediate save never does (see
 xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
 The workflow further declares
-*deadlines* per state: notification duties and review intervals, computed from the in-memory index, never stored.
+*deadlines* per state: notification duties and review intervals, computed from the in-memory index and the commit
+history of the document's state, never stored.
 Notifications are runtime state of the application, not persistence. A deadline may carry a condition on the data
 (`when`), so that a duty applies only to the documents it concerns.
 
@@ -158,8 +167,10 @@ Documents refer to each other by *typed references* across kinds and repositorie
 * `<catalog>:<id>` names an entry of a directory catalog, for example `team:payments` or `role:ciso` (see
   xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-The store checks on save that the target exists. A retired target stays resolvable, so old
-documents keep their meaning.
+`git-forms` checks on every save it makes that the target exists, through its `LinkTargets`: a document
+target in the in-memory index of the repository its alias names, a catalog entry through the catalog provider, which
+`git-directory` offers (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store itself checks no
+link. A retired target stays resolvable, so old documents keep their meaning.
 
 == Running Numbers
 
@@ -183,15 +194,17 @@ modelled.
 
 == Open Questions
 
-. Choose the form renderer; it must support JSON Schema Draft 2020-12.
-. Extend the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] to what the first
-  application needs: a due time of a date field plus a period, the field that meets a deadline, and a period selected
-  by a value of a referenced catalog entry. The condition on a field is decided: it is the one condition language of
-  <<_stages_within_a_document,Stages Within a Document>>, available to a deadline as `when`.
+. Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] are extended to what
+  the first application needs: a due time of a date field plus a period, the field that meets a deadline, and a period
+  selected by a value of a referenced catalog entry. What exists today: a deadline is due a period after the document
+  entered its state (`within`), periodically while it stays there (`review-interval`), or at the date a top-level data
+  field holds (`field`), and it may carry a condition on the data (`when`), the one condition language of
+  <<_stages_within_a_document,Stages Within a Document>>. None of the three extensions exists.
 
 == Related
 
 * xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[ADR-0008]
   -- the decision for this shape.
-* xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs are schema-driven documents themselves.
+* xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs that catalog links name; they are read by
+  `git-directory`, not schema-driven documents themselves.
 * xref:../requirements/git-forms.adoc[`git-forms` requirements].
