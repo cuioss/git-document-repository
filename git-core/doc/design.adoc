@@ -1314,11 +1314,19 @@ of a block or an inline image macro resolves to a file, relative to the `imagesd
 of the document when it sets one, as Asciidoctor 2.0.26 joins them (`AbstractNode#image_uri`,
 `PathResolver#web_path`); a target with a scheme, a leading `/` or `+`, or an attribute reference, and an image under
 such an `imagesdir`, is not checked; links inside comments, listing, literal and passthrough blocks and Markdown code
-fences are not checked, a Markdown fence opening with at least three backticks and no further backtick on its line, or
-with at least three tildes, and ending on a line of that character only, at least as long
-(link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]); every `GDR` id
-its `src/main` and `src/test` cite exists exactly once as an anchor in `doc/requirements/`, an anchor inside a comment
-or one of those blocks not counted; the ids of its own prefix are numbered from 1
+fences are not checked. The delimiter of such a block starts its line (Asciidoctor 2.0.26, `Parser.is_delimited_block?`);
+a Markdown fence opens with at least three backticks and no further backtick on its line, or with at least three tildes,
+and ends on a line of that character only, at least as long, either line indented by at most three spaces
+(link:https://spec.commonmark.org/0.31.2/#fenced-code-blocks[CommonMark 0.31.2, Fenced code blocks]). An anchor written
+as `+[#id]+` or `+id=+` counts on a block attribute line only, one that starts with `+[+` and ends with `+]+`
+(`BlockAttributeLineRx`), while `+[[id]]+` and the anchor macro count anywhere in a line. A cross-reference target may
+hold blanks, as Asciidoctor reads it (`InlineXrefMacroRx`), a link target none (`InlineLinkMacroRx`). In Markdown the
+destination of an inline link, with or without a title, and of a link reference definition is checked. The check reads
+each document line by line and is no AsciiDoc or CommonMark parser: it reads no link or definition split over lines and
+no HTML link, no definition inside a block quote or indented further inside a list, and no phrase anchor written as
+`+[#id]#text#+`, so a link to one is reported; and it counts a `+[[id]]+` anchor even inside an inline passthrough. Every
+`GDR` id its `src/main` and `src/test` cite exists exactly once as an anchor in `doc/requirements/`, an anchor inside a
+comment or one of those blocks not counted; the ids of its own prefix are numbered from 1
 without a gap; and no text file of its README, `doc/` and `src/` names the former folder of the specifications, a
 pattern the test builds from segments. The test of `git-core` also checks `doc/**/*.adoc`, `README.adoc`, `AGENTS.md`,
 `CLAUDE.md` and the numbering of `GDR-GEN` and `GDR-NFR`. Each rule has a negative test on a fixture text, so removing

@@ -271,7 +271,8 @@ Requirements on top, design in the module (the layout is recorded in
   design document. A test that reads a document by path moves in the same commit as the document.
 - `DocumentationReferencesTest` of each module checks that the module has its `README.adoc` and `doc/`, that every
   relative link, image and anchor of those documents resolves (the generated id of a heading only when the heading has
-  no explicit id), that every `GDR` id its sources cite exists once in `doc/requirements/` outside comments and
+  no explicit id; it reads line by line, and the forms it reads are listed in `git-core/doc/design.adoc`, Reactor Build
+  Checks), that every `GDR` id its sources cite exists once in `doc/requirements/` outside comments and
   listing, literal and passthrough blocks, that the ids of its prefix have no gap, and that neither those documents nor its sources name
   the former documentation folder. That of `git-core` also checks the links of `doc/`, `README.adoc`, `AGENTS.md` and
   `CLAUDE.md`, that none of them names the former folder, and the `GDR-GEN` and `GDR-NFR` numbering. An id cited only

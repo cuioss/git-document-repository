@@ -75,19 +75,24 @@ class DocumentationReferencesTest {
     private static final Pattern CITATION = Pattern.compile("\\b" + ID_START + "[A-Z]+-\\d+\\b");
     private static final Pattern REQUIREMENT_ANCHOR = Pattern.compile("^\\[#(" + ID_START + "[A-Z]+-\\d+)]$");
     private static final Pattern DELIMITER = Pattern.compile("^(-{4,}|\\.{4,}|/{4,}|\\+{4,})$");
-    private static final Pattern XREF = Pattern.compile("xref:([^\\[\\s]+)\\[");
+    private static final Pattern XREF = Pattern.compile("xref:([\\p{L}\\p{N}_{#/.:][^\\[]*+)\\[");
     private static final Pattern LINK = Pattern.compile("link:([^\\[\\s]+)\\[");
     private static final Pattern CROSS_REFERENCE = Pattern.compile("<<([^<>,]+)(?:,[^<>]*)?>>");
-    private static final Pattern MARKDOWN_LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
+    private static final Pattern MARKDOWN_LINK = Pattern
+            .compile("]\\([ \\t]*+(<[^<>]*+>|[^)\\s<][^)\\s]*+)(?=[ \\t]*+\\)|[ \\t]++[\"'(])");
+    private static final Pattern MARKDOWN_DEFINITION = Pattern
+            .compile("^ {0,3}+\\[(?!\\^)[^\\]]++]:[ \\t]*+(<[^<>]*+>|[^\\s<]\\S*+)");
     private static final Pattern EXTERNAL = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|\\+)");
     private static final Pattern HEADING = Pattern.compile("^={2,6}\\s(.+)$");
     private static final Pattern IMAGE = Pattern.compile("image::?([^\\[\\s:][^\\[]*+)(?<!\\s)\\[");
-    private static final Pattern FENCE = Pattern.compile("^(?:(`{3,}+)[^`]*+|(~{3,}+).*)$");
+    private static final Pattern FENCE = Pattern.compile("^ {0,3}+(?:(`{3,}+)[^`]*+|(~{3,}+).*)$");
+    private static final Pattern CLOSING_FENCE = Pattern.compile("^ {0,3}+(`++|~++)$");
     private static final Pattern IMAGESDIR = Pattern.compile("^:(!?imagesdir!?):(.*)$");
     private static final Pattern SECTION_ID = Pattern.compile("[\\p{L}_:][\\p{L}\\p{N}_\\-:.]*(?:,.*)?");
-    private static final List<Pattern> ANCHORS = List.of(Pattern.compile("\\[#([^\\].,%\\s]+)"),
-            Pattern.compile("\\[\\[([^\\],\\s]+)(?:,[^\\]]*)?]]"),
-            Pattern.compile("[\\[,]\\s*id=\"?([^,\\]\"\\s]+)"), Pattern.compile("anchor:([^\\[\\s]+)\\["));
+    private static final List<Pattern> ATTRIBUTE_ANCHORS = List.of(Pattern.compile("\\[#([^\\].,%\\s]+)"),
+            Pattern.compile("[\\[,]\\s*id=\"?([^,\\]\"\\s]+)"));
+    private static final List<Pattern> INLINE_ANCHORS = List
+            .of(Pattern.compile("\\[\\[([^\\],\\s]+)(?:,[^\\]]*)?]]"), Pattern.compile("anchor:([^\\[\\s]+)\\["));
 
     @Test
     @DisplayName("the module has its README.adoc and its doc directory")
@@ -355,6 +360,78 @@ class DocumentationReferencesTest {
                 () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-after-tildes.md")), "after tildes"));
     }
 
+    @Test
+    @DisplayName("an anchor shown in running text or on an indented line declares no id, one on an attribute line does")
+    void anchorInRunningTextNotDeclared(@TempDir Path directory) throws Exception {
+        Files.write(directory.resolve("target.adoc"),
+                List.of("= Target", "", "Give the section the anchor `[#mentioned]`.", "", "Use `[source,id=shown]`.", "",
+                        "  [#indented]", "", "[#declared]", "Text.", "", "[source,id=attributed]", "Code.", "",
+                        "Text with [[inline]] anchor."));
+        var document = directory.resolve("document.adoc");
+        Files.write(document,
+                List.of("xref:target.adoc#mentioned[]", "xref:target.adoc#shown[]", "xref:target.adoc#indented[]",
+                        "xref:target.adoc#declared[]", "xref:target.adoc#attributed[]", "xref:target.adoc#inline[]"));
+        var requirements = Files.createDirectory(directory.resolve("requirements"));
+        Files.write(requirements.resolve("fixture.adoc"),
+                List.of("  [#" + ID_START + "X-1]", "", "[#" + ID_START + "X-2]"));
+
+        var violations = linkViolations(List.of(document));
+        var anchors = requirementAnchors(requirements);
+
+        assertAll(() -> assertEquals(3, violations.size(), "the three ids that are only shown: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#mentioned")), "shorthand in text"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#shown")), "id attribute in text"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("#indented")), "indented line"),
+                () -> assertEquals(Map.of(ID_START + "X-2", 1), anchors, "the indented requirement anchor"));
+    }
+
+    @Test
+    @DisplayName("titled, angle-bracket and reference-style Markdown links and a cross-reference with a blank are checked")
+    void furtherLinkFormsChecked(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("a present.md"), "# Present\n");
+        Files.writeString(directory.resolve("a present.adoc"), "= Present\n");
+        var markdown = directory.resolve("notes.md");
+        Files.write(markdown, List.of("[double](gone-double.md \"Title\")", "[single](gone-single.md 'Title')",
+                "[round](gone-round.md (Title))", "[angle](<gone angle.md>)", "[reference][r]", "",
+                "[r]: gone-reference.md", "[p]: <a present.md> \"Title\"", "[present](<a present.md> \"Title\")",
+                "[web](<https://example.org/gone.md>)", "[^1]: footnote"));
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("xref:gone target.adoc[broken]", "xref:a present.adoc[resolving]",
+                "The xref: macro and `xref:` are named [here]."));
+
+        var violations = linkViolations(List.of(markdown, document));
+
+        assertAll(() -> assertEquals(6, violations.size(), "the six broken targets: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-double.md")), "double quotes"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-single.md")), "single quotes"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-round.md")), "parentheses"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone angle.md")), "angle brackets"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-reference.md")), "definition"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone target.adoc")), "xref with a blank"));
+    }
+
+    @Test
+    @DisplayName("an indented line opens and closes no block beyond what Markdown and AsciiDoc allow")
+    void indentedDelimiters(@TempDir Path directory) throws Exception {
+        var markdown = directory.resolve("notes.md");
+        Files.write(markdown,
+                List.of("```", "    ```", "[inside](in-fence.md)", "```", "[after](gone-after.md)", "", "    ```",
+                        "[below the indented line](gone-below.md)", "", "   ~~~", "[in list](in-list.md)", "   ~~~",
+                        "[end](gone-end.md)"));
+        var document = directory.resolve("document.adoc");
+        Files.write(document, List.of("----", "  ----", "xref:in-listing.adoc[]", "----", "xref:gone-listed.adoc[]", "",
+                "  ----", "xref:gone-literal.adoc[]"));
+
+        var violations = linkViolations(List.of(markdown, document));
+
+        assertAll(() -> assertEquals(5, violations.size(), "the five links outside a block: " + violations),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-after.md")), "after the fence"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-below.md")), "indented code"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-end.md")), "after three spaces"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-listed.adoc")), "after the listing"),
+                () -> assertTrue(violations.stream().anyMatch(v -> v.contains("gone-literal.adoc")), "indented rule"));
+    }
+
     /**
      * @param module a module directory
      * @return a line per missing part of the layout
@@ -416,37 +493,43 @@ class DocumentationReferencesTest {
      * The lines that render: comments and delimited listing, literal, comment and passthrough blocks left out. A
      * listing, literal or passthrough block is replaced by its opening delimiter, so a block anchor before it stays
      * apart from a heading after it. A comment block leaves nothing, so a block anchor before it still applies to the
-     * section after it (Asciidoctor 2.0.26, {@code Parser.parse_block_metadata_line}). A Markdown fence opens with at
+     * section after it (Asciidoctor 2.0.26, {@code Parser.parse_block_metadata_line}). A delimiter starts its line, an
+     * indented one is text (Asciidoctor 2.0.26, {@code Parser.is_delimited_block?}). A Markdown fence opens with at
      * least three backticks and no further backtick on the line, or with at least three tildes, and closes on a line of
-     * that character only, at least as long (CommonMark 0.31.2, 4.5 Fenced code blocks).
+     * that character only, at least as long; either line is indented by at most three spaces (CommonMark 0.31.2, 4.5
+     * Fenced code blocks).
      */
     static List<String> rendered(List<String> lines, boolean markdown) {
         var result = new ArrayList<String>();
         var closing = "";
         for (String line : lines) {
-            var stripped = line.strip();
-            var fence = FENCE.matcher(stripped);
+            var trimmed = line.stripTrailing();
+            var fence = FENCE.matcher(trimmed);
             if (!closing.isEmpty()) {
-                closing = closes(stripped, closing, markdown) ? "" : closing;
+                closing = closes(trimmed, closing, markdown) ? "" : closing;
             } else if (markdown && fence.matches()) {
                 closing = Objects.requireNonNullElse(fence.group(1), fence.group(2));
-            } else if (!markdown && DELIMITER.matcher(stripped).matches()) {
-                closing = stripped;
-                if (!stripped.startsWith("/")) {
-                    result.add(stripped);
+            } else if (!markdown && DELIMITER.matcher(trimmed).matches()) {
+                closing = trimmed;
+                if (!trimmed.startsWith("/")) {
+                    result.add(trimmed);
                 }
             } else if (markdown) {
                 result.add(line.replaceAll("`[^`]*`", ""));
-            } else if (!stripped.startsWith("//")) {
+            } else if (!trimmed.stripLeading().startsWith("//")) {
                 result.add(line);
             }
         }
         return result;
     }
 
-    private static boolean closes(String stripped, String closing, boolean markdown) {
-        return markdown ? stripped.length() >= closing.length() && stripped.chars().allMatch(c -> c == closing.charAt(0))
-                : stripped.equals(closing);
+    private static boolean closes(String line, String closing, boolean markdown) {
+        if (!markdown) {
+            return line.equals(closing);
+        }
+        var fence = CLOSING_FENCE.matcher(line);
+        return fence.matches() && fence.group(1).startsWith(closing.substring(0, 1))
+                && fence.group(1).length() >= closing.length();
     }
 
     /**
@@ -454,7 +537,10 @@ class DocumentationReferencesTest {
      * resolved against the {@code imagesdir} attribute of the document, as Asciidoctor 2.0.26 joins them
      * ({@code AbstractNode#image_uri}, {@code PathResolver#web_path}), and is not checked under an external one. An
      * image target may hold blanks, but neither begins nor ends with one (Asciidoctor 2.0.26,
-     * {@code BlockMediaMacroRx}, {@code InlineImageMacroRx}).
+     * {@code BlockMediaMacroRx}, {@code InlineImageMacroRx}); a cross-reference target may hold blanks as well, a link
+     * target none ({@code InlineXrefMacroRx}, {@code InlineLinkMacroRx}). Of Markdown, the destination of an inline
+     * link, with or without a title, and of a link reference definition are read, either one also in angle brackets
+     * (CommonMark 0.31.2, 4.7 Link reference definitions, 6.3 Links).
      */
     static List<String> targets(List<String> lines, boolean asciiDoc) {
         var targets = new ArrayList<String>();
@@ -475,6 +561,7 @@ class DocumentationReferencesTest {
                 }
             } else {
                 collect(MARKDOWN_LINK.matcher(line), t -> t.startsWith("#") ? "" : t, targets);
+                collect(MARKDOWN_DEFINITION.matcher(line), t -> t.startsWith("#") ? "" : t, targets);
             }
         }
         return targets;
@@ -483,6 +570,9 @@ class DocumentationReferencesTest {
     private static void collect(Matcher matcher, UnaryOperator<String> normalise, List<String> targets) {
         while (matcher.find()) {
             var target = matcher.group(1).strip();
+            if (target.startsWith("<") && target.endsWith(">")) {
+                target = target.substring(1, target.length() - 1);
+            }
             if (!isExternal(target) && !normalise.apply(target).isEmpty()) {
                 targets.add(normalise.apply(target));
             }
@@ -522,14 +612,18 @@ class DocumentationReferencesTest {
      * 2.0.26 reads a section ({@code Parser.parse_block_metadata_lines}, {@code Parser.parse_section_title},
      * {@code Parser.initialize_section}), an id in a block anchor or attribute line before the heading, blank lines,
      * block titles and attribute entries between them allowed, or an inline anchor that ends the title replaces the
-     * generated id.
+     * generated id. An id written as {@code [#id]} or {@code id=} is read from a block attribute line only, one that
+     * starts with {@code [} and ends with {@code ]} ({@code BlockAttributeLineRx}); {@code [[id]]} and the anchor
+     * macro are read anywhere in a line.
      */
     static Set<String> anchors(List<String> lines) {
         var ids = new HashSet<String>();
         var explicitId = false;
         for (String line : lines) {
-            var found = ANCHORS.stream().flatMap(pattern -> pattern.matcher(line).results()).map(m -> m.group(1))
-                    .toList();
+            var attributeLine = line.startsWith("[") && line.stripTrailing().endsWith("]");
+            var patterns = attributeLine ? Stream.concat(ATTRIBUTE_ANCHORS.stream(), INLINE_ANCHORS.stream())
+                    : INLINE_ANCHORS.stream();
+            var found = patterns.flatMap(pattern -> pattern.matcher(line).results()).map(m -> m.group(1)).toList();
             ids.addAll(found);
             var heading = HEADING.matcher(line);
             if (heading.matches()) {
@@ -575,7 +669,7 @@ class DocumentationReferencesTest {
         var counts = new TreeMap<String, Integer>();
         for (Path file : files(directory)) {
             for (String line : isAsciiDoc(file) ? rendered(Files.readAllLines(file), false) : List.<String>of()) {
-                var anchor = REQUIREMENT_ANCHOR.matcher(line.strip());
+                var anchor = REQUIREMENT_ANCHOR.matcher(line.stripTrailing());
                 if (anchor.matches()) {
                     counts.merge(anchor.group(1), 1, Integer::sum);
                 }
