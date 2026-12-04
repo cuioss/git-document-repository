@@ -281,5 +281,5 @@ EasyMock is declared in `git-testing` in test scope; the owner approved it on 20
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-testing` are JGit, `cui-test-generator` and JUnit 5, with EasyMock in
-its test scope.
+The third-party dependencies declared in `git-testing` are JGit, `cui-test-generator` and JUnit 5, with EasyMock and
+ArchUnit in its test scope.
