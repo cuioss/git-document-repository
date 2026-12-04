@@ -68,6 +68,15 @@
                 <artifactId>json-schema</artifactId>
                 <version>1.9.1</version>
             </dependency>
+            <!-- slf4j-api 2.0.19, the newer of the two versions the reactor resolved: ArchUnit 1.5.1 (test scope)
+                 declares 2.0.19, JGit 7.8.1 brings 2.0.18 (dependency:tree -Dverbose, checked 2026-12-04). Managed so
+                 that every module builds and tests against one version. No module declares it, so this entry
+                 adds no dependency. -->
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>2.0.19</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <modules>
