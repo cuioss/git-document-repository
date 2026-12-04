@@ -23,7 +23,18 @@ signature verification against allowed signers (<<GDR-STORE-14>>): every save an
 the identity trailers, draft commits are neither; and the anchoring: the provider interface and the due check
 (<<GDR-STORE-15>>), the subjects and checkpoints (<<GDR-STORE-16>>), the proofs as notes with their verification
 (<<GDR-STORE-17>>) and the anchor provider `signed` (<<GDR-STORE-18>>), see <<anchoring-implementation>>; and the
-person directory interface (<<GDR-STORE-19>>).
+person directory interface (<<GDR-STORE-19>>) with the selection of its provider. One statement of
+<<GDR-STORE-19>> is not met and is recorded as an open defect in the requirement: the author pseudonym of a save does
+not come from the active person directory, the caller passes it as `Author`.
+
+The JGit citations of this document name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the release the reactor manages.
+Every cited source was compared between the source jars of 7.8.0 and 7.8.1 on 2026-12-04. Four of them changed, and
+none of the changes touches a statement here: `GC.setPackExpireAgeMillis` now resets the pack expiry instead of the
+object expiry, a setter the store does not call (it sets `gc.pruneExpire` and `gc.prunePackExpire` in the
+configuration, <<GDR-STORE-7>>); `FetchProcess` skips, with a warning, a fetch destination outside `refs/` or with an
+invalid reference name, and its `deleteStaleTrackingRefs`, which <<GDR-STORE-3>> cites, is unchanged; `RefDirectoryUpdate.unlock` removes the empty
+parent directories of an abandoned lock file, and `RefDirectory` publishes a packed-references list another instance
+refreshed, neither of which changes the result of an update (<<GDR-STORE-2>>).
 Its third-party dependencies are `cui-java-tools` for `CuiLogger`, required transitively because the public holder
 `GitStoreLogMessages` exposes its `LogRecord`, Lombok (scope `provided`) and
 `org.jspecify:jspecify`, see xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]; JGit comes through `git-core`, which the module
@@ -52,7 +63,7 @@ KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
 `git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
 |`PersonDirectory` |Pseudonyms, person entries, holders of a role, erasure (<<GDR-STORE-19>>) |`git` in
-xref:../../doc/requirements/git-directory.adoc[`git-directory`], or a provider for the operator's own source
+xref:../../git-directory/doc/design.adoc[`git-directory`], or a provider for the operator's own source
 |===
 
 Each interface has `String id()`, the value the configuration names the provider by. The operations, each returning a
@@ -139,7 +150,7 @@ repositories:
 A repository is the record `StoreRepository` (alias, remote, confidentiality, optional retention as a
 `java.time.Period`); its `toString()` renders the remote as scheme, host, port and path only: the user, the password,
 the query and the fragment are never rendered (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), so a token carried in a query
-such as `?token=…` reaches no log record. JGit 7.8.0 `URIish` knows no query and no fragment and keeps both in its
+such as `?token=…` reaches no log record. JGit 7.8.1 `URIish` knows no query and no fragment and keeps both in its
 path, and in its host when no `/` precedes them (`https://host?token=…`, `https://host#…`). A remote with a scheme is
 therefore reduced before it is parsed: its authority ends at the first `/`, `?` or `#` after the scheme, the user
 information, the authority up to its last `@`, is looked for inside the authority only and dropped, so an `@` of a
@@ -164,10 +175,10 @@ itself is invalid
 |alias registered twice |`MALFORMED` |`repository <alias>: duplicate alias`
 |blank confidentiality class |`MALFORMED` |`repository <alias>: blank confidentiality`
 |remote that JGit's `URIish` cannot parse, including a port beyond the range of `int`: the constructor
-`URIish(String)` of JGit 7.8.0 parses the port with `Integer.parseInt` without catching its `NumberFormatException`,
+`URIish(String)` of JGit 7.8.1 parses the port with `Integer.parseInt` without catching its `NumberFormatException`,
 so it throws that instead of `URISyntaxException`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
-7.8.0 `URIish`], checked in the sources jar of `org.eclipse.jgit` 7.8.0.202609011348-r); `RepositoryRegistryTest`
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+7.8.1 `URIish`], checked in the sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r); `RepositoryRegistryTest`
 shows the resulting refusal |`MALFORMED` |`repository <alias>: malformed remote`
 |remote with a user or a password |`MALFORMED` |`repository <alias>: remote carries user information`
 |remote the policy does not permit (`RemotePolicy.permits`) |`PassedOn(REFUSED_BY_POLICY)` |`repository <alias>: remote
@@ -199,7 +210,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]
 
 * A collection is either per-document or numbered, never both: JGit refuses a reference nested below an existing one
   and a reference that would contain an existing one (`RefDatabase.isNameConflicting`, checked by
-  `RefUpdate.updateImpl`; link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit 7.8.0 `RefDatabase`]), so
+  `RefUpdate.updateImpl`; link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit 7.8.1 `RefDatabase`]), so
   `refs/heads/risks` and `refs/heads/risks/<id>` cannot exist side by side. A collection is never named `main`
   or `checkpoints`.
 * `<id>` of a per-document collection is the document's ULID (26 characters of Crockford base32 over a 48-bit
@@ -245,7 +256,7 @@ which names the argument and never the collection (`StoreIndex.open` refuses suc
 with the detail of `StoreReferences.collections`); and a
 configuration without `signing.key` as `MALFORMED` with the detail `signing.key is missing`. An existing clone is reused only
 when its `origin` has exactly one fetch URL and every push URL (the fetch URL when none is configured) equal to the
-registered remote, read through JGit 7.8.0 `RemoteConfig`, which applies `insteadOf` and `pushInsteadOf`; a clone of
+registered remote, read through JGit 7.8.1 `RemoteConfig`, which applies `insteadOf` and `pushInsteadOf`; a clone of
 another repository at the path is the passed-on `NOT_A_REPOSITORY` with the detail
 `<alias>: clone: remote does not match the registry`, which names no URL, credential or path.
 `draft(author, key, edits, message)`
@@ -255,7 +266,7 @@ local target branch as its parent, else the tip of `main`, else none, so it hold
 it is written in core first, and only then is the draft reference published by an update that expects it absent and
 writes no reflog, so a refused first write, for example two edits of one path, leaves no draft to be listed. That
 update's `LOCK_FAILURE` means that another writer published the draft first or that its lock could not be acquired,
-which JGit 7.8.0 reports alike; the next attempt reads the draft again and writes on top of the published one, or
+which JGit 7.8.1 reports alike; the next attempt reads the draft again and writes on top of the published one, or
 publishes again. A draft that existed when it was read but is absent when the compare-and-swap reads it, deleted
 meanwhile by a save or by another process, is never replaced by a root commit holding only the new edits: no commit
 is written and the next attempt writes the first commit of the draft anew. A root commit is written only when neither
@@ -301,17 +312,17 @@ followed by the trailer `Actor` with the author's pseudonym and the trailers of 
 (`JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`, xref:../../doc/requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3]), passed explicitly,
 and the credentials of the technical user, so it fetches and prunes `refs/heads/`, `refs/tags/` and `refs/notes/`
 only: it prunes every reference there the remote no longer has (xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]). JGit
-7.8.0 `Transport.fetch` uses the fetch reference specifications of the clone's configuration only for an empty list,
+7.8.1 `Transport.fetch` uses the fetch reference specifications of the clone's configuration only for an empty list,
 and `FetchProcess.deleteStaleTrackingRefs` deletes only the references matching the destination of a fetched
 reference specification
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
-7.8.0 `FetchProcess`], checked in the sources jar of `org.eclipse.jgit` 7.8.0.202609011348-r), so a draft and a
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
+7.8.1 `FetchProcess`], checked in the sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r), so a draft and a
 `refs/applied/` reference are never pruned, also in a reused clone whose stored fetch reference specifications reach
 further. The attempt takes the local tip of the target branch as the base, so a target branch the remote deleted starts at `main` again.
 The changes of the draft are the paths changed between the merge base of draft tip and base (JGit's
 `RevFilter.MERGE_BASE`) and the draft tip, read with `RepositoryReader.changes` of `git-core`; without a merge base,
 also for the first save while neither the target branch nor `main` exists, every entry of the draft tree but a
-directory is a change, a symbolic link and a gitlink included: a recursive `TreeWalk` of JGit 7.8.0 enters only
+directory is a change, a symbolic link and a gitlink included: a recursive `TreeWalk` of JGit 7.8.1 enters only
 subtrees and returns a gitlink as an entry, so the gitlink check below and the mode of a symbolic link apply to it as
 to every other changed path. A draft kept by a save because it moved during that save is replayed only with
 what it changed since: the save records the draft commit it applied in `refs/applied/<pseudonym>/<collection>/<id>`,
@@ -649,18 +660,18 @@ draft commit from the garbage collection.
 
 Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, the
 garbage collection runs: `Git.wrap(repository).gc()`, JGit's `GarbageCollectCommand`, with `gc.pruneExpire` and
-`gc.prunePackExpire` set to `now` in the clone's configuration in memory. JGit 7.8.0 `GarbageCollectCommand.call`
+`gc.prunePackExpire` set to `now` in the clone's configuration in memory. JGit 7.8.1 `GarbageCollectCommand.call`
 creates a `GC` for a `FileRepository` and waits for `GC.gc()` to complete (`gc.gc().get()`), so the collection is
 synchronous; it packs the references, repacks the reachable objects into a new pack, deletes the old packs older
 than the pack expiry and prunes the unreferenced loose objects older than the expiry, both read from that configuration
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/GarbageCollectCommand.java[JGit
-7.8.0 `GarbageCollectCommand`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/GC.java[JGit
-7.8.0 `GC`], checked in the sources jar of `org.eclipse.jgit` 7.8.0.202609011348-r). It runs no hook and starts no
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/GarbageCollectCommand.java[JGit
+7.8.1 `GarbageCollectCommand`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/GC.java[JGit
+7.8.1 `GC`], checked in the sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r). It runs no hook and starts no
 process. Every reference update of the store disables the reflog, so no reflog keeps an object of a deleted draft
 alive. A failed collection is the passed-on `FAILED` with the detail `gc: <exception class>`, logged as
 `GIT_STORE-102` and at DEBUG with the exception class only; no log record attaches the exception, and neither names
-its message or its causes, which may carry a path (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). JGit 7.8.0 `GC.doGc`
+its message or its causes, which may carry a path (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). JGit 7.8.1 `GC.doGc`
 returns without collecting and without an error while another collection holds the clone's `gc.pid`, which
 `GC.PidLock` takes for a running collection when it was modified less than 12 hours ago, and calls the command's
 progress monitor (`GarbageCollectCommand.setProgressMonitor`, passed on to `GC.setProgressMonitor`) with `start` only
@@ -669,7 +680,7 @@ collection was skipped, however late the other collection took `gc.pid`, and the
 in the passed-on `CONFLICT` with the detail `gc: skipped, another collection holds gc.pid`, which may be retried, so a
 skipped collection is never reported as a successful expiry; the drafts it deleted stay deleted.
 
-The expiry `now` is kept, without a grace period. JGit 7.8.0 `GC.prune` deletes a loose object only when no
+The expiry `now` is kept, without a grace period. JGit 7.8.1 `GC.prune` deletes a loose object only when no
 reference reaches it and its file time lies before the expiry instant, which `GC.getExpireDate` parses once per
 collection, and it checks the file time once more right before the delete, so an object written after the collection
 started is never pruned. An older unreferenced object belongs to no write in flight: the bare clone is the cache of
@@ -814,7 +825,7 @@ image::../../doc/resources/diagrams/store-classes-and-listeners.svg["Git as the 
   reaches the subscription and waits until the start is fixed, so a commit made between the read of the start and the
   registration is never missed, and one already part of the start is not delivered again. For each move of
   the branch the dispatch walks the commits reachable from the new id and from neither the start nor a delivered tip,
-  oldest first (JGit 7.8.0 `RevWalk` with `RevSort.TOPO` and `RevSort.REVERSE`). So every commit reachable from the
+  oldest first (JGit 7.8.1 `RevWalk` with `RevSort.TOPO` and `RevSort.REVERSE`). So every commit reachable from the
   branch that was not reachable from the start reaches the listener exactly once, oldest first, whatever the order of
   the events: a fetch that moved the branch by several commits delivers each of them in order, a later move dispatched
   first delivers the earlier commits with it and the earlier move then finds them delivered, and a branch created
@@ -873,7 +884,7 @@ and checks what every implementation owes, the byte-identical round trip, the id
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12].
 
-`git-store` implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 7.8.0) as the
+`git-store` implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 7.8.1) as the
 package-private `SourceSigner` and passes it to the in-core writing of `git-core` through `CommitSigning`; the signer
 delegates the signing operation to the source. `signing.key-source` names the source (default `file`), `signing.key`
 is the key reference passed to it (for `file` the path of an SSH private key). With a KMS or HSM the application never
@@ -928,7 +939,8 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-1
 |===
 |Trailer |Value |Source
 
-|`Actor` |pseudonym (`p-…`) |the active `PersonDirectory`
+|`Actor` |pseudonym (`p-…`) |the `Author` of the call; not the active `PersonDirectory`, an open defect of
+<<GDR-STORE-19>>
 |the trailers of the attestation |what the application attests, verbatim |the `Attestation` of the call
 |`Identity-Verification` |`performed` |an attestation marked by `Attestation.verified`
 |===
@@ -1027,7 +1039,7 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   (`<key>: not a path`), and a file that does not exist or cannot be read is `UNAVAILABLE`, where `<key>` is
   `signing.allowed-signers` or `anchor.signed.allowed-signers`. No detail names a principal, key text or a path.
 * *Verification.* The public `SignatureVerification.verify(repository, reference, allowedSigners)` walks every commit
-  reachable from the reference (a walk of its own over JGit 7.8.0 `RevCommit`, see below) and returns a `StoreResult` with the list of
+  reachable from the reference (a walk of its own over JGit 7.8.1 `RevCommit`, see below) and returns a `StoreResult` with the list of
   `UnverifiedCommit(commitId, reason)` in the order of the walk, empty when every commit is valid. The verification
   has no start boundary: a commit without a `gpgsig` header, written before signing was enabled or by another tool, is
   listed as `UNSIGNED` like any other unverified commit, so `VerifySignatures` exits `1` for a reference whose
@@ -1039,7 +1051,7 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   `-----END SSH SIGNATURE-----` must each stand on a line of their own, as OpenSSH reads them; the indentation of a
   commit header is ignored. An unknown reference is the passed-on `NOT_FOUND`, a read failure the passed-on `FAILED`
   naming the class of the exception. A walk that reaches a shallow commit, one listed in the repository's `shallow`
-  file (JGit 7.8.0 `ObjectDatabase.getShallowCommits`, whose parents `RevWalk` treats as absent), is `INCOMPLETE` with
+  file (JGit 7.8.1 `ObjectDatabase.getShallowCommits`, whose parents `RevWalk` treats as absent), is `INCOMPLETE` with
   the detail `<reference>: history is shallow`, never a success, because no commit beyond the boundary is checked. The
   shallow commits are read again after the walk, and a boundary that changed while the walk ran is `INCOMPLETE` with
   the detail `<reference>: shallow boundary changed`, so no result rests on a boundary the check did not see. A commit
@@ -1050,7 +1062,7 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   `RevCommit.parseHeaders`). A tag larger than the blob bound is not parsed and ends the verification as the passed-on
   `FAILED`. The verification walks the history itself,
   newest commit time first as `RevWalk` does, and reads each commit once: its size is asked first
-  (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.0); a commit within the blob bound of
+  (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.1); a commit within the blob bound of
   <<GDR-STORE-21>> is read bounded, parsed (`RevCommit.parse`), checked, and its body, which that parse keeps in the pool
   of the walk, is released (`RevCommit.disposeBody`), so no commit body is retained beyond its check and no commit
   above that bound is parsed. The walk still keeps one `RevCommit` per visited commit in its pool, with its id,
@@ -1190,8 +1202,9 @@ verifier use the same reference name `refs/notes/anchors/<provider>`, which is v
 The pending subjects are derived from the Git state: the release commits and checkpoints without a note of the provider
 in the remote's notes reference as of the last fetch. A subject with a local note that the remote lacks needs only the
 push of that note. The store passes the provider its latest proof as `previous`: the note on the newest anchored
-checkpoint or release. `verifyAnchors()` walks the checkpoint chain and the release tags and runs from CI without the
-application.
+checkpoint or release. `AnchorVerification.verifyAnchors(repository, provider)` walks the checkpoint chain and the
+release tags, and the main class `VerifyAnchors` runs it from CI without the application
+(<<anchoring-implementation>>).
 
 [#GDR-STORE-18]
 == GDR-STORE-18: Own Timestamp
@@ -1240,7 +1253,7 @@ A single proof can be checked with a stock OpenSSH installation:
 === Implementation of the anchoring
 
 The requirements from <<GDR-STORE-15>> to <<GDR-STORE-18>> are implemented in `git-store`; `git-core` is used and not
-changed (JGit 7.8.0).
+changed (JGit 7.8.1).
 
 * *Opening and triggering.* `StoreWriter.open(storeRepository, gitDir, user, configuration, collections, providers,
   operations, clock)` takes the `StoreProviders` of the start: the signing key source signs the save and release commits, and the
@@ -1316,12 +1329,12 @@ changed (JGit 7.8.0).
   not verify, the proofs being verified in chain order (the order in which the notes commits added them along their first
   parents) with the proof before as `previous`, and a note that is no base64 being `SIGNATURE_INVALID`;
   `REFERENCE_UNREACHABLE` for a branch or notes reference a checkpoint lists that no longer reaches the listed id or no
-  longer exists (JGit 7.8.0 `RevWalk.isMergedInto`), decided once per verification for a (reference, object id) pair
+  longer exists (JGit 7.8.1 `RevWalk.isMergedInto`), decided once per verification for a (reference, object id) pair
   that several checkpoints list unchanged; `TAG_RETARGETED` for a listed tag that no longer points at the listed id;
   and the kinds of the checkpoint chain, which <<GDR-STORE-16>> defines. A release-shaped tag on a blob or a tree is no subject, as the due check skips it. Every release
   tag is a subject: the verification reads no configuration, so a repository anchored with `anchor.releases` set to
   `false` reports a `NO_PROOF` per release, which a CI run that knows the setting filters (a recorded limit). A
-  repository with a shallow boundary (JGit 7.8.0 `ObjectDatabase.getShallowCommits`) is `INCOMPLETE` with
+  repository with a shallow boundary (JGit 7.8.1 `ObjectDatabase.getShallowCommits`) is `INCOMPLETE` with
   the detail `anchors: history is shallow`; a read failure is the passed-on `FAILED` naming the class of the exception.
   A finished verification is logged as `GIT_STORE-10` with the counts only.
 * *CI.* The public main class `VerifyAnchors <git-dir> <anchor-allowed-signers>` verifies the provider `signed`: it
@@ -1346,6 +1359,15 @@ for example) reads names and memberships from that source and keeps its own mapp
 binding, and managed by source for
 an erasure, because the operator erases there. Rationale:
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
+
+`StoreProviders` selects exactly one `PersonDirectory`, the one whose id is `directory.persons.provider`, and a start
+without it is refused (see the provider selection above). Beyond its `id()`, read for the selection, the store calls
+none of its methods: every save and
+release takes the pseudonym from the `Author` the caller passes, and writes it as the trailer `Actor`
+(<<GDR-STORE-13>>). The statement of the requirement that the author pseudonym of every save comes from the active
+provider is therefore not met; it is recorded as an open defect in the requirement, for a follow-up plan. Until then
+the caller obtains the pseudonym from the provider itself, for example through `pseudonym(authority, subject)`, and
+passes it as `Author.of(pseudonym)`.
 
 [#GDR-STORE-20]
 == GDR-STORE-20: Configuration
@@ -1420,7 +1442,7 @@ a key reference is set (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-N
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21].
 
 The bound is `ExplicitSave.BLOB_LIMIT`. `ExplicitSave.readBlob` asks the size with `ObjectReader.getObjectSize` before it
-opens the blob (the object header only for the loose objects of a file repository, checked in the JGit 7.8.0 sources,
+opens the blob (the object header only for the loose objects of a file repository, checked in the JGit 7.8.1 sources,
 `UnpackedObject.getSize`), because `ObjectReader.open` inflates a loose object below the stream threshold of JGit
 whole (`UnpackedObject.open`); the bounded `ObjectLoader.getBytes(int)` is the second check.
 
@@ -1460,8 +1482,9 @@ third-party dependencies declared in `git-store` are `cui-java-tools` and Lombok
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-1[GDR-NFR-1].
 
-A test is to generate the documents into an in-memory repository, build the index and measure the retained size of the
-index object graph. The measuring tool is JOL (`org.openjdk.jol:jol-core` 0.17, a test-scope dependency of
+`IndexFootprintTest` generates 500 documents of 90 fields each into an in-memory repository of `git-testing`, builds
+the index with a contributor that keeps a field map per document, and measures the retained size of the index object
+graph. The measuring tool is JOL (`org.openjdk.jol:jol-core` 0.17, a test-scope dependency of
 `git-store` only), decided by the owner on 2026-11-21. `IndexFootprintTest` of `git-store` measures with
 `GraphLayout.parseInstance(...).totalSize()` the reachable size of the entry graph of the index, the entries of
 `main` and of one working branch, checked against `GraphLayout.java` at the tag `0.17` of
@@ -1479,7 +1502,14 @@ Surefire configuration of `git-store` sets `jol.magicFieldOffset=true`. The boun
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-2[GDR-NFR-2].
 
-The test is to run the writers as threads against a local remote of `git-testing`.
+`ConcurrentWritersTest` runs the writers as threads against one local remote of `git-testing`, with
+`save.max-attempts` sized from the number of writers: ten writers with their own bare clones save different files of
+one working branch at the same time and all succeed; two writers that change the same file from the same loaded blob
+end in exactly one save and one conflict naming that file; and ten threads sharing one writer all succeed. A second
+save of one draft, started while the first is about to push, waits for it and finds the draft settled. The bound of
+`save.max-attempts` is tested at 10 with scripted lost leases: nine still end in a save on the tenth push, ten end the
+save as rejected after exactly ten pushes. Every writer pauses between lost leases through a pause that records and
+never sleeps.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-store`
@@ -1495,9 +1525,9 @@ be an object
 (link:https://github.com/oracle/graal/blob/master/docs/reference-manual/native-image/assets/resource-config-schema-v1.1.0.json[GraalVM,
 `resource-config-schema-v1.1.0.json`]). The main code of `git-store` has no reflection, resource or resource-bundle
 access of its own; the JGit translation class it reaches, `JGitText` through
-`URIish` (which imports it in JGit 7.8.0,
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
-7.8.0, `URIish`]), is covered by the metadata of `git-core`. The provider lookup of `StoreProviders` through
+`URIish` (which imports it in JGit 7.8.1,
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+7.8.1, `URIish`]), is covered by the metadata of `git-core`. The provider lookup of `StoreProviders` through
 `ServiceLoader` needs no metadata of `git-store`: the native-image builder's `ServiceLoaderFeature`, enabled by
 default, adds the `META-INF/services` files and the provider classes of every service interface its analysis sees as
 reachable, and registers each provider class for reflective instantiation

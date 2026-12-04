@@ -271,6 +271,12 @@ public final class SignatureVerification {
      * Reads and checks one commit. Its size is asked first; a commit within {@link ExplicitSave#BLOB_LIMIT} is read
      * bounded, parsed, checked and its body released, a larger one is {@link Reason#MALFORMED}, and only its header is
      * read, as a stream, for its parents and its commit time.
+     * <p>
+     * The stream threshold of the walk's reader keeps a larger commit stored as a loose object, or as a whole object of
+     * a pack, from being loaded. It does not cover the delta-base case: a larger commit that a pack stores as a delta,
+     * or that is the delta base of an object this method reads, is loaded whole, because JGit 7.8.1.202611041320-r
+     * {@code Pack.load} inflates a delta base and applies a delta into one array whatever the threshold (GDR-STORE-21,
+     * the limit accepted by the owner on 2026-12-03).
      *
      * @throws IOException if the commit is missing, is no commit, or its header names a parent that is no object id
      */
