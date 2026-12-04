@@ -1,0 +1,260 @@
+= Using `git-core`
+:toc: macro
+
+How an application or a module of this reactor uses `git-core`. The behaviour behind every statement is in the
+xref:design.adoc[`git-core` Design]; the requirements are in
+xref:../../doc/requirements/git-core.adoc[`git-core` Requirements].
+
+toc::[]
+
+== Overview
+
+`git-core` offers four groups of operations, each returning a `GitResult` (or, for the merge, a `MergeResult`):
+
+* *Repository operations* (`RepositoryOperations`, implemented by `JGitRepositoryOperations`): open and init a
+  repository, clone a bare mirror, log, fetch, push with an optional lease, and the cache repository (`initCache`,
+  `fetchCommit`, `readFile`).
+* *In-core writing* without a working tree: `InCoreWriter` writes a commit from a list of `TreeEdit`, `ReferenceUpdater`
+  moves or deletes a reference by compare-and-swap, `InCoreMerger` merges two commits into a tree, `GitNotes` reads
+  and writes notes.
+* *Reading*: `RepositoryReader` takes a snapshot of a revision, the history of a path and the changed paths between two
+  commits; `GitIdentity` classifies and resolves reference names and commit ids.
+* *Working trees* (package `worktrees`): `JGitWorktreeOperations` adds, lists and removes linked working trees, commits
+  from a working tree and reports its status.
+
+== Setup
+
+Dependency:
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-core</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+`module-info.java` of a consumer:
+
+[source,java]
+----
+requires de.cuioss.git.document.core;
+----
+
+`git-core` requires JGit transitively, so the JGit types of its API (`Repository`, `PersonIdent`,
+`CredentialsProvider`, `Signer`) are readable without a further `requires`.
+
+Configuration keys: none. `git-core` reads no configuration of its own; every input is a constructor or method
+argument.
+
+== Wiring order
+
+. Optionally, before any JGit use in the JVM, install the refusing system reader (see <<limits>>):
++
+[source,java]
+----
+SystemReader.setInstance(RefusingFS.systemReader(SystemReader.getInstance()));
+----
++
+Source: the Javadoc of `RefusingFS.systemReader`.
+. Choose the `RemotePolicy`: `RemotePolicy.httpsOrigin(URI)` admits the one HTTPS origin, `RemotePolicy.localOnly()`
+  admits local remotes only.
+. Build the operations on it: `new JGitRepositoryOperations(policy)`. The constructor builds every repository it opens
+  on `RefusingFS`.
+. Build the in-core writing parts, each without configuration: `new InCoreWriter()`, then
+  `new ReferenceUpdater(writer)`, then `new GitNotes(updater)`; `new InCoreMerger()` and `new RepositoryReader()` stand
+  alone.
+. For working trees, build `new JGitWorktreeOperations()`.
+
+The in-core parts take an open JGit `Repository` per call; the caller opens and closes it.
+
+== Tasks
+
+The examples are copied from the tests of `git-core`. Names, contents and messages there come from the generators of
+`cui-test-generator` and `git-testing`; no example holds a credential, an e-mail address or a person name.
+
+=== Open and init a repository
+
+[source,java]
+----
+var operations = new JGitRepositoryOperations(RemotePolicy.localOnly());
+var created = operations.init(root, branch);
+var opened = operations.open(root);
+var info = Objects.requireNonNull(opened.value(), "open yields the repository facts");
+----
+
+Source: `JGitRepositoryOperationsTest`, set-up and `initAndOpen`. `init` creates a repository with a working tree on an
+unborn branch; `open` reports the same `RepositoryInfo`. A path that holds no repository is `NOT_A_REPOSITORY`.
+
+=== Clone a bare mirror
+
+[source,java]
+----
+var result = operations.cloneIfMissing(CloneInput.builder().gitDir(gitDir).url(remote.uri().toString())
+        .pushRefSpecs(List.of(pushSpec)).build());
+----
+
+Source: `JGitRepositoryOperationsTest.clonesMissing`. The clone is bare, its `origin` mirrors branches, tags and notes
+(`JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`) and carries the caller's push refspecs. An existing clone at
+`gitDir` is opened, not cloned again.
+
+=== Fetch and push
+
+[source,java]
+----
+var fetched = operations.fetch(FetchInput.builder().root(dir(client)).remote(ORIGIN).refSpecs(List.of())
+        .credentials(provider()).build());
+var pushed = operations.push(PushInput.builder().root(dir(client)).remote(ORIGIN).localRef(ref)
+        .remoteRef(ref).credentials(provider()).build());
+----
+
+Source: `JGitRepositoryOperationsTest.refusedTransport`, where the remote lies outside the policy and both are
+`REFUSED_BY_POLICY`. A push with a lease sets `expectedRemoteHead` on `PushInput`; a remote reference that moved away
+from it is `LEASE_REFUSED`. The credentials are a JGit `CredentialsProvider` the application supplies; no detail and no
+log message renders them.
+
+=== Read a file of a pinned commit from the cache
+
+[source,java]
+----
+var fetched = operations.fetchCommit(new FetchCommitInput(cache, url, id, policy));
+var read = operations.readFile(new ReadFileInput(cache, id, path));
+----
+
+Source: `JGitCacheRepositoryTest`, helpers `fetch` and `read`. `initCache` creates the bare cache first. `fetchCommit`
+fetches exactly the commit named by its full id; `readFile` returns the bytes of the regular file at `path` in that
+commit.
+
+=== Write a commit in core
+
+[source,java]
+----
+var writer = new InCoreWriter();
+var result = writer.write(repository, List.of(parent), metadata(), List.of(
+        put(replaced, replacedContent), put(added, addedContent), new TreeEdit.Delete(deleted)));
+----
+
+with the helpers of the test:
+
+[source,java]
+----
+static CommitMetadata metadata() {
+    return new CommitMetadata(person(), person(), message(), null);
+}
+
+static TreeEdit put(String path, String content) {
+    return new TreeEdit.Put(path, content.getBytes(UTF_8));
+}
+----
+
+Source: `InCoreWriterTest.commitOnParent`, `metadata` and `put`. The value is the full id of the new commit; no
+reference moves. `TreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`), the default being a
+regular file. A `CommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
+
+=== Move a reference by compare-and-swap
+
+[source,java]
+----
+var updater = new ReferenceUpdater(new InCoreWriter());
+var refName = GitIdentity.branchRef(TestCommits.name());
+var result = updater.compareAndSwap(repository, refName, metadata(), operation, 1);
+----
+
+Source: `ReferenceUpdaterTest.CompareAndSwap#createsReference`. `operation` is a `TreeOperation`: it receives the tree
+id of the reference's current commit (`null` for a missing reference) and returns the edits for this attempt. An
+attempt that loses the race is retried with the new tip, up to the given number of attempts; after the last one the
+outcome is `CONFLICT`. `compareAndDelete` deletes a reference only while it is at the expected id.
+
+=== Merge two commits in core
+
+[source,java]
+----
+var merger = new InCoreMerger();
+var result = merger.merge(repository, ours.name(), theirs.name());
+----
+
+Source: `InCoreMergerTest`, helper `merge`. The result is `MergeResult.Merged` with the written tree id,
+`MergeResult.Conflicting` with the sorted conflicting paths, or `MergeResult.NotMerged` with a Git outcome and a
+reason. The merge writes no commit and moves no reference.
+
+=== Write and read a note
+
+[source,java]
+----
+var notes = new GitNotes(new ReferenceUpdater(new InCoreWriter()));
+var written = notes.write(repository, notesRef, commit.name(), note, metadata(), 1);
+var read = notes.read(repository, notesRef, commit.name());
+----
+
+Source: `GitNotesTest.WritingAndReading#writeThenRead`. The notes reference is named by the caller; the write is a
+compare-and-swap of that reference.
+
+=== Take a snapshot of a revision
+
+[source,java]
+----
+var reader = new RepositoryReader();
+var byShortName = reader.snapshot(repository, branch);
+var byFullName = reader.snapshot(repository, GitIdentity.branchRef(branch));
+----
+
+Source: `RepositoryReaderTest`, `branch`. A revision is a branch, a tag or a full commit id; an abbreviated id, an
+unknown reference and a revision expression such as `branch~1` are refused. `history` and `changes` read the history
+of a path and the changed paths between two commits.
+
+=== Linked working trees
+
+`JGitWorktreeOperations` implements `worktreeAdd` (with `WorktreeAddInput`), `worktreeList`, `worktreeRemove`,
+`commit` (with `CommitInput`), `worktreeStatus` and `releaseBranchReservation`. Their guards and outcomes are listed in
+xref:design.adoc#working-trees[`git-core` Design, Working Trees]; the tests `JGitWorktreeOperationsTest` and
+`WorktreeStatusTest` show each call.
+
+== Outcomes and how to handle them
+
+Every operation returns one constant of `GitOutcome`. `GitResult.isOk()` tells success; `value()` is set for a
+success that yields a value, `detail()` for every non-success.
+
+[cols="1,3"]
+|===
+|Outcome |Handling
+
+|`OK` |Use the value.
+|`CONFLICT` |Compare-and-swap lost every attempt, or the merge conflicts: read again and decide, or report.
+|`LEASE_REFUSED` |The remote reference moved away from the lease: fetch, rebuild, push again.
+|`REJECTED` |The remote or JGit refused the update; also a lost race the remote reported in an unrecognised wording.
+Not retried automatically.
+|`UNREACHABLE`, `CREDENTIALS_INVALID` |Transport failures: retry later, or renew the credentials.
+|`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name or a blob above
+the read limit. Not retryable with the same input.
+|`NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something else than meant;
+the detail names which.
+|`NOT_A_REPOSITORY` |The path holds no repository, or a cache that is not bare.
+|`FAILED` |An I/O failure or an invalid configuration value; the detail carries the failure class only.
+|`NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`, `WORKTREE_DIRTY`, `WORKTREE_LOCKED`,
+`PATH_REFUSED` |Outcomes of the `worktrees` package; see the design.
+|===
+
+[#limits]
+== Limits
+
+* *Process start through the system reader.* JGit reads the system configuration through its process-wide
+  `SystemReader`, whose default runs `git` once per JVM. The operations do not replace that reader; the guarantee that
+  no process starts holds only after the application installed `RefusingFS.systemReader` as shown in
+  <<_wiring_order>>. With it the system configuration is skipped.
+* *Read limit of `readFile`.* A blob above 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`) is
+  `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a blob within the bound
+  that a pack stores as a delta against a larger object still loads that larger object (JGit 7.8.1.202611041320-r,
+  `Pack.getObjectSize` and `Pack.load`, read in the sources).
+* *Lost race of a leased push.* A leased push that lost a race is `LEASE_REFUSED` only when the remote reports it in
+  one of the wordings `JGitRepositoryOperations` recognises (JGit and native Git); a remote reporting it otherwise
+  yields `REJECTED`.
+* *Transport timeout.* Fetch, push, clone and `fetchCommit` wait at most
+  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) for the remote.
+* *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
+  other writer uses the working tree or the branch until the call returns.
+
+== Known gaps
+
+* The methods of `GitIdentity` that read a repository (`abbreviate`, `lookup`, `resolution`, `candidates`) throw
+  `IOException` instead of returning a result.
