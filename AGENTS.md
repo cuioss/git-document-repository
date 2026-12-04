@@ -243,8 +243,9 @@ and the execution `direct-dependency-isolation` of `git-core/pom.xml` bans every
 outside JSpecify, JGit and `cui-java-tools`, whatever its `optional` flag (the transitive path of `consumer-isolation`
 filters optional dependencies).
 `DomainTermAbsenceTest` in each module (`git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp` and
-`git-directory`) asserts that no public type carries
-a domain term. `git-core` ships native-image metadata (`reflect-config.json`, `resource-config.json` under
+`git-directory`) asserts with an ArchUnit rule that no
+public type carries a domain term. `git-core` ships native-image metadata (`reflect-config.json`,
+`resource-config.json` under
 `META-INF/native-image/de.cuioss/git-core/`, checked by `NativeImageMetadataTest`) for the one JGit translation class
 and bundle it reaches (`JGitText`), its worktrees package included; `git-store` ships none and relies on that of `git-core`; `git-forms` ships
 `resource-config.json` only, for the bundle and the meta-schema its JSON Schema validator loads; `git-timestamp` ships
@@ -299,7 +300,8 @@ These follow the conventions of the foundation code that moves into this reposit
 - Null safety with JSpecify: `@NullMarked` per package, `@Nullable` where needed.
 - Expected outcomes are returned as results, not thrown as exceptions.
 - Logging with `CuiLogger` and a `LogRecord` holder per module.
-- Tests: JUnit 5, `cui-test-generator` for test data, EasyMock for test doubles.
+- Tests: JUnit 5, `cui-test-generator` for test data, EasyMock for test doubles, ArchUnit
+  (`com.tngtech.archunit:archunit` in test scope, in plain JUnit 5 tests) for the rule on domain terms.
 - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone must pull none of
   the dependencies of `git-store`, `git-forms`, `git-timestamp` or `git-directory`.
 - **Never add a dependency without the owner's approval**, JGit included.

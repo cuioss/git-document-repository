@@ -75,6 +75,13 @@
             <artifactId>cui-test-juli-logger</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- GDR-GEN-1: the rule of DomainTermAbsenceTest; approved by the owner on 2026-12-04. The version comes from
+             cui-java-bom. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

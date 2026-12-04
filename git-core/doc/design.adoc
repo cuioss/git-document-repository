@@ -1125,7 +1125,8 @@ named reservation only (`onlyNamedReservation`).
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 The third-party dependencies declared in `git-core` are JGit, `cui-java-tools` and Lombok, with `git-testing`,
-JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, `cui-test-mockwebserver-junit5` and EasyMock in its test scope.
+JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, `cui-test-mockwebserver-junit5`, EasyMock and ArchUnit in its
+test scope.
 The owner approved `de.cuioss.test:cui-test-mockwebserver-junit5` (the CUI MockWebServer, test scope of `git-core`
 only, for the end-to-end redirect test of <<GDR-CORE-2>>) on 2026-11-19, which brings OkHttp's `mockwebserver3` and
 `okhttp-tls` with it, in that test scope as well. The build checks that keep a consumer of `git-core` alone free of
@@ -1206,8 +1207,8 @@ The reactor dependencies are the edges of the module graph
 (link:https://repo1.maven.org/maven2/de/cuioss/cui-parent-pom/1.7.7/cui-parent-pom-1.7.7.pom[`cui-parent-pom` 1.7.7
 POM]), and its built-in rule `bannedDependencies`
 (link:https://maven.apache.org/enforcer/enforcer-rules/bannedDependencies.html[Maven Enforcer, Banned Dependencies]).
-No plugin and no dependency is added for it; an architecture test was rejected because it would have needed a new
-dependency. Four checks realise the requirement:
+These enforcer checks add no plugin and no dependency. Four checks realise the requirement, three executions of that
+rule and one ArchUnit rule:
 
 * The execution `module-layering` of the root POM (phase `validate`, declared dependencies only) bans every
   dependency on an artifact `de.cuioss:git-*` except `git-testing` in scope `test`, against which every module may
@@ -1238,11 +1239,18 @@ dependency. Four checks realise the requirement:
   xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] names; its terms and behaviour are stated below.
 
 `DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp` and `git-directory`
-loads the classes of the module's main output
-and fails when the simple name or the package name of a public type contains `assessment`, `threat`, `incident` or
-`risk`, compared case-insensitively, or when the scan finds no public type. The test of `git-core` also reads the
-exported packages from the compiled `module-info.class` of its main output and fails when an exported package holds
-no public type of the scan, so both packages of `git-core` are checked.
+is a plain JUnit Jupiter test with an ArchUnit rule. Its test dependency is `com.tngtech.archunit:archunit` 1.5.1,
+declared in scope `test` by each of the six modules, its version managed by `cui-java-bom` 1.7.7
+(link:https://repo1.maven.org/maven2/de/cuioss/cui-java-bom/1.7.7/cui-java-bom-1.7.7.pom[`cui-java-bom` 1.7.7 POM]);
+`archunit-junit5` is not used. The test imports the classes of the module's main output directory, and no others, with
+`ClassFileImporter.importPath`, and the rule fails when the fully qualified name of a public type contains
+`assessment`, `threat`, `incident` or `risk`, compared case-insensitively. A public nested type is checked too, its
+name holding those of its enclosing types: ArchUnit takes the modifiers of a member class from its `InnerClasses`
+attribute (`JavaClassProcessor.visitInnerClass`), and `haveNameMatching` matches the fully qualified name
+(link:https://repo1.maven.org/maven2/com/tngtech/archunit/archunit/1.5.1/archunit-1.5.1-sources.jar[ArchUnit 1.5.1
+sources]). The test also fails, by an assertion of its own, when the import holds no public type. The test of
+`git-core` also reads the exported packages from the compiled `module-info.class` of its main output and fails when an
+exported package holds no public type of the import, so both packages of `git-core` are checked.
 
 Each enforcer check was shown to fail by a deliberately wrong edit, run once on 2026-11-23 and not committed:
 
@@ -1306,7 +1314,9 @@ The third-party dependencies declared are
 `requires static org.jspecify` in every `module-info.java`; see <<GDR-GEN-2>>); the dependencies each module declares
 besides, and the owner's approvals of them, are listed in the section GDR-GEN-1 of that module's document. The owner
 approved JGit 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and `cui-test-juli-logger` on
-2026-11-17. The versions of JGit and JOL are managed in the root POM, the versions of the others by `cui-java-parent`.
+2026-11-17, and `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule of
+<<reactor-build-checks>>, on 2026-12-04. The versions of JGit and JOL are managed in the root POM, the versions of the
+others by `cui-java-parent`, that of ArchUnit through `cui-java-bom`.
 The root POM manages JGit `7.8.1.202611041320-r` (its comment still names 7.8.0); the JGit citations of these
 documents name 7.8.0, the release they were checked against.
 
