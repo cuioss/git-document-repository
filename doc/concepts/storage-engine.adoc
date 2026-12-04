@@ -39,29 +39,36 @@ A Git branch is no working area; it is a *reference*, a pointer to a commit. Any
 any number of users at the same time. A working tree is a checked-out state on disk, and by default Git refuses to
 check a branch out in a second working tree; `git worktree add --force` overrides this
 (link:https://git-scm.com/docs/git-worktree[git-worktree(1)], option `--force`).
-JGit 7.0 added read support for linked working trees; JGit 7.8.0 still has no command that creates one
-(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
-7.8.0
-`api` package]). The document
+JGit 7.0 added read support for linked working trees; JGit 7.8.1 still has no command that creates one
+(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
+7.8.1.202611041320-r, `api` package], checked on 2026-12-04). The document
 store holds the content in memory anyway, so it writes blobs, trees and commits directly into the object database and
 then moves the reference
 (xref:../adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]).
 
 The new tree is built from the parent's tree in an in-core index: `DirCache.read(ObjectReader, AnyObjectId)` returns
 "a new cache which has no backing store file"
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[`DirCache.java`],
-JGit 7.8.0). Blob, tree and the signed commit are inserted through one `ObjectInserter`; author, committer, trailers
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[`DirCache.java`],
+JGit 7.8.1.202611041320-r, checked on 2026-12-04). Blob, tree and the signed commit are inserted through one `ObjectInserter`; author, committer, trailers
 and signature are described in xref:identity-and-signing.adoc[Identity and Signing].
 
 === Compare-and-Swap
 
 A reference moves only if it still points to the commit the change was built on: `RefUpdate.update(RevWalk)` takes
 the lock, reads the reference again and returns `LOCK_FAILURE` when it no longer equals the expected old id
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[`RefUpdate.updateImpl`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[`RefUpdate.updateImpl`],
+JGit 7.8.1.202611041320-r, checked on 2026-12-04).
 On the remote the push with lease plays the same role. Of two concurrent writers one wins. The other fetches and
 re-applies its *operation* ("set file X to content Y") onto the new state, without a textual merge. Without a
 remembered blob id (`expectedBlobId`, see <<_when_others_see_a_change>>) the re-applied edit overwrites a concurrent
 change to the same file; with it, the edit fails with a conflict for that path.
+
+Within one process the writers of a clone are also serialised by in-process locks: a lock per draft reference orders
+the saves of one draft, a transport lock keeps the fetch, apply and push of one save attempt or release attempt from
+interleaving with another, and a maintenance lock keeps every write out while the draft expiry deletes references and
+objects (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]). The locks give order inside the
+process only; the compare-and-swap and the push with lease carry the correctness against a writer in another process
+or on another server.
 
 == Two Levels of Saving
 
@@ -75,26 +82,31 @@ change to the same file; with it, the edit fails with a conflict for that path.
 |Only by a backup of the clone's storage
 
 |Save (explicit)
-|Fetch; apply the draft's changes onto the working-branch tip as one commit whose only parent is that tip (squash
-merge in core); push with lease, and on rejection fetch and re-apply; delete the draft reference if no newer draft
+|Fetch; apply the draft's changes onto the working-branch tip as one commit whose only parent is that tip (the
+draft's path-level edits replayed in core, no merge); push with lease, and on rejection fetch and re-apply; delete the draft reference if no newer draft
 commit arrived meanwhile
 |The working branch on the remote
 |Yes
 |===
 
-image::../resources/diagrams/save-sequence.svg["Sequence of an explicit save: fetch, squash merge in core, push with lease, re-apply on rejection",align=center]
+image::../resources/diagrams/save-sequence.svg["Sequence of an explicit save: fetch, apply the draft's changes in core, push with lease, re-apply on rejection",align=center]
 
 Draft references are never pushed
 (xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]):
 the push refspec carries `refs/heads/*`, the tags and `refs/notes/*` only. A user who logs in again finds the drafts
-under `refs/drafts/<pseudonym>/` and continues. Conditions:
+under `refs/drafts/<pseudonym>/` and continues. Beside each draft the clone may hold a second reference,
+`refs/applied/<pseudonym>/<collection>/<id>`: when a newer draft commit arrived during a save, it points at the draft
+commit that save applied, so the next save applies only what the draft changed since then. It lives in the clone only,
+never pushed and never fetched. Conditions:
 
 * *Persistent storage and a backup.* The clone needs persistent storage, for example a persistent volume in a container
   platform. Without it every restart loses all unsaved drafts; without a backup of that storage a lost volume loses
   them.
 * *One instance.* One application instance serves a repository; the drafts live in its clone. A second instance would
   not see them.
-* *Expiry.* Abandoned drafts expire after a configured period; a garbage collection removes their objects.
+* *Expiry.* Abandoned drafts expire after a configured period (`drafts.expiry`) when the application calls the
+  draft expiry of the store, which then runs a garbage collection that removes their objects; the store schedules no
+  expiry of its own.
 * *Real conflicts.* A conflict is detected per path: the same file changed in parallel. On a conflict nothing is
   pushed and the draft is kept; the user resolves it and saves again.
 
@@ -102,8 +114,10 @@ under `refs/drafts/<pseudonym>/` and continues. Conditions:
 
 Every document has one working branch (`refs/heads/<collection>/<id>`), shared by all its editors; the entries of a
 numbered collection share one collection branch `refs/heads/<collection>` instead (see
-xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]). The draft reference of each user lies
-above it. Others see a change when it is saved: a user who saves often shares each step at once, one who saves once
+xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]); and a collection of the third kind,
+`MAIN`, holds content without release, which a save writes onto `main` itself, such as the person entries of the
+directory (xref:../../git-store/doc/design.adoc#GDR-STORE-2[`git-store`, Drafts per User and Document]). The draft reference of each user lies
+above the branch a save targets. Others see a change when it is saved: a user who saves often shares each step at once, one who saves once
 shares the result. The client remembers the blob id it loaded, like an ETag, to detect a concurrent change of the same
 file.
 
@@ -118,9 +132,9 @@ rule; an organisation that wants one gives the right to approve to other people 
 == Reading and Queries
 
 At start and after every fetch the store reads `main`, every working branch and the collection branches into an
-*in-memory index*. The estimate, to be confirmed by measurement
-(xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]), is a few megabytes for hundreds of documents with dozens
-of fields each. Dashboards, deadlines and evaluations are computed from it. Every save or release updates it at
+*in-memory index*. Its size is bounded: the index of 500 documents with 90 fields each must retain less than 16 MB
+of heap (xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]), which `IndexFootprintTest` measures
+(xref:../../git-store/doc/design.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1]). Dashboards, deadlines and evaluations are computed from it. Every save or release updates it at
 once; a periodic fetch brings changes made on the Git server itself.
 
 * *Reporting dates.* "The register as of the audit on 1 March" is a tag or the commit of that date; the index is built
@@ -137,9 +151,14 @@ transactions.
 
 == Open Questions
 
-. Prototype concurrent saves against one branch, measuring conflicts and retries.
+. Prototype concurrent saves against one branch, measuring conflicts and retries. Closed: ten writers saving
+  different files of one working branch all succeed with retries only, and two writers of the same file yield one
+  saved result and one conflict (xref:../requirements/general.adoc#GDR-NFR-2[GDR-NFR-2], covered by
+  `ConcurrentWritersTest`, xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2]).
 . Push and fetch with the technical user's token credentials against GitHub, GitLab, Gitea and Forgejo; determine
-  the token lifetimes each host grants and how a token is refreshed.
+  the token lifetimes each host grants and how a token is refreshed. Still open: the store takes the credentials per
+  call and never stores them, and its tests run against local remotes only, so no host has been tried and no
+  lifetime is known.
 
 == Related
 
