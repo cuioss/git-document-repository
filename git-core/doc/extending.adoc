@@ -109,5 +109,4 @@ read limit) hold for the JGit implementations only.
 
 == Known gaps
 
-None known. The guarantees of the design hold for the JGit implementations only; a substitute implementation of
-`RepositoryOperations` or `WorktreeOperations` is not checked against them by any test of `git-core`.
+None known.
