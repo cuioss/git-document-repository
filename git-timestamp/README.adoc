@@ -5,7 +5,64 @@ external timestamp authority and verifies them against `timestamp.trust`, on an 
 organisations that need a proof independent of their own operation. Module `de.cuioss.git.document.timestamp`,
 optional, depending on `git-store`.
 
+== What it is and what it is not
+
+`git-timestamp` is one `AnchorProvider` of `git-store`, the alternative to the store's own timestamp `signed`. For a
+subject the anchoring engine of the store hands it, it sends a `TimeStampReq` over the SHA-256 of the object id to the
+configured authority over HTTPS, accepts the reply only when the token verifies against the certificates of
+`timestamp.trust`, and returns the DER-encoded `TimeStampToken` as the proof. On verification it checks a stored token
+by the rules of RFC 3161, RFC 5652 and RFC 5280 and returns the time the token states. Every expected outcome is a
+`StoreResult` of the store, never an exception.
+
+It is not a timestamp authority, a general CMS library or an HTTP client library: it builds one kind of request and
+verifies one kind of token. It checks no revocation, follows no redirect, fetches no certificate from the network and
+holds no TLS trust setting of its own; the TLS connection is checked against the default trust of the JVM. It forms no
+chain of proofs. It schedules nothing; the store decides when to anchor.
+
+== Coordinates and dependencies
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-timestamp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+[cols="1,3"]
+|===
+|Dependency |Scope and reason
+
+|`de.cuioss:git-store` |`compile`; `requires transitive`, since `Rfc3161AnchorProvider` implements the store's
+`AnchorProvider` and returns its `StoreResult`; `git-core`, JGit and `cui-java-tools` come through it
+|`de.cuioss:cui-http` 3.2 |`compile`, `requires de.cuioss.http`; one shared `HttpHandler` supplies the JDK
+`HttpClient` of the transport, approved by the owner on 2026-11-30 for this module only; its version is managed by
+`cui-java-parent`
+|`de.cuioss:cui-java-tools` |`compile`; logging through `CuiLogger`, and the public holder `GitTimestampLogMessages`
+exposes its `LogRecord`
+|`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
+|===
+
+The module also requires the JDK module `java.net.http`. RFC 3161 itself adds no dependency: Bouncy Castle is not
+used. The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit. A
+consumer receives none of them.
+
+== Packages and entry types
+
+[cols="1,3"]
+|===
+|Package |Entry types
+
+|`de.cuioss.git.document.timestamp` |`Rfc3161AnchorProvider` (id `rfc3161`, built by `Rfc3161AnchorProvider.from`,
+provided to `ServiceLoader` unconfigured); `GitTimestampLogMessages`
+|===
+
+== Documentation
+
 * Requirements: xref:../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements] (`GDR-TSA-1` and `GDR-TSA-2`)
 * Design and behaviour: xref:doc/design.adoc[`git-timestamp` Design]
+* Usage: xref:doc/usage.adoc[Using `git-timestamp`]
+* Extending: xref:doc/extending.adoc[Extending `git-timestamp`]
 * Log messages: xref:doc/LogMessages.adoc[Log Messages for git-timestamp]
 * Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
