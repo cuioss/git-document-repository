@@ -417,7 +417,7 @@ verifier that cannot decide; `FAILED` for a verifier or a catalog resolver that 
 other outcomes of the store and of Git.
 |A conflicting save arrives as `Result.Conflicting` with the conflicting paths: read again, resolve and perform again.
 A release conflict and a draft write that lost every attempt arrive as `Result.NotPerformed` with the passed-on
-`CONFLICT`; after a release conflict the saved state stays on the branch. `UNAVAILABLE` of the verifier leaves the draft
+`CONFLICT`: read again, resolve and perform again; after a release conflict the saved state stays on the branch. `UNAVAILABLE` of the verifier leaves the draft
 and the branches unchanged; perform again later. `FAILED` of the verifier leaves the draft and the branches unchanged;
 `FAILED` of a catalog resolver ends the save, and the draft is handled as after any save that did not succeed. Either is
 a fault of that code of the application, not of the data. `MALFORMED` is refused again with the same input. Every other
