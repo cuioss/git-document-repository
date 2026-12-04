@@ -21,11 +21,7 @@ xref:git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:git-store.adoc#GDR-STORE-1
 signature, the identity trailers and the signature verification: xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12],
 xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
 xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18], and, in part, the
-bounded reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21] (reading a blob within the bound that a pack stores as
-a delta against a larger object loads that object, and the signature verification streams a larger commit stored as a
-loose object, or as a whole object of a pack that is read itself, but loads one whole that a pack stores as a delta or
-that is the delta base of an object it reads; a limit of JGit 7.8.1.202611041320-r that on 2026-12-03 the owner
-accepted for commits and chose to record for blobs); it defines its
+bounded reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21] (met in part, see the note there); it defines its
 three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
 the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
 (xref:git-store.adoc[`git-store`]). Of the requirements below,
@@ -33,26 +29,29 @@ the provider `rfc3161` is implemented in `git-timestamp` and the person director
 through `CuiLogger` with its `LogRecord` holder and message catalogue, while `git-testing` logs nothing; <<GDR-GEN-5>>
 is met in part (`git-core` and `git-testing` follow it, while
 `git-store`, `git-forms`, `git-timestamp` and `git-directory` declare no EasyMock and write their test doubles by
-hand); <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
+hand); <<GDR-NFR-1>> is covered by tests of `git-store`
+(xref:../../git-store/doc/design.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1]); <<GDR-NFR-2>> and the
 part of <<GDR-NFR-3>> that the write path, the signature, the release, the index, the listeners and the anchoring
-touch are covered by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
-`CommitSignatureTest`, `IdentityTrailersTest`, and the log and detail assertions of `SaveStepTest`, `ReleaseTest`,
-`StoreIndexTest` and `CommitListenerTest`), and the part that schema validation and the nesting limit of `git-forms`
-touch by its tests `ValidationSecretsTest` and `NestingDepthTest`; and for <<GDR-NFR-4>> `git-core` and `git-forms`
+touch are covered by tests of `git-store` (xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2],
+xref:../../git-store/doc/design.adoc#GDR-NFR-3[GDR-NFR-3]), and the part that schema validation and the nesting limit
+of `git-forms` touch by tests of `git-forms` (xref:../../git-forms/doc/design.adoc#GDR-NFR-3[`git-forms`,
+GDR-NFR-3]); and for <<GDR-NFR-4>> `git-core` and `git-forms`
 ship their native-image metadata, which this repository does not verify in a native image yet. `git-forms` holds the
 kinds of documents as configuration, schema validation, the data layout with its codecs, the generated output, the
 workflow, the deadlines, the identity verification, the typed links and the running numbers, with its outcome list and
 result (<<GDR-GEN-3>>), and so implements every requirement of xref:git-forms.adoc[`git-forms`],
 xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
 xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
-<<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
-the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
+<<GDR-NFR-3>> its configuration, transport and verification touch is covered by tests of `git-timestamp`
+(xref:../../git-timestamp/doc/design.adoc#GDR-NFR-3[`git-timestamp`, GDR-NFR-3]), and for <<GDR-NFR-4>> it ships no
+metadata (see there).
 `git-directory` implements every requirement of xref:git-directory.adoc[`git-directory`],
 xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1] to xref:git-directory.adoc#GDR-DIR-8[GDR-DIR-8], with its outcome list
-and result (<<GDR-GEN-3>>): the catalogs, the person directory `git` with its first login (`FirstLoginTest`), its
-prefilled entries (`PrefilledEntryTest`), its periodic confirmation (`ConfirmationTest`) and its erasure
-(`ErasureTest`), and the reference resolution; the part of <<GDR-NFR-3>> they touch, every write path included, is
-covered by its test `DirectorySecretsTest`, and for <<GDR-NFR-4>> it ships no metadata (see there). Every other
+and result (<<GDR-GEN-3>>): the catalogs, the person directory `git` with its first login, its prefilled entries, its
+periodic confirmation and its erasure, and the reference resolution; the part of <<GDR-NFR-3>> they touch, every write
+path included, is covered by tests of `git-directory`
+(xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3]), and for <<GDR-NFR-4>> it ships no
+metadata (see there). Every other
 requirement of the libraries is planned.
 
 The design that realises these requirements lies with the modules: the reactor-wide part (the build checks, the
@@ -67,54 +66,19 @@ section of the same id in that module's design document.
   `git-forms`, `git-timestamp` and `git-directory`, released together under one version.
 * A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
   when a module declares another dependency on a module of the reactor.
-* A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it
-  (verifiable with `mvn dependency:tree`).
+* A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it.
 * No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
 
 image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
 
 Design: xref:../../git-core/doc/design.adoc#reactor-build-checks[`git-core`, Reactor Build Checks] (the build checks,
-their negative runs and trade-offs) and the section GDR-GEN-1 of each module's design document (the dependencies it
-declares and the owner's approvals).
+their negative runs and trade-offs),
+xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor] (the
+dependency every module declares and the approvals that span the reactor) and the section GDR-GEN-1 of each module's
+design document (the dependencies it declares, the decisions against alternatives and the owner's approvals).
 
-The table below lists the third-party dependencies of each module. A dependency that is not declared or decided there
-is open and needs the owner's approval before it is added:
-
-[cols="1,3"]
-|===
-|Module |Third-party dependencies (declared or open)
-
-|every module |`org.jspecify:jspecify` (declared), annotations only
-|`git-core` |JGit (`requires transitive`), `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
-`cui-test-juli-logger` for the log capture of <<GDR-NFR-3>>, `cui-test-mockwebserver-junit5` for the end-to-end
-redirect test, `cui-test-generator`, JUnit 5, EasyMock for the test doubles and ArchUnit for the check of the domain
-terms (each declared; ArchUnit decided 2026-12-04)
-|`git-testing` |JGit (declared directly, because `git-testing` depends on no module of the reactor),
-`cui-test-generator`, JUnit 5 (each declared, in scope `compile`); in test scope EasyMock for the test doubles and
-ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04)
-|`git-store` |JGit through `git-core`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
-`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5, `jol-core` for the footprint test of
-<<GDR-NFR-1>> and ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04); no
-dependency for signatures (decided 2026-11-23): the SSH signature format (SSHSIG) is an own encoder of `git-store` and
-Ed25519 comes from the JDK, JGit's `org.eclipse.jgit.ssh.apache` is not adopted
-(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12])
-|`git-forms` |`git-store`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope `git-testing`,
-`cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and ArchUnit for the check of the domain terms
-(each declared; ArchUnit decided 2026-12-04); `org.snakeyaml:snakeyaml-engine` and `dev.harrel:json-schema` (each
-declared, decided); no template engine (decided 2026-11-23)
-|`git-timestamp` |`git-store` (`requires transitive`), `cui-java-tools` for `CuiLogger`, `cui-http` for the HTTPS
-client of the transport (declared, decided 2026-11-30, version managed by `cui-java-parent`); in test scope
-`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and ArchUnit for the check of the domain terms
-(each declared; ArchUnit decided 2026-12-04); no dependency for RFC 3161 (decided 2026-11-24): the time-stamp request
-and the verification of the token are an own DER/CMS reader and writer of
-`git-timestamp` on the JDK (`java.security`), Bouncy Castle is not adopted (xref:../../git-timestamp/doc/design.adoc[`git-timestamp`])
-|`git-directory` |`git-forms` (`requires transitive`), `cui-java-tools` for `CuiLogger` and
-`org.snakeyaml:snakeyaml-engine` (each declared, both already in the closure of `git-forms`, version of
-snakeyaml-engine managed in the root POM); in test scope `git-testing`, `cui-test-juli-logger`, `cui-test-generator`,
-JUnit 5 and ArchUnit for the check of the domain terms (each declared; ArchUnit decided 2026-12-04); none beyond those
-of `git-forms`
-|===
-
+A third-party dependency that is not declared or decided in those design sections is open and needs the owner's
+approval before it is added.
 [#GDR-GEN-2]
 == GDR-GEN-2: Java Platform Modules and Null Safety
 
@@ -133,13 +97,13 @@ Design: xref:../../git-core/doc/design.adoc#GDR-GEN-2[`git-core`, Reactor-Wide D
 * A result must carry a detail text for every non-success outcome; the detail must not contain anything
   <<GDR-NFR-3>> forbids.
 
-NOTE: Open defect, recorded for a follow-up plan: the row `INVALID` of `FormsOutcome` below names "a person field
-without a known pseudonym", as does the Javadoc of `FormsOutcome`, but no code of `git-forms` checks a person field.
-The text stays unchanged.
+NOTE: Open defect: the row `INVALID` of `FormsOutcome` below names "a person field without a known pseudonym", as does
+the Javadoc of `FormsOutcome`, but no code of `git-forms` checks a person field. The text stays unchanged. Tracked as a
+follow-up plan in the orchestrator record of `libraries-initial-implementation`, entry `GDR-GEN-3`.
 
-NOTE: Open defect, recorded for a follow-up plan: `GitIdentity` of `git-core` declares `throws IOException` on its
-public methods, while this requirement makes an unexpected I/O failure the outcome `FAILED`, not an exception. The text
-stays unchanged.
+NOTE: Open defect: `GitIdentity` of `git-core` declares `throws IOException` on its public methods, while this
+requirement makes an unexpected I/O failure the outcome `FAILED`, not an exception. The text stays unchanged. Tracked as
+a follow-up plan in the orchestrator record of `libraries-initial-implementation`, entry `GDR-GEN-3`.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-GEN-3[`git-core`, GDR-GEN-3] (the result shape and the outcome lists
 of the aspect modules).
@@ -363,8 +327,11 @@ application's duty; never in a detail, an exception message or a log
 |===
 
 Design: xref:../../git-core/doc/design.adoc#GDR-NFR-3[`git-core`, Reactor-Wide Design, GDR-NFR-3] (how the tests
-assert the rules) and xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (the two rules
-that rest on parties outside the libraries).
+assert the rules), the section GDR-NFR-3 of the design documents of
+xref:../../git-store/doc/design.adoc#GDR-NFR-3[`git-store`], xref:../../git-forms/doc/design.adoc#GDR-NFR-3[`git-forms`]
+and xref:../../git-timestamp/doc/design.adoc#GDR-NFR-3[`git-timestamp`] (the tests that cover the module's part) and
+xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (its tests and the two rules that rest on
+parties outside the libraries).
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image
@@ -379,8 +346,9 @@ ships and why).
 [#GDR-GEN-5]
 == GDR-GEN-5: Test Approach
 
-* JUnit 5, test data from `cui-test-generator`, test doubles with EasyMock.
-* Every module is to test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
-  logic, local repositories and a local remote for transport, fetch and push. No test may need network access.
+* Tests must use JUnit 5, take their test data from `cui-test-generator` and build their test doubles with EasyMock.
+* Every module must test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
+  logic, local repositories and a local remote for transport, fetch and push.
+* No test may need network access.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-GEN-5[`git-core`, Reactor-Wide Design, GDR-GEN-5].

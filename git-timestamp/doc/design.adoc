@@ -415,8 +415,11 @@ authority that leaves the release commit pending without failing the release.
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-timestamp` are `cui-java-tools` and `cui-http`, with `git-testing`,
-JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit in its test scope. On 2026-11-24 the owner decided that
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
+third-party dependencies declared in `git-timestamp` are `cui-java-tools` for `CuiLogger` and `cui-http`, with
+`git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit for the check of the domain terms in
+its test scope; it requires `git-store` transitively. The owner approved ArchUnit on 2026-12-04. On 2026-11-24 the owner decided that
 `git-timestamp` adds no dependency for RFC 3161: like SSHSIG in `git-store`, the RFC 3161 support is an own DER/CMS
 reader and writer on the JDK, and Bouncy Castle is not used (alternative and reason: <<GDR-TSA-1>>). On 2026-11-30 the
 owner approved `de.cuioss:cui-http` 3.2 for `git-timestamp` only, as the HTTPS client of its transport: one shared
@@ -425,6 +428,14 @@ writer of the decision of 2026-11-24 stay the module's own code. Its version is 
 adds no further artifact to the compile or runtime closure of `git-timestamp`: its compile dependencies
 `cui-java-tools` and JSpecify are already in it, and Lombok is not passed on (versions and sources checked: this
 document).
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets in `git-timestamp`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The part of the requirement that the configuration, the transport and the verification of `git-timestamp` touch is
+covered by the test `TimestampSecretsTest` and by the log and detail assertions of `Rfc3161ObtainTest`.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-timestamp`

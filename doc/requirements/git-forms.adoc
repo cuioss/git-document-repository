@@ -7,7 +7,8 @@
 which alone it depends: the kinds of documents as configuration, schema validation, the data layout, the generated
 output with its check, the workflow with its transitions and its stages within a document, the deadlines per state
 with the one condition language, the identity verification per transition, the typed links and the running numbers.
-Its third-party dependencies are listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+Its third-party dependencies are listed in xref:../../git-forms/doc/design.adoc#GDR-GEN-1[`git-forms`, GDR-GEN-1].
+Rationale:
 xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Design and behaviour:
 xref:../../git-forms/doc/design.adoc[`git-forms` Design].
 
