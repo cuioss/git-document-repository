@@ -5,13 +5,13 @@
 == Overview
 
 The log-message catalogue of `git-core`
-(xref:../../doc/specification/general.adoc#GDR-GEN-4[GDR-GEN-4]), for both its packages: the repository part in
+(xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]), for both its packages: the repository part in
 `de.cuioss.git.document.core` and the working-tree part in `de.cuioss.git.document.core.worktrees`. Every message at
 level INFO, WARN or ERROR carries a stable identifier of the form `GIT_CORE-<identifier>`, rendered by
 `LogRecord#resolveIdentifierString()` without leading zeros; the identifiers follow the CUI `LogRecord` ranges (INFO
 1-99, WARN 100-199, ERROR 200-299). The messages are declared in `de.cuioss.git.document.core.GitCoreLogMessages`.
 
-No message carries anything xref:../../doc/specification/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a URL is rendered
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a URL is rendered
 without user information, and neither a credential nor a JGit message that may carry one is logged. A message of the
 working-tree part names a commit id or a refused capability, never a path, an administrative name derived from the
 caller's path, a branch name, an author or committer name, an e-mail address or a commit message. Debug and trace

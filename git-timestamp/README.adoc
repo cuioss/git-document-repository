@@ -1,0 +1,11 @@
+= `git-timestamp`
+
+The RFC 3161 anchor provider `rfc3161` of the reactor `git-document-repository`: it obtains timestamp tokens from an
+external timestamp authority and verifies them against `timestamp.trust`, on an own DER/CMS reader and writer, for
+organisations that need a proof independent of their own operation. Module `de.cuioss.git.document.timestamp`,
+optional, depending on `git-store`.
+
+* Requirements: xref:../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements] (`GDR-TSA-1` and `GDR-TSA-2`)
+* Design and behaviour: xref:doc/design.adoc[`git-timestamp` Design]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-timestamp]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

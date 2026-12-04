@@ -5,20 +5,19 @@
 == Overview
 
 The log-message catalogue of `git-directory`
-(xref:../../doc/specification/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
+(xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
 stable identifier of the form `GIT_DIRECTORY-<identifier>`, rendered by `LogRecord#resolveIdentifierString()` without
 leading zeros; the identifiers follow the CUI `LogRecord` ranges (INFO 1-99,
 WARN 100-199, ERROR 200-299). The messages are declared in
 `de.cuioss.git.document.directory.GitDirectoryLogMessages`.
 
-No message carries anything xref:../../doc/specification/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
 repository alias, a commit id, a pseudonym, an operation, a number, a repository-relative path, a rule or a class name,
 never a person name, a subject, a subject hash or an e-mail address. The aliases and some of the paths are configured
 values, the aliases of `directory.repository` and `directory.persons.repository` and the file or directory of an
 application catalog, and are logged as configured; they name a repository or a file, no person. The path of a refused
-catalog entry file named like an id holds that id, so
-xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] requires of whoever assigns ids that an id is
-neither a person's name nor an e-mail address.
+catalog entry file named like an id holds that id, so whoever assigns ids must not choose a person's name or an e-mail
+address as an id (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]).
 Debug and trace messages carry no identifier and are not listed.
 
 == INFO Level (1-99)
@@ -28,17 +27,17 @@ Debug and trace messages carry no identifier and are not listed.
 |ID |Component |Message |Description
 |GIT_DIRECTORY-1 |GIT_DIRECTORY |Loaded the catalogs of repository %s at commit %s: %s catalogs
 |Logged when the catalogs were read from the tip of `main` of the directory's repository
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]), at `attach` and whenever the store delivers a
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]), at `attach` and whenever the store delivers a
 new commit of `main`: the repository alias, the full commit id and the number of catalogs.
 |GIT_DIRECTORY-2 |GIT_DIRECTORY |Loaded the person directory of repository %s at commit %s: %s entries, %s erased pseudonyms
 |Logged when the person directory `git` was read from the tip of `main` of the persons' repository
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and whenever the store delivers a
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), at `attach` and whenever the store delivers a
 new commit of `main`: the repository alias, the full commit id, the number of entries and the number of erased pseudonyms.
 |GIT_DIRECTORY-3 |GIT_DIRECTORY |Saved by %s in repository %s the entry of %s at commit %s
 |Logged when a write of the person directory `git` was saved onto `main` of the persons' repository
-(xref:../../doc/specification/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
-xref:../../doc/specification/git-directory.adoc#GDR-DIR-5[GDR-DIR-5] to
-xref:../../doc/specification/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]): the operation (`create`, `bind`,
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
+xref:../../doc/requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5] to
+xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]): the operation (`create`, `bind`,
 `saveUnbound`, `save`, `confirm` or `erase`), the repository alias, the pseudonym of the entry and the full commit id;
 never a name, a subject or a subject hash.
 |===
@@ -59,9 +58,8 @@ replaced by `persons/(file name is no pseudonym)`.
 is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
 file. For an entry file of a catalog directory whose name is no id, which may be a person's name or e-mail address,
 the path is replaced by `<directory>/(file name is no id)`. The file name of an entry file whose name is an id is that
-id, and the path holds it; an id that is also a person's name would reach the log, so
-xref:../../doc/specification/git-directory.adoc#GDR-DIR-1[GDR-DIR-1] requires of whoever assigns ids that no id is a
-person's name or e-mail address.
+id, and the path holds it; an id that is also a person's name would reach the log, so whoever assigns ids must not
+choose a person's name or e-mail address as an id (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]).
 |GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, marking the directory stale: %s
 |Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or
 `person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is

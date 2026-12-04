@@ -34,15 +34,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code git-store} table of GDR-GEN-3 in {@code doc/specification/general.adoc} lists exactly the constants of
+ * The {@code git-store} table of GDR-GEN-3 in {@code doc/requirements/general.adoc} lists exactly the constants of
  * {@link StoreOutcome}, in their order: a constant added to the enum without a row, a row without a constant, a
  * renamed or a reordered one fails this test.
  */
 @DisplayName("StoreOutcome against the git-store table of GDR-GEN-3")
 class StoreOutcomeSpecificationTest {
 
-    /** The specification document, relative to the reactor root. */
-    private static final Path GENERAL = Path.of("doc", "specification", "general.adoc");
+    /** The general requirements document, relative to the reactor root. */
+    private static final Path GENERAL = Path.of("doc", "requirements", "general.adoc");
 
     /**
      * The end of the sentence that introduces the {@code StoreOutcome} table, part of GDR-GEN-3; the sentence breaks

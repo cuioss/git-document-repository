@@ -345,7 +345,7 @@ class StageOperationsTest {
 
             assertAll(
                     () -> assertEquals(new Result.Refused(new ValidationResult.MandatoryFieldsMissing(
-                            List.of("/assessment/finding"))), result,
+                                    List.of("/assessment/finding"))), result,
                             "the missing field of the part, not /response/answer of another part"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
@@ -472,7 +472,7 @@ class StageOperationsTest {
 
             assertAll(
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
-                            new Violation("/assessment", StageChecks.READ_ONLY)))), refused,
+                                    new Violation("/assessment", StageChecks.READ_ONLY)))), refused,
                             "the fragment of the completed assessment"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
@@ -550,11 +550,11 @@ class StageOperationsTest {
 
             assertAll(
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
-                            new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), forged,
+                                    new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), forged,
                             "a completion added by an ordinary save"),
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
-                            new Violation("/triage", StageChecks.READ_ONLY),
-                            new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), removed,
+                                    new Violation("/triage", StageChecks.READ_ONLY),
+                                    new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), removed,
                             "a completion removed by an ordinary save"));
         }
     }
@@ -567,7 +567,7 @@ class StageOperationsTest {
         seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
         var operations = new ScriptedOperations().beforePush(target, () -> reopenOnRemote(remote, key));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
 
             var result = complete(fixture, key, "assessment");
@@ -665,7 +665,7 @@ class StageOperationsTest {
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                            partPath + ": line 2, column 1: not well-formed YAML"), result,
+                                    partPath + ": line 2, column 1: not well-formed YAML"), result,
                             "the part of the draft cannot be decoded, the detail naming the part file"),
                     () -> assertEquals(UNDECODABLE, draftFile(fixture, key, partPath), "the draft unchanged"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
@@ -734,7 +734,7 @@ class StageOperationsTest {
                     List.of(new TreeEdit.Put(partPath, newer)), "Autosave"));
         });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);
             value(fixture.writer().fetch());
 
@@ -810,7 +810,7 @@ class StageOperationsTest {
             value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(later), "Autosave"));
         });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);
             value(fixture.writer().fetch());
 
@@ -860,12 +860,12 @@ class StageOperationsTest {
         var operations = new ScriptedOperations().beforePush(target, () -> {
             reopenOnRemote(remote, key);
             value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(
-                    new TreeEdit.Put(directory(key) + "assessment.yaml", part("assessment", Map.of("finding", "later"))),
-                    new TreeEdit.Put(documentPath, laterDocument), new TreeEdit.Put(added, bytes("later\n"))),
+                            new TreeEdit.Put(directory(key) + "assessment.yaml", part("assessment", Map.of("finding", "later"))),
+                            new TreeEdit.Put(documentPath, laterDocument), new TreeEdit.Put(added, bytes("later\n"))),
                     "Autosave"));
         });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);
             value(fixture.writer().fetch());
 

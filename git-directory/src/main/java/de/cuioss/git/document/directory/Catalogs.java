@@ -203,7 +203,9 @@ public final class Catalogs implements CatalogResolver {
         try {
             afterSubscribe.run();
             return load();
-        } catch (RuntimeException e) {
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
             return unexpected(e);
         }
     }
@@ -223,7 +225,9 @@ public final class Catalogs implements CatalogResolver {
         StoreResult<CatalogSnapshot> read;
         try {
             read = load();
-        } catch (RuntimeException e) {
+        }
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
             read = unexpected(e);
         }
         if (read.isOk()) {

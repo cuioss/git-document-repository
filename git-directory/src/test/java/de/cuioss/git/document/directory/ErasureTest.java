@@ -28,6 +28,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -274,7 +275,7 @@ class ErasureTest {
             var secondResult = two.erase(second, administrator(), attestation());
             RevCommit secondCommit = mainCommit(remote.repository());
             String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
-            value(opened.get(0).writer().fetch());
+            value(opened.getFirst().writer().fetch());
 
             assertAll(
                     () -> assertEquals(first, value(firstResult.get()), "the first erasure"),
@@ -370,8 +371,7 @@ class ErasureTest {
                             () -> "the erasure is refused as too large: " + full.detail()),
                     () -> assertEquals(GitPersonDirectory.ERASURES_FULL_DETAIL, full.detail(), "the detail"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member,
-                            "the entry is kept"));
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(entry)), "the entry is kept"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -445,7 +445,7 @@ class ErasureTest {
                             missing.outcome(), "a missing entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals("[]\n", new String(remote.repository().open(blobOf(remote.repository(),
-                            mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8),
+                                    mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8),
                             "erasures.yaml unchanged"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
@@ -477,7 +477,7 @@ class ErasureTest {
                             "a second document would follow the marker"),
                     () -> assertEquals(GitPersonDirectory.ERASURES_DETAIL, refused.detail(), "the detail"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member, "the entry is kept"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(entry)), "the entry is kept"),
                     () -> assertEquals(new PersonEntry.FormerMember(formerlyErased, Set.of()),
                             value(persons.entry(formerlyErased)), "the earlier erasure still resolves"),
                     () -> assertEquals(earlier + new String(item, UTF_8),
@@ -522,8 +522,7 @@ class ErasureTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(new PersonEntry.FormerMember(formerlyErased, Set.of()),
                             value(persons.entry(formerlyErased)), "the earlier erasure still resolves"),
-                    () -> assertTrue(value(persons.entry(entry)) instanceof PersonEntry.Member,
-                            "the entry is kept"),
+                    () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(entry)), "the entry is kept"),
                     () -> texts.forEach(text -> assertAll(
                             () -> assertFalse(text.contains(name), () -> "the name in: " + text),
                             () -> assertFalse(text.contains(subject), () -> "the subject in: " + text),

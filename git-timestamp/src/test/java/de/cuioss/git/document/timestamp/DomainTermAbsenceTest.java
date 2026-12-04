@@ -41,22 +41,30 @@ import org.junit.jupiter.api.Test;
  * main output directory of the module, located through the code source of {@link GitTimestampLogMessages}, and loads
  * each class without initialising it.
  * <p>
- * The terms are not kept here: they are read from the section GDR-GEN-1 of {@code doc/specification/general.adoc}, from
- * the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain the
- * requirement names. The path is resolved against the module directory, the working directory of Maven Surefire. The
- * test fails, naming the specification, when the file, the section or the sentence cannot be read, or when it yields no
- * term, so it never passes on an empty list.
+ * The terms are not kept here: they are read from the section Reactor Build Checks of {@code git-core/doc/design.adoc},
+ * from the sentence that states which terms {@code DomainTermAbsenceTest} looks for, and each must belong to a domain
+ * the requirement of the section GDR-GEN-1 of {@code doc/requirements/general.adoc} names. The paths are resolved
+ * against the module directory, the working directory of Maven Surefire. The test fails, naming the document it read,
+ * when a file, a section, the sentence or the requirement cannot be read, or when the sentence yields no term, so it
+ * never passes on an empty list.
  */
 @DisplayName("git-timestamp public types carry no domain term (GDR-GEN-1)")
 class DomainTermAbsenceTest {
 
-    /** The general specification, relative to the module directory. */
-    private static final Path SPECIFICATION = Path.of("..", "doc", "specification", "general.adoc");
+    /** The general requirements document, relative to the module directory. */
+    private static final Path GENERAL_REQUIREMENTS = Path.of("..", "doc", "requirements", "general.adoc");
 
     /** The section GDR-GEN-1, up to the anchor of the next section. */
     private static final Pattern SECTION = Pattern.compile("(?s)\\[#GDR-GEN-1]\\R(.*?)\\R\\[#GDR-GEN-2]");
 
-    /** The sentence of the section that lists the terms the test looks for, between backticks. */
+    /** The design document of {@code git-core}, which holds the reactor-wide design, relative to the module directory. */
+    private static final Path REACTOR_DESIGN = Path.of("..", "git-core", "doc", "design.adoc");
+
+    /** The section Reactor Build Checks of the design, up to the anchor of the next section. */
+    private static final Pattern DESIGN_SECTION = Pattern
+            .compile("(?s)\\[#reactor-build-checks]\\R(.*?)\\R\\[#reactor-dependencies]");
+
+    /** The sentence of the design section that lists the terms the test looks for, between backticks. */
     private static final Pattern TERM_SENTENCE = Pattern.compile(
             "`DomainTermAbsenceTest`[^*]*? contains ((?:`[^`]+`(?:, | or ))*`[^`]+`), compared case-insensitively");
 
@@ -70,7 +78,7 @@ class DomainTermAbsenceTest {
     private static final String CLASS_SUFFIX = ".class";
 
     @Test
-    @DisplayName("Should find public types of git-timestamp and none of them names a domain term of the specification")
+    @DisplayName("Should find public types of git-timestamp and none of them names a domain term of the requirements")
     void shouldCarryNoDomainTermInPublicTypes() throws Exception {
         var domainTerms = domainTermsOfSpecification();
         var publicTypes = publicTypesOfMainOutput();
@@ -91,23 +99,30 @@ class DomainTermAbsenceTest {
     }
 
     /**
-     * Reads the domain terms from the section GDR-GEN-1 of the general specification.
+     * Reads the domain terms from the section Reactor Build Checks of the design of {@code git-core} and checks each
+     * against the domains of the section GDR-GEN-1 of the general requirements.
      *
      * @return the terms in lower case, never empty
      */
     private static List<String> domainTermsOfSpecification() throws IOException {
-        var file = SPECIFICATION.toAbsolutePath().normalize();
-        assertTrue(Files.isRegularFile(SPECIFICATION), () -> "The specification must be readable at " + file);
-        Matcher section = SECTION.matcher(Files.readString(SPECIFICATION));
+        var design = REACTOR_DESIGN.toAbsolutePath().normalize();
+        assertTrue(Files.isRegularFile(REACTOR_DESIGN), () -> "The design document must be readable at " + design);
+        Matcher buildChecks = DESIGN_SECTION.matcher(Files.readString(REACTOR_DESIGN));
+        if (!buildChecks.find()) {
+            fail("The section Reactor Build Checks must be found in " + design);
+        }
+        Matcher sentence = TERM_SENTENCE.matcher(buildChecks.group(1).replaceAll("\\s+", " "));
+        if (!sentence.find()) {
+            fail("Reactor Build Checks in " + design + " must state the terms DomainTermAbsenceTest looks for");
+        }
+        var file = GENERAL_REQUIREMENTS.toAbsolutePath().normalize();
+        assertTrue(Files.isRegularFile(GENERAL_REQUIREMENTS),
+                () -> "The requirements document must be readable at " + file);
+        Matcher section = SECTION.matcher(Files.readString(GENERAL_REQUIREMENTS));
         if (!section.find()) {
             fail("The section GDR-GEN-1 must be found in " + file);
         }
-        var text = section.group(1).replaceAll("\\s+", " ");
-        Matcher sentence = TERM_SENTENCE.matcher(text);
-        if (!sentence.find()) {
-            fail("GDR-GEN-1 in " + file + " must state the terms DomainTermAbsenceTest looks for");
-        }
-        Matcher requirement = REQUIREMENT.matcher(text);
+        Matcher requirement = REQUIREMENT.matcher(section.group(1).replaceAll("\\s+", " "));
         if (!requirement.find()) {
             fail("GDR-GEN-1 in " + file + " must name the domains whose terms no public type may carry");
         }
@@ -115,10 +130,11 @@ class DomainTermAbsenceTest {
         var terms = QUOTED.matcher(sentence.group(1)).results()
                 .map(match -> match.group(1).toLowerCase(Locale.ROOT))
                 .toList();
-        assertFalse(terms.isEmpty(), () -> "GDR-GEN-1 in " + file + " must list at least one domain term");
+        assertFalse(terms.isEmpty(), () -> "Reactor Build Checks in " + design + " must list at least one domain term");
         for (String term : terms) {
             assertTrue(domains.contains(term),
-                    () -> "The term '" + term + "' must belong to a domain GDR-GEN-1 names: " + domains);
+                    () -> "The term '" + term + "' of " + design + " must belong to a domain GDR-GEN-1 in " + file
+                            + " names: " + domains);
         }
         return terms;
     }

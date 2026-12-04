@@ -104,7 +104,7 @@ class KindConfigurationTest {
     /** The alias of the example of the specification. */
     private static final String EXAMPLE_ALIAS = "register";
 
-    /** The example of GDR-FORMS-1 in {@code doc/specification/git-forms.adoc}, verbatim. */
+    /** The example of GDR-FORMS-1 in {@code git-forms/doc/design.adoc}, verbatim. */
     private static final String EXAMPLE = """
             kinds:
               - id: assessment                   # kind id, used in links: <alias>:assessment/<id>

@@ -477,7 +477,7 @@ class IdentityVerificationTest {
         var working = StageOperationsTest.seed(remote, key, Map.of("relevant", true), null, null);
         var verifier = new Recording(VerificationResult.NOT_VERIFIED);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, StageOperationsTest.definition(true),
-                new TestSigning(Integer.MAX_VALUE), verifier)) {
+                     new TestSigning(Integer.MAX_VALUE), verifier)) {
             verifier.observe(fixture, remote);
             value(fixture.writer().fetch());
 
@@ -508,7 +508,7 @@ class IdentityVerificationTest {
         var verifier = new Recording(VerificationResult.NOT_VERIFIED);
         var definition = StageOperationsTest.definition(true);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                verifier)) {
+                     verifier)) {
             value(fixture.writer().fetch());
 
             var reopened = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage",

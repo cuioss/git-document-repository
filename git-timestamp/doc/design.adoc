@@ -1,17 +1,17 @@
-= git-document-repository: `git-timestamp`
+= git-document-repository: `git-timestamp` Design
 :toc: left
 :toclevels: 2
 :toc-title: Table of Contents
 :source-highlighter: highlight.js
 
 `git-timestamp` (module `de.cuioss.git.document.timestamp`, optional) provides the anchor provider `rfc3161` of
-`git-store` (xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15]): proofs from an external RFC 3161 timestamp authority,
+`git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): proofs from an external RFC 3161 timestamp authority,
 for organisations that need a proof independent of their own operation. It implements <<GDR-TSA-1>> and
 <<GDR-TSA-2>>. It is the alternative to the own
 timestamp `signed` of `git-store`. It depends on `git-store` and adds one third-party dependency, `de.cuioss:cui-http`
 3.2, for the HTTPS client of its transport; RFC 3161 itself is the module's own code (see the decisions below).
-Rationale: xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
-Anchor].
+Rationale: xref:../../doc/concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
+Anchor]. Requirements: xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements].
 
 *Decision (2026-11-24):* RFC 3161 is implemented by an own dependency-free DER/CMS reader and writer in
 `git-timestamp`, on the JDK alone: the signature check, the certificates and the certification path come from
@@ -21,8 +21,8 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
 `CertPathValidator`]), the transport from `java.net.http`
 (link:https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html[Java SE 21,
 `HttpClient`]). This is the choice `git-store` made for SSHSIG
-(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12]). RFC 3161 adds no dependency, and Bouncy Castle is not used
-(xref:general.adoc#GDR-GEN-1[GDR-GEN-1]).
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]). RFC 3161 adds no dependency, and Bouncy Castle is not used
+(xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 The alternative considered and rejected was Bouncy Castle, whose time-stamp protocol API ships in `bcpkix`
 (`org.bouncycastle:bcpkix-jdk18on`, named "Bouncy Castle PKIX, CMS, EAC, TSP, PKCS, OCSP, CMP, and CRMF APIs" in its
@@ -49,14 +49,13 @@ pass on (link:https://repo1.maven.org/maven2/de/cuioss/cui-http/3.2/cui-http-3.2
 [#GDR-TSA-1]
 == GDR-TSA-1: RFC 3161 Anchor Provider
 
-* For an object id the provider must obtain an RFC 3161 timestamp token from the configured timestamp authority.
-* The module must contain no decision about which commits are anchored and no handling of notes or pushes.
+Requirement: xref:../../doc/requirements/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1].
 
 The request is a `TimeStampReq` with `messageImprint` = SHA-256 over the object id as lowercase ASCII hex,
 `certReq = true` and a random nonce; the previous proof is not used. The proof is the DER-encoded `TimeStampToken`
 (`TimeStampReq`, `messageImprint`, `certReq`, `nonce` and `TimeStampToken` as defined in
 link:https://www.rfc-editor.org/rfc/rfc3161[RFC 3161], 2.4). The outcomes are those of the `git-store` list of
-xref:general.adoc#GDR-GEN-3[GDR-GEN-3]: an unreachable authority returns unavailable, an error response refused;
+xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: an unreachable authority returns unavailable, an error response refused;
 `git-store` keeps the subject pending.
 
 [cols="1,2"]
@@ -72,7 +71,7 @@ header `Authorization: Bearer <token>`
 
 The forms of `timestamp.trust` and `timestamp.credentials` were decided by the owner on 2026-11-24. The bearer token of
 `timestamp.credentials` is held in memory only and never appears in a result detail, a log message of the module, an
-exception message or a `toString` (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]), and no request that carries it is sent
+exception message or a `toString` (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), and no request that carries it is sent
 while the JDK HTTP client or the JDK TLS implementation would write it to a log (see the design below); without
 `timestamp.credentials` no `Authorization` header is sent.
 
@@ -214,8 +213,8 @@ JDK began to log lets a credentialed request through while the records are still
   `REFUSED`. `git-store` keeps the subject pending on
   either. A token obtained is logged as `GIT_TIMESTAMP-1`, an unavailable authority as `GIT_TIMESTAMP-100` and a
   refusal as `GIT_TIMESTAMP-101`, with the repository alias, the object id and the fixed detail only
-  (xref:../../git-timestamp/doc/LogMessages.adoc[log-message catalogue]).
-* *No secret leaves the module* (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]): no result detail or log message carries the
+  (xref:LogMessages.adoc[log-message catalogue]).
+* *No secret leaves the module* (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): no result detail or log message carries the
   URL of the authority, the bearer token, the body of a reply or the content of a certificate file. The `toString` of
   `TimestampConfiguration`, `TimestampTransport` and `Rfc3161AnchorProvider` carries the host of `timestamp.url` as
   `host=<url host>`, which names the authority and is no secret, and never the URL, its path, its query, the bearer
@@ -255,8 +254,7 @@ was built with.
 [#GDR-TSA-2]
 == GDR-TSA-2: Timestamp Verification
 
-* The module must verify a stored token against the object id and `timestamp.trust`, and report the time the token
-  proves, or imprint mismatch or signature invalid (also for a token that cannot be read).
+Requirement: xref:../../doc/requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2].
 
 === Design of GDR-TSA-2
 
@@ -367,7 +365,7 @@ the object id is `IMPRINT_MISMATCH`; otherwise the result is `OK` with the `genT
 `rfc3161` forms no chain: the previous proof is ignored and `CHAIN_BROKEN` is never returned. Every rejected proof is
 logged as `GIT_TIMESTAMP-102` with the object id, the outcome and the detail. The same provider instance serves the
 anchor verification of `git-store`, `AnchorVerification.verifyAnchors(repository, provider)`
-(xref:git-store.adoc#GDR-STORE-17[GDR-STORE-17]).
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]).
 
 Tests: `Rfc3161VerifyTest` (a token of the authority verifies with its `genTime`; a token for another object id is
 `IMPRINT_MISMATCH`; a flipped signature byte, a signer outside `timestamp.trust`, a signer without
@@ -396,10 +394,10 @@ key trusted directly untrusted like one below a CA, skipped by an assumption whe
 allowed key and a CA-issued signer trusted directly verifying, and a self-issued signer of `timestamp.trust` whose own
 signature fails under its key untrusted; a `tsa` naming the subject distinguished name, also as `PrintableString`, or
 the `dNSName`, also in upper case, verifying like a token without `tsa`, and a `tsa` naming another distinguished name
-or another DNS name `TSA_NAME_MISMATCH` with no log record carrying it; an empty `directoryName` against a directly
+or another DNS name `SIGNATURE_INVALID` with the detail `TSA_NAME_MISMATCH` and no log record carrying it; an empty `directoryName` against a directly
 trusted signer whose subject is empty, a signer whose alternative names hold an `iPAddress` with a mask that is not
 contiguous, an `rfc822Name` whose local-part differs in case and a `uniformResourceIdentifier` whose path, port, user
-information, query, fragment or scheme differs `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
+information, query, fragment or scheme differs `SIGNATURE_INVALID` with the detail `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
 a port and, against a signer URI with the port 443, the same URI with the port `0443`, with no port or with the port
 8443, while the host-part of an `rfc822Name` and the scheme and host of a URI in another case verify, the latter also
 with the port 443; a `tsa` of a 200 KiB DNS name against 201 alternative names compared within a generous bound;
@@ -415,9 +413,9 @@ authority that leaves the release commit pending without failing the release.
 [#native-image]
 == Native Image
 
-`git-timestamp` ships no native-image metadata (xref:general.adoc#GDR-NFR-4[GDR-NFR-4]): its main code uses no
+`git-timestamp` ships no native-image metadata (xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]): its main code uses no
 reflection, resource or resource bundle of its own, and a consumer receives the metadata of `git-core` through the
-dependency, on the same grounds as `git-store`. The reasons and what stays unchecked are stated in GDR-NFR-4.
+dependency, on the same grounds as `git-store`. The reasons and what stays unchecked are stated in <<GDR-NFR-4>>.
 
 cui-http 3.2 ships no native-image metadata either, and the part of it the transport uses needs none of its own: the
 3.2 jar holds no `META-INF/native-image/` entry and no resource file besides its manifest, its Maven descriptors, its
@@ -430,3 +428,44 @@ methods of records (a scan of the class files of the 3.2 jar and `javap` of `Htt
 call; `CuiLogger` of `cui-java-tools`, which `HttpHandler` logs through and which every module already uses; and, as for
 the JDK classes the module calls itself, whether the JDK HTTP client and TLS implementation need metadata beyond what
 the native-image builder registers for the JDK. No native image of `git-timestamp` is built here.
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-timestamp`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+The third-party dependencies declared in `git-timestamp` are `cui-java-tools` and `cui-http`, with `git-testing`,
+JUnit 5, `cui-test-generator` and `cui-test-juli-logger` in its test scope. On 2026-11-24 the owner decided that
+`git-timestamp` adds no dependency for RFC 3161: like SSHSIG in `git-store`, the RFC 3161 support is an own DER/CMS
+reader and writer on the JDK, and Bouncy Castle is not used (alternative and reason: <<GDR-TSA-1>>). On 2026-11-30 the
+owner approved `de.cuioss:cui-http` 3.2 for `git-timestamp` only, as the HTTPS client of its transport: one shared
+`HttpHandler` supplies the JDK `HttpClient`, while the request, its bound and its deadline and the DER/CMS reader and
+writer of the decision of 2026-11-24 stay the module's own code. Its version is managed by `cui-java-parent`, and it
+adds no further artifact to the compile or runtime closure of `git-timestamp`: its compile dependencies
+`cui-java-tools` and JSpecify are already in it, and Lombok is not passed on (versions and sources checked: this
+document).
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image of `git-timestamp`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+
+`git-timestamp` ships no native-image metadata, on the same grounds as `git-store`
+(xref:../../git-store/doc/design.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]): GraalVM reads the metadata of
+every class-path entry (link:https://www.graalvm.org/latest/reference-manual/native-image/metadata/[GraalVM,
+Reachability Metadata]), so a consumer receives that of `git-core` through the dependency, and an empty placeholder
+file is neither recommended nor a valid `resource-config.json`. The main code of `git-timestamp` has no reflection,
+resource or resource-bundle access of its own: its DER/CMS reader and writer is plain code, the trusted certificates
+are files named by the configuration and read through `java.nio.file`, the signature check and the certification path
+are calls of `java.security` by algorithm name and by API, and the transport sends on the JDK `HttpClient` that one
+`HttpHandler` of cui-http 3.2 supplies. cui-http 3.2 ships no native-image metadata, and the classes of its package the
+transport uses reference no reflection, resource, resource bundle or `ServiceLoader` (checked against the 3.2 jar; what
+was checked and what stays unchecked: <<native-image>>). Whether
+the JDK's own providers of those algorithms and its HTTP client need metadata beyond what the native-image builder
+registers for the JDK is not checked here; like the rest of this requirement it is left to the native build of a
+consumer. The
+module registers `rfc3161` by the `provides` directive of its `module-info.java` only, with no
+`META-INF/services` file, so the open question of `git-store`, whether such a provider is found in a native
+image, applies to it; it concerns only the unconfigured instance, since an application builds the configured provider
+with `Rfc3161AnchorProvider.from` and passes it to `StoreProviders.select` directly
+(<<GDR-TSA-1>>).

@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public record VerificationRequest(Attestation attestation, String pseudonym, DocumentKey key, Transition transition,
-        @Nullable String stage) {
+@Nullable String stage) {
 
     /**
      * Checks the components.

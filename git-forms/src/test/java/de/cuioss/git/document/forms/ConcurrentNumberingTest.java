@@ -201,7 +201,7 @@ class ConcurrentNumberingTest {
         var author = Author.of("p-author");
         var operations = new ScriptedOperations();
         try (var rival = DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("rival")), remote,
-                definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+                     definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
              var loser = DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("loser")), remote,
                      definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {

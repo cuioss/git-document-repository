@@ -167,7 +167,7 @@ import reduce the drift; they do not remove it. That is why no right depends on 
 . Whether an unbound entry that nobody binds expires, and after which period.
 . Whether a catalog change is saved directly on `main`, like a person entry, or on a working branch with review and
   release. The list files `catalog/roles.yaml` and `catalog/teams.yaml` follow neither document layout of
-  xref:../specification/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3], so `git-directory` has to declare their layout
+  xref:../requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3], so `git-directory` has to declare their layout
   either way.
 . Which legal basis does the directory rest on, legitimate interest or employee data protection? Each operator
   settles this with their data protection officer; the library cannot. The German rule on employee data protection
@@ -185,4 +185,4 @@ import reduce the drift; they do not remove it. That is why no right depends on 
 
 == Related
 
-* xref:../specification/git-directory.adoc[`git-directory` specification].
+* xref:../requirements/git-directory.adoc[`git-directory` requirements].

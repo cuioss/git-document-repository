@@ -8,17 +8,17 @@ Claude Code specifics.
 `git-document-repository` holds base libraries for _Git as the Persistence of Versioned Documents_: a
 server-side Git repository (reached through JGit, in memory, without working trees) as the persistence of an
 application in which users maintain versioned documents. The documentation index is
-[`doc/README.adoc`](doc/README.adoc): concepts in `doc/concepts/`, decisions in `doc/adr/`, and the specification in
-`doc/specification/`, one document per module, which states the requirements (prefix `GDR`, numbered without gaps)
-together with their design.
+[`doc/README.adoc`](doc/README.adoc): concepts in `doc/concepts/`, decisions in `doc/adr/`, and the requirements in
+`doc/requirements/`, the general ones and one document per module (prefix `GDR`, numbered without gaps); the design
+of each module is in `<module>/doc/design.adoc` (see _Documentation_).
 Read the concepts before changing the architecture. Every statement about an external product, standard or law cites
 the source it was checked against; do not add unverified statements.
 
 The application built on these libraries, Audit-Notary, lives in its own repository,
 [`cuioss/Audit-Notary`](https://github.com/cuioss/Audit-Notary), together with its documentation (it was `doc/app/` here until
 2026-11-20). Do not document the application here: this repository's documentation names it only in the index
-[`doc/README.adoc`](doc/README.adoc), and the application's documentation links into this one only to concepts and
-specifications, so keep their addresses stable.
+[`doc/README.adoc`](doc/README.adoc), and the application's documentation links into this one only to concepts,
+requirements and module design documents, so keep their addresses stable.
 
 The repository is a multi-module Maven reactor (group `de.cuioss`, parent `cui-java-parent`): the modules are
 released together and consumed separately.
@@ -234,7 +234,7 @@ covering GDR-NFR-3.
 Add an `exports` directive together with the first
 public class of a package: javac rejects exporting a package that contains only `package-info.java`.
 
-The build guards GDR-GEN-1 (`doc/specification/general.adoc`) with the `maven-enforcer-plugin` that `cui-parent-pom`
+The build guards GDR-GEN-1 (`doc/requirements/general.adoc`) with the `maven-enforcer-plugin` that `cui-parent-pom`
 already binds: the execution `module-layering` of the root `pom.xml` bans every reactor dependency outside the module
 graph (`git-store` appends the edge `git-core`, `git-forms` and `git-timestamp` each the edge `git-store`,
 `git-directory` the edge `git-forms`), the execution `consumer-isolation` of
@@ -253,6 +253,31 @@ none, since its code uses no reflection, resource or resource bundle of its own,
 reflection, resource or resource bundle of its own and the schema resources it validates with are covered by the
 metadata of `git-forms` (GDR-NFR-4).
 
+## Documentation
+
+Requirements on top, design in the module (the layout is recorded in
+[`doc/README.adoc`](doc/README.adoc)):
+
+- A requirement lives in `doc/requirements/<name>.adoc` (`general.adoc` and one document per module): a section whose
+  anchor and title carry its id, `[#GDR-X-n]` and `GDR-X-n: Title`, followed by its "must" statements; no design
+  text. Ids are
+  numbered per group from 1 without gaps; a new requirement takes the next number.
+- Its design lives in `<module>/doc/design.adoc`, in a section with the same anchor `[#GDR-X-n]` that links back to the
+  requirement: realisation, behaviour, tests and decisions. The reactor-wide design (build checks, platform modules,
+  logging, test approach, native-image layout) is in `git-core/doc/design.adoc`.
+- Every module has a `README.adoc` and a `doc/` directory; `doc/resources/diagrams/` holds the diagrams of all
+  documents.
+- A link to a requirement targets `doc/requirements/<name>.adoc#GDR-X-n`; a link to design text targets the module
+  design document. A test that reads a document by path moves in the same commit as the document.
+- `DocumentationReferencesTest` of each module checks that the module has its `README.adoc` and `doc/`, that every
+  relative link, image and anchor of those documents resolves (the generated id of a heading only when the heading has
+  no explicit id; it reads line by line, and the forms it reads are listed in `git-core/doc/design.adoc`, Reactor Build
+  Checks), that every `GDR` id its sources cite exists once in `doc/requirements/` outside comments and
+  listing, literal and passthrough blocks, that the ids of its prefix have no gap, and that neither those documents nor its sources name
+  the former documentation folder. That of `git-core` also checks the links of `doc/`, `README.adoc`, `AGENTS.md` and
+  `CLAUDE.md`, that none of them names the former folder, and the `GDR-GEN` and `GDR-NFR` numbering. An id cited only
+  in a document is not checked.
+
 ## Build
 
 ```bash
@@ -267,7 +292,7 @@ metadata of `git-forms` (GDR-NFR-4).
 ```
 
 Always build and test through Maven and JUnit; do not call `javac` directly and do not add ad-hoc debug or
-verification classes outside JUnit. CI builds on Java 21 and 25; the compile target is Java 21.
+verification classes outside JUnit. CI builds on Java 21, 25 and 27; the compile target is Java 21.
 
 ## Conventions
 

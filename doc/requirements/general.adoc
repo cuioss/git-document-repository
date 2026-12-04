@@ -1,0 +1,381 @@
+= git-document-repository: General Requirements
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+The requirements every module meets: layering, platform modules, results, logging, secrets, testing and the
+non-functional limits. Rationale: xref:../concepts/module-structure.adoc[Module Structure]. `git-testing` implements
+its requirements (xref:git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:git-testing.adoc#GDR-TEST-2[GDR-TEST-2],
+xref:git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and xref:git-testing.adoc#GDR-TEST-4[GDR-TEST-4]),
+`git-core` implements its own (xref:git-core.adoc[`git-core`]: hardening, remote policy, identity, results, repository
+operations, cache repository, in-core writing, compare-and-swap, in-core merge, reading and notes; the hardening with
+the one limit xref:git-core.adoc#GDR-CORE-1[GDR-CORE-1] states; and the working-tree operations of its package
+`de.cuioss.git.document.core.worktrees`, xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]), and
+`git-store` implements xref:git-store.adoc#GDR-STORE-1[GDR-STORE-1], xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]
+and its configuration, and its write path: xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2],
+xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3], xref:git-store.adoc#GDR-STORE-4[GDR-STORE-4],
+xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5], xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6],
+xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7] and xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8], and its read side:
+xref:git-store.adoc#GDR-STORE-9[GDR-STORE-9] and xref:git-store.adoc#GDR-STORE-10[GDR-STORE-10], and the commit
+signature, the identity trailers and the signature verification: xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12],
+xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13] and xref:git-store.adoc#GDR-STORE-14[GDR-STORE-14], and the anchoring:
+xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15] to xref:git-store.adoc#GDR-STORE-18[GDR-STORE-18], and, in part, the
+bounded reads of xref:git-store.adoc#GDR-STORE-21[GDR-STORE-21] (reading a blob within the bound that a pack stores as
+a delta against a larger object loads that object, and the signature verification streams a larger commit stored as a
+loose object, or as a whole object of a pack that is read itself, but loads one whole that a pack stores as a delta or
+that is the delta base of an object it reads; a limit of JGit 7.8.1.202611041320-r that on 2026-12-03 the owner
+accepted for commits and chose to record for blobs); it defines its
+three service interfaces and ships the provider `file` of `SigningKeySource` and the anchor provider `signed`, while
+the provider `rfc3161` is implemented in `git-timestamp` and the person directory `git` in `git-directory`
+(xref:git-store.adoc[`git-store`]). Of the requirements below,
+<<GDR-GEN-1>> and <<GDR-GEN-2>> are implemented; <<GDR-GEN-4>> is followed by the five modules that log, each
+through `CuiLogger` with its `LogRecord` holder and message catalogue, while `git-testing` logs nothing; <<GDR-GEN-5>>
+is met in part (`git-core` and `git-testing` follow it, while
+`git-store`, `git-forms`, `git-timestamp` and `git-directory` declare no EasyMock and write their test doubles by
+hand); <<GDR-NFR-1>> is covered by `IndexFootprintTest` of `git-store`; <<GDR-NFR-2>> and the
+part of <<GDR-NFR-3>> that the write path, the signature, the release, the index, the listeners and the anchoring
+touch are covered by tests of `git-store` (`ConcurrentWritersTest`, `WritePathSecretsTest`, `FileSigningKeySourceTest`,
+`CommitSignatureTest`, `IdentityTrailersTest`, and the log and detail assertions of `SaveStepTest`, `ReleaseTest`,
+`StoreIndexTest` and `CommitListenerTest`), and the part that schema validation and the nesting limit of `git-forms`
+touch by its tests `ValidationSecretsTest` and `NestingDepthTest`; and for <<GDR-NFR-4>> `git-core` and `git-forms`
+ship their native-image metadata, which this repository does not verify in a native image yet. `git-forms` holds the
+kinds of documents as configuration, schema validation, the data layout with its codecs, the generated output, the
+workflow, the deadlines, the identity verification, the typed links and the running numbers, with its outcome list and
+result (<<GDR-GEN-3>>), and so implements every requirement of xref:git-forms.adoc[`git-forms`],
+xref:git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1] to xref:git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. `git-timestamp` holds the anchor provider `rfc3161` of `git-store` and implements
+xref:git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and xref:git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]; the part of
+<<GDR-NFR-3>> its configuration, transport and verification touch is covered by its tests `TimestampSecretsTest` and
+the log and detail assertions of `Rfc3161ObtainTest`, and for <<GDR-NFR-4>> it ships no metadata (see there).
+`git-directory` implements every requirement of xref:git-directory.adoc[`git-directory`],
+xref:git-directory.adoc#GDR-DIR-1[GDR-DIR-1] to xref:git-directory.adoc#GDR-DIR-8[GDR-DIR-8], with its outcome list
+and result (<<GDR-GEN-3>>): the catalogs, the person directory `git` with its first login (`FirstLoginTest`), its
+prefilled entries (`PrefilledEntryTest`), its periodic confirmation (`ConfirmationTest`) and its erasure
+(`ErasureTest`), and the reference resolution; the part of <<GDR-NFR-3>> they touch, every write path included, is
+covered by its test `DirectorySecretsTest`, and for <<GDR-NFR-4>> it ships no metadata (see there). Every other
+requirement of the libraries is planned.
+
+The design that realises these requirements lies with the modules: the reactor-wide part (the build checks, the
+platform modules, logging, the test approach and the native-image layout) in
+xref:../../git-core/doc/design.adoc#reactor-wide-design[`git-core`, Reactor-Wide Design], the part of a module in the
+section of the same id in that module's design document.
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Module Layering and Dependency Isolation
+
+* The reactor must consist of the modules `git-core`, `git-testing`, `git-store`,
+  `git-forms`, `git-timestamp` and `git-directory`, released together under one version.
+* A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
+  when a module declares another dependency on a module of the reactor.
+* A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it
+  (verifiable with `mvn dependency:tree`).
+* No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
+
+image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
+
+Design: xref:../../git-core/doc/design.adoc#reactor-build-checks[`git-core`, Reactor Build Checks] (the build checks,
+their negative runs and trade-offs) and the section GDR-GEN-1 of each module's design document (the dependencies it
+declares and the owner's approvals).
+
+The table below lists the third-party dependencies of each module. A dependency that is not declared or decided there
+is open and needs the owner's approval before it is added:
+
+[cols="1,3"]
+|===
+|Module |Third-party dependencies (declared or open)
+
+|every module |`org.jspecify:jspecify` (declared), annotations only
+|`git-core` |JGit (`requires transitive`), `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
+`cui-test-juli-logger` for the log capture of <<GDR-NFR-3>>, `cui-test-mockwebserver-junit5` for the end-to-end
+redirect test, `cui-test-generator`, JUnit 5 and EasyMock for the test doubles (each declared)
+|`git-testing` |JGit (declared directly, because `git-testing` depends on no module of the reactor),
+`cui-test-generator`, JUnit 5 (each declared, in scope `compile`); in test scope EasyMock for the test doubles
+(declared)
+|`git-store` |JGit through `git-core`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope
+`git-testing`, `cui-test-juli-logger`, `cui-test-generator`, JUnit 5 and `jol-core` for the footprint test of
+<<GDR-NFR-1>> (each declared); no dependency for signatures (decided 2026-11-23): the SSH signature format (SSHSIG)
+is an own encoder of `git-store` and Ed25519 comes from the JDK, JGit's `org.eclipse.jgit.ssh.apache` is not adopted
+(xref:git-store.adoc#GDR-STORE-12[GDR-STORE-12])
+|`git-forms` |`git-store`, `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`); in test scope `git-testing`,
+`cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); `org.snakeyaml:snakeyaml-engine` and
+`dev.harrel:json-schema` (each declared, decided); no template engine (decided 2026-11-23)
+|`git-timestamp` |`git-store` (`requires transitive`), `cui-java-tools` for `CuiLogger`, `cui-http` for the HTTPS
+client of the transport (declared, decided 2026-11-30, version managed by `cui-java-parent`); in test scope
+`git-testing`, `cui-test-juli-logger`, `cui-test-generator` and JUnit 5 (each declared); no dependency for RFC 3161
+(decided 2026-11-24): the time-stamp request and the verification of the token are an own DER/CMS reader and writer of
+`git-timestamp` on the JDK (`java.security`), Bouncy Castle is not adopted (xref:../../git-timestamp/doc/design.adoc[`git-timestamp`])
+|`git-directory` |`git-forms` (`requires transitive`), `cui-java-tools` for `CuiLogger` and
+`org.snakeyaml:snakeyaml-engine` (each declared, both already in the closure of `git-forms`, version of
+snakeyaml-engine managed in the root POM); in test scope `git-testing`, `cui-test-juli-logger`, `cui-test-generator`
+and JUnit 5 (each declared); none beyond those of `git-forms`
+|===
+
+[#GDR-GEN-2]
+== GDR-GEN-2: Java Platform Modules and Null Safety
+
+* Every module must declare a `module-info.java` whose module name is `de.cuioss.git.document.<suffix>`; the
+  automatic module name in the POM must repeat that name.
+* Every package must be annotated `@NullMarked` (JSpecify); a value that may be absent must be typed `@Nullable`.
+* The modules must compile with target Java 21 and their tests must pass on Java 21 and Java 25.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-2[`git-core`, Reactor-Wide Design, GDR-GEN-2].
+
+[#GDR-GEN-3]
+== GDR-GEN-3: Results Instead of Exceptions
+
+* Every operation whose expected outcomes include a non-success must return a result carrying one value of a closed
+  list of outcomes; an expected non-success must not be signalled by an exception.
+* A result must carry a detail text for every non-success outcome; the detail must not contain anything
+  <<GDR-NFR-3>> forbids.
+
+NOTE: Open defect, recorded for a follow-up plan: the row `INVALID` of `FormsOutcome` below names "a person field
+without a known pseudonym", as does the Javadoc of `FormsOutcome`, but no code of `git-forms` checks a person field.
+The text stays unchanged.
+
+NOTE: Open defect, recorded for a follow-up plan: `GitIdentity` of `git-core` declares `throws IOException` on its
+public methods, while this requirement makes an unexpected I/O failure the outcome `FAILED`, not an exception. The text
+stays unchanged.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-3[`git-core`, GDR-GEN-3] (the result shape and the outcome lists
+of the aspect modules).
+
+`GitOutcome` (`git-core`), the outcomes of its working-tree operations included; the first column names the
+constant, and the table lists exactly the constants of `GitOutcome`:
+
+[cols="2,2,4"]
+|===
+|Constant |Outcome |Raised by
+
+|`OK` |success |every operation; reported by the store as saved
+|`CONFLICT` |conflict |compare-and-swap after the last attempt, also of a notes write; in-core merge, with the
+conflicting paths as data, or with more than one merge base; save, concurrent change detection; release, for a
+conflicting merge or a numbered entry whose paths `main` changed since the previous release
+(xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+|`REJECTED` |rejected |push refused by the remote (non-fast-forward, protected branch, hook or another permanent
+refusal; a plain push without a lease that lost a race); reference
+update refused locally; compare-and-swap, compare-and-delete and notes write on a reference that does not exist and
+whose name conflicts with an existing one (detail `refName: name conflict`, never retried as a lost race) or on a
+reference that points at no commit, such as an annotated tag; save after the last attempt, and a save or release whose
+push the remote refuses permanently, at once
+|`LEASE_REFUSED` |lease refused |push with lease that lost a race on the remote reference, seen in the advertisement or
+reported by the remote with one of the recognised texts, compared whole: `failed to lock` (JGit),
+`incorrect old value provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git
+2.56.1) and `failed to update ref` (Git 2.49.0); a stale lock on the remote, which the text cannot tell from a live
+one, is reported the same way (`git-core`, xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]); the store retries and reports
+rejected after the last attempt
+|`UNREACHABLE` |unreachable |fetch, push, bare clone or cache fetch when the remote cannot be reached; the save keeps
+the draft
+|`CREDENTIALS_INVALID` |credentials expired or invalid |fetch, push, bare clone, save
+|`REFUSED_BY_POLICY` |refused by policy |remote policy, refused capability (hook or process start); the detail names
+the refused remote or capability; an invalid branch name (working-tree operations: a new working tree, besides the reference names JGit
+refuses, also the names git reads as something other than a branch: `HEAD`, `@`, a leading `-`, a component ending
+`.lock` and a name starting `refs/`; a reservation release only a name for which `refs/heads/<branch>` is no valid
+reference name) or notes reference (notes), an
+invalid reference name for compare-and-swap and compare-and-delete (JGit's `Repository.isValidRefName`, before any
+file is touched), the detail naming the field only; a bare clone whose URL cannot be stored without its user
+information, among them an upper-case scheme followed by `//` and a value starting with `//` (the POSIX and UNC form
+`//server/share/repo.git`, not accepted by the owner's decision), also under a local-only policy (detail `not a URL`,
+xref:git-core.adoc#GDR-CORE-3[GDR-CORE-3]); cache repository: `readFile` of a blob larger than 16 MiB, before its content is
+read (detail `path: larger than the limit of 16 MiB`); `git-store`: a registered remote the policy does not permit,
+the detail naming the alias
+|`NOT_FOUND` |not found |an unknown revision, reference, remote or path, an abbreviated commit id given as identity:
+log, reading (snapshot, path history, changed paths), push, cache repository, in-core writing on a missing reference,
+in-core merge and notes on an id that is no commit, notes on a missing notes reference or note; a branch without a
+reservation to release (working-tree operations); the detail names which
+|`UNSERVED` |unserved |cache repository: the remote does not serve the commit
+|`AMBIGUOUS` |ambiguous |identity resolution; the detail lists the candidates
+|`NOT_A_REPOSITORY` |not a repository |every operation on a path that holds no repository, or no bare repository
+where one is required
+|`IDENTITY_MISMATCH` |identity mismatch |a pinned full commit id that reaches another commit; an existing branch not
+at the pinned commit (working-tree operations: `worktreeAdd`)
+|`FAILED` |failed |every operation, for an unexpected I/O failure outside the outcomes above, or for an invalid
+configuration value the operation reads (working-tree operations: `commit`, `worktreeStatus` and `worktreeRemove` for
+`core.autocrlf` and the other `WorkingTreeOptions` keys; in-core writing, compare-and-swap and notes write for
+`gpg.format` of a signed commit); in-core writing, compare-and-swap, in-core merge and notes write also for a stored
+tree JGit cannot take in (a path it refuses, such as `.GIT` or `git~1`, or a tree too large to be read in one piece);
+the detail names the failure class only
+|`NOTHING_TO_COMMIT` |nothing to commit |working-tree operations: commit from a working tree with nothing changed
+|`ALREADY_EXISTS` |already exists |working-tree operations: the path or the branch of a new working tree exists
+|`BRANCH_CHECKED_OUT` |branch checked out |working-tree operations: the branch is checked out in another working tree
+|`WORKTREE_NOT_FOUND` |working tree not found |working-tree operations: no linked working tree at that path, or
+another repository at the registered path
+|`WORKTREE_DIRTY` |working tree dirty |working-tree operations: uncommitted or untracked changes
+|`WORKTREE_LOCKED` |working tree locked |working-tree operations: the working tree is locked
+|`PATH_REFUSED` |path refused |working-tree operations: a derived path outside the permitted root, the main working
+tree (its removal, or as the target of an addition), a path inside the git directory, a path inside a linked working
+tree or a root that is a linked one, and `worktreeAdd` on a bare root
+|===
+
+`StoreOutcome` (`git-store`) is the outcome list of `git-store`, used by `git-timestamp` for its provider and by every
+`PersonDirectory` provider as well. Its result is `StoreResult`, of the same shape as `GitResult` (outcome, value,
+detail), whose outcome is either a constant of `StoreOutcome` or a non-success Git outcome passed on as its variant
+`PassedOn`; only `OK` of `StoreOutcome` is a success. The first column names the constant, and the table
+lists exactly the constants of `StoreOutcome`:
+
+[cols="2,2,4"]
+|===
+|Constant |Outcome |Raised by
+
+|`OK` |success |every operation; a valid proof is success with the time it establishes
+|`INCOMPLETE` |incomplete |release whose tag is still missing after `main` moved, or that the remote holds at another
+commit; a tag the remote refused because it holds it at the release commit already completes the release
+(xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+|`UNAVAILABLE` |unavailable |obtaining an anchor proof: the provider cannot be reached; the subject stays pending; a
+signing key source that cannot be reached
+|`REFUSED` |refused |obtaining an anchor proof: the provider refuses, `signed` because its clock is behind, an RFC 3161
+authority by an error response; the subject stays pending; a signing key source that refuses; a save whose
+per-attempt step refused, nothing being pushed (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry called
+from a thread that holds the shared side of the clone's maintenance lock, such as a save step re-entering the writer,
+instead of a deadlock (detail `maintenance: re-entered from a callback that holds the shared lock`,
+xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation throws when its trailers are read
+(detail `attestation: <class name>`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
+|`NO_PROOF` |no proof |anchor verification: a subject that should be anchored has no proof
+|`IMPRINT_MISMATCH` |imprint mismatch |anchor verification: the proof is about another object id
+|`SIGNATURE_INVALID` |signature invalid |anchor and commit-signature verification: the signature does not verify
+against the allowed signers or `timestamp.trust`, or the proof cannot be read
+|`CHAIN_BROKEN` |chain broken |verification of the `signed` chain: a gap in the sequence numbers, a wrong predecessor
+or a decreasing time
+|`NOT_SUPPORTED` |not supported |a `PersonDirectory` provider whose source the operator maintains: saving an entry,
+unbound entries, binding
+|`MANAGED_BY_SOURCE` |managed by source |a `PersonDirectory` provider whose source the operator maintains: erasing a
+pseudonym
+|`MALFORMED` |malformed |start: a configuration that lacks a required key, holds a malformed value, an invalid or
+duplicate alias, a remote with user information or an anchor key equal to the commit-signing key, or names a provider
+that is missing or not unique or whose id cannot be read; a content a codec cannot decode; a save whose expected blob
+id is no full object id (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), the detail naming the argument
+`expectedBlobIds`; a release that would write a gitlink (detail `entry: a gitlink path cannot be released`,
+xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]); a save of a draft that holds a gitlink among its changed paths, which for a
+draft without a merge base with the base are every entry of its tree (detail `draft: a gitlink path cannot be saved`, xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); a draft expiry whose `now`,
+or `now` minus `drafts.expiry`, lies outside the range of `OffsetDateTime`, such as `Instant.MAX` (detail
+`now: out of range for drafts.expiry`, xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7]); a save or release whose attestation is malformed or lacks a trailer
+`commit.required-trailers` names (detail `attestation: trailer <n>: <rule>` or
+`attestation: required trailer <n>: missing`, xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]); the detail names the key, alias, path, argument, class of path or
+provider interface, never the value
+|===
+
+`FormsOutcome` (`git-forms`) is the outcome list of `git-forms`. Its result is `FormsResult`, of the same shape as
+`StoreResult` (outcome, value, detail), whose outcome is either a constant of `FormsOutcome` or a non-success outcome of
+a `StoreResult` passed on as its variant `PassedOn`; only `OK` of `FormsOutcome` is a success. The first column names
+the constant, and the table lists exactly the constants of `FormsOutcome`:
+
+[cols="2,2,4"]
+|===
+|Constant |Outcome |Raised by
+
+|`OK` |success |every operation
+|`INVALID` |invalid |schema validation, typed links, a person field without a known pseudonym
+|`MANDATORY_FIELDS_MISSING` |mandatory fields missing |a transition that checks `required`
+(xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
+|`MISMATCH` |mismatch |check of the generated output
+|`TRANSITION_REFUSED` |transition refused |workflow
+|`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the verifier
+of the application returns that the identity is not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
+|`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
+|`STAGES_OPEN` |stages open |the transition out of the first state and every release while an applicable stage is
+open, and a `complete` whose predecessor stage is open; the detail names the open stages
+(xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
+|===
+
+`DirectoryOutcome` (`git-directory`) is the outcome list of `git-directory`. Its result is `DirectoryResult`, of the
+same shape as `StoreResult` (outcome, value, detail), whose outcome is either a constant of `DirectoryOutcome` or a
+non-success outcome of a `StoreResult` passed on as its variant `PassedOn`; only `OK` of `DirectoryOutcome` is a
+success. The first column names the constant, and the table lists exactly the constants of `DirectoryOutcome`:
+
+[cols="2,2,4"]
+|===
+|Constant |Outcome |Raised by
+
+|`OK` |success |every operation
+|`ENTRY_REQUIRED` |entry required |first login
+|`NOT_BINDABLE` |not bindable |first login, a bind to an entry that is bound or matches none of the entered
+memberships
+|===
+
+An unexpected I/O failure, an invalid configuration value an operation reads, and a stored tree JGit cannot take in
+are the outcome `FAILED` of `GitOutcome`, not an exception. Exceptions remain for programming errors (violated
+preconditions, such as a `null` argument) and for the caller's own code (a `TreeOperation`, a `Signer`), whose
+unchecked exceptions propagate unchanged, except that a `Signer` which throws an `IOException`, a `GitAPIException` or
+a `JGitInternalException` ends the write as the outcome `FAILED`; they are never used for the outcomes above.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging
+
+* Every module must log through `CuiLogger` with a `LogRecord` holder per module.
+* Every message at level INFO, WARN or ERROR must carry a stable identifier that is documented with the module.
+* No log message may contain anything <<GDR-NFR-3>> forbids.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, Reactor-Wide Design, GDR-GEN-4].
+
+[#GDR-NFR-1]
+== GDR-NFR-1: Index Footprint
+
+* The in-memory index of 500 documents with 90 fields each must retain less than 16 MB of heap.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1].
+
+[#GDR-NFR-2]
+== GDR-NFR-2: Concurrent Writers
+
+* With a configured number of attempts of at least ten, ten writers saving different files of one working branch
+  concurrently must all succeed, with retries only.
+* Two writers saving the same file, each with the blob id it loaded (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]),
+  must yield exactly one saved result and one conflict result.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets
+
+* No token, password, private or secret key material, subject of a person, e-mail address or person name may appear
+  in a result detail, an exception message, a log message or the metadata of a commit that the libraries compose
+  (author, committer, message); the person entry of the `git` directory is the one file that holds a name. The one
+  exception: the e-mail fields of author and committer may carry an address only when the operator sets
+  `commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default they stay
+  empty, and an address never appears in a result detail, an exception message, a log message or a commit message.
+* What goes into an attestation is the application's duty: the store writes every trailer of an attestation verbatim
+  into the history of the repository for good (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]), so an application
+  records no secret and no personal data beyond what it deliberately records, a session id or the subject of its
+  authority among them.
+* No result detail, exception message or log message names a value of an attestation or a message of the
+  application's verifier (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); a detail names a position, a key of the
+  configuration or a rule, and a failure of the verifier its class only.
+* Public keys (commit-signing and anchor keys) are no secrets and may be stored.
+
+[cols="1,2"]
+|===
+|Material |Rule
+
+|access tokens, passwords, the technical user's credential, `timestamp.credentials` |accepted as call parameters or
+read from the application's configuration for the call; never stored, logged, committed or put into a detail
+|signing and anchor keys |held by the key source or in memory; never written in clear text
+|subject of a person, e-mail address, person name |the subject only as the subject hash of the person entry; the name
+only in the person entry; never in the metadata of a commit the libraries compose (author, committer, message), a
+document or a log, except an address in the e-mail fields of author and committer when the operator sets
+`commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default those
+fields stay empty
+|the trailers of an attestation |written verbatim into the save and release commits; what they hold is the
+application's duty; never in a detail, an exception message or a log
+|===
+
+Design: xref:../../git-core/doc/design.adoc#GDR-NFR-3[`git-core`, Reactor-Wide Design, GDR-NFR-3] (how the tests
+assert the rules) and xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3] (the two rules
+that rest on parties outside the libraries).
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image
+
+* Every module except `git-testing` must work in a GraalVM native image; reflection and resource metadata the module
+  needs must ship in `META-INF/native-image`.
+
+Design: xref:../../git-core/doc/design.adoc#native-image-layout[`git-core`, Reactor-Wide Design, Native-Image
+Metadata] (the layout and what verifies it) and the section GDR-NFR-4 of each module's design document (what the module
+ships and why).
+
+[#GDR-GEN-5]
+== GDR-GEN-5: Test Approach
+
+* JUnit 5, test data from `cui-test-generator`, test doubles with EasyMock.
+* Every module is to test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
+  logic, local repositories and a local remote for transport, fetch and push. No test may need network access.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-GEN-5[`git-core`, Reactor-Wide Design, GDR-GEN-5].

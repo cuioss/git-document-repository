@@ -165,7 +165,7 @@ class NativeImageMetadataTest {
 
         @Test
         @DisplayName("Should read a file of exactly the bound")
-        void shouldReadFileAtBound() throws IOException {
+        void shouldReadFileAtBound() throws Exception {
             var content = new byte[MAX_METADATA_BYTES];
 
             var read = readBounded(new ByteArrayInputStream(content), RESOURCE_CONFIG);

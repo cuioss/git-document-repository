@@ -1,0 +1,12 @@
+= `git-forms`
+
+The layer of schema-driven documents of the reactor `git-document-repository` on top of `git-store`: the kinds of
+documents as configuration, schema validation, the data layout with its YAML codec, the generated output with its
+check, the workflow with its transitions over the mechanisms of the store and its stages within a document, the
+deadlines per state with the one condition language, the identity verification per transition, the typed links and the
+running numbers. Module `de.cuioss.git.document.forms`, depending on `git-store` only.
+
+* Requirements: xref:../doc/requirements/git-forms.adoc[`git-forms` Requirements] (`GDR-FORMS-1` to `GDR-FORMS-9`)
+* Design and behaviour: xref:doc/design.adoc[`git-forms` Design]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-forms]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

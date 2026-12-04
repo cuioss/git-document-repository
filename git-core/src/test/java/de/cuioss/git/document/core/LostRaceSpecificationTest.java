@@ -45,7 +45,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * A document is read from the reactor root, its whitespace folded to single spaces so a list may break across lines,
  * and the wordings are the back-quoted spans between the text that introduces the list and the text that follows it,
- * never the back-quoted spans of the rest of the document.
+ * never the back-quoted spans of the rest of the document. The listing of the {@code git-store} design document is
+ * checked by {@code LostRaceListingTest} of {@code git-store}, against its own module directory.
  */
 @DisplayName("LOST_RACE_MESSAGES against the documents that list them")
 class LostRaceSpecificationTest {
@@ -74,14 +75,11 @@ class LostRaceSpecificationTest {
     /** The places, one per document. */
     static Stream<Listing> listings() {
         return Stream.of(
-                new Listing(Path.of("doc", "specification", "git-core.adoc"),
+                new Listing(Path.of("git-core", "doc", "design.adoc"),
                         "A leased update whose message is exactly one of", "(`JGitRepositoryOperations.LOST_RACE_MESSAGES`)"),
-                new Listing(Path.of("doc", "specification", "general.adoc"),
+                new Listing(Path.of("doc", "requirements", "general.adoc"),
                         "reported by the remote with one of the recognised texts, compared whole:",
                         "; a stale lock on the remote"),
-                new Listing(Path.of("doc", "specification", "git-store.adoc"),
-                        "with one of the texts `git-core` recognises, each compared whole:",
-                        "; such a stale lease is retried"),
                 new Listing(Path.of("doc", "clients", "pm-mcp-core.adoc"),
                         "answers with one of the recognised texts, compared whole:",
                         ", a stale lock on the remote included"));
@@ -89,7 +87,7 @@ class LostRaceSpecificationTest {
 
     /** Finds the reactor root from the working directory of the test, the module directory under Maven. */
     private static Path reactorRoot() {
-        Path marker = Path.of("doc", "specification", "general.adoc");
+        Path marker = Path.of("doc", "requirements", "general.adoc");
         @Nullable Path current = Path.of("").toAbsolutePath();
         while (current != null) {
             if (Files.isRegularFile(current.resolve(marker))) {

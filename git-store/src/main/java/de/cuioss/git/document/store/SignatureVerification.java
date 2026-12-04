@@ -41,6 +41,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevTag;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -71,12 +72,21 @@ import org.jspecify.annotations.Nullable;
  * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.0), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
  * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
- * retained beyond its check and no single commit is read beyond that limit. The walk itself still keeps one
+ * retained beyond its check and no commit above that limit is parsed. The walk itself still keeps one
  * {@code RevCommit} per visited commit in its pool, with its id, parents and commit time, so the memory of the
  * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
- * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED} and is never loaded: its
- * header is read as a stream for its parents and its commit time only, so the commits behind it are still verified
- * and the verification goes on.
+ * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
+ * a stream for its parents and its commit time only, so the commits behind it are still verified and the verification
+ * goes on.
+ * <p>
+ * The one reader of the walk, through which every commit and every annotated tag of the walk is read, carries a stream
+ * threshold just above {@link ExplicitSave#BLOB_LIMIT} ({@link ObjectReader#setStreamFileThreshold}, for this reader
+ * only; checked against JGit 7.8.1.202611041320-r). In a repository on disk a larger commit stored as a loose object
+ * is therefore streamed instead of loaded ({@code UnpackedObject.open}), and so is one stored as a whole object of a
+ * pack when it is read itself ({@code Pack.load}). Two cases still load a larger commit whole: one stored as a delta in
+ * a pack, and one stored whole in a pack that is the delta base of an object the walk reads, since loading a delta
+ * loads its base. JGit 7.8.1.202611041320-r {@code Pack.load} inflates a delta base and applies a delta into one array
+ * whatever the threshold. The repository on disk keeps its own threshold for every other reader.
  * <p>
  * The verification reads only: it changes no reference and writes no object. A finished verification is logged as
  * {@code GIT_STORE-6} with the counts only, never the reference, whose name may carry a document id.
@@ -182,6 +192,8 @@ public final class SignatureVerification {
                 // the walk only parses: JGit 7.8.0 RevWalk.setRetainBody(false) keeps no body of what parseAny reads
                 walk.setRetainBody(false);
                 ObjectReader reader = walk.getObjectReader();
+                // stream every object above the read bound; never raise a lower threshold the repository already sets
+                reader.setStreamFileThreshold(Math.min(reader.getStreamFileThreshold(), ExplicitSave.BLOB_LIMIT + 1));
                 PriorityQueue<Walked> queue = new PriorityQueue<>(NEWEST_FIRST);
                 Set<ObjectId> seen = new HashSet<>();
                 ObjectId start = start(reader, walk, ref.getObjectId());
@@ -240,15 +252,19 @@ public final class SignatureVerification {
     }
 
     /**
-     * The commit the walk starts at: the target of the reference, an annotated tag peeled as {@code RevWalk.parseCommit}
-     * peels it. An object larger than {@link ExplicitSave#BLOB_LIMIT} is not parsed but read as a commit header, so a
-     * larger tag fails as no commit.
+     * The commit the walk starts at: the target of the reference, annotated tags followed to the object they name. The
+     * size of every object is asked before it is parsed, so an object larger than {@link ExplicitSave#BLOB_LIMIT} is
+     * not loaded: it is returned as it is and read as a commit header, so a larger commit is one finding, also behind
+     * tags, and a larger tag fails as no commit. {@code RevWalk.peel} would parse the commit behind a tag before its
+     * size is known.
      */
     private static ObjectId start(ObjectReader reader, RevWalk walk, ObjectId target) throws IOException {
-        if (reader.getObjectSize(target, ObjectReader.OBJ_ANY) > ExplicitSave.BLOB_LIMIT) {
-            return target;
+        ObjectId current = target;
+        while (reader.getObjectSize(current, ObjectReader.OBJ_ANY) <= ExplicitSave.BLOB_LIMIT
+                && walk.parseAny(current) instanceof RevTag tag) {
+            current = tag.getObject().copy();
         }
-        return walk.peel(walk.parseAny(target)).copy();
+        return current;
     }
 
     /**

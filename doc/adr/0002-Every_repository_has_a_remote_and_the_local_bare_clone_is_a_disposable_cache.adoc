@@ -85,5 +85,5 @@ the Git server becomes a requirement.
 == Links
 
 * xref:../concepts/storage-engine.adoc[Storage Engine]
-* xref:../specification/git-core.adoc#GDR-CORE-3[GDR-CORE-3] and
-  xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]
+* xref:../requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3] and
+  xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]

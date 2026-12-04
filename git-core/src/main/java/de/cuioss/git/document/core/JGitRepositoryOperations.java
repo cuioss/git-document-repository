@@ -248,12 +248,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     private static final String REMOTE_REFERENCE_MISSING = "reference does not exist";
 
     /**
-     * The messages of a refused update that, on a leased push, mean a lost race on the remote reference, each compared
-     * whole: JGit's {@link #REMOTE_LOCK_FAILURE} and native Git's {@link #REMOTE_STALE_OLD_VALUE},
-     * {@link #REMOTE_FAILED_TO_UPDATE_REF}, {@link #REMOTE_FAILED_TO_UPDATE_REFS}, {@link #REMOTE_REFERENCE_EXISTS} and
-     * {@link #REMOTE_REFERENCE_MISSING}.
+     * The recognised set of messages of a refused reference update that, on a leased push, mean a lost race on the
+     * remote reference, in the wordings of JGit and of native Git.
+     * <p>
+     * Each wording is compared whole and with its case against the message of the refused update, never as a part of a
+     * longer message; a leased push refused with one of them is {@link GitOutcome#LEASE_REFUSED}. A leased push that
+     * the advertisement already refuses, because the remote reference differs from the lease, carries none of them and
+     * is {@code LEASE_REFUSED} as well. A refusal with any other message, a non-fast-forward and a refused deletion are
+     * {@link GitOutcome#REJECTED}. The set is immutable.
      */
-    static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
+    public static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
             REMOTE_FAILED_TO_UPDATE_REF, REMOTE_FAILED_TO_UPDATE_REFS, REMOTE_REFERENCE_EXISTS,
             REMOTE_REFERENCE_MISSING);
 

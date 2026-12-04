@@ -7,10 +7,10 @@
   ],
   "modules": {
     "documentation": {
-      "description": "AsciiDoc documentation of the libraries: concepts, ADRs and per-module specifications (requirements prefix GDR). The application built on the libraries, TrailHand, documents itself in its own repository (cuioss/TrailHand).",
+      "description": "AsciiDoc documentation of the libraries: concepts, ADRs, requirements (prefix GDR) and per-module design documents. The application built on the libraries, Audit-Notary, documents itself in its own repository (cuioss/Audit-Notary).",
       "generation": {
         "by": "architecture",
-        "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+        "tree_sha": "2c5a0b4e7c58a38f078e754aab634d930c1952bcc7c825d246eea2faea3a7635"
       }
     },
     "git-core": {
@@ -21,10 +21,10 @@
       }
     },
     "git-directory": {
-      "description": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the read side of the person directory git (GDR-DIR-2: subject hash, pseudonyms, person entries, former members). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the tip of main moves. Its write operations answer REFUSED until PLAN-16.",
+      "description": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the person directory git with its first login, periodic confirmation, erasure and prefilled entries (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the store delivers a new commit of main. Its writes are the attested methods of GitPersonDirectory.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "db46bf25b330681d2150eed13d6db39d839a23eac597dea382b19cb6533bc193"
+        "tree_sha": "88f417520b6eb8701e75cc5cb141a78b3e4d8fed3557fdf65107c84789662da4"
       }
     },
     "git-document-repository": {

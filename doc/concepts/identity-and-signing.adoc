@@ -57,7 +57,7 @@ Identity-Verification: performed <3>
 <1> The pseudonym from the person directory, written by the store.
 <2> The attestation of the application, here two keys an application might choose, written verbatim and in their
     order; the libraries check their syntax only and never interpret them
-    (xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+    (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 <3> Present only after the application's verifier confirmed the identity of the user for this transition (see
     <<_identity_verification>>).
 
@@ -93,7 +93,7 @@ directory into `Actor`, and the person entry links the pseudonym to the login on
 subject, erased by a commit (see xref:data-protection.adoc#_the_person_directory[Data Protection, The Person
 Directory]). What the attestation carries besides is the application's duty: the store writes it for good, so the
 application records no identifier of a person or a session it does not deliberately mean to keep
-(xref:../specification/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+(xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 == Identity Verification
 
@@ -127,7 +127,7 @@ verified result. Who may approve is a matter of access, like every other right (
 . *Verify independently of the Git server.*
 ** The verifier takes the application's public keys, each with a validity period, from its own configuration in
    OpenSSH's allowed-signers format, never from the repository; Git accepts a signature when the key was valid at the
-   commit's committer timestamp (xref:../specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14]). An administrator
+   commit's committer timestamp (xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]). An administrator
    who can rewrite the repository therefore cannot make a key of their own trusted, and commits stay verifiable after
    a change of key. The committer timestamp is set by whoever creates the commit, so it does not prove when the
    signature was made: a holder of a compromised key can date a new commit back into the key's validity period. The time a commit
@@ -158,7 +158,7 @@ verified result. Who may approve is a matter of access, like every other right (
   (decided 2026-11-23): an own encoder of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over Ed25519 of the JDK,
   in place of JGit's SSH signer of `org.eclipse.jgit.ssh.apache`, so the store adds no dependency for signatures
-  (xref:../specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12]).
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-12[the design of GDR-STORE-12]).
 
 [CAUTION]
 ====
@@ -173,8 +173,8 @@ such a signature is signed outside the application.
 
 . Sign through a KMS: the signer through `SigningKeySource`, the trailers and the verification against configured
   keys with validity periods are implemented
-  (xref:../specification/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
-  xref:../specification/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), with the source `file`; a source over a KMS or HSM
+  (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
+  xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), with the source `file`; a source over a KMS or HSM
   is still to be built and tried.
 . Which trailers a commit can carry no longer depends on what a login delivers to the libraries: the application
   attests what it chooses and verifies as it chooses
@@ -188,8 +188,8 @@ such a signature is signed outside the application.
   -- the technical user and the signature.
 * xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
   -- the attestation and the verifier.
-* xref:../specification/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14] and
-  xref:../specification/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the specifications.
+* xref:../requirements/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14] and
+  xref:../requirements/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the requirements.
 
 == Sources
 

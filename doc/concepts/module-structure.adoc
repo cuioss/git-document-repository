@@ -20,7 +20,7 @@ Three forces would split a single module later, at a higher price:
   they become mandatory for every consumer, including one that only reads a repository.
 * *Layering.* "The store must not know the forms" is a convention in one module. Module boundaries make it checkable,
   and the build checks it: a module that declares a dependency outside the graph below fails the build (see
-  xref:../specification/general.adoc#GDR-GEN-1[GDR-GEN-1]).
+  xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 The cut below removes all three at once; the alternatives are weighed in
 xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004].
@@ -41,7 +41,7 @@ image::../resources/diagrams/module-dependency-graph.svg["Module dependency grap
 |Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository,
 in-core writing, compare-and-swap, in-core merge, notes; in the package `de.cuioss.git.document.core.worktrees`
 linked working trees, commit from a working tree, working-tree status
-|implemented: hardening (with the one limit of xref:../specification/git-core.adoc#GDR-CORE-1[GDR-CORE-1]), remote
+|implemented: hardening (with the one limit of xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]), remote
 policy, identity, results, repository operations, cache repository, in-core writing, compare-and-swap, in-core merge,
 reading, notes, working trees
 
@@ -102,7 +102,7 @@ have exactly one active provider each, `AnchorProvider` at most one:
 
 `git-core` takes the push refspec and the names of the reserved notes references as configuration from the modules
 above it instead of hard-coding them. No module knows a term of a domain. The modules above `git-core` carry their own
-third-party dependencies (listed in xref:../specification/general.adoc#GDR-GEN-1[GDR-GEN-1]), so a consumer of
+third-party dependencies (listed in xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]), so a consumer of
 `git-core` alone pulls none of them. The dependencies declared so far were approved by the owner and the versions of
 JGit and of JOL (test scope of `git-store`) are managed in the root POM; every other one of these dependencies needs the owner's approval before it is added.
 
@@ -114,9 +114,9 @@ so it serves the document store and every other client that works with Git repos
 * *`git-core`* holds the hardening (a file system that refuses hooks and process starts, a remote policy checked
   before every fetch and push), commit and reference identity, the result type with the closed list of Git outcomes,
   and the repository operations including a cache repository; for the document store it adds in-core writing,
-  compare-and-swap, in-core merge and `git notes` (xref:../specification/git-core.adoc[`git-core`]). Each aspect
+  compare-and-swap, in-core merge and `git notes` (xref:../requirements/git-core.adoc[`git-core`]). Each aspect
   module defines its own closed list of outcomes in the same result shape, so adding an aspect module changes nothing
-  in `git-core` (xref:../specification/general.adoc#GDR-GEN-3[GDR-GEN-3]).
+  in `git-core` (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]).
 * *The working-tree operations* are the package `de.cuioss.git.document.core.worktrees` of `git-core`, not a module of
   their own (xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]).
   The package holds the linked working trees (administration files in git's own layout, readable by
@@ -124,13 +124,13 @@ so it serves the document store and every other client that works with Git repos
   see xref:storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees]): adding, listing and removing
   working trees, the commit from a working tree, and a working-tree status as a generic primitive (the path sets of
   changed, untracked and deleted files), on which a client builds its own digest
-  (xref:../specification/git-core.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
+  (xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
   package; clients that work on files on disk do.
 * *`git-testing`* holds a generator of transport credentials and fixtures for local and in-memory repositories and a
-  local remote (xref:../specification/git-testing.adoc[`git-testing`]).
+  local remote (xref:../requirements/git-testing.adoc[`git-testing`]).
 
 Every module except `git-testing` is to work in a GraalVM native image and to ship the metadata it needs
-(xref:../specification/general.adoc#GDR-NFR-4[GDR-NFR-4]), so a client with a native build can use it.
+(xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]), so a client with a native build can use it.
 
 A shared foundation couples life cycles: a contract change wanted by a client is a release of this repository first.
 The foundation is therefore released with real versions to Maven Central, stays small and stable, and carries no
@@ -162,4 +162,4 @@ xref:../clients/pm-mcp-core.adoc#_open_questions[Client: `pm-mcp-core`, Open Que
 * xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]
   -- the module cut and the shared foundation.
 * xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`] -- the first client of the foundation.
-* xref:../specification/general.adoc[General requirements] -- layering and dependency isolation.
+* xref:../requirements/general.adoc[General requirements] -- layering and dependency isolation.

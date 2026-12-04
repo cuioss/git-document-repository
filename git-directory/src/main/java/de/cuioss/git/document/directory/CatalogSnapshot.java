@@ -562,6 +562,7 @@ final class CatalogSnapshot {
             }
             while (!below.isEmpty()) {
                 CatalogEntry team = below.poll();
+                // cui-rewrite:disable CuiLogRecordPatternRecipe
                 LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
                         parentRule(team, positions) + ": a team left out of the catalog");
                 teams.remove(team.id());
@@ -749,7 +750,9 @@ final class CatalogSnapshot {
             boolean valid;
             try {
                 valid = validation.valid(schema, entry);
-            } catch (RuntimeException e) {
+            }
+            // cui-rewrite:disable InvalidExceptionUsageRecipe
+            catch (RuntimeException e) {
                 // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
                 // for a value outside its data model or an arithmetic failure for a number it cannot compute with.
                 // The exception is not carried, because its text could hold a value.

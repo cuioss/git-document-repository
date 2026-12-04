@@ -1468,7 +1468,7 @@ class JGitWorktreeOperationsTest {
 
     /**
      * Creates a symbolic link, or skips the test through an assumption where the file system creates none, as
-     * {@code git-testing.adoc} states for every symlink-dependent test.
+     * {@code git-testing/doc/design.adoc} states for every symlink-dependent test.
      *
      * @param link   the path of the link
      * @param target the path the link points to

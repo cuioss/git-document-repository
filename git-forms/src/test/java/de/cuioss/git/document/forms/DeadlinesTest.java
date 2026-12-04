@@ -554,6 +554,7 @@ class DeadlinesTest {
                 reads.add(pagedReads(remote.repository(), keys.get(index), runs.get(index)));
             }
 
+            // cui-rewrite:disable CuiLoggerStandardsRecipe
             System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
                     runs, reads);
             assertAll(
@@ -687,7 +688,7 @@ class DeadlinesTest {
                     expectedAt30.addFirst(new Deadlines.Due(relevant, "review", conditionalDeadline, in14Days));
                     assertAll(
                             () -> assertEquals(FormsResult.ok(List.of(new Deadlines.Due(relevant, "review",
-                                    conditionalDeadline, in14Days))), at14,
+                                            conditionalDeadline, in14Days))), at14,
                                     "only the document whose condition holds has the 14-day deadline"),
                             () -> assertEquals(FormsResult.ok(expectedAt30), at30,
                                     "the deadline without when applies to both"));

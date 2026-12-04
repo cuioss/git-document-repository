@@ -119,7 +119,7 @@ rule; an organisation that wants one gives the right to approve to other people 
 
 At start and after every fetch the store reads `main`, every working branch and the collection branches into an
 *in-memory index*. The estimate, to be confirmed by measurement
-(xref:../specification/general.adoc#GDR-NFR-1[GDR-NFR-1]), is a few megabytes for hundreds of documents with dozens
+(xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]), is a few megabytes for hundreds of documents with dozens
 of fields each. Dashboards, deadlines and evaluations are computed from it. Every save or release updates it at
 once; a periodic fetch brings changes made on the Git server itself.
 
@@ -143,8 +143,8 @@ transactions.
 
 == Related
 
-* xref:../specification/git-core.adoc[`git-core`] and xref:../specification/git-store.adoc[`git-store`] -- the
-  specifications.
+* xref:../requirements/git-core.adoc[`git-core`] and xref:../requirements/git-store.adoc[`git-store`] -- the
+  requirements.
 * xref:schema-driven-documents.adoc[Schema-Driven Documents] -- how one file per field group keeps concurrent edits
   free of conflicts.
 

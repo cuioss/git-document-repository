@@ -105,10 +105,10 @@ An operator who needs erasure without history plugs in a provider for a source t
   Where the application keys persons by such a subject, the persons' repository deserves a small circle of readers.
 * *The attestation is the application's duty.* The store writes every trailer of the attestation an application passes
   into the history for good and checks its syntax only
-  (xref:../specification/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot tell an identifier of a person or a
+  (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot tell an identifier of a person or a
   session from any other value. Which values an attestation carries, and that it carries no identifier the application
   does not deliberately mean to keep, is therefore decided and answered for by the application
-  (xref:../specification/general.adoc#GDR-NFR-3[GDR-NFR-3]); the libraries keep every attested value out of their
+  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the libraries keep every attested value out of their
   details, exceptions and logs.
 * *Data minimisation.* Name and memberships only; the email address comes from the application's login when needed
   and is not stored.
@@ -117,7 +117,7 @@ An operator who needs erasure without history plugs in a provider for a source t
   (Art. 4(1)), and data that can be attributed to a person with additional information remain personal data
   (Recital 26). The memberships kept in `erasures.yaml` therefore lie in the persons' repository with its circle of
   readers. The default provider records them for every erased entry, a sole holder of a role included
-  (xref:../specification/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); the operator agrees with the data protection
+  (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); the operator agrees with the data protection
   officer whether that circle of readers suffices.
 * *Information duty.* The entry form carries the information text the operator supplies (GDPR Art. 13): what the
   directory is for and how long it is kept. A prefilled entry holds data not obtained from the person, for which the
@@ -162,8 +162,8 @@ into separate repositories; the concrete cut is the decision of the application.
 
 == Related
 
-* xref:../specification/git-store.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19] and
-  xref:../specification/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-7] -- the specifications.
+* xref:../requirements/git-store.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19] and
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-8] -- the requirements.
 
 == Sources
 

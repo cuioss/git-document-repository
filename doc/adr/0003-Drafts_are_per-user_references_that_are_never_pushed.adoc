@@ -78,5 +78,5 @@ When operators demand that the remote secures the drafts.
 * xref:../concepts/storage-engine.adoc[Storage Engine]
 * xref:../concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores] -- drafts outside the remote
   as an accepted gap
-* xref:../specification/git-store.adoc#GDR-STORE-2[GDR-STORE-2] and
-  xref:../specification/git-store.adoc#GDR-STORE-3[GDR-STORE-3]
+* xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2] and
+  xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]

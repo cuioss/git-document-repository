@@ -1537,7 +1537,7 @@ class JGitRepositoryOperationsTest {
             // the https URL is served by the local remote, so the clone's fetch runs through the stored origin
             GitResult<?> result;
             try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
-            })) {
+                 })) {
                 result = httpsOnly.cloneIfMissing(input);
             }
 

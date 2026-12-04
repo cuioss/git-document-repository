@@ -44,7 +44,7 @@ without making an external service a requirement.
   the repository; pending subjects are derived from the remote's notes, so a restart loses nothing.
 
 See xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor] and
-xref:../specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18].
+xref:../requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18].
 
 == Alternatives rejected
 
@@ -122,5 +122,5 @@ checkpoint interval proves too coarse for an audit.
 == Links
 
 * xref:../concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]
-* xref:../specification/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18] -- anchoring and the own timestamp
-* xref:../specification/git-timestamp.adoc[`git-timestamp` specification] -- the RFC 3161 provider
+* xref:../requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18] -- anchoring and the own timestamp
+* xref:../requirements/git-timestamp.adoc[`git-timestamp` requirements] -- the RFC 3161 provider

@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public record Stage(String name, String part, List<String> after, @Nullable Condition when, List<String> narrative,
-        boolean completeVerifyIdentity, boolean reopenVerifyIdentity) {
+boolean completeVerifyIdentity, boolean reopenVerifyIdentity) {
 
     /**
      * Checks and copies the components.

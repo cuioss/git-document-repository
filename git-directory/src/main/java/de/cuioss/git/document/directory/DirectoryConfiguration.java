@@ -58,7 +58,7 @@ import org.jspecify.annotations.Nullable;
  * @param confirmationInterval the confirmation interval, or {@code null} when the periodic confirmation is disabled
  */
 record DirectoryConfiguration(String repository, String personsRepository, List<Catalog> catalogs,
-        @Nullable Period confirmationInterval) {
+@Nullable Period confirmationInterval) {
 
     /** The section of the configuration. */
     static final String SECTION = "directory";

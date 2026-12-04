@@ -1,0 +1,11 @@
+= `git-directory`
+
+The catalogs and the default person directory of the reactor `git-document-repository`: catalogs of roles, teams and
+application entries kept in Git, and the person directory `git` of `git-store` with first login, periodic
+confirmation, erasure, prefilled entries and reference resolution. Module `de.cuioss.git.document.directory`,
+optional, depending on `git-forms`.
+
+* Requirements: xref:../doc/requirements/git-directory.adoc[`git-directory` Requirements] (`GDR-DIR-1` to `GDR-DIR-8`)
+* Design and behaviour: xref:doc/design.adoc[`git-directory` Design]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-directory]
+* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
