@@ -74,7 +74,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The kinds of documents as configuration (GDR-FORMS-1): the example of the specification loaded from a directory and
+ * The kinds of documents as configuration (GDR-FORMS-1): the example of GDR-FORMS-1 loaded from a directory and
  * from a commit of an in-memory repository of {@code git-testing}, a numbered kind without template, a kind no class
  * knows found through {@link KindConfiguration#find(String)}, the success logged as {@code GIT_FORMS-1}, and every
  * refusal: the passed-on {@link StoreOutcome#MALFORMED} with a detail naming the file, the key path and the rule (among
@@ -87,7 +87,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * carries a
  * configured value (GDR-NFR-3).
  * <p>
- * The example of the specification is kept as a literal, being the contract, and so are the values each rule is about
+ * The example of GDR-FORMS-1 is kept as a literal, being the contract, and so are the values each rule is about
  * (a prefix {@code /}, a path {@code ../x}, the bounds). Every other id, collection, alias, prefix and reference is
  * generated: names from lower-case letters only and prefixes from upper-case letters only, at least twelve long, so
  * that none can occur in the fixed text of a detail (whose longest run of letters is shorter); references between
@@ -101,7 +101,7 @@ class KindConfigurationTest {
     /** The HTTPS origin the remote policy of the registry admits. */
     private static final String ORIGIN = "https://git.example";
 
-    /** The alias of the example of the specification. */
+    /** The alias of the example of GDR-FORMS-1. */
     private static final String EXAMPLE_ALIAS = "register";
 
     /** The example of GDR-FORMS-1 in {@code git-forms/doc/design.adoc}, verbatim. */
@@ -152,7 +152,7 @@ class KindConfigurationTest {
         return NAMES.next();
     }
 
-    /** The example of the specification padded with a comment to exactly the given number of bytes. */
+    /** The example of GDR-FORMS-1 padded with a comment to exactly the given number of bytes. */
     private static String exampleOfSize(int bytes) {
         int padding = bytes - EXAMPLE.length() - 2;
         return EXAMPLE + "#" + "x".repeat(padding) + "\n";
@@ -285,7 +285,7 @@ class KindConfigurationTest {
     class Loading {
 
         @Test
-        @DisplayName("GDR-FORMS-1: the example of the specification loads from a directory, in configuration order")
+        @DisplayName("GDR-FORMS-1: the example of GDR-FORMS-1 loads from a directory, in configuration order")
         void exampleFromDirectory(@TempDir Path directory) throws Exception {
             var result = KindConfiguration.fromDirectory(write(directory, EXAMPLE), registry(EXAMPLE_ALIAS));
 

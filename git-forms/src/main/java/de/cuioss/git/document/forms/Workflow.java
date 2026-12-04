@@ -50,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * {@code intermediate-save}, {@code save} and {@code release}; without {@code verify-identity} a transition on
  * {@code release} requires identity verification and every other does not. The deadlines are evaluated by
  * {@link Deadlines} (GDR-FORMS-6), computed from the index and the history of the state and never stored.
- * {@link #defaultWorkflow()} is the default workflow of the specification.
+ * {@link #defaultWorkflow()} is the default workflow of GDR-FORMS-5.
  * <p>
  * The file is read as YAML within the JSON data model of ADR-0008 through the reader of the other files of the
  * configuration, with its bounds, and at most {@value #MAX_FILE_BYTES} bytes. A workflow the loader does not accept is
@@ -138,7 +138,7 @@ public final class Workflow {
     }
 
     /**
-     * The default workflow of the specification: the states {@code draft}, {@code review}, {@code approved} and
+     * The default workflow of GDR-FORMS-5: the states {@code draft}, {@code review}, {@code approved} and
      * {@code superseded}; the transitions {@code edit} (intermediate-save), {@code submit}, {@code rework} and
      * {@code revise} (save), {@code approve} and {@code supersede} (release, with identity verification); the deadlines
      * {@code within: P14D} in {@code review} and {@code review-interval: P1Y} in {@code approved}.

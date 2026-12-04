@@ -46,7 +46,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The workflow (GDR-FORMS-5): the default workflow of the specification, a workflow file with its own states, every
+ * The workflow (GDR-FORMS-5): the default workflow of GDR-FORMS-5, a workflow file with its own states, every
  * refusal at load as the passed-on {@link StoreOutcome#MALFORMED} naming the file, the key path and the rule, and
  * {@link FormsOutcome#TRANSITION_REFUSED} for a transition the workflow does not allow. No detail carries a configured
  * value (GDR-NFR-3).
@@ -89,7 +89,7 @@ class WorkflowTest {
     class DefaultWorkflow {
 
         @Test
-        @DisplayName("GDR-FORMS-5: the default workflow has the states, transitions and mechanisms of the specification")
+        @DisplayName("GDR-FORMS-5: the default workflow has the states, transitions and mechanisms of GDR-FORMS-5")
         void statesAndTransitions() {
             var workflow = Workflow.defaultWorkflow();
 

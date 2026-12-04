@@ -1,0 +1,425 @@
+= Using `git-forms`
+:toc: macro
+
+How an application or a module of this reactor uses `git-forms`. The behaviour behind every statement is in the
+xref:design.adoc[`git-forms` Design]; the requirements are in
+xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]; how to plug in own code is in
+xref:extending.adoc[Extending `git-forms`]. The store underneath is described in
+xref:../../git-store/doc/usage.adoc[Using `git-store`].
+
+toc::[]
+
+== Overview
+
+`git-forms` is used per kind of document, on top of one `StoreWriter` per repository:
+
+* *Configuration*: `KindConfiguration` loads the kinds from `kinds.yaml`; for each kind the application reads the
+  schema (`FormSchema.parse`), the workflow (`Workflow.parse`, or `Workflow.defaultWorkflow()`) and the template
+  (`DocumentTemplate.parse`) and combines them into a `DocumentTransitions.Definition`.
+* *Transitions*: `DocumentTransitions` performs the transitions of the workflow and the stage operations `complete` and
+  `reopen` over the draft, save and release of the store, validating, checking links, allocating running numbers and
+  regenerating the output on every save.
+* *Read side*: the contributors of `Stages` and `Deadlines` for the `StoreIndex` of the store, `Deadlines.due` for the
+  documents with a deadline due, and the plain building blocks `SchemaValidator`, `DocumentLayout`,
+  `YamlDocumentCodec`, `CounterCodec`, `DocumentTemplate`, `TypedLink` and `RunningNumbers`.
+* *Verification from CI*: `OutputCheck` and its main class `VerifyOutput`, which compare the committed output with the
+  output regenerated from the data.
+
+== Setup
+
+Dependency:
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-forms</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+`module-info.java` of a consumer:
+
+[source,java]
+----
+requires de.cuioss.git.document.forms;
+----
+
+`git-forms` requires `git-store` transitively, so the types of `git-store`, `git-core` and JGit in its API are readable
+without a further `requires`.
+
+`git-forms` reads no key of the shared configuration tree of `git-store`. Its configuration is files the application
+holds in a configuration directory or repository of its choice:
+
+[cols="1,3"]
+|===
+|File |Content
+
+|`kinds.yaml` |The kinds: `id`, `repository` (an alias of the repository registry), `collection`, `schema`, `template`
+(required for a per-document kind), `workflow` and the optional `numbering` with `prefix` and `digits`; read by
+`KindConfiguration` from a directory or a commit, at most 1 MiB, never through a symbolic link
+|The schema of a kind |A JSON Schema of Draft 2020-12; `"gdr-split": true` on a top-level object property stores it as a
+part of its own, `"format": "gdr-link"` marks a link field
+|The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
+|The template of a kind |The own template language, at most 1 MiB
+|===
+
+== Wiring order
+
+. Load the kinds, checked against the repository registry of the store:
++
+[source,java]
+----
+var result = KindConfiguration.fromDirectory(write(directory, EXAMPLE), registry(EXAMPLE_ALIAS));
+----
++
+Source: `KindConfigurationTest.Loading#exampleFromDirectory`. `EXAMPLE` is the example of GDR-FORMS-1, a per-document
+kind `assessment` and a numbered kind `risk`:
++
+[source,yaml]
+----
+kinds:
+  - id: assessment                   # kind id, used in links: <alias>:assessment/<id>
+    repository: register             # alias from the repository registry
+    collection: assessments          # per-document: working branches refs/heads/assessments/<id>
+    schema: schemas/assessment.schema.json
+    template: templates/assessment.adoc.tpl
+    workflow: workflows/approval.yaml
+  - id: risk                         # links: register:risk/R-042
+    repository: register
+    collection: risks                # numbered: one collection branch refs/heads/risks
+    schema: schemas/risk.schema.json
+    workflow: workflows/approval.yaml
+    numbering: { prefix: R-, digits: 3 }   # optional, see GDR-FORMS-9
+----
++
+Source: `KindConfigurationTest.EXAMPLE`. `KindConfiguration.fromRepository(repository, revision, registry)` reads the
+same file from a commit of a configuration repository; `find(id)` returns a `Kind` by its id.
+. Read the schema, the workflow and the template of the kind, each from the bytes of its file, and combine them with the
+  kind into its definition:
++
+[source,java]
+----
+static FormSchema schema() {
+    return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json",
+            SCHEMA.getBytes(StandardCharsets.UTF_8)).value());
+}
+
+static DocumentTemplate template() {
+    return Objects.requireNonNull(DocumentTemplate.parse("templates/item.adoc.tpl",
+            TEMPLATE.getBytes(StandardCharsets.UTF_8)).value());
+}
+
+static DocumentTransitions.Definition perDocumentDefinition(Workflow workflow) {
+    return new DocumentTransitions.Definition(perDocument(), schema(), workflow, template());
+}
+----
++
+Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and
+`DocumentTransitionsTest.perDocumentDefinition`. An application checks `isOk()` of each `FormsResult` instead of
+calling `value()` blindly: a file the loader refuses is the passed-on `MALFORMED` naming the file, the key path and the
+rule. The definition refuses, with an `IllegalArgumentException`, a template given for a kind without one and stages
+that do not match the schema or the template.
+. Open the `StoreWriter` of the repository of the kind, as xref:../../git-store/doc/usage.adoc[Using `git-store`]
+  describes, then open the bare clone the writer works on, for reading, and the index of the repository with a
+  contributor per collection:
++
+[source,java]
+----
+Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+StoreIndex<Boolean> index = value(StoreIndex.open(writer,
+        Map.of(collection(definition.kind()), document -> Boolean.TRUE)));
+----
++
+Source: `DocumentTransitionsTest.open`. `gitDir` is the directory passed to `StoreWriter.open`. An application that
+evaluates stages or deadlines registers `Stages.contributor()` or `Deadlines.contributor()` instead (see the tasks below).
+. Build the resolution of the link targets from the kinds, the index of every repository a link may name, by its alias,
+  and a `CatalogResolver`:
++
+[source,java]
+----
+return new LinkTargets(kinds, Map.of(kind.repository(), index), catalogs);
+----
++
+Source: `DocumentTransitionsTest.links`.
+. Build the transitions of the kind with the application's `IdentityVerifier`:
++
+[source,java]
+----
+return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links, verifier),
+        index);
+----
++
+Source: `DocumentTransitionsTest.open`. The verifier may be `null` only for a workflow none of whose transitions and
+stage operations requires identity verification; the default workflow requires it on `approve` and `supersede`.
+. On shutdown close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`).
+
+== Tasks
+
+=== Use the default workflow
+
+[source,yaml]
+----
+states: [draft, review, approved, superseded]
+transitions:
+  - { name: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
+  - { name: submit,    from: draft,    to: review,     mechanism: save }
+  - { name: approve,   from: review,   to: approved,   mechanism: release }
+  - { name: rework,    from: review,   to: draft,      mechanism: save }
+  - { name: revise,    from: approved, to: draft,      mechanism: save }
+  - { name: supersede, from: approved, to: superseded, mechanism: release }
+deadlines:
+  - { state: review,   within: P14D }
+  - { state: approved, review-interval: P1Y }
+----
+
+Source: `Workflow.DEFAULT_TEXT`, returned by `Workflow.defaultWorkflow()`. A workflow file of the application has the
+same keys; `verify-identity` on a transition overrides the default, which requires identity verification for
+`release` and for no other mechanism.
+
+=== Perform a transition
+
+`perform` takes the author, the attestation of the application (see
+xref:../../git-store/doc/usage.adoc[Using `git-store`]), the key, the name of the transition and the change: the edits,
+the expected blob ids and the message.
+
+[source,java]
+----
+return transitions.perform(author, attestation, key, transition, DocumentTransitions.Change.of(edits,
+        "Transition " + transition));
+----
+
+Source: `DocumentTransitionsTest.Fixture#perform`. The edits of a new document put its data and its fragments:
+
+[source,java]
+----
+return List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null)),
+        new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+----
+
+Source: `DocumentTransitionsTest.complete`, where `directory(key)` is `<collection>/<ulid>/` and `data` encodes the
+fields with `YamlDocumentCodec`. The key of a new document comes from `RunningNumbers.newKey(kind)`. The transitions
+`edit`, `submit`, `rework`, `submit`, `approve` of the default workflow write a draft, save `review`, save `draft`,
+save `review` again, and save and release `approved` as version 1 (`DocumentTransitionsTest#defaultWorkflowApprove`).
+
+The result is one of the four variants of the sealed `DocumentTransitions.Result`: `Performed` with `commitId()`,
+`key()` and the `Release` of a release; `Refused` with the `findings()`, a `ValidationResult` holding the violations
+or the JSON Pointers of the missing fields; `Conflicting` with the conflicting `paths()`; and `NotPerformed` with its
+`outcome()`, its detail and, after a failed release of a new numbered entry, its `allocatedKey()`. A caller reads the
+findings from the variant and never parses a detail; `toResult()` turns any variant into a plain `FormsResult<String>`
+with the commit id.
+
+[source,java]
+----
+() -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
+        "transition: not allowed in the current state"), notAllowed, "approve in draft"),
+----
+
+Source: `DocumentTransitionsTest#transitionRefused`, `approve` performed on a document in `draft`.
+
+=== Complete and reopen a stage
+
+A workflow of a per-document kind may declare stages over the split parts of its schema:
+
+[source,yaml]
+----
+stages:
+  - { name: triage, part: triage }
+  - name: assessment
+    part: assessment
+    after: [triage]
+    when: { field: /triage/relevant, equals: true }
+    narrative: [assessment-notes]
+  - { name: response, part: response, after: [assessment] }
+----
+
+Source: `StageOperationsTest.workflow`, over the schema `StageOperationsTest.SCHEMA`, whose properties `triage`,
+`assessment` and `response` are objects with `"gdr-split": true`.
+
+[source,java]
+----
+var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
+        DocumentTransitions.Change.of(List.of(), "Complete triage"));
+----
+
+Source: `IdentityVerificationTest#stageOperationIsVerified`. `complete` writes `completion: {at, by}` into the part and
+keeps the state; `reopen(author, attestation, key, stage, change)` removes it. A completed part and its fragments are
+read-only until reopened, and the transition out of the initial state and every release are refused with
+`STAGES_OPEN` while an applicable stage is open. `new Stages(definition)` derives the status of every stage from the
+data (`status`, `openStages`, `openPredecessors`).
+
+=== List the documents with a deadline due
+
+Register the contributor of `Deadlines` for the collection of the kind, then ask for the deadlines due at an instant:
+
+[source,java]
+----
+var deadlines = new Deadlines(definition);
+var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT));
+try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+             new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+     StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
+             Map.of(collection, deadlines.contributor())))) {
+    ...
+    var atDue = deadlines.due(index, fixture.bareClone(), dueAt);
+----
+
+Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`. The result lists a `Deadlines.Due` (key, state, deadline, due
+instant) per document whose deadline in its current state is due at or before the instant, sorted by due instant and
+key. Nothing is stored: the entering of a state is read from the history on every call.
+
+=== Write a schema
+
+[source,json]
+----
+{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+ "properties": {"title": {"type": "string", "maxLength": 40}, "owner": {"type": "string"},
+                "state": {"type": "string"}},
+ "required": ["title", "owner"]}
+----
+
+Source: `DocumentTransitionsTest.SCHEMA`. The schema must accept the field `state`, which every transition writes, and
+the part of a stage must accept `completion`. `FormSchema.parse` accepts JSON Schema Draft 2020-12 within one file and
+refuses, as the passed-on `MALFORMED` naming the reason and never content of the schema:
+
+* a `$ref` or `$dynamicRef` outside the file, or one that selects no schema of the file, a value of `const`, `enum`,
+  `default` or `examples`, or a map of named sub-schemas: the validator would otherwise reach out of the file or treat
+  data as a schema;
+* `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`: `required` is checked apart from the
+  validation, only when a transition leaves the initial state or releases and when a stage is completed, and removing it there would change which
+  alternative holds (stages give the conditional mandatory fields instead);
+* a reference cycle that returns to the same value, and a chain of more than 128 schemas applied to the same value:
+  evaluating them never ends or overflows the stack;
+* `gdr-split` other than a boolean on a top-level object property.
+
+`"gdr-split": true` stores a top-level object property as the part `<collection>/<ulid>/<property>.yaml`;
+`"format": "gdr-link"` marks a link field. Any other `format` is an annotation only and asserts nothing.
+
+=== Lay out the files of a document
+
+A document of a per-document kind lives on its working branch as `<collection>/<ulid>/document.yaml`, its split parts
+`<collection>/<ulid>/<property>.yaml`, its fragments `<collection>/<ulid>/narrative/<name>.adoc` and the generated
+`<collection>/<ulid>/report.adoc`. An entry of a numbered kind is `<collection>/<number>.yaml` on the collection branch,
+with the counter `<collection>/.counter` and, with a template, the output `<collection>/<number>.adoc`.
+`DocumentLayout` gives these paths (`document`, `part`, `narrative`, `output`, `entry`, `entryOutput`, `counter`).
+
+=== Validate data and read a document
+
+`new SchemaValidator().validate(schema, data)` returns `Valid` or `Invalid` with every `Violation`, and
+`required(schema, data)` checks `required` alone, returning `Valid` or `MandatoryFieldsMissing`.
+`new YamlDocumentCodec(schema)` encodes and decodes `document.yaml` and an entry file in the declaration order of the
+schema, `part(property)` a split part; `new DocumentLayout(kind, schema)` gives the paths of a kind and splits and joins
+the data. A transition does all of this itself; these classes serve an application that reads a document.
+
+[source,java]
+----
+return new YamlDocumentCodec(schema()).part(property).encode(new LinkedHashMap<>(content));
+----
+
+Source: `StageOperationsTest.part`.
+
+=== Write a template
+
+[source,text]
+----
+= {{title}}
+Owner: {{owner}}
+State: {{state}}
+
+{{>summary}}
+----
+
+Source: `DocumentTransitionsTest.TEMPLATE`. `{{name}}` and `{{a.b}}` insert a value, `{{#name}}` and `{{^name}}`
+render a section and an inverted section, `{{.}}` the current item of a section, `{{>name}}` inserts the narrative
+fragment `narrative/<name>.adoc`, and `{{! ...}}` is a comment. `DocumentTemplate.render(data, fragments)` returns the
+output; a transition renders it on every save.
+
+=== Link documents and catalog entries
+
+A field with `"format": "gdr-link"` holds `<alias>:<kind>/<id>[#<fragment>]` or `<catalog>:<id>`:
+
+[source,json]
+----
+"related": {"type": "string", "format": "gdr-link"},
+----
+
+Source: `TypedLinkCheckTest.SCHEMA`. Every save checks that the target exists through `LinkTargets`; a missing target
+refuses the save as `Refused` with a `Violation` at the field, the message `link: no such target`.
+`TypedLink.parse(text)` reads a link outside a save.
+
+=== Number entries
+
+[source,java]
+----
+() -> assertEquals(FormsResult.ok("R-042"), RunningNumbers.number(numbering, 42), "padded"),
+----
+
+Source: `RunningNumbersTest#numberPadded`, with the numbering `R-` and 3 digits. A new entry of a numbered kind is
+drafted under `RunningNumbers.newKey(kind)`, a ULID, and receives its number on its first `save` or `release`;
+`Result.Performed.key()` then holds the key of the number, which the caller uses from then on.
+
+=== Check the output from CI
+
+[source,text]
+----
+java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
+----
+
+Source: xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]. The exit code is `0` when every output matches,
+`1` when one mismatches or is missing (each path on one line of standard output) and `2` for every other failure. In
+code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
+(`OutputCheckTest.check`).
+
+== Outcomes
+
+`FormsOutcome` is the closed list of `git-forms`; a non-success of the store or of Git is passed on as
+`FormsResult.PassedOn`.
+
+[cols="1,3"]
+|===
+|Outcome |When
+
+|`OK` |The operation succeeded.
+|`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, or a save changes
+a completed stage.
+|`MANDATORY_FIELDS_MISSING` |A field `required` by the schema is missing when a transition leaves the initial state,
+on every release and on `complete`.
+|`MISMATCH` |`OutputCheck` found an output that differs from the one regenerated, or is missing.
+|`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, or a stage
+does not apply, is already completed or is not completed.
+|`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
+|`SAVED_NOT_RELEASED` |The save succeeded but the release only completed an earlier release; performing the transition
+again releases the saved state.
+|`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or releases, or a predecessor
+is open on `complete`.
+|passed on |`MALFORMED` for a configuration file, document or template the module refuses; `UNAVAILABLE` for a
+verifier that cannot decide; `FAILED` for a verifier or a catalog resolver that throws; `CONFLICT`, `REJECTED` and the
+other outcomes of the store and of Git.
+|===
+
+A detail never carries a data value, a pseudonym, an attested value or a configured value; violations, JSON Pointers and
+conflicting paths are data of the result. The log messages are listed in xref:LogMessages.adoc[Log Messages for
+git-forms].
+
+== Limits
+
+* `kinds.yaml`, a workflow file and a template: at most 1 MiB each (`KindConfiguration.MAX_FILE_BYTES`,
+  `Workflow.MAX_FILE_BYTES`, `DocumentTemplate.MAX_TEMPLATE_BYTES`).
+* YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
+  magnitude.
+* Rendering: at most 1,000,000 operations and 16 Mi characters per `render` (`DocumentTemplate.MAX_RENDER_OPERATIONS`,
+  `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).
+* Conditions: at most 16 nested levels of `any` and `all`, 256 nodes and a `field` of 1,024 characters.
+* Running numbers: `digits` from 1 to 19, a counter of type `long`.
+* The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
+  is not exercised.
+
+== Known gaps
+
+* A numbered entry whose data cycle back to the byte-identical file of its highest release version reads as released,
+  so a failed release of such a cycle is not resumed (design of
+  xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+* The restore of the draft after a stage operation that saved nothing is best effort and not atomic: a draft write that
+  lands between its check and its write is overwritten.
+* `format` other than `gdr-link` is an annotation only: `"format": "date"` accepts any string.
+* The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

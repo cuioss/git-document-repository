@@ -18,7 +18,11 @@ its closed outcome list `FormsOutcome`, its result `FormsResult` and its log mes
 `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED` and `STAGES_OPEN`, and passes on the outcomes of the store, `MALFORMED` among them. Every requirement below,
 <<GDR-FORMS-1>> to <<GDR-FORMS-9>>, is implemented. Rationale:
 xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents].
-Requirements: xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements].
+Requirements: xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. How to use the module:
+xref:usage.adoc[Using `git-forms`]; how to extend it: xref:extending.adoc[Extending `git-forms`].
+
+The JGit citations of this document name JGit 7.8.1 (tag `v7.8.1.202611041320-r`). The cited classes `RefDatabase`, `ObjectLoader`, `URIish`, `RevFilter` and `RevWalk` were compared between the
+source jars of 7.8.0 and 7.8.1 on 2026-12-04 and are unchanged.
 
 Its two libraries are decided; the owner approved both on 2026-11-21:
 
@@ -132,7 +136,7 @@ kinds:
 ----
 
 A kind with `numbering` is a numbered collection, a kind without it a per-document collection (see
-xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]). The configuration files live in a configuration repository or directory
+xref:../../git-store/doc/design.adoc#GDR-STORE-2[the design of GDR-STORE-2]). The configuration files live in a configuration repository or directory
 chosen by the application.
 
 `KindConfiguration` loads the kinds from the file `kinds.yaml` at the root of a configuration directory
@@ -165,12 +169,12 @@ of kinds with the keys of the example:
   apart are refused as one namespace, which costs a configuration a rename, whereas the opposite error would let two
   kinds share the branches of one repository. The refusal names the key path, never the remote
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
-  collection names the branches of its kind (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): two kinds with one pair
+  collection names the branches of its kind (xref:../../git-store/doc/design.adoc#GDR-STORE-2[design of GDR-STORE-2]): two kinds with one pair
   would share one branch namespace, and a numbered collection's branch `refs/heads/x` would conflict with the document
   branches `refs/heads/x/<ulid>` of a per-document collection of the same name, since a reference cannot have a value
   and be a container for other references at the same time
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit
-  7.8.0, `RefDatabase.isNameConflicting`]). The same collection in two repositories stays allowed.
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit
+  7.8.1, `RefDatabase.isNameConflicting`]). The same collection in two repositories stays allowed.
 * `template` is required for a per-document kind and optional for a numbered kind.
 * `numbering` holds `prefix` and `digits`. `prefix` must match `[A-Za-z0-9_-]{0,16}`; it may be empty (numbers
   without a prefix). The number, prefix and counter, appears in reference names and in links
@@ -194,11 +198,11 @@ The file is read only up to a bound of 1,048,576 bytes (1 MiB), far above any li
 cannot make the loader hold an arbitrary amount of memory. `fromDirectory` reads through a channel at most one byte more
 than the bound and refuses a larger file without reading it whole; it refuses a `kinds.yaml` that is a symbolic link
 and opens the file with `NOFOLLOW_LINKS`, so that the configuration directory cannot point the loader at a file outside
-it. `fromRepository` checks the size of the blob before reading it: in JGit 7.8.0, `ObjectLoader.getBytes(int)`
+it. `fromRepository` checks the size of the blob before reading it: in JGit 7.8.1, `ObjectLoader.getBytes(int)`
 refuses only a large object above its limit and returns an object held in memory whole, so the size from
 `ObjectLoader.getSize()` is compared with the bound first
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectLoader.java[JGit
-7.8.0, `ObjectLoader`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectLoader.java[JGit
+7.8.1, `ObjectLoader`]).
 
 Every refusal is the outcome `MALFORMED` of `git-store`, passed on: a symbolic link, a file above the bound, a key that
 is missing or unknown, a value of the wrong type or form (a prefix outside its set, `digits` outside 1 to 19, a
@@ -528,8 +532,7 @@ of the definition, and `{"allOf": [{"properties": {"b": {}}}, {"properties": {"a
 `$dynamicRef`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else` and `dependentSchemas` contribute nothing, because
 whether they apply depends on the data; the keys only they declare follow the declared ones in lexicographic order. A
 recursive schema such as `{"items": {"$ref": "#"}}` is resolved only as deep as the data goes, which the nesting limit
-of <<GDR-FORMS-2>> bounds. The change is breaking: until it, the keys a `$ref` or an `allOf` branch declares were
-written as undeclared keys, in lexicographic order, so the content written for such a schema differs. The formatting is fixed by the package-private `YamlWriter`: block style, an indentation
+of <<GDR-FORMS-2>> bounds. The formatting is fixed by the package-private `YamlWriter`: block style, an indentation
 of two spaces, `{}` and `[]` for an empty mapping and sequence, line feed line ends and one trailing line feed; a string
 is plain only when it is made of letters, digits and a few punctuation marks and reads back as a string under the YAML
 1.2 core schema, otherwise it is double-quoted with escapes; a key whose written form is longer than 1024 code points,
@@ -760,7 +763,7 @@ without the file of the document or entry (`document.yaml` or the entry file) on
 * For a per-document key, by commit ancestry: the release is complete when a release tag of the key points at a commit
   that has the tip of the working branch in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a
   release commit with the saved tip as its second parent, or onto an absent `main` as its only parent
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]), so the release of exactly that saved commit is recognised, and the
   file content is not compared. A cycle back to data byte-identical to an earlier release, such as `revise` and
   `submit` and an `approve` with unchanged data whose release failed, is therefore a new saved commit and is resumed
   and released as the next version.
@@ -790,7 +793,7 @@ current state stays `TRANSITION_REFUSED`, and so does a release transition whose
 The merge rule decides what the step writes into `document.yaml` or the entry file, so that a transition never undoes
 a change another writer made on the tip. Its inputs are TIP, the decoded file on the tip of the attempt; DRAFT, the
 file the draft stages (with the new state); and BASE, the file at the commit the draft started from, the merge base of
-the draft reference and the target branch, else `main`, in the bare clone (`RevFilter.MERGE_BASE` of JGit 7.8.0),
+the draft reference and the target branch, else `main`, in the bare clone (`RevFilter.MERGE_BASE` of JGit 7.8.1),
 read once before the save. When the draft does not exist yet, or there is no common commit, BASE is the file of the
 branch the draft's copy is read from, so the draft has changed nothing. A top-level key the draft changed is one whose
 value in DRAFT differs from BASE, compared deeply, one DRAFT added or one DRAFT deleted; `state` is never compared. The
@@ -804,7 +807,7 @@ file detected passes its expected blob id (xref:../../doc/requirements/git-store
 
 A self-loop with no change, such as a transition from `approved` to `approved` that writes identical content, is
 verified before it is released. Its draft changes nothing, so the store calls no step and returns the tip unchanged
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). `DocumentTransitions` therefore applies the checks of the step itself
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]). `DocumentTransitions` therefore applies the checks of the step itself
 to the files of the saved commit: the state, the validation, `required` where it applies, and the output regenerated
 from exactly those data and fragments. A refusal is returned as the refusal of a step would be, and nothing is released
 or written. When the regenerated files equal those of the saved commit, the transition continues with it; when the
@@ -1154,7 +1157,7 @@ The schema marks link fields with `"format": "gdr-link"`; targets are resolved t
 `TypedLink.parse(text)` reads the text of a link field into the sealed `TypedLink`: a `DocumentLink(alias, kind, id,
 fragment)` for `<alias>:<kind>/<id>[#<fragment>]` and a `CatalogLink(catalog, id)` for `<catalog>:<id>`, told apart by
 the `/` after the first `:`. Each segment follows the name rules of the kind configuration (<<GDR-FORMS-1>>) and the
-store (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]): an alias, a kind and a catalog match `[a-z0-9-]+`, as a repository
+store (xref:../../git-store/doc/design.adoc#GDR-STORE-2[design of GDR-STORE-2]): an alias, a kind and a catalog match `[a-z0-9-]+`, as a repository
 alias, a kind id and a collection do; an id matches `[A-Za-z0-9_-]+`, which holds every ULID, every id of a numbered
 collection and every prefix a numbering allows, so an id has no `/`, no empty segment and no control character. The
 fragment is everything after the first `#` of a document link; it must not be empty or hold a control character, and
@@ -1168,7 +1171,7 @@ repository a document link may name, by its alias, and a `CatalogResolver`, and 
 is the repository of that kind, and the index of that alias holds the key in the collection of the kind, on the
 working branch of a document, the collection branch of an entry or `main`; the fragment is stripped first, so a link
 with a fragment exists exactly when the document without it exists. The index holds a document only when a contributor
-is registered for its collection and returns a value for it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]), so the
+is registered for its collection and returns a value for it (xref:../../git-store/doc/design.adoc#GDR-STORE-9[design of GDR-STORE-9]), so the
 application registers one for every collection a link may name; an index reflects its clone at its last refresh, so a
 document another writer created becomes a target once a fetch refreshed the index. A document link to a kind whose
 repository has no index is the passed-on `MALFORMED` with the detail `link: no index for the repository of the kind`.
@@ -1214,7 +1217,7 @@ push is refused, and it re-reads the counter and takes the next number.
 
 `RunningNumbers` holds the keys and numbers. `newKey(kind)` returns the `DocumentKey` of a new document of a
 per-document kind, or of the draft of a new entry of a numbered kind, in the collection of the kind with a fresh
-`Ulid.next()` of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]), the only source of an id.
+`Ulid.next()` of `git-store` (xref:../../git-store/doc/design.adoc#GDR-STORE-2[design of GDR-STORE-2]), the only source of an id.
 `number(numbering, counter)` formats the prefix followed by the counter zero-padded to `digits` (`R-042` for the prefix
 `R-`, 3 digits and the counter 42; an empty prefix gives the digits alone); a counter that needs more digits than the
 numbering has is the passed-on `MALFORMED` with the detail `.counter: a counter of more than <digits> digits, the limit
