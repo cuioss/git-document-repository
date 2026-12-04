@@ -269,7 +269,8 @@ Requirements on top, design in the module (the layout is recorded in
 - Beside the design document, `<module>/doc/usage.adoc` describes how a consumer uses the module (setup,
   configuration keys, wiring order, tasks with examples, outcomes, limits, known gaps) and `<module>/doc/extending.adoc`
   where a consumer plugs in its own code (the extension points, each with contract, implementation, registration and
-  failure behaviour, and what is not an extension point). Every example names its source, a test or main class.
+  failure behaviour, and what is not an extension point). A worked example names its source, a test, a class or its
+  documentation; dependency and module declarations are not worked examples.
 - Every module has a `README.adoc` and a `doc/` directory with `design.adoc`, `usage.adoc` and `extending.adoc`;
   `doc/resources/diagrams/` holds the diagrams of all documents.
 - A link to a requirement targets `doc/requirements/<name>.adoc#GDR-X-n`; a link to design text targets the module

@@ -58,7 +58,8 @@ calls `signObject` with the repository, its `GpgConfig`, the commit, the committ
 `signingKey` and `credentials` of the `CommitSigning`.
 
 *How to implement.* Use a signer JGit or another library provides, or implement the interface. `git-core` brings no
-signer of its own; `git-store` brings the SSH signer of the store.
+signer of its own. The SSH signer with which `git-store` signs its commits is not public, so a caller of `git-core`
+cannot pass it.
 
 *Registration.* None; `new CommitSigning(signer, signingKey, credentials)` is passed in the `CommitMetadata` of the
 commit. A `CommitMetadata` without signing writes an unsigned commit.
@@ -109,4 +110,5 @@ read limit) hold for the JGit implementations only.
 
 == Known gaps
 
-None known.
+No test of `git-core` checks a substitute implementation of `RepositoryOperations` or `WorktreeOperations` against the
+guarantees of the design.

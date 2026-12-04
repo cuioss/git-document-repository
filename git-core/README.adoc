@@ -37,8 +37,10 @@ its own: a signed commit uses the JGit `Signer` the caller supplies.
 |Lombok |`provided`, `requires static`; builders of the input records
 |===
 
-A consumer of `git-core` alone receives no other compile or runtime artifact; the build enforces this (see the
-section _Reactor Build Checks_ of the design).
+Through JGit a consumer also receives JavaEWAH (`com.googlecode.javaewah:JavaEWAH`), the SLF4J API
+(`org.slf4j:slf4j-api`) and Commons Codec (`commons-codec:commons-codec`). A consumer of `git-core` alone receives no
+compile or runtime artifact beyond these, JGit, `cui-java-tools` and `org.jspecify:jspecify`; the build enforces this
+(see the section _Reactor Build Checks_ of the design).
 
 == Packages and entry types
 

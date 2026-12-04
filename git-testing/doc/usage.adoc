@@ -119,13 +119,6 @@ Source: `JGitRepositoryOperationsTest`, nested secrets tests of `git-core`, `cre
 takes the token from the distinct generator so that a token found in a detail or log record is the one it put there.
 `GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
 
-=== Register a generator for a parameterised test
-
-`GitGenerators` is the factory class `cui-test-generator` names:
-`@TypeGeneratorFactorySource(factoryClass = GitGenerators.class, factoryMethod = "credentials")`, or
-`factoryMethod = "distinctTexts"`. No test of this reactor uses that registration yet; the factory methods are
-called directly as shown above.
-
 == Outcomes and how to handle them
 
 The fixtures return no results. A fixture that cannot be created, or an annotated parameter of the wrong type, fails
@@ -146,3 +139,6 @@ the closing failure is thrown with the deletion failure suppressed in it.
 
 * No test of this reactor runs against `git-testing` on the module path, so the module descriptor is not exercised by
   any test run.
+* The Javadoc of `GitGenerators` names it as the factory class of the `cui-test-generator` annotation
+  `@TypeGeneratorFactorySource` for a parameterised test. No test of this reactor registers it that way, so this guide
+  gives no example; the tests call the factory methods directly.

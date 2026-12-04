@@ -118,8 +118,8 @@ static DocumentTransitions.Definition perDocumentDefinition(Workflow workflow) {
 Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and
 `DocumentTransitionsTest.perDocumentDefinition`. An application checks `isOk()` of each `FormsResult` instead of
 calling `value()` blindly: a file the loader refuses is the passed-on `MALFORMED` naming the file, the key path and the
-rule. The definition refuses, with an `IllegalArgumentException`, a template given for a kind without one and stages
-that do not match the schema or the template.
+rule. The definition refuses, with an `IllegalArgumentException`, a template given for a kind without one, no template
+for a kind with one, and stages that do not match the schema or the template.
 . Open the `StoreWriter` of the repository of the kind, as xref:../../git-store/doc/usage.adoc[Using `git-store`]
   describes, then open the bare clone the writer works on, for reading, and the index of the repository with a
   contributor per collection:
@@ -365,7 +365,8 @@ drafted under `RunningNumbers.newKey(kind)`, a ULID, and receives its number on 
 java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
 ----
 
-Source: xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]. The exit code is `0` when every output matches,
+Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). The exit code
+is `0` when every output matches,
 `1` when one mismatches or is missing (each path on one line of standard output) and `2` for every other failure. In
 code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`).

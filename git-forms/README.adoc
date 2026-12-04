@@ -38,7 +38,9 @@ application passes the content of the schema, template and workflow files as byt
 
 |`de.cuioss:git-store` |`compile`; `requires transitive`, since `FormsResult` exposes `StoreResult.Outcome`, the public
 API takes `StoreWriter`, `StoreIndex`, `Author`, `Attestation` and `DocumentKey`, and `KindConfiguration` and
-`DocumentTransitions` read a JGit `Repository`; `git-core`, JGit and `cui-java-tools` come through it
+`DocumentTransitions` read a JGit `Repository`; `git-core` and JGit come through it
+|`de.cuioss:cui-java-tools` |`compile`, declared in the POM; logging through `CuiLogger`; its module is read through
+the transitive requirement of `git-store`
 |`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`; reads every YAML file within the
 JSON data model; no type of it appears in the public API
 |`dev.harrel:json-schema` 1.9.1 |`compile`, `requires dev.harrel.jsonschema` (an automatic module); validates the data

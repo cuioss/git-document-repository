@@ -85,8 +85,11 @@ return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
 +
 Source: `ConcurrentWritersTest.configuration`. An application passes `RemotePolicy.httpsOrigin(URI)` for its Git server.
 . Select the providers: `StoreProviders.load(configuration)` looks the candidates up through `ServiceLoader`;
-  `StoreProviders.select(configuration, signing, anchors, persons)` takes candidate instances, for example a configured
-  provider of another module:
+  `StoreProviders.select(configuration, signing, anchors, persons)` takes candidate instances. The instance
+  `ServiceLoader` creates of a provider that needs configuration, such as the person directory `git` of
+  `git-directory` or the anchor provider `rfc3161` of `git-timestamp`, is unconfigured; the application builds the
+  configured instance and passes it as a candidate to `select`. A configured id that no candidate, or more than one,
+  carries ends the selection as `MALFORMED`:
 +
 [source,java]
 ----
@@ -321,8 +324,8 @@ class of the failure only.
 
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
   index; both are expected to return within milliseconds and call no remote service. A call back into the writer that
-  would wait for a lock its own thread holds is `REFUSED` instead (`expireDrafts`, `anchor()`, `close()`,
-  `StoreIndex.snapshot` and `StoreIndex.open`).
+  would wait for a lock its own thread holds is refused instead: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and
+  `StoreIndex.open` answer `REFUSED`, and `close()` leaves the writer open and logs `GIT_STORE-114`.
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, released or indexed. A blob within the bound that a pack stores as a
   delta against a larger object still loads that larger object, and the signature verification loads a larger commit

@@ -530,9 +530,9 @@ outcomes:
   a reference that no longer holds the old id the push sent, with `ng <ref> incorrect old value provided`, while the
   reason that names both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client only as a
   sideband error line and never as the message. This was observed with native Git 2.56.1 as the remote (files
-  backend), the client being JGit 7.8.1, and is checked in the Git sources below. Native Git words the other lost races
-  of a lease, and the same race in another version or backend, with further texts, each read from the source at its
-  release tag:
+  backend) and a JGit 7.8.0 client, not repeated with 7.8.1, and is checked in the Git sources below. Native Git words
+  the other lost races of a lease, and the same race in another version or backend, with further texts, each read from
+  the source at its release tag:
 +
 --
 ** `incorrect old value provided`, `reference already exists` and `reference does not exist`: Git 2.56.1
@@ -1325,9 +1325,9 @@ approved JGit 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, Ea
 <<reactor-build-checks>>, on 2026-12-04. The versions of JGit and JOL are managed in the root POM, the versions of the
 others by `cui-java-parent`, that of ArchUnit through `cui-java-bom`.
 The root POM manages JGit `7.8.1.202611041320-r` (its comment still names 7.8.0). The JGit citations of this
-document name 7.8.1, the release they were checked against: every source file they cite is unchanged from 7.8.0 in the
-statements made here, compared between the source jars of `7.8.0.202609011348-r` and `7.8.1.202611041320-r` on
-2026-12-04.
+document name 7.8.1, the release they were checked against: no difference from 7.8.0 in a source file they cite
+touches a statement made here, compared between the source jars of `7.8.0.202609011348-r` and `7.8.1.202611041320-r`
+on 2026-12-04.
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety

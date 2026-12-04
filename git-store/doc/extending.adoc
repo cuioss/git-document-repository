@@ -106,8 +106,8 @@ public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previo
 ----
 
 Source: `TestAnchorProvider`. A provider that needs configuration is built by the application and passed as a
-candidate, as `Rfc3161AnchorProvider.from` of `git-timestamp` is
-(xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design]). The built-in provider `signed` is
+candidate, as `Rfc3161AnchorProvider.from` of `git-timestamp` is; the instance `ServiceLoader` creates of it is
+unconfigured (xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design]). The built-in provider `signed` is
 `SignedAnchorProvider`, built by the selection itself from `anchor.signed.*`.
 
 *Registration.* `provides de.cuioss.git.document.store.AnchorProvider with <class>;` and the file
@@ -132,12 +132,15 @@ and the verification goes on.
 carries a name, a subject or an e-mail address.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is
-`GitPersonDirectory` of `git-directory` (xref:../../git-directory/doc/design.adoc[`git-directory` Design]); the tests
-of `git-store` register `TestPersonDirectory`.
+`GitPersonDirectory` of `git-directory`; the instance `ServiceLoader` creates of it is unconfigured, and the
+application passes the configured one as a candidate
+(xref:../../git-directory/doc/design.adoc[`git-directory` Design]). The tests of `git-store` register
+`TestPersonDirectory`.
 
 *Registration.* `provides de.cuioss.git.document.store.PersonDirectory with <class>;` and the file
 `META-INF/services/de.cuioss.git.document.store.PersonDirectory`, or a candidate passed to `StoreProviders.select`.
-Exactly one provider must carry the configured id, or the start is refused.
+Exactly one candidate must carry the configured id, otherwise the selection ends as `MALFORMED`, naming the service
+interface and the configuration key; the same holds for an anchor provider.
 
 *Failure behaviour.* `git-store` reads only `id()`: an `id()` that throws or returns `null` ends the selection as
 `MALFORMED` with the detail `PersonDirectory: a provider id cannot be read`. The store calls no other method; the

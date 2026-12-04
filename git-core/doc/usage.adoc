@@ -230,7 +230,8 @@ the read limit. Not retryable with the same input.
 |`NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something else than meant;
 the detail names which.
 |`NOT_A_REPOSITORY` |The path holds no repository, or a cache that is not bare.
-|`FAILED` |An I/O failure or an invalid configuration value; the detail carries the failure class only.
+|`FAILED` |An I/O failure, an invalid configuration value or a reference update without a usable result; the detail
+names the class of the failure, or the reference and what was reported for it.
 |`NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`, `WORKTREE_DIRTY`, `WORKTREE_LOCKED`,
 `PATH_REFUSED` |Outcomes of the `worktrees` package; see the design.
 |===
@@ -249,8 +250,9 @@ the detail names which.
 * *Lost race of a leased push.* A leased push that lost a race is `LEASE_REFUSED` only when the remote reports it in
   one of the wordings `JGitRepositoryOperations` recognises (JGit and native Git); a remote reporting it otherwise
   yields `REJECTED`.
-* *Transport timeout.* Fetch, push, clone and `fetchCommit` wait at most
-  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) for the remote.
+* *Transport timeout.* Fetch, push, clone and `fetchCommit` run with
+  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds), which bounds the connect and every single read,
+  not the total duration of the operation.
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
   other writer uses the working tree or the branch until the call returns.
 
