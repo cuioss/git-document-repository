@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-34",
+  "slug": "module-docs",
+  "workstream": "WS-06",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-34-module-docs",
+  "pr": "109",
+  "landing": "landings/PLAN-34.md",
+  "seq": 34
+}

@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-33",
+  "slug": "docs-currency",
+  "workstream": "WS-06",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "docs-currency",
+  "pr": "111",
+  "landing": "landings/PLAN-33.md",
+  "seq": 33
+}
