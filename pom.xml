@@ -39,7 +39,9 @@
     </properties>
     <dependencyManagement>
         <dependencies>
-            <!-- JGit 7.8.1: the Maven version string of the tag v7.8.1.202611041320-r, as served by Maven Central. -->
+            <!-- JGit 7.8.1: the Maven version string of the tag v7.8.1.202611041320-r, as served by Maven Central
+                 (https://repo.maven.apache.org/maven2/org/eclipse/jgit/org.eclipse.jgit/7.8.1.202611041320-r/,
+                 the POM answered HTTP 200 when checked 2026-12-06). -->
             <dependency>
                 <groupId>org.eclipse.jgit</groupId>
                 <artifactId>org.eclipse.jgit</artifactId>

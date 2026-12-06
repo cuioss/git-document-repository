@@ -288,7 +288,8 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 Besides `org.jspecify:jspecify`, which every module declares
 (xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
 third-party dependencies declared in `git-testing` are JGit, declared directly because `git-testing` depends on no
-module of the reactor, `cui-test-generator` and JUnit 5, each in scope `compile`, with EasyMock for the test doubles
+module of the reactor, `cui-test-generator` and JUnit Jupiter (`junit-jupiter-api` 6.1.3 resolved, `dependency:tree` of
+the reactor on 2026-12-06), each in scope `compile`, with EasyMock for the test doubles
 and ArchUnit for the check of the domain terms in its test scope; their approvals of 2026-11-17 and 2026-12-04 are
 recorded in xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the
 Reactor].

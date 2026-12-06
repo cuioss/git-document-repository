@@ -418,7 +418,8 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 Besides `org.jspecify:jspecify`, which every module declares
 (xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
 third-party dependencies declared in `git-timestamp` are `cui-java-tools` for `CuiLogger` and `cui-http`, with
-`git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit for the check of the domain terms in
+`git-testing`, JUnit Jupiter (6.1.3 resolved, `dependency:tree` of 2026-12-06), `cui-test-generator`,
+`cui-test-juli-logger` and ArchUnit for the check of the domain terms in
 its test scope; it requires `git-store` transitively. The owner approved ArchUnit on 2026-12-04. On 2026-11-24 the owner decided that
 `git-timestamp` adds no dependency for RFC 3161: like SSHSIG in `git-store`, the RFC 3161 support is an own DER/CMS
 reader and writer on the JDK, and Bouncy Castle is not used (alternative and reason: <<GDR-TSA-1>>). On 2026-11-30 the

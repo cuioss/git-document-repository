@@ -293,8 +293,9 @@ uses `git-core` only, so a changed outcome of `git-store`, such as `MALFORMED` i
 for a save whose expected blob id is no full object id
 (xref:../../git-store/doc/design.adoc#GDR-STORE-5[the design of GDR-STORE-5]), or the changed outcomes of a release (`OK` for a tag
 the remote already holds at the release commit and the passed-on `CONFLICT` for a numbered entry `main` changed since
-the previous release, xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6], and `MALFORMED` for a gitlink
-among its paths, xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]) and `REFUSED` for a draft expiry re-entered from a
+the previous release, xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6], and `MALFORMED` for a release
+that would write a gitlink, not for a gitlink that `main` and the source hold unchanged in a numbered
+entry, xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]) and `REFUSED` for a draft expiry re-entered from a
 callback (xref:../../git-store/doc/design.adoc#GDR-STORE-7[the design of GDR-STORE-7]), does not reach it; the client
 maps none of them. Neither does the refused close of a writer issued inside a callback that holds a lock of the clone
 (xref:../../git-store/doc/design.adoc#GDR-STORE-16[the design of GDR-STORE-16]).

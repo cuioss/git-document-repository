@@ -6,8 +6,10 @@
 
 `git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides the
 default person directory `git` of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
-`git-forms`: catalog entries and person entries are schema-driven documents; person entries are saved directly on
-`main`, without a release workflow. Rationale: xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs].
+`git-forms`, but the catalogs are not schema-driven documents: they have no kind, no workflow and no release, and the
+module reads them with its own bounded YAML reader. It uses `git-forms` only to validate the entries of an application
+catalog against its schema and to offer the catalogs as the `CatalogResolver` of `git-forms`. Person entries are saved
+directly on `main`, without a release workflow, through the `StoreWriter` of `git-store`. Rationale: xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs].
 Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]. How the module is used
 and extended: xref:usage.adoc[Using `git-directory`] and xref:extending.adoc[Extending `git-directory`]. No statement
 of this document depends on a JGit API beyond the `Repository` of a bare clone, so it cites no JGit version.

@@ -1133,10 +1133,10 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 Besides `org.jspecify:jspecify`, which every module declares (<<reactor-dependencies>>), the third-party dependencies
 declared in `git-core` are JGit (`requires transitive`), `cui-java-tools` for `CuiLogger` and Lombok (scope
-`provided`), with `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` for the log capture of
+`provided`), with `git-testing`, JUnit Jupiter (6.1.3 resolved, `dependency:tree` of 2026-12-06), `cui-test-generator`, `cui-test-juli-logger` for the log capture of
 <<GDR-NFR-3>>, `cui-test-mockwebserver-junit5` for the end-to-end redirect test, EasyMock for the test doubles and
 ArchUnit for the check of the domain terms in its test scope; their approvals of 2026-11-17 and 2026-12-04 are
-recorded in <<reactor-dependencies>>.
+recorded in <<reactor-dependencies>>, except that of `cui-test-mockwebserver-junit5`, which the next paragraph dates.
 The owner approved `de.cuioss.test:cui-test-mockwebserver-junit5` (the CUI MockWebServer, test scope of `git-core`
 only, for the end-to-end redirect test of <<GDR-CORE-2>>) on 2026-11-19, which brings OkHttp's `mockwebserver3` and
 `okhttp-tls` with it, in that test scope as well. The build checks that keep a consumer of `git-core` alone free of
@@ -1236,7 +1236,11 @@ rule and one ArchUnit rule:
   check, in place of a separate test consumer project (owner's decision, 2026-11-19): it asserts the same compile and
   runtime closure a consumer of `git-core` alone resolves, publishes nothing extra, and needs no new plugin or
   dependency, where a consumer project would be a new module of the reactor that needs a test harness or a parser of
-  its dependency tree. The closure can also be read by hand with `mvn dependency:tree` of `git-core`.
+  its dependency tree. The closure can also be read by hand with `mvn dependency:tree -Dscope=runtime` of `git-core`: the
+  `scope` parameter filters the tree to the scope given
+  (link:https://maven.apache.org/plugins/maven-dependency-plugin/tree-mojo.html[`dependency:tree`, maven-dependency-plugin
+  3.11.0]), and without it the tree also lists the test and provided dependencies. Run on `git-core` on 2026-12-06 it
+  lists exactly the artifacts above.
 * The execution `direct-dependency-isolation` of `git-core` (phase `validate`, declared dependencies only,
   `searchTransitive=false`) bans every direct dependency in scope `compile` or `runtime` outside
   `org.jspecify:jspecify`, JGit and `de.cuioss:cui-java-tools`, whatever its `optional` flag. Reason: the transitive

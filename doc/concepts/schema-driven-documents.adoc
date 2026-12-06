@@ -167,7 +167,8 @@ Documents refer to each other by *typed references* across kinds and repositorie
 * `<catalog>:<id>` names an entry of a directory catalog, for example `team:payments` or `role:ciso` (see
   xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-`git-forms` checks on every save it makes that the target exists, through its `LinkTargets`: a document
+`git-forms` checks on every `save` and `release` it makes, not on an intermediate save, that the target exists, through
+its `LinkTargets`: a document
 target in the in-memory index of the repository its alias names, a catalog entry through the catalog provider, which
 `git-directory` offers (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store itself checks no
 link. A retired target stays resolvable, so old documents keep their meaning.

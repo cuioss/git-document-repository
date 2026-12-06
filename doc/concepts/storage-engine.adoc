@@ -82,10 +82,12 @@ or on another server.
 |Only by a backup of the clone's storage
 
 |Save (explicit)
-|Fetch; apply the draft's changes onto the working-branch tip as one commit whose only parent is that tip (the
-draft's path-level edits replayed in core, no merge); push with lease, and on rejection fetch and re-apply; delete the draft reference if no newer draft
-commit arrived meanwhile
-|The working branch on the remote
+|Fetch; apply the draft's changes onto the tip of the branch the save targets as one commit whose only parent is that
+tip (the draft's path-level edits replayed in core, no merge; a target branch that does not exist yet starts at the tip
+of `main`, and at nothing when `main` is absent too, a root commit); push with lease, and on rejection fetch and
+re-apply; delete the draft reference if no newer draft commit arrived meanwhile
+|The branch the save targets on the remote: the working branch of a document, the collection branch of a numbered
+collection, `main` for a collection of kind `MAIN` (see <<_when_others_see_a_change>>)
 |Yes
 |===
 
@@ -97,7 +99,10 @@ the push refspec carries `refs/heads/*`, the tags and `refs/notes/*` only. A use
 under `refs/drafts/<pseudonym>/` and continues. Beside each draft the clone may hold a second reference,
 `refs/applied/<pseudonym>/<collection>/<id>`: when a newer draft commit arrived during a save, it points at the draft
 commit that save applied, so the next save applies only what the draft changed since then. It lives in the clone only,
-never pushed and never fetched. Conditions:
+never pushed and never fetched. When writing it fails, the failure is logged and the save is still reported as saved;
+the next save then applies the draft's changes since its merge base again, so a path without an expected blob id can
+overwrite a later change to it (xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]).
+Conditions:
 
 * *Persistent storage and a backup.* The clone needs persistent storage, for example a persistent volume in a container
   platform. Without it every restart loses all unsaved drafts; without a backup of that storage a lost volume loses
@@ -106,7 +111,9 @@ never pushed and never fetched. Conditions:
   not see them.
 * *Expiry.* Abandoned drafts expire after a configured period (`drafts.expiry`) when the application calls the
   draft expiry of the store, which then runs a garbage collection that removes their objects; the store schedules no
-  expiry of its own.
+  expiry of its own. The draft references are deleted before the collection runs: when the collection fails, or when
+  another collection holds `gc.pid`, the expiry answers `FAILED` or `CONFLICT` and the objects stay until a later
+  collection succeeds, so the application checks the result and retries the expiry.
 * *Real conflicts.* A conflict is detected per path: the same file changed in parallel. On a conflict nothing is
   pushed and the draft is kept; the user resolves it and saves again.
 
@@ -156,9 +163,10 @@ transactions.
   saved result and one conflict (xref:../requirements/general.adoc#GDR-NFR-2[GDR-NFR-2], covered by
   `ConcurrentWritersTest`, xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2]).
 . Push and fetch with the technical user's token credentials against GitHub, GitLab, Gitea and Forgejo; determine
-  the token lifetimes each host grants and how a token is refreshed. Still open: the store takes the credentials per
-  call and never stores them, and its tests run against local remotes only, so no host has been tried and no
-  lifetime is known.
+  the token lifetimes each host grants and how a token is refreshed. Still open: `StoreWriter.open` takes the
+  technical user with its `CredentialsProvider` and the writer keeps that provider for every later fetch and push; no
+  call of the store takes credentials, so the store offers no token refresh of its own. Its tests run against local remotes only, so no host has been tried
+  and no lifetime is known.
 
 == Related
 

@@ -71,9 +71,11 @@ xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Dire
   catalog (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the libraries only read catalogs, so they do
   not enforce it.
 * *Read, not written, by the libraries.* `git-directory` reads the catalogs from the tip of `main` of the directory's
-  repository and resolves references against what it read; it offers no operation that changes a catalog. A catalog
-  file is changed by a commit made outside the libraries, and which users may make it is the operator's and the
-  application's matter. Whether the libraries get a way to write catalogs, and where such a change would be saved, is
+  repository and resolves references against what it read; it offers no operation that changes a catalog, and
+  nothing in the libraries validates a changed catalog file before it is committed. A catalog file is changed by a
+  commit on `main`: made outside the libraries, or by an application through the generic write path of the store
+  (`StoreWriter.draft` and `save` on a collection of kind `MAIN`), which saves any file and checks nothing of the
+  catalog. Which users may make it is the operator's and the application's matter. Whether the libraries get a way to write catalogs, and where such a change would be saved, is
   open (see <<_open_questions>>).
 * *Further catalogs are configuration.* An application declares its own catalogs (for example of its services) by a
   name, which is the prefix of their references, either one list file or a directory of one file per entry, and a
@@ -136,7 +138,11 @@ on the prefilled one behind. The first login therefore offers to *bind* the logi
 . Saving is a commit on `main`, signed like every other, without a release workflow; the entry is valid at once.
   Binding writes the subject hash and the entered data into the chosen entry: the user takes over its pseudonym, and
   the in-memory one is dropped. Creating saves a new entry under the in-memory pseudonym. A bound entry is never
-  offered again. A first login interrupted before this step leaves nothing behind.
+  offered again. A first login interrupted before this step leaves nothing in Git, but its pseudonym stays in memory
+  until the application calls `drop` when the session of the user ends (the module learns of no session). At most
+  10000 pseudonyms are held at once, so an application that never drops them gets later first logins refused once
+  10000 distinct interrupted ones have accumulated
+  (xref:../../git-directory/doc/design.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2]).
 
 Once an entry is bound, the default provider changes it only by its periodic confirmation (see <<_staying_current>>)
 and erases it; it offers no operation that changes the name or the memberships of a bound entry.

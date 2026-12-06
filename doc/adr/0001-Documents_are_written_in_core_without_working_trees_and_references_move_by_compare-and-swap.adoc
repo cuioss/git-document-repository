@@ -25,7 +25,9 @@ same document. The question is how the server turns an edit into a commit.
 through an in-core index. It then moves the reference with a compare-and-swap: the reference moves only if it still
 points to the commit the change was built on. A save applies the draft's changes onto the current branch tip as one
 commit whose only parent is that tip: it replays the draft's path-level edits in core through `InCoreWriter`, without
-a merge. Only the release merges, through `InCoreMerger` (in `DocumentRelease` of `git-store`). A writer that loses
+a merge. A target branch that does not exist yet starts at the tip of `main`, and at nothing when `main` is absent
+too, so that save writes a root commit (`ExplicitSave` of `git-store`); the push then expects the remote branch to be
+absent. Only the release merges, through `InCoreMerger` (in `DocumentRelease` of `git-store`). A writer that loses
 the race re-applies its operation onto the new tip (re-apply).
 
 NOTE: Corrected on 2026-12-04: this passage called the save "a squash merge in core". The code never merged on a

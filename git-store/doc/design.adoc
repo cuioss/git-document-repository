@@ -895,7 +895,7 @@ holds the private key.
 
 *Decision (2026-11-23):* the signature encoding is an own encoder in `git-store`, the package-private
 `SshSignatures`; JGit's SSH signer of `org.eclipse.jgit.ssh.apache` is not adopted, and the store adds no dependency
-for signatures: SSHSIG and Ed25519 come from the JDK (<<GDR-GEN-1>>).
+for signatures: the SSHSIG encoding is the own `SshSignatures`, and Ed25519 comes from the JDK (<<GDR-GEN-1>>).
 
 * *Format.* The signature is the SSH signature format of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig]: the signed blob is
