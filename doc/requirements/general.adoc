@@ -79,6 +79,7 @@ design document (the dependencies it declares, the decisions against alternative
 
 A third-party dependency that is not declared or decided in those design sections is open and needs the owner's
 approval before it is added.
+
 [#GDR-GEN-2]
 == GDR-GEN-2: Java Platform Modules and Null Safety
 
