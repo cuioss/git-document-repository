@@ -181,7 +181,9 @@ String prefilled = value(persons.saveUnbound(Author.of(new Pseudonyms().next()),
 var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
 ----
 
-Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`. An author whose pseudonym names an
+Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`. The test draws the pseudonym of the
+administrator from `Pseudonyms`, which is package-private; an application passes the pseudonym of its administrator's
+own entry. An author whose pseudonym names an
 unbound entry is refused (`author: names an unbound entry`).
 
 === Periodic confirmation

@@ -16,9 +16,11 @@ save, the `CommitListener` of a subscription, the `Attestation` of a save or rel
 of `git-core` the writer works through. `Codec` is an interface `git-store` defines and never calls; the modules
 above it implement and call it.
 
-Every call of pluggable code follows one isolation rule: a `RuntimeException` or an `Error` other than a
-`VirtualMachineError` is caught and logged by the class name of the throwable only, never its message; a
-`VirtualMachineError` propagates (xref:design.adoc#GDR-STORE-10[`git-store` Design, Post-Commit Listeners]).
+A listener, an index contributor, a save step and an anchor provider follow one isolation rule: a `RuntimeException`
+or an `Error` other than a `VirtualMachineError` is caught and logged by the class name of the throwable only, never
+its message; a `VirtualMachineError` propagates (xref:design.adoc#GDR-STORE-10[`git-store` Design, Post-Commit
+Listeners]). A signing key source is isolated for a `RuntimeException` only, which ends the operation as `REFUSED`; an
+`Error` of it propagates.
 
 == Extension points
 

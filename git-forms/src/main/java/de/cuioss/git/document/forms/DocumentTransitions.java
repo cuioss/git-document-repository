@@ -123,7 +123,8 @@ import org.jspecify.annotations.Nullable;
  * class is the facade of the package-private {@link TransitionRunner}, which runs a transition over
  * {@link TransitionContext}, {@link TransitionSave}, {@link DraftStaging}, {@link UnchangedSave} and
  * {@link TransitionOutcomes}. A detail names a path of the document, a reference or
- * the problem, never a data value, a pseudonym or an attested value; violations and the JSON Pointers of missing fields are data
+ * the problem, never a data value or an attested value; a detail passed on from the store can name a draft reference,
+ * which holds the pseudonym of the user; violations and the JSON Pointers of missing fields are data
  * of {@link Result.Refused}, conflicting paths data of {@link Result.Conflicting} (GDR-NFR-3). Every result is logged
  * as {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only.
  *
