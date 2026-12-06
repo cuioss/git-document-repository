@@ -106,7 +106,8 @@ shares), `TimeStampRequests` (the request and the reading of the reply), `TimeSt
   `ServiceLoader` creates through the public no-argument constructor has no configuration and never reaches the
   network: its `obtain` answers `REFUSED` and its `verify` `SIGNATURE_INVALID`, each with the detail
   `rfc3161: the section timestamp is not configured`. An application that also hands the loaded providers to
-  `select` is refused as `MALFORMED`, since `StoreProviders.unique` refuses two candidates with one id; the
+  `select` is refused as `MALFORMED`, since `StoreProviders.unique` refuses two candidates with the id `anchor.provider`
+  selects (`rfc3161`); the
   application passes only the configured instance as the anchor candidate.
 * *The configuration.* `timestamp.url` must be an absolute `https` URL with a host, without user information and, when
   it names a port, with a port of at most 65535. Each file of `timestamp.trust` is read without following a symbolic

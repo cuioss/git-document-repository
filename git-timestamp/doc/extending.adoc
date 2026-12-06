@@ -54,9 +54,9 @@ provides de.cuioss.git.document.store.AnchorProvider with de.cuioss.git.document
 Source: `git-timestamp/src/main/java/module-info.java`.
 
 *Registration.* The configured instance is passed to `StoreProviders.select` as a candidate anchor provider, and
-`anchor.provider` names its id (see xref:usage.adoc[Using `git-timestamp`] for `rfc3161`). Two candidates with one id
-are refused as `MALFORMED` (`StoreProviders.unique`), so the application passes only the configured instance, never
-together with the one `ServiceLoader` created.
+`anchor.provider` names its id (see xref:usage.adoc[Using `git-timestamp`] for `rfc3161`). Two candidates carrying the
+id that `anchor.provider` selects are refused as `MALFORMED` (`StoreProviders.unique`; other ids are not compared), so
+the application passes only the configured instance, never together with the one `ServiceLoader` created.
 
 *Failure behaviour.* That of the store: a `RuntimeException` or an `Error` other than a `VirtualMachineError` thrown
 by a provider is isolated by the store (see xref:../../git-store/doc/extending.adoc[Extending `git-store`]).

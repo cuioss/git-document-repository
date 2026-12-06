@@ -224,10 +224,12 @@ bound meanwhile gets the pseudonym of its entry, which needs no place among thos
 
 Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
-A first login interrupted before the entry is saved leaves nothing in Git; the pseudonym stays held in memory, and
+A first login interrupted before a save is attempted leaves nothing in Git; the pseudonym stays held in memory, and
 `pseudonym` returns the same one for every call with that authority and subject until an entry holds its subject hash
 or the application drops it. After a `drop` or a restart the next call creates a new pseudonym, and nothing refers to
-the old one, because no save happened under it. When the session of the user ends, the application drops a pseudonym
+the old one, because no save happened under it. A save that is refused or fails, a bind refused at the check of the
+commit included, writes nothing to `main` either, but leaves its local draft, never pushed, until the draft expiry of
+the store removes it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). When the session of the user ends, the application drops a pseudonym
 held in memory by a call of its own; the module learns of no session and keeps no session state. The binding rests on the user's statement; see
 xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login].
 

@@ -109,7 +109,8 @@ value(persons.attach(opened.writer(), opened.repository()));
 value(catalogs.attach(opened.writer(), opened.repository()));
 ----
 +
-Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`.
+Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`; the tests drop the returned
+subscriptions, an application keeps each and closes it when the instance is no longer used.
 
 . *Pass the catalogs to `git-forms`* as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, so that the
   catalog links of a document are checked on every save.
