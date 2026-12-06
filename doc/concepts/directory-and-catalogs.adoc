@@ -203,11 +203,8 @@ import reduce the drift; they do not remove it. That is why no right depends on 
   xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]); what that leaves unchecked is stated under
   <<_catalogs>>.
 . Where a catalog change would be saved: directly on `main`, like a person entry, or on a working branch with review
-  and release. Part of the ground is known: the list files `catalog/roles.yaml` and `catalog/teams.yaml` follow
-  neither document layout of `git-forms`
-  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]), and
-  `git-directory` reads them with a reader of its own, so a review and release of `git-forms` would not apply to them
-  as they are.
+  and release. The catalogs are no schema-driven documents (see <<_catalogs>>), so a review and release of `git-forms`
+  would not apply to them as they are.
 . Which legal basis does the directory rest on, legitimate interest or employee data protection? Each operator
   settles this with their data protection officer; the library cannot. The German rule on employee data protection
   (link:https://www.gesetze-im-internet.de/bdsg_2018/__26.html[§ 26 BDSG]) is in force, but its general clause in
