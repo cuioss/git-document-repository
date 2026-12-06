@@ -23,8 +23,9 @@ with the authority and the subject it authenticated, and drops a pseudonym held 
 It writes no catalog: a catalog changes by a commit of the operator on the directory's repository. It keeps no
 authority and no subject in a repository, only the subject hash, and no detail, log message or commit message of the
 module names a person's name, a subject or a subject hash. It has no e-mail field and writes no address of its own: a
-commit carries an address only when `commit.email` of the store is `true` and the application passes one in the
-`Author` (default `false`, so none). What the application enters is saved as given: the name of a person entry, and
+commit carries an address only when `commit.email` of the store is `true` (default `false`, so none) and the
+application supplied one, in the `Author` or in the `TechnicalUser` it opened the writer with, whose address is the
+committer's. What the application enters is saved as given: the name of a person entry, and
 the trailers of an attestation, which the store writes verbatim after a syntax check only
 (`IdentityTrailers`). Neither is checked for an e-mail address, so the application must keep one out of both. It
 schedules nothing: the confirmation is listed when the application asks, and the store's fetch delivers the commits
