@@ -216,11 +216,12 @@ Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.re
 `ATTESTATION` is the one of _Attest a save or release_. A branch that moved on after the save is `CONFLICT`, nothing
 written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release whose tag push failed is repaired by
 releasing again, which creates only the missing tag (`ReleaseTest.Pushes#incompleteThenRepeatCreatesOnlyTheTag`); for a
-pinned release see the paragraph below. A tag the remote already holds at another commit is not repaired that way
-(`ReleaseTest`, `refusedTagAtAnotherCommitIsIncomplete`): the store never moves or deletes a tag on the remote, and a
-repeated release does not complete the tag it could not push, because the version of a release is one more than the
-highest release tag of the document, and that tag is now among them (`DocumentRelease`). What a conflicting tag
-means, and what to do with it, the operator of the remote decides.
+pinned release see the paragraph below. A tag the remote already holds at another commit is not repaired that way: the
+store never moves or deletes a tag on the remote, and a repeated release does not complete the tag it could not push,
+because the version of a release is one more than the highest release tag of the document, and that tag is now among
+them (`DocumentRelease`). `ReleaseTest`, `refusedTagAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the
+unmoved remote tag; no test releases a second time, so the statement about the repeated release rests on
+`DocumentRelease` alone. What a conflicting tag means, and what to do with it, the operator of the remote decides.
 
 *A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
 whose tag is missing, and a later save B moved the branch, `release(…, B)` completes the tag of A without checking the

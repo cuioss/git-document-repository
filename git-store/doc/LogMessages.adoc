@@ -106,9 +106,11 @@ ends in the passed-on `CONFLICT`, which may be retried.
 |Logged when a release moved `main` on the remote but the push of its tag failed, or the remote refused it and holds
 the tag at another commit
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]): the repository alias, the full name of the
-missing release tag and the full id of the release commit. The release is `INCOMPLETE`; a repeated release of the
-document creates the missing tag on that commit instead of merging again. A refused tag push whose tag the remote
-already holds at the release commit completes the release and is not logged here.
+missing release tag and the full id of the release commit. The release is `INCOMPLETE`. When the tag push failed, a
+repeated release of the document creates the missing tag on that commit instead of merging again. When the remote holds
+the tag at another commit, a repeated release does not complete it: the version of a release is one more than the
+highest release tag of the document, and that tag is now among them. A refused tag push whose tag the remote already
+holds at the release commit completes the release and is not logged here.
 |GIT_STORE-106 |GIT_STORE |Did not complete the release of repository %s, reference %s: %s
 |Logged when a release ended with nothing of it on the remote
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for example a missing branch, a conflicting
