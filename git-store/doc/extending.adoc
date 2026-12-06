@@ -226,7 +226,10 @@ written or pushed and the draft is kept. Step edits that overlap the tip as file
 new commit of the subscribed branch, oldest first, exactly once per subscription. It runs on the thread of the
 operation that moved the branch, or on the thread of a concurrent trigger of the same subscription that was already
 delivering, after every lock of the store was released. The calls of one subscription never overlap, so a listener
-must not rely on thread-local state or on the identity of the thread; it may call the store, a save included.
+must not rely on thread-local state or on the identity of the thread; it may call the store, a save included, on its
+own thread. A listener runs with the lock of its subscription held: a save, release or fetch on another thread that
+moves the subscribed branch waits at its return for that lock until the running listener returns, so a listener must not
+wait for such an operation of another thread (`ListenerDispatch`, `StoreEvents`).
 
 *How to implement.* A lambda or a class:
 

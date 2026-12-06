@@ -48,7 +48,10 @@ requires de.cuioss.git.document.core;
 
 Configuration keys: none of its own. Every input is a constructor or method argument. The Git configuration of the
 repository an operation works on is read where JGit needs it, and an invalid value ends the operation as `FAILED`: for
-example `InCoreWriter` reads `gpg.format` when it signs a commit.
+example `InCoreWriter` reads `gpg.format` when it signs a commit. The one exception is the reflog entry of a `commit`
+in a linked working tree: an invalid `core.logAllRefUpdates` is logged (`REFLOG_NOT_WRITTEN`), the entry is not written
+and `commit` still returns `OK`, so `FAILED` cannot detect a missing reflog entry (`JGitWorktreeOperations`,
+`JGitWorktreeOperationsTest`).
 
 == Wiring order
 

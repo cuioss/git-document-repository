@@ -422,9 +422,12 @@ A release conflict and a draft write that lost every attempt arrive as `Result.N
 the branch. Performing the transition again resumes the release of that saved state without applying the edits of the
 call, so it ends in the same `CONFLICT` for as long as `main` conflicts with the saved state; it succeeds once `main`
 no longer conflicts, and after the conflict of a branch that moved since the save, as long as the document is still in
-the state the transition entered. When another writer has moved the document to another state meanwhile, for example
-by a transition that leaves it, the retry is `TRANSITION_REFUSED`
-(`TransitionRunner.resume` resumes only a release transition that leads to the current state): read the current state
+the state the transition entered and that state was entered from the source state of the release transition
+(`TransitionContext.enteredFrom`). When another writer has moved the document to another state meanwhile, for example
+by a transition that leaves it, the retry looks the transition up in the current state first (`TransitionRunner.perform`):
+when that state allows it, the call runs as a new transition on the current document; only when it does not,
+`TransitionRunner.resume` runs, which resumes only a release transition that leads to the current state, and the retry
+is `TRANSITION_REFUSED` when it finds no unreleased tip entered from the transition's source: read the current state
 and choose a transition it allows. `UNAVAILABLE` of the verifier leaves
 the draft and the branches unchanged; perform again later. `FAILED` of the verifier leaves the draft and the branches unchanged;
 `FAILED` of a catalog resolver ends the save, and the draft is handled as after any save that did not succeed. Either is
