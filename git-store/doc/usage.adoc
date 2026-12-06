@@ -204,7 +204,8 @@ var release = value(writer.release(author, ATTESTATION, layout.key()));
 Source: `CommitListenerTest.calledAfterSaveAndRelease`. The release merges the working branch into `main` (for a
 numbered collection it copies the entry's paths), tags `refs/tags/<collection>/<id>/v<n>` and returns a `Release`
 with the tag, the commit, the version and `branchMovedOn`. The pinned form
-`release(author, attestation, key, expectedCommitId)` releases exactly the commit a `Saved` returned:
+`release(author, attestation, key, expectedCommitId)` releases the commit a `Saved` returned, with one exception (see
+_A pinned release can complete an earlier release instead_ below):
 
 [source,java]
 ----
@@ -213,16 +214,17 @@ return writer.release(author, ATTESTATION, key, pinned.name());
 
 Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release(author, key, pinned)`; the
 `ATTESTATION` is the one of _Attest a save or release_. A branch that moved on after the save is `CONFLICT`, nothing
-written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is repaired by releasing again.
+written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is repaired by releasing again; for a
+pinned release see the paragraph below.
 
 *A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
 whose tag is missing, and a later save B moved the branch, `release(…, B)` completes the tag of A without checking the
 pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true` for a document;
 see below for a numbered entry); B is not released and nothing else is written. A caller that treats `OK` as the
 release of B must check whether the returned release holds B: `branchMovedOn` does not show it, and the id returned by
-`Release.commitId()` is the release commit, never B itself. For a document B is a parent of the release commit of B
-(the second one, after `main`; the only one when `main` held no release yet), so the caller reads the parents of the
-commit `Release.commitId()` names; for a numbered entry only the entry
+`Release.commitId()` is the release commit, never B itself. For a document the release commit of B merges B onto
+`main`, so B is its second parent (its only parent while `main` does not exist; `DocumentRelease.parents`) and the
+caller reads the parents of the commit `Release.commitId()` names; for a numbered entry only the entry
 bytes can be compared, not the attestation, and a later save that restores the bytes of A makes a pinned release
 complete the tag of A with `branchMovedOn` `false`, although B is neither merged nor tagged. The caller releases again,
 pinned to B, only when the returned release does not hold B; that call is `CONFLICT` once the branch moved past B
@@ -324,15 +326,16 @@ the rule. Not retryable with the same input.
 clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
 |`INCOMPLETE` |A release whose tag is missing or a due check that ended early: release again, or let the next due
-check repair it. A due check that keeps ending with the same detail although the remote is reachable is not repaired
-by waiting: the state it reads on the remote does not change by itself, and the store does not change it. The operator
-corrects the remote.
-Examples: `anchor: the newest checkpoint tag points at no commit`, since the store never moves or deletes a checkpoint
-tag in that state (`AnchorEngine.checkpoint`); `<notes reference>: no proof predecessor is identified on the notes
-tip`, while the newest notes commit that adds a note adds several notes or one that is no base64 (`AnchorEngine`,
-`AnchorNotes.current`; `AnchorNotesTest`), since the store writes exactly one note per notes commit; and a note larger
-than the bound of 16 MiB on that tip, which ends the due check with the detail `anchor: BlobTooLargeException`
-(`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). A
+check repair it. Some endings of a due check are not repaired that way, because the store does not change the state
+on the remote that causes them: the operator corrects the remote. Examples are `anchor: the newest checkpoint tag points at
+no commit`, since the store never moves or deletes a checkpoint tag in that state (`AnchorEngine.checkpoint`);
+`<notes reference>: no proof predecessor is identified on the notes tip`, while the newest notes commit that adds a
+note adds several notes or one that is no base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`), since the
+store writes exactly one note per notes commit; and `anchor: BlobTooLargeException` when the note that the newest
+notes commit adds is larger than the bound of 16 MiB (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). The last
+detail can also come from other reads of the store, so it alone does not name the cause. Other endings of a due check,
+a kept proof that was not published or a failure of the local clone for example, can be repaired by a later due check
+or by correcting the local cause. A
 verification of a shallow history (`SignatureVerification.verify` with the detail `<reference>: history is shallow` or
 `<reference>: shallow boundary changed`, and `AnchorVerification.verifyAnchors` with the detail
 `anchors: history is shallow`) is a different case, which neither a release nor a due check repairs: verify again on a
