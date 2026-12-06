@@ -10,7 +10,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Sequence of an explicit save</title>
-  <desc  id="desc">The application asks git-store to save a draft. In a loop, git-store fetches the working branch from the Git server; an unreachable server ends the save as unreachable and the draft keeps the work. It applies the draft's changes onto the fetched remote tip as one commit whose only parent is that tip (squash merge in core); a path changed concurrently (expectedBlobId) ends the save with a conflict. It pushes with lease and repeats from the fetch on rejection until the push is accepted or save.max-attempts is reached. Only after the accepted push does it move the local working branch to the new commit and delete the draft reference by compare-and-delete, so a newer draft commit stays. It returns saved, conflict, rejected, unreachable or credentials expired. On any other outcome nothing is pushed and the draft reference and the working branch are unchanged.</desc>
+  <desc  id="desc">The application asks git-store to save a draft. In a loop, git-store fetches the working branch from the Git server; an unreachable server ends the save as unreachable and the draft keeps the work. It applies the draft's changes onto the fetched remote tip as one commit whose only parent is that tip (the draft's path-level edits replayed in core, no merge); a path changed concurrently (expectedBlobId) ends the save with a conflict. It pushes with lease and repeats from the fetch on rejection until the push is accepted or save.max-attempts is reached. Only after the accepted push does it move the local working branch to the new commit and delete the draft reference by compare-and-delete, so a newer draft commit stays. It returns saved, conflict, rejected, unreachable or credentials expired. On any other outcome nothing is pushed and the draft reference and the working branch are unchanged.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -67,7 +67,7 @@
   <line class="arrow-return" x1="820" y1="206" x2="385" y2="206" marker-end="url(#arrow)"/>
   <text x="602" y="198" class="arrow-lbl">remote tip</text>
   <line class="arrow" x1="385" y1="240" x2="610" y2="240" marker-end="url(#arrow)"/>
-  <text x="497" y="232" class="arrow-lbl">squash merge in core onto the remote tip</text>
+  <text x="497" y="232" class="arrow-lbl">apply the draft's changes in core</text>
   <line class="arrow-return" x1="610" y1="268" x2="385" y2="268" marker-end="url(#arrow)"/>
   <text x="497" y="260" class="arrow-lbl">commit, only parent = the tip</text>
   <text x="394" y="290" class="note-lbl">changed path: conflict, stop · unreachable: stop, the draft keeps the work</text>

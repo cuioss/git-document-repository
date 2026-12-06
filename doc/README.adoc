@@ -164,10 +164,13 @@ xref:requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the signature verif
 xref:requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
 xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
 xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
-xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, together
-with its configuration, its outcome list and its service interfaces, among them the person directory interface of
-xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19], and, in part, the bounded reads
-xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]; xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
+xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, the
+configuration xref:requirements/git-store.adoc#GDR-STORE-20[GDR-STORE-20], and its outcome list and service
+interfaces; the person directory interface
+xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19] is built with one open defect, recorded in the
+requirement: the store does not take the author pseudonym of a save from the active provider, the caller passes it;
+and the bounded reads xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21] are met in part (see below);
+xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
 xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
 xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
 listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
@@ -227,7 +230,7 @@ repository, reading, notes, identity, linked working trees, commit from a workin
 of a branch reservation
 
 |xref:requirements/git-testing.adoc[git-testing]
-|Repository fixtures and the credential generator
+|Repository fixtures, the credential generator, the distinct text generator, the hermetic Git configuration
 
 |xref:requirements/git-store.adoc[git-store]
 |Registry, outcome list, the write path (drafts, explicit save with lease and per-attempt step, conflicts and change
@@ -290,45 +293,4 @@ Each module holds its own README, its design document, its usage guide and its e
 |xref:../git-directory/doc/design.adoc[Design]
 |xref:../git-directory/doc/usage.adoc[Usage]
 |xref:../git-directory/doc/extending.adoc[Extending]
-|===
-
-[[_moved_documents]]
-== Moved documents
-
-Until the next release, this table names the new places of the documents of the former folder `specification` of
-this directory. Each was split: its requirements went to `doc/requirements/`, its design to the design document of the
-module.
-
-[cols="1,1,2"]
-|===
-|Former document |Requirements |Design
-
-|`general.adoc`
-|xref:requirements/general.adoc[General]
-|xref:../git-core/doc/design.adoc#reactor-wide-design[`git-core`, Reactor-Wide Design], and the section of the same
-id in each module's design document
-
-|`git-core.adoc`
-|xref:requirements/git-core.adoc[git-core]
-|xref:../git-core/doc/design.adoc[`git-core/doc/design.adoc`]
-
-|`git-testing.adoc`
-|xref:requirements/git-testing.adoc[git-testing]
-|xref:../git-testing/doc/design.adoc[`git-testing/doc/design.adoc`]
-
-|`git-store.adoc`
-|xref:requirements/git-store.adoc[git-store]
-|xref:../git-store/doc/design.adoc[`git-store/doc/design.adoc`]
-
-|`git-forms.adoc`
-|xref:requirements/git-forms.adoc[git-forms]
-|xref:../git-forms/doc/design.adoc[`git-forms/doc/design.adoc`]
-
-|`git-timestamp.adoc`
-|xref:requirements/git-timestamp.adoc[git-timestamp]
-|xref:../git-timestamp/doc/design.adoc[`git-timestamp/doc/design.adoc`]
-
-|`git-directory.adoc`
-|xref:requirements/git-directory.adoc[git-directory]
-|xref:../git-directory/doc/design.adoc[`git-directory/doc/design.adoc`]
 |===

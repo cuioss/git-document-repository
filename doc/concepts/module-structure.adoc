@@ -46,7 +46,8 @@ policy, identity, results, repository operations, cache repository, in-core writ
 reading, notes, working trees
 
 |`git-testing`
-|Generators and fixtures: local and in-memory repositories, a local remote
+|Generators and fixtures: the transport credential and distinct texts, local and in-memory repositories, a local
+remote, the isolation from the host's Git configuration
 |implemented
 
 |`git-store`
@@ -64,7 +65,9 @@ anchoring: checkpoints, proofs as notes, the anchor provider `signed` (own times
 condition language for stages and deadlines, deadlines, typed links, running numbers, identity verification per
 transition and stage operation through the `IdentityVerifier` of the application
 (xref:schema-driven-documents.adoc[Schema-Driven Documents])
-|implemented
+|implemented: kinds of documents as configuration, schema validation, data layout and codecs, template and generated
+output with its check, workflow, stages within a document, the condition language, deadlines, identity verification,
+typed links, running numbers
 
 |`git-timestamp` (optional)
 |RFC 3161 timestamps as anchor provider (xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion
@@ -74,8 +77,8 @@ Stores, The Anchor])
 |`git-directory` (optional)
 |Directory of persons, catalogs of roles and teams, catalogs an application declares
 (xref:directory-and-catalogs.adoc[Directory and Catalogs])
-|implemented: catalogs, the person directory `git` with first login, confirmation, erasure and prefilled entries,
-reference resolution
+|implemented: catalogs (read only), the person directory `git` with its attested writes: first login, prefilled
+entries, periodic confirmation and erasure; reference resolution
 |===
 
 The first two modules are the extended JGit functionality with its helper classes. The others are the aspects of
@@ -100,11 +103,16 @@ have exactly one active provider each, `AnchorProvider` at most one:
 * `AnchorProvider` obtains a proof that an object existed at a time: `signed` in `git-store` or `rfc3161` in
   `git-timestamp`; without an active provider the store anchors nothing.
 
-`git-core` takes the push refspec and the names of the reserved notes references as configuration from the modules
-above it instead of hard-coding them. No module knows a term of a domain. The modules above `git-core` carry their own
-third-party dependencies (listed in xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]), so a consumer of
-`git-core` alone pulls none of them. The dependencies declared so far were approved by the owner and the versions of
-JGit and of JOL (test scope of `git-store`) are managed in the root POM; every other one of these dependencies needs the owner's approval before it is added.
+`git-core` takes the push reference specifications of a bare clone and the names of the notes references from the
+modules above it instead of hard-coding them; the fetch reference specifications of a bare clone are fixed and mirror
+the namespaces `refs/heads/`, `refs/tags/` and `refs/notes/`. No module knows a term of a domain. The modules above
+`git-core` carry their own third-party dependencies (listed in
+xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor] and the
+section GDR-GEN-1 of each module's design document), so a consumer of `git-core` alone pulls none of them. The
+dependencies declared so far were approved by the owner. The root POM manages the versions of JGit, of JOL (test scope
+of `git-store`), of `snakeyaml-engine` and `json-schema` (`git-forms`) and of `slf4j-api`, which no module declares
+and whose entry only aligns the version the reactor resolves; every other third-party dependency needs the owner's
+approval before it is added.
 
 == The Foundation Modules
 
@@ -126,8 +134,10 @@ so it serves the document store and every other client that works with Git repos
   changed, untracked and deleted files), on which a client builds its own digest
   (xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
   package; clients that work on files on disk do.
-* *`git-testing`* holds a generator of transport credentials and fixtures for local and in-memory repositories and a
-  local remote (xref:../requirements/git-testing.adoc[`git-testing`]).
+* *`git-testing`* holds a generator of transport credentials, the generator of distinct texts
+  `DistinctTextGenerator` (for a value asserted absent from a text, or two values that must differ), fixtures for
+  local and in-memory repositories and a local remote, and the extension `@HermeticGitConfiguration`, which isolates a
+  test from the Git configuration of the host (xref:../requirements/git-testing.adoc[`git-testing`]).
 
 Every module except `git-testing` is to work in a GraalVM native image and to ship the metadata it needs
 (xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]), so a client with a native build can use it.
@@ -141,21 +151,23 @@ and the changes on the client's side are described in xref:../clients/pm-mcp-cor
 
 == Order
 
-. Fill `git-core` and `git-testing` with the foundation code and its tests; build and release a first version. The
-  code is taken over as a plain copy without history, whose commit names the source repository, the source path and
-  the commit it was copied from (owner's decision, 2026-11-17); the taken-over code is released under the Apache
-  License 2.0. `git-core` holds the repository part of `pm-provider-git` copied this way and, in its package
+. Fill `git-core` and `git-testing` with the foundation code and its tests, and build and release a first version.
+  The modules are filled: the code is taken over as a plain copy without history, whose commit names the source
+  repository, the source path and the commit it was copied from (owner's decision, 2026-11-17), and is licensed under
+  the Apache License 2.0. `git-core` holds the repository part of `pm-provider-git` copied this way and, in its package
   `de.cuioss.git.document.core.worktrees`, the worktree part; `git-testing` holds the generator copied this way and
-  fixtures written new.
-. Switch the first client over to the foundation (see xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client:
-  `pm-mcp-core`, Order of the Switch-Over]).
-. Add the aspect modules as the document store needs them: `git-store` first, then `git-forms`, `git-directory`
-  and `git-timestamp`. They change nothing in `git-core` and nothing for the clients of the foundation.
+  fixtures written new. No version is released yet: the reactor builds as `0.1.0-SNAPSHOT`.
+. Switch the first client over to the foundation, after the first release (see
+  xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client: `pm-mcp-core`, Order of the Switch-Over]).
+. Add the aspect modules as the document store needs them. All four exist, added in the order `git-store`,
+  `git-forms`, `git-timestamp` and `git-directory`; they changed nothing in the contracts of `git-core` the clients of
+  the foundation use.
 
 == Open Questions
 
-The open questions of taking the foundation code over are listed with its client in
-xref:../clients/pm-mcp-core.adoc#_open_questions[Client: `pm-mcp-core`, Open Questions].
+The cut has no open question of its own. The questions of taking the foundation code over are listed with its client
+in xref:../clients/pm-mcp-core.adoc#_open_questions[Client: `pm-mcp-core`, Open Questions], where one stays open:
+whether JGit still works in the native image of `pm-mcpd` against the first `SNAPSHOT`.
 
 == Related
 

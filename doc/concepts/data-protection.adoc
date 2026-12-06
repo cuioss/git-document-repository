@@ -35,8 +35,8 @@ confines them to the person directory
 * *Pseudonyms and ids instead of personal details.* A field that names a person holds a pseudonym. Details of affected
   or involved persons, such as those of an incident, stay in the system that handles the case and are referenced by
   id (`incident: TICKET-4711`). Documents have no encrypted field type.
-* *Repositories per retention period* (last section): after the period the whole repository is deleted; no history
-  is rewritten.
+* *Repositories per retention period* (last section): after the period the operator deletes the whole repository; no
+  history is rewritten.
 
 References keep working after an erasure: an erased pseudonym resolves to the team and role the person held, without
 a name (see <<_erasing_a_person>>), and responsibilities that run through roles stay understandable.
@@ -58,7 +58,8 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 The entry carries no authority and no subject, only the SHA-256 hash of both, through which the login finds it. The user
 enters name and memberships (pairs of team and role) at the first login, or binds an entry an administrator prefilled,
 and keeps them current
-|A commit deletes the entry and records pseudonym and date; the repository's history keeps the earlier versions
+|A commit deletes the entry and records pseudonym, date and the memberships the entry held; the repository's history
+keeps the earlier versions
 
 |A provider for the operator's own source (an extension point, for example LDAP, SCIM or another directory service)
 |In that source; the application reads names and memberships and keeps them in memory only. The provider keeps its own
@@ -88,9 +89,9 @@ not in every commit, and the login identifier is stored only as a hash.
 
 With the default provider one commit deletes the person's entry and records the pseudonym, the date and the
 memberships the entry held (pairs of team and role) in `erasures.yaml`; it names no person. The pseudonym stays in the
-history and resolves to those memberships instead of a name: a document shows "former Security Champion, Payments"
-with the names of role and team from the catalogs, retired entries included, so a reader still sees in which function
-the person acted. A pseudonym without recorded memberships, an entry that held none, resolves to "former member".
+history and resolves to those memberships instead of a name: an application can show "former Security Champion,
+Payments" with the names of role and team from the catalogs, retired entries included, so a reader still sees in which
+function the person acted. A pseudonym without recorded memberships, an entry that held none, resolves to "former member".
 
 The erasure removes the entry from the current state and from every view of the application. The history of the
 persons' repository keeps the earlier versions, in every clone and every backup of the Git server. Whoever may read
@@ -119,8 +120,8 @@ An operator who needs erasure without history plugs in a provider for a source t
   readers. The default provider records them for every erased entry, a sole holder of a role included
   (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); the operator agrees with the data protection
   officer whether that circle of readers suffices.
-* *Information duty.* The entry form carries the information text the operator supplies (GDPR Art. 13): what the
-  directory is for and how long it is kept. A prefilled entry holds data not obtained from the person, for which the
+* *Information duty.* The application's entry form carries the information text the operator supplies
+  (GDPR Art. 13): what the directory is for and how long it is kept. A prefilled entry holds data not obtained from the person, for which the
   GDPR requires the information within a reasonable period, at the latest within one month (Art. 14(3)(a)); the
   first login may come later, so the operator informs the persons when the entries are prefilled.
 * *Answer within the deadline.* The GDPR asks for an answer without undue delay and in any event within one month of
@@ -149,16 +150,29 @@ into separate repositories; the concrete cut is the decision of the application.
   xref:identity-and-signing.adoc[Identity and Signing]).
 * *References across repositories* name the target repository by its alias, for example `register:risk/R-042`; the
   forms of a reference are defined in xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links].
-* After its retention period a repository is deleted as a whole.
+* The store carries the retention period of each repository (`StoreRepository.retention`) and reports it; it deletes
+  nothing. After the period the operator deletes the repository as a whole.
 
 == Open Questions
 
-. Which provider for an operator's own source ships first (a directory service, SCIM, LDAP), and
-  how it maps the source's groups onto teams and roles.
-. Whether the erasure should, unlike GDR-DIR-6 today, record no memberships for a person who held a role in a team
-  alone, so that the pseudonym resolves to "former member".
+. Which provider for an operator's own source comes first (a directory service, SCIM, LDAP), and how it maps the
+  source's groups onto teams and roles. The libraries ship only the provider `git`; another provider implements the
+  service interface `PersonDirectory` of `git-store`
+  (xref:../requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+. Whether the erasure should record no memberships for a person who held a role in a team alone, so that the pseudonym
+  resolves to "former member". Today the default provider records the memberships of every erased entry, a sole
+  holder of a role included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); whether the circle of
+  readers of the persons' repository suffices for them is agreed by each operator with their data protection officer.
+. Whether an unbound prefilled entry that no first login ever binds should end after a time, and how. What the
+  default provider does today: no operation expires an unbound entry; `unconfirmed()` lists bound entries only, so an
+  unbound entry is never due for confirmation; `confirm` refuses an unbound entry as `REFUSED`; `erase` erases a bound
+  or an unbound entry; and `save` changes the name and the memberships of an entry while it is unbound
+  (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5],
+  xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]). An unbound entry therefore stays until an
+  administrator erases it.
 . Deferred: restriction instead of erasure (§ 35(3) BDSG) for a person whose attribution falls under a statutory
-  retention duty, for example the approvals in incident reports.
+  retention duty, for example the approvals in incident reports. The libraries offer erasure only; no operation marks
+  an entry as restricted.
 
 == Related
 

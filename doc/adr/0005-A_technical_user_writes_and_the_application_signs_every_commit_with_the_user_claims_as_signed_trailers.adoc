@@ -6,8 +6,8 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: The application reaches Git only as a technical user and signs every commit with its own key in the SSH format, through an exchangeable key source; pseudonym, issuer, auth time and auth context are trailers; the release commit, which the application merges itself, names the approver; by default every release requires step-up MFA, and the workflow declares it per transition. There is no push in the user's name, no passkey approval and no graded signature.
-// tags: identity, signing, trailers, traceability, step-up
+// summary: The application reaches Git only as a technical user and signs every commit with its own key in the SSH format, through an exchangeable key source; the pseudonym is the trailer Actor, followed by the attestation of the application (ADR-0009); the release commit, which the application merges itself, names the approver; by default every release calls the application's identity verifier, and the workflow declares it per transition. There is no push in the user's name, no passkey approval and no graded signature.
+// tags: identity, signing, trailers, traceability, verification
 // affects: git-store, git-forms
 // supersedes:
 // end-adr-metadata
@@ -28,13 +28,25 @@ question is how the store reaches Git and records identity, with as few variants
 * *Only a technical user* reaches the Git server, with a credential per repository. Nothing is pushed in a user's
   name.
 * *The application signs every commit* with its own key in the SSH signature format, through an exchangeable key
-  source (key file, KMS or HSM).
-* The commit message carries the trailers `Actor` (the pseudonym), `Actor-Issuer`, `Auth-Time` and `Auth-Context`.
+  source (the service interface `SigningKeySource`; the libraries ship the key file source `file`, and a KMS or HSM
+  is a source the operator plugs in).
+* Every save and release commit carries the trailer `Actor` (the pseudonym), followed by the attestation of the
+  application, trailers whose keys and values the application chooses and the store writes verbatim after a syntax
+  check
+  (xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 * *The application merges releases itself.* `main` is protected so that only the technical user may push to it; the
   release commit carries the trailers of the user who approves, and the application signs it.
-* *Releases require step-up by default:* the user re-authenticates with MFA shortly before, and `Auth-Context` and
-  `Auth-Time` record it. The workflow declares per transition which transitions require it.
+* *Releases require identity verification by default:* `git-forms` calls the application's identity verifier before
+  a transition on `release` is performed, and the evidence trailer `Identity-Verification: performed` records that it
+  ran. The workflow declares per transition, with `verify-identity`, which transitions require it; what proof of
+  identity is enough is the application's decision.
 * The public keys for verification come from configuration, never from the repository.
+
+NOTE: Corrected on 2026-12-04: the Decision prescribed the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and
+a default step-up with MFA recorded by them. ADR-0009 replaced both by the application's attestation and its identity
+verifier, and the code follows ADR-0009 (`IdentityTrailers`, `IdentityVerifier`); the Decision now states the current
+design. The key source named "key file, KMS or HSM" as if all three shipped; only `file` does. The technical user, the
+signature of every commit and the release merged by the application are unchanged.
 
 See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
 
@@ -121,13 +133,17 @@ would prove that the commits form a monotonic series and replace an external tim
   rejected and retried push either leaves a gap, and then a gap proves nothing, or must change the signed number; a
   release merge has two parents with two numbers; and a gapless counter ties the store to a single writing instance.
 * it cannot replace an external timestamp. What an RFC 3161 timestamp adds is a witness the operator does not control;
-  anything the application signs itself, its operator can produce again. The default anchor provider `signed` already
+  anything the application signs itself, its operator can produce again. The built-in anchor provider `signed` already
   needs no external service and is the stronger form of the idea: a chain of proofs with sequence number and hash of
   the previous proof, a time that never runs backwards, a key separate from the commit-signing key, and a copy of
   every proof in the operator's log pipeline
-  (xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]). An external timestamp
+  (xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]). No anchor provider is
+  the default: without `anchor.provider` in the configuration the store anchors nothing. An external timestamp
   authority is needed only where an auditor or a court must not depend on the operator, and a counter is not
   independent of the operator either.
++
+NOTE: Corrected on 2026-12-04: this point called `signed` "the default anchor provider". No provider is selected
+unless `anchor.provider` names one (`StoreProviders`, GDR-STORE-15); `signed` is the provider built into `git-store`.
 
 == Consequences
 
@@ -144,7 +160,7 @@ would prove that the commits form a monotonic series and replace an external tim
 * Trust lies in the application and its key. A compromised server can sign in anyone's name; no key on the user's
   device confirms an approval.
 * The Git server's audit log names only the technical user.
-* A key file, the default source, protects the signing key only as well as the host's file system does; a KMS or HSM
+* A key file, the one source the libraries ship, protects the signing key only as well as the host's file system does; a KMS or HSM
   keeps the key out of the application. Anchoring keeps older commits credible after a compromise.
 
 === When this is revisited
@@ -157,4 +173,4 @@ electronic signature inside the application.
 * xref:../concepts/identity-and-signing.adoc[Identity and Signing]
 * xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12 – GDR-STORE-14] -- signature, trailers,
   verification
-* xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- step-up per transition
+* xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7] -- identity verification per transition

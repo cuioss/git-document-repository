@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Intermediate saves are commits on refs/drafts/<pseudonym>/<collection>/<id> in the store's local bare clone; the push refspec never carries refs/drafts/*, so only a backup of the clone's storage secures them.
+// summary: Intermediate saves are commits on refs/drafts/<pseudonym>/<collection>/<id> in the store's local bare clone; the push refspec never carries refs/drafts/* or the clone-only refs/applied/*, so only a backup of the clone's storage secures them.
 // tags: storage, drafts, refspec, saving
 // affects: git-store
 // supersedes:
@@ -25,10 +25,22 @@ shared history. The question is where unsaved work lives.
 store's local bare clone of the repository
 (xref:0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]), never on the
 remote; `<pseudonym>` is the user's pseudonym, `<collection>/<id>` names the document. An explicit save
-applies the draft's changes onto the current tip of the document's working branch as one commit whose only parent is
-that tip (a squash merge in core), so no draft commit becomes reachable from a pushed reference. It then deletes the
-draft reference, unless a newer draft commit arrived meanwhile. The push refspec carries `refs/heads/*`, the tags and
-`refs/notes/*`. It never carries `refs/drafts/*`.
+applies the draft's changes onto the current tip of the branch the save targets (the document's working branch, the
+collection branch of a numbered collection, or `main`) as one commit whose only parent is that tip, the draft's
+path-level edits replayed in core without a merge, so no draft commit becomes reachable from a pushed reference. A
+target branch that does not exist yet starts at the tip of `main`, and at nothing when `main` is absent too (a root
+commit). It then deletes the draft reference, unless a newer draft commit arrived meanwhile. In that case the clone keeps a second
+local reference, `refs/applied/<pseudonym>/<collection>/<id>`, at the draft commit the save applied, so that the next
+save applies only what the draft changed since then; like the draft reference it lives in the clone only. The guarantee has one limit: when writing `refs/applied/` fails,
+the failure is logged and the save is still `Saved`, so the next save applies the draft's changes since its merge base
+again, and a path that carries no expected blob id can overwrite a later change to it. The push
+refspec carries `refs/heads/*`, the tags and `refs/notes/*`. It never carries `refs/drafts/*` or `refs/applied/*`.
+
+NOTE: Corrected on 2026-12-04: this passage called the save "a squash merge in core", named the working branch as its
+only target and did not state the reference `refs/applied/`. A save replays the draft's edits per path through
+`InCoreWriter` (`ExplicitSave` of `git-store`), targets the branch of its collection's kind, and keeps
+`refs/applied/` beside a draft that changed during the save
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]). The decision is unchanged.
 
 See xref:../concepts/storage-engine.adoc#_two_levels_of_saving[Storage Engine, Two Levels of Saving].
 

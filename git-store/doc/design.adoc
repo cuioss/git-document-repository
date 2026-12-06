@@ -37,7 +37,7 @@ parent directories of an abandoned lock file, and `RefDirectory` publishes a pac
 refreshed, neither of which changes the result of an update (<<GDR-STORE-2>>).
 Its third-party dependencies are `cui-java-tools` for `CuiLogger`, required transitively because the public holder
 `GitStoreLogMessages` exposes its `LogRecord`, Lombok (scope `provided`) and
-`org.jspecify:jspecify`, see xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]; JGit comes through `git-core`, which the module
+`org.jspecify:jspecify`, see <<GDR-GEN-1>>; JGit comes through `git-core`, which the module
 requires transitively because its public API exposes `GitOutcome`, `GitResult`, `RemotePolicy` and JGit's `ObjectId`.
 
 Every operation of `git-store` whose expected outcomes include a non-success returns a `StoreResult` (outcome, value,
@@ -895,7 +895,7 @@ holds the private key.
 
 *Decision (2026-11-23):* the signature encoding is an own encoder in `git-store`, the package-private
 `SshSignatures`; JGit's SSH signer of `org.eclipse.jgit.ssh.apache` is not adopted, and the store adds no dependency
-for signatures: SSHSIG and Ed25519 come from the JDK (xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
+for signatures: the SSHSIG encoding is the own `SshSignatures`, and Ed25519 comes from the JDK (<<GDR-GEN-1>>).
 
 * *Format.* The signature is the SSH signature format of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig]: the signed blob is
@@ -1478,9 +1478,13 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
 Besides `org.jspecify:jspecify`, which every module declares
 (xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
-third-party dependencies declared in `git-store` are `cui-java-tools` and Lombok, with `git-testing`, JUnit 5,
-`cui-test-generator`, `cui-test-juli-logger`, JOL and ArchUnit in its test scope. The owner approved `org.openjdk.jol:jol-core`
-(test scope of `git-store` only, for the footprint test of <<GDR-NFR-1>>) on 2026-11-21.
+third-party dependencies declared in `git-store` are `cui-java-tools` for `CuiLogger` and Lombok (scope `provided`),
+with `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, JOL and ArchUnit for the check of the
+domain terms in its test scope; JGit comes through `git-core`. The owner approved `org.openjdk.jol:jol-core`
+(test scope of `git-store` only, for the footprint test of <<GDR-NFR-1>>) on 2026-11-21 and ArchUnit on 2026-12-04.
+On 2026-11-23 the owner decided that `git-store` adds no dependency for signatures: the SSH signature format (SSHSIG)
+is an own encoder of `git-store` and Ed25519 comes from the JDK, and JGit's `org.eclipse.jgit.ssh.apache` is not
+adopted (<<GDR-STORE-12>>).
 
 [#GDR-NFR-1]
 == GDR-NFR-1: Index Footprint
@@ -1515,6 +1519,16 @@ save of one draft, started while the first is about to push, waits for it and fi
 `save.max-attempts` is tested at 10 with scripted lost leases: nine still end in a save on the tenth push, ten end the
 save as rejected after exactly ten pushes. Every writer pauses between lost leases through a pause that records and
 never sleeps.
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets in `git-store`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The part of the requirement that the write path, the signature, the release, the index, the listeners and the
+anchoring touch is covered by the tests `WritePathSecretsTest`, `FileSigningKeySourceTest`, `CommitSignatureTest` and
+`IdentityTrailersTest`, and by the log and detail assertions of `SaveStepTest`, `ReleaseTest`, `StoreIndexTest` and
+`CommitListenerTest`.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-store`

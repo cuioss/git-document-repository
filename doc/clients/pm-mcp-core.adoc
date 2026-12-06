@@ -171,7 +171,8 @@ switch-over:
   cannot be stored without its user information, an upper-case scheme followed by `//` and a value starting with `//`
   (the POSIX and UNC form `//server/share/repo.git`, not accepted by the owner's decision) included, also under a
   local-only policy (xref:../../git-core/doc/design.adoc#GDR-CORE-3[the design of GDR-CORE-3]); `fetchCommit` writes the reference `refs/pinned/<id>` itself, because JGit
-  7.8.0 ignores the destination of a fetch refspec whose source is an object id (`FetchProcess.expandSingle`); the
+  ignores the destination of a fetch refspec whose source is an object id (`FetchProcess.expandSingle`, JGit
+  7.8.1.202611041320-r, checked on 2026-12-06); the
   operations log through `CuiLogger`.
 * *Reading a file.* `readFile` reads a blob of at most 16 MiB
   (xref:../../git-core/doc/design.adoc#GDR-CORE-8[the design of GDR-CORE-8]). Its outcomes are `OK` with the bytes,
@@ -239,9 +240,9 @@ the libraries demand it (xref:../../git-core/doc/design.adoc#working-trees[`git-
 * *Guards.* `worktreeAdd` refuses a bare root `PATH_REFUSED`, since its root is the git directory, and guards the
   branch name more strictly than the source: besides the reference names JGit refuses, `HEAD`, `@`, a leading `-`, a
   component ending `.lock` and a name starting `refs/` end `REFUSED_BY_POLICY`, for an addition only.
-  `releaseBranchReservation` refuses only a name for which `refs/heads/<branch>` is no valid reference name by JGit
-  7.8.0 `Repository.isValidRefName`, which refuses `.lock` at the end of the whole name (so on both paths) but not an
-  inner component ending `.lock`; a reservation left for `HEAD`, `@`, a leading `-` or a `refs/` name can be released.
+  `releaseBranchReservation` refuses only a name for which `refs/heads/<branch>` is no valid reference name by JGit's
+  `Repository.isValidRefName`, which refuses `.lock` at the end of the whole name (so on both paths) but not an
+  inner component ending `.lock` (JGit 7.8.1.202611041320-r, checked on 2026-12-06); a reservation left for `HEAD`, `@`, a leading `-` or a `refs/` name can be released.
 * *Removal.* `worktreeRemove` ends `WORKTREE_NOT_FOUND`, no longer `IDENTITY_MISMATCH`, for a repository at the root
   that is not the registered working tree, compares the registered paths as real paths and removes a prunable working
   tree by its administration directory only. A path segment that cannot be resolved, a directory without access or a
@@ -291,9 +292,10 @@ The aspect modules of the document store (`git-store` and the modules above it) 
 uses `git-core` only, so a changed outcome of `git-store`, such as `MALFORMED` instead of the passed-on `NOT_FOUND`
 for a save whose expected blob id is no full object id
 (xref:../../git-store/doc/design.adoc#GDR-STORE-5[the design of GDR-STORE-5]), or the changed outcomes of a release (`OK` for a tag
-the remote already holds at the release commit, `MALFORMED` for a gitlink among its paths, the passed-on `CONFLICT`
-for a numbered entry `main` changed since the previous release,
-xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]) and `REFUSED` for a draft expiry re-entered from a
+the remote already holds at the release commit and the passed-on `CONFLICT` for a numbered entry `main` changed since
+the previous release, xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6], and `MALFORMED` for a release
+that would write a gitlink, not for a gitlink that `main` and the source hold unchanged in a numbered
+entry, xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]) and `REFUSED` for a draft expiry re-entered from a
 callback (xref:../../git-store/doc/design.adoc#GDR-STORE-7[the design of GDR-STORE-7]), does not reach it; the client
 maps none of them. Neither does the refused close of a writer issued inside a callback that holds a lock of the clone
 (xref:../../git-store/doc/design.adoc#GDR-STORE-16[the design of GDR-STORE-16]).

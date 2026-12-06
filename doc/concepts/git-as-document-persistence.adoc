@@ -46,8 +46,8 @@ of its own:
 |Primitive |Concept
 
 |*No working trees.* A branch is a reference, not a working area. Documents are written as blobs, trees and commits
-in memory; references move by compare-and-swap. Drafts are references per user; saving applies a draft as a squash
-merge in core and pushes the result to the repository's remote.
+in memory; references move by compare-and-swap. Drafts are references per user; saving replays a draft's path-level
+edits in core as one commit on the branch tip and pushes the result to the repository's remote.
 |xref:storage-engine.adoc[The Storage Engine on Git]
 
 |*Identity by signature.* Only a technical user talks to Git; the application signs every commit, and the store
@@ -92,8 +92,8 @@ Git server. Building blocks and reference designs exist:
 updates references atomically; pluggable object storage (DFS, `InMemoryRepository`). `InMemoryRepository` lies in
 the internal package `org.eclipse.jgit.internal.storage.dfs`, which the JGit bundle exports only to its own friend
 bundles
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/META-INF/MANIFEST.MF[`MANIFEST.MF`,
-`x-friends`], JGit 7.8.0); it carries no API stability promise, and `git-testing` builds on it.
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/META-INF/MANIFEST.MF[`MANIFEST.MF`,
+`x-friends`], JGit 7.8.1.202611041320-r, checked on 2026-12-04); it carries no API stability promise, and `git-testing` builds on it.
 |Foundation
 
 |Gerrit NoteDb
@@ -137,8 +137,8 @@ underneath is generic, and every domain needs it identically. Separating it has 
   (confidentiality and retention classes) with stable aliases.
 * *Writing*: in-core commits (blob, tree, commit) without working trees; compare-and-swap reference updates with retry;
   in-core merge; deterministic file content through a codec interface.
-* *Drafts and saving*: draft references per user and document; intermediate save; save as squash merge in core,
-  fetch, push with lease and re-apply on rejection; conflict results per path; expiry and garbage collection of
+* *Drafts and saving*: draft references per user and document; intermediate save; save as one commit of the draft's
+  path-level edits written in core, fetch, push with lease and re-apply on rejection; conflict results per path; expiry and garbage collection of
   drafts.
 * *Identity*: author and committer per save; the technical user's credential for every push; the application's
   signature and the identity trailers on every commit.
@@ -175,7 +175,8 @@ underneath is generic, and every domain needs it identically. Separating it has 
 * *JGit's LFS support works through a working tree.* It is the separate bundle `org.eclipse.jgit.lfs`, which uses
   Gson: a clean filter that turns content into a pointer file when it is added, a smudge filter that restores it on
   checkout, and a pre-push hook that uploads the media files
-  (link:https://github.com/eclipse-jgit/jgit/tree/v7.8.0.202609011348-r/org.eclipse.jgit.lfs/src/org/eclipse/jgit/lfs[`org.eclipse.jgit.lfs`, JGit 7.8.0]).
+  (link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit.lfs/src/org/eclipse/jgit/lfs[`org.eclipse.jgit.lfs`, JGit 7.8.1.202611041320-r],
+  checked on 2026-12-04).
   The in-core write path passes through none of them, so the store would have to write the pointer files and upload
   the objects itself. Evidence files therefore stay links, not blobs.
 
@@ -188,9 +189,14 @@ the mechanisms; they do not certify them.
 
 == Open Questions
 
-. Draft the API of the modules together with the repository layout of the first consuming application.
+. Draft the API of the modules together with the repository layout of the first consuming application. Closed: the
+  six modules are implemented with their API (xref:module-structure.adoc[Module Structure]), and the reference
+  layout every repository of the store follows is fixed by the requirements of
+  xref:../requirements/git-store.adoc[`git-store`]; how the first consuming application lays out its repositories is
+  documented with that application.
 
-The prototype of concurrent saves is listed with the xref:storage-engine.adoc#_open_questions[Storage Engine].
+The prototype of concurrent saves, listed with the xref:storage-engine.adoc#_open_questions[Storage Engine], is
+answered there.
 
 == Related
 

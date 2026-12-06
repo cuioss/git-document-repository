@@ -69,7 +69,8 @@ tree.put("timestamp", Map.of("url", authorityUrl.toString(), "trust", List.of(tr
 ----
 +
 Source: `Rfc3161AnchoringTest.tree`.
-. Build the configured provider from the whole tree with the public factory:
+. Build the configured provider with the public factory. It takes the root of the configuration and reads only its
+  section `timestamp`; the example passes a root that holds that section alone:
 +
 [source,java]
 ----
@@ -101,8 +102,10 @@ the provider and its own candidates for the other two services (for example the 
 `StoreProviders.load` finds an instance by the id `rfc3161`. That instance is created through the no-argument
 constructor and is unconfigured: it never reaches the network, its `obtain` answers `REFUSED` and its `verify`
 `SIGNATURE_INVALID`, each with the detail `rfc3161: the section timestamp is not configured`. The provider is therefore
-never usable through the configuration alone: an application that hands the loaded providers to `select` as well puts
-the configured instance in place of the loaded one, since two candidates with one id are refused.
+never usable through the configuration alone: an application that hands the loaded providers to `select` as well is
+refused as `MALFORMED`, since `StoreProviders.unique` refuses two candidates with the id `anchor.provider` selects
+(`rfc3161`); it passes only the
+configured instance as the anchor candidate.
 . Anchor and verify through the store:
 +
 [source,java]

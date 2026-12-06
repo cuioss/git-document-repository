@@ -6,7 +6,7 @@
 `git-store` (module `de.cuioss.git.document.store`) turns `git-core` into a document store: drafts, saving, release,
 the signature and the identity trailers of every commit, the in-memory index, post-commit listeners, the anchoring
 with the own timestamp `signed`, and the person directory interface. It depends on `git-core` only; the third-party
-dependencies are listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+dependencies are listed in xref:../../git-store/doc/design.adoc#GDR-GEN-1[`git-store`, GDR-GEN-1]. Rationale:
 xref:../concepts/storage-engine.adoc[Storage Engine], xref:../concepts/identity-and-signing.adoc[Identity
 and Signing] and xref:../concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]. Design and
 behaviour: xref:../../git-store/doc/design.adoc[`git-store` Design].
@@ -246,8 +246,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[`git-store`, Own Times
 * Outside the provider's own entries, the store must write no data it obtains from the provider into a repository
   except pseudonyms.
 
-NOTE: Open defect, recorded for a follow-up plan: the bullet "The author pseudonym of every save must come from
-it" is not enforced; the caller passes the author to the save. The requirement text stays unchanged.
+NOTE: Open defect: the bullet "The author pseudonym of every save must come from it" is not enforced; the caller passes
+the author to the save. The requirement text stays unchanged. Tracked as a follow-up plan in the orchestrator record of
+`libraries-initial-implementation`, entry `GDR-STORE-19`.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[`git-store`, Person Directory Interface].
 
@@ -284,5 +285,11 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[`git-store`, Configura
   <<GDR-STORE-17>>), the notes the anchor verification reads, and every commit the signature verification checks
   (<<GDR-STORE-14>>).
 * The bound is a limit: a document file of more than 16 MiB can be written to a draft, but not saved, released or indexed.
+
+NOTE: Met in part: reading a blob within the bound that a pack stores as a delta against a larger object loads that
+object, and the signature verification loads a larger commit whole that a pack stores as a delta or that is the delta
+base of an object it reads, a limit of JGit 7.8.1.202611041320-r. On 2026-12-03 the owner accepted it for commits and
+chose to record it for blobs. Tracked as a follow-up plan in the orchestrator record of
+`libraries-initial-implementation`, entry `GDR-STORE-21`.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[`git-store`, Bounded reads].

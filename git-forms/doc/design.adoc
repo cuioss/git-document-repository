@@ -1257,9 +1257,12 @@ the release (<<GDR-FORMS-5>>), releases the entry under its number and allocates
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-The third-party dependencies declared in `git-forms` are `cui-java-tools`, Lombok, `org.snakeyaml:snakeyaml-engine` 3.2
-and `dev.harrel:json-schema` 1.9.1, with `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and
-ArchUnit in its test scope. snakeyaml-engine 3.2 brings no further artifact: its POM declares test-scope dependencies only
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
+third-party dependencies declared in `git-forms` are `cui-java-tools` for `CuiLogger`, Lombok (scope `provided`),
+`org.snakeyaml:snakeyaml-engine` 3.2 and `dev.harrel:json-schema` 1.9.1, with `git-testing`, JUnit 5,
+`cui-test-generator`, `cui-test-juli-logger` and ArchUnit for the check of the domain terms in its test scope; the
+owner approved ArchUnit on 2026-12-04. snakeyaml-engine 3.2 brings no further artifact: its POM declares test-scope dependencies only
 (link:https://repo1.maven.org/maven2/org/snakeyaml/snakeyaml-engine/3.2/snakeyaml-engine-3.2.pom[snakeyaml-engine 3.2
 POM]). json-schema 1.9.1 brings none either: its POM declares no compile dependency, and every runtime dependency it
 declares is an `optional` JSON provider, which Maven does not pass on
@@ -1275,6 +1278,14 @@ template language, so the template adds no dependency (<<GDR-FORMS-4>>); the alt
 logic-less Mustache library such as `com.samskivert:jmustache` and a full engine such as Pebble or FreeMarker, which
 were not checked against Maven Central because neither was chosen, and the owner gave no reasons, so none are
 recorded.
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets in `git-forms`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The part of the requirement that schema validation and the nesting limit touch is covered by the tests
+`ValidationSecretsTest` and `NestingDepthTest`.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-forms`

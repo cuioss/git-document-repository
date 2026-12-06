@@ -153,8 +153,8 @@ verified result. Who may approve is a matter of access, like every other right (
   with different people, a forgery needs both, and auditors can be shown that separation.
 . *JGit.* Signing runs through an own implementation of JGit's signer interface `org.eclipse.jgit.lib.Signer`
   (`@since 7.0`;
-  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[`Signer.java`],
-  checked in JGit 7.8.0), so that the KMS or HSM signs. The SSH signature format itself is encoded by `git-store`
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[`Signer.java`],
+  checked in JGit 7.8.1.202611041320-r on 2026-12-04), so that the key source, a KMS or HSM among them, signs. The SSH signature format itself is encoded by `git-store`
   (decided 2026-11-23): an own encoder of
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over Ed25519 of the JDK,
   in place of JGit's SSH signer of `org.eclipse.jgit.ssh.apache`, so the store adds no dependency for signatures
@@ -174,13 +174,13 @@ such a signature is signed outside the application.
 . Sign through a KMS: the signer through `SigningKeySource`, the trailers and the verification against configured
   keys with validity periods are implemented
   (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
-  xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), with the source `file`; a source over a KMS or HSM
-  is still to be built and tried.
-. Which trailers a commit can carry no longer depends on what a login delivers to the libraries: the application
-  attests what it chooses and verifies as it chooses
-  (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-  A trailer correlating a commit with the login logs, or naming a delegated client that saved on the user's behalf,
-  is therefore a key of the application's attestation, not a feature of the libraries.
+  xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), and the store ships the source `file`. Still open:
+  a source over a KMS or HSM is the application's to provide through `SigningKeySource`; none has been built or tried.
+. Which trailers a commit can carry. Closed by
+  xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]:
+  it no longer depends on what a login delivers to the libraries, because the application attests what it chooses and
+  verifies as it chooses. A trailer correlating a commit with the login logs, or naming a delegated client that saved on
+  the user's behalf, is therefore a key of the application's attestation, not a feature of the libraries.
 
 == Related
 

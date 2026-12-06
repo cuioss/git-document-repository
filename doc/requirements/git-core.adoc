@@ -5,7 +5,8 @@
 
 `git-core` is the JGit level of the reactor: module and package `de.cuioss.git.document.core`, with the package
 `de.cuioss.git.document.core.worktrees` for the linked working trees. It depends on no other module of the reactor;
-the third-party dependencies are listed in xref:general.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+the third-party dependencies are listed in xref:../../git-core/doc/design.adoc#GDR-GEN-1[`git-core`, GDR-GEN-1].
+Rationale:
 xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
 xref:../concepts/storage-engine.adoc[Storage Engine]. Design and behaviour:
 xref:../../git-core/doc/design.adoc[`git-core` Design].
