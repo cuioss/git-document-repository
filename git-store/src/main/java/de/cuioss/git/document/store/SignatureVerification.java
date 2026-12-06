@@ -89,7 +89,7 @@ import org.jspecify.annotations.Nullable;
  * JGit 7.8.1.202611041320-r (tag {@code v7.8.1.202611041320-r}), method {@code load(WindowCursor, long)}: a whole
  * object is inflated only when {@code delta != null || sz < curs.getStreamFileThreshold()}, so a delta base is
  * inflated whatever the threshold, and each delta is applied into a new {@code byte[]} of the result size, which fails
- * with {@code LargeObjectException.OutOfMemory} only when that array cannot be allocated. The repository on disk keeps
+ * with {@code LargeObjectException.OutOfMemory} when that array cannot be allocated. The repository on disk keeps
  * its own threshold for every other reader.
  * <p>
  * The verification reads only: it changes no reference and writes no object. A finished verification is logged as

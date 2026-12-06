@@ -321,13 +321,14 @@ the rule. Not retryable with the same input.
 clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
 |`INCOMPLETE` |A release whose tag is missing or a due check that ended early: release again, or let the next due
-check repair it. Three cases are not repaired that way. A due check that ends with `anchor: the newest checkpoint tag
-points at no commit` repeats on every due check, since the store makes no checkpoint and never moves or deletes a
-checkpoint tag in that state (`AnchorEngine.checkpoint`): the operator corrects the tag on the remote. A due check
-that ends with `<notes reference>: no proof predecessor is identified on the notes tip` repeats on every due check as
-well, while the newest notes commit that adds a note adds several notes or one that is no base64 (`AnchorEngine`,
-`AnchorNotes.current`; `AnchorNotesTest`): the store writes exactly one note per notes commit, so the operator
-corrects the notes reference on the remote. A
+check repair it. A due check that ends with the same detail on every call is not repaired by waiting: the state it
+reads on the remote does not change by itself, and the store neither makes a checkpoint nor builds a proof on it. The
+operator corrects the remote. Two examples: `anchor: the newest checkpoint tag points at no commit`, since the store
+never moves or deletes a checkpoint tag in that state (`AnchorEngine.checkpoint`); and `<notes reference>: no proof
+predecessor is identified on the notes tip`, while the newest notes commit that adds a note adds several notes or one
+that is no base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`), since the store writes exactly one note
+per notes commit. The same holds for a note larger than the bound of 16 MiB on that tip, which ends the due check with
+the detail `anchor: BlobTooLargeException` (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). A
 verification of a shallow history (`SignatureVerification.verify` with the detail `<reference>: history is shallow` or
 `<reference>: shallow boundary changed`, and `AnchorVerification.verifyAnchors` with the detail
 `anchors: history is shallow`) is a different case, which neither a release nor a due check repairs: verify again on a
