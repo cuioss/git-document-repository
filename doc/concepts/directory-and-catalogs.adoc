@@ -200,8 +200,8 @@ import reduce the drift; they do not remove it. That is why no right depends on 
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
 . Whether the libraries get a way to write catalogs at all. Today `git-directory` only reads them
   (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1],
-  xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]), and every catalog change is a commit made outside the
-  libraries, which therefore neither validate it before it is saved nor enforce the rule "retire, never delete".
+  xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]); what that leaves unchecked is stated under
+  <<_catalogs>>.
 . Where a catalog change would be saved: directly on `main`, like a person entry, or on a working branch with review
   and release. Part of the ground is known: the list files `catalog/roles.yaml` and `catalog/teams.yaml` follow
   neither document layout of `git-forms`
