@@ -98,8 +98,10 @@ Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMus
 +
 Source: `DirectoryFixtures.openPersons`, where the collection is the package-private constant `PersonSave.PERSONS`.
 
-. *Attach* the person directory and the catalogs to the writer of their repository and that writer's own bare clone.
-  `attach` reads the tip of `main` and subscribes to the new commits of `main`; it returns the subscription:
+. *Attach* the person directory to the writer of the repository `directory.persons.repository` names and the catalogs to
+  the writer of the repository `directory.repository` names, each with that writer's own bare clone. `attach` reads the
+  tip of `main` and subscribes to the new commits of `main`; it returns the subscription, which the application keeps
+  and closes (the example uses one repository for both, so one writer):
 +
 [source,java]
 ----
@@ -251,6 +253,8 @@ What the application owes:
 
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached.
 * *Pass the writer's own clone* to `attach`; the module cannot check it, since `git-store` offers no accessor for it.
+* *Close the subscription* `attach` returned when the instance is no longer used: closing it ends the calls of the
+  store to the instance.
 * *Initialise `erasures.yaml` as a block sequence* when it creates it: a flow sequence `[]` is read, but every erasure
   is refused with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
 * *Keep `main` protected* on the Git server: only the technical user may push, nobody may force-push and nobody but the

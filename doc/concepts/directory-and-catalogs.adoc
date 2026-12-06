@@ -137,8 +137,10 @@ on the prefilled one behind. The first login therefore offers to *bind* the logi
   or *create* a new entry.
 . Saving is a commit on `main`, signed like every other, without a release workflow; the entry is valid at once.
   Binding writes the subject hash and the entered data into the chosen entry: the user takes over its pseudonym, and
-  the in-memory one is dropped. Creating saves a new entry under the in-memory pseudonym. A bound entry is never
-  offered again. A first login interrupted before this step leaves nothing in Git, but its pseudonym stays in memory
+  the in-memory one is dropped. Creating saves a new entry under the in-memory pseudonym. An instance stops offering a
+  bound entry once it has read the commit that binds it; until then it can still offer the entry, and binding it is
+  refused at the check of the commit, with nothing written. A first login interrupted before this step leaves nothing
+  in Git, but its pseudonym stays in memory
   until the application calls `drop` when the session of the user ends (the module learns of no session). At most
   10000 pseudonyms are held at once, so an application that never drops them gets later first logins refused once
   10000 distinct interrupted ones have accumulated
