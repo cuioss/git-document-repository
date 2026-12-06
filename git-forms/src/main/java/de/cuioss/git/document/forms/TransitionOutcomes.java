@@ -31,8 +31,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The results of {@link DocumentTransitions} that end a transition without performing it, and the name of an outcome
- * in the log. A detail names a path, a reference or the problem, never a data value, a pseudonym or an attested value
- * (GDR-NFR-3).
+ * in the log. A detail names a path, a reference or the problem, never a data value or an attested value (GDR-NFR-3);
+ * a detail passed on from the store can name a draft reference, which holds the pseudonym of the user.
  */
 final class TransitionOutcomes {
 

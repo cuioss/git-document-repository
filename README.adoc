@@ -19,9 +19,10 @@ of an application in which users maintain versioned documents (OWASP SAMM assess
 response reports, ISMS). Git is the persistence only, not a user-facing tool; the libraries build on JGit and work
 in memory, without working trees.
 
-The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions;
-the design of each module lies in the module, under `<module>/doc/design.adoc`, and its entry point is the module's
-README.
+The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions.
+The documents of each module lie in the module, and its entry point is the module's README: the design under
+`<module>/doc/design.adoc`, the usage guide under `<module>/doc/usage.adoc` (setup, configuration, wiring and tasks
+with examples) and the extension guide under `<module>/doc/extending.adoc` (where a consumer plugs in its own code).
 The repository is a multi-module Maven reactor whose modules are released together but consumed separately.
 
 [cols="1,3"]
@@ -29,13 +30,16 @@ The repository is a multi-module Maven reactor whose modules are released togeth
 |Module |Content
 
 |link:git-core/README.adoc[`git-core`]
+(link:git-core/doc/usage.adoc[usage], link:git-core/doc/extending.adoc[extending])
 |Hardened repositories, remote policy, identity, results, transport, reading, cache repository, in-core writing,
 compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status.
 
 |link:git-testing/README.adoc[`git-testing`]
+(link:git-testing/doc/usage.adoc[usage], link:git-testing/doc/extending.adoc[extending])
 |Generators and fixtures: local and in-memory repositories, a local remote.
 
 |link:git-store/README.adoc[`git-store`]
+(link:git-store/doc/usage.adoc[usage], link:git-store/doc/extending.adoc[extending])
 |Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider
 selection; write path (drafts, explicit save with lease and per-attempt step, conflicts and change detection, draft
 expiry), release with tag, in-memory index with contributors, fetch and snapshots, post-commit listeners; commit
@@ -43,17 +47,20 @@ signature and its verification; anchoring (checkpoints, proofs as notes, the pro
 Depends on `git-core` only.
 
 |link:git-forms/README.adoc[`git-forms`]
+(link:git-forms/doc/usage.adoc[usage], link:git-forms/doc/extending.adoc[extending])
 |Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema
 validation, data layout, YAML codec in schema order, template and generated output with its check, workflow with its
 transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity
 verification per transition, typed links, running numbers. Depends on `git-store` only.
 
 |link:git-timestamp/README.adoc[`git-timestamp`]
+(link:git-timestamp/doc/usage.adoc[usage], link:git-timestamp/doc/extending.adoc[extending])
 |The RFC 3161 anchor provider `rfc3161`: timestamp tokens from an external timestamp authority and their verification
 against the configured trusted certificates, on its own DER/CMS reader and writer, with the HTTPS client of
 `cui-http` 3.2 for the transport. Optional; depends on `git-store` only.
 
 |link:git-directory/README.adoc[`git-directory`]
+(link:git-directory/doc/usage.adoc[usage], link:git-directory/doc/extending.adoc[extending])
 |Catalogs of roles, teams and application entries, the default person directory `git` with first login, periodic
 confirmation, erasure and prefilled entries, and the resolution of catalog references and pseudonyms. Optional;
 depends on `git-forms` only.

@@ -32,6 +32,11 @@ Requirements on top, design in the module:
   and its decisions. A section that realises a requirement carries the requirement's id as its anchor and links back
   to it. The reactor-wide design (the build checks, the platform modules, logging, the test approach and the
   native-image layout) is in the design document of `git-core`.
+* `<module>/doc/usage.adoc` describes how a consumer uses a module: setup and configuration keys, the wiring order,
+  the tasks with examples, the outcomes, the limits and the known gaps. `<module>/doc/extending.adoc` describes where
+  a consumer plugs in its own code: the extension points, each with its contract, implementation, registration and
+  failure behaviour, and what is not an extension point. A worked example names its source, a test, a class or its
+  documentation; dependency and module declarations are not worked examples.
 * `<module>/README.adoc` is the entry point of a module; `<module>/doc/LogMessages.adoc` lists the log messages of a
   module that logs.
 * `doc/concepts/`, `doc/adr/` and `doc/clients/` hold the concepts, the decision records and the clients;
@@ -244,35 +249,47 @@ links, running numbers
 [[_modules]]
 == Modules
 
-Each module holds its own README and its design document.
+Each module holds its own README, its design document, its usage guide and its extension guide.
 
-[cols="1,1,1"]
+[cols="1,1,2,1,1"]
 |===
-|Module |README |Design
+|Module |README |Design |Usage |Extending
 
 |`git-core`
 |xref:../git-core/README.adoc[README]
 |xref:../git-core/doc/design.adoc[Design], with the reactor-wide design
+|xref:../git-core/doc/usage.adoc[Usage]
+|xref:../git-core/doc/extending.adoc[Extending]
 
 |`git-testing`
 |xref:../git-testing/README.adoc[README]
 |xref:../git-testing/doc/design.adoc[Design]
+|xref:../git-testing/doc/usage.adoc[Usage]
+|xref:../git-testing/doc/extending.adoc[Extending]
 
 |`git-store`
 |xref:../git-store/README.adoc[README]
 |xref:../git-store/doc/design.adoc[Design]
+|xref:../git-store/doc/usage.adoc[Usage]
+|xref:../git-store/doc/extending.adoc[Extending]
 
 |`git-forms`
 |xref:../git-forms/README.adoc[README]
 |xref:../git-forms/doc/design.adoc[Design]
+|xref:../git-forms/doc/usage.adoc[Usage]
+|xref:../git-forms/doc/extending.adoc[Extending]
 
 |`git-timestamp`
 |xref:../git-timestamp/README.adoc[README]
 |xref:../git-timestamp/doc/design.adoc[Design]
+|xref:../git-timestamp/doc/usage.adoc[Usage]
+|xref:../git-timestamp/doc/extending.adoc[Extending]
 
 |`git-directory`
 |xref:../git-directory/README.adoc[README]
 |xref:../git-directory/doc/design.adoc[Design]
+|xref:../git-directory/doc/usage.adoc[Usage]
+|xref:../git-directory/doc/extending.adoc[Extending]
 |===
 
 [[_moved_documents]]

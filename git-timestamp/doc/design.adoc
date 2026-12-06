@@ -11,7 +11,9 @@ for organisations that need a proof independent of their own operation. It imple
 timestamp `signed` of `git-store`. It depends on `git-store` and adds one third-party dependency, `de.cuioss:cui-http`
 3.2, for the HTTPS client of its transport; RFC 3161 itself is the module's own code (see the decisions below).
 Rationale: xref:../../doc/concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
-Anchor]. Requirements: xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements].
+Anchor]. Requirements: xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements]. How to use the
+module: xref:usage.adoc[Using `git-timestamp`]; how to extend it: xref:extending.adoc[Extending `git-timestamp`]. This
+document cites no JGit source.
 
 *Decision (2026-11-24):* RFC 3161 is implemented by an own dependency-free DER/CMS reader and writer in
 `git-timestamp`, on the JDK alone: the signature check, the certificates and the certification path come from
@@ -21,7 +23,7 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
 `CertPathValidator`]), the transport from `java.net.http`
 (link:https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html[Java SE 21,
 `HttpClient`]). This is the choice `git-store` made for SSHSIG
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]). RFC 3161 adds no dependency, and Bouncy Castle is not used
+(xref:../../git-store/doc/design.adoc#GDR-STORE-12[design of GDR-STORE-12]). RFC 3161 adds no dependency, and Bouncy Castle is not used
 (xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 The alternative considered and rejected was Bouncy Castle, whose time-stamp protocol API ships in `bcpkix`
@@ -35,8 +37,7 @@ classes above cover with a small own DER/CMS reader and writer.
 
 *Decision (2026-11-30):* the owner approved `de.cuioss:cui-http` 3.2 for `git-timestamp` only, as the source of the
 HTTPS client of the transport: one `HttpHandler` of cui-http, shared by every configured provider of the JVM, supplies
-the JDK `HttpClient` (see the design of <<GDR-TSA-1>>). It replaces the module's own client builder, which built one
-`HttpClient` per configured provider. cui-http supplies the client only: the request, its size bound, its deadline and
+the JDK `HttpClient` (see the design of <<GDR-TSA-1>>). cui-http supplies the client only: the request, its size bound, its deadline and
 the mapping of an interrupt stay the module's own code, and so does the DER/CMS reader and writer of the decision of
 2026-11-24. The version is managed by `cui-java-parent` 1.7.7 through `cui-java-bom` 1.7.7, which declares
 `de.cuioss:cui-http` without a scope; `mvn dependency:tree -Dscope=runtime` of `git-timestamp` resolves
@@ -129,8 +130,7 @@ shares), `TimeStampRequests` (the request and the reading of the reply), `TimeSt
   below, it lives for the JVM, and its idle connections are the JDK client's own pool. The handler is built for HTTPS
   only, with `verifyHostname(true)`, a connect timeout of 10 seconds and the JVM default context
   `SSLContext.getDefault()` as its `sslContext`: the default trust of the JVM and the client key material the JVM is
-  configured with (`javax.net.ssl.keyStore`), so an authority that requires a client certificate stays reachable, as it
-  was over the JDK default `HttpClient` the transport used before. A context left to cui-http would hold no key
+  configured with (`javax.net.ssl.keyStore`), so an authority that requires a client certificate is reachable. A context left to cui-http would hold no key
   material: `SecureSSLContextProvider` initialises its own context with a `TrustManagerFactory` of the default
   algorithm and no key managers. cui-http hands a context the caller supplies to the client unchanged
   (`SecureSSLContextProvider.getOrCreateSecureSSLContext` returns it) and pins the protocols TLS 1.2 and 1.3 through the
@@ -365,7 +365,7 @@ the object id is `IMPRINT_MISMATCH`; otherwise the result is `OK` with the `genT
 `rfc3161` forms no chain: the previous proof is ignored and `CHAIN_BROKEN` is never returned. Every rejected proof is
 logged as `GIT_TIMESTAMP-102` with the object id, the outcome and the detail. The same provider instance serves the
 anchor verification of `git-store`, `AnchorVerification.verifyAnchors(repository, provider)`
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]).
+(xref:../../git-store/doc/design.adoc#GDR-STORE-17[design of GDR-STORE-17]).
 
 Tests: `Rfc3161VerifyTest` (a token of the authority verifies with its `genTime`; a token for another object id is
 `IMPRINT_MISMATCH`; a flipped signature byte, a signer outside `timestamp.trust`, a signer without
@@ -410,25 +410,6 @@ configured provider, a release onto a `git-testing` local remote, `StoreWriter.a
 `AnchorVerification.verifyAnchors` reporting a complete anchoring with every proof verified, and an unreachable
 authority that leaves the release commit pending without failing the release.
 
-[#native-image]
-== Native Image
-
-`git-timestamp` ships no native-image metadata (xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]): its main code uses no
-reflection, resource or resource bundle of its own, and a consumer receives the metadata of `git-core` through the
-dependency, on the same grounds as `git-store`. The reasons and what stays unchecked are stated in <<GDR-NFR-4>>.
-
-cui-http 3.2 ships no native-image metadata either, and the part of it the transport uses needs none of its own: the
-3.2 jar holds no `META-INF/native-image/` entry and no resource file besides its manifest, its Maven descriptors, its
-`module-info.class` and a Jandex index (`jar tf`), and the class files of its package `de.cuioss.http.client.handler`,
-which holds `HttpHandler` with its builder, `SecureSSLContextProvider` and `RedirectPolicy`, reference no
-`java.lang.reflect` API, no `Class.forName`, no `getResource`, no `ResourceBundle` and no `ServiceLoader`; the
-`java.lang.invoke.MethodHandles.Lookup` they name is the one javac writes for lambdas, string concatenation and the
-methods of records (a scan of the class files of the 3.2 jar and `javap` of `HttpHandler` and
-`SecureSSLContextProvider`, 2026-11-30). Not checked: the other packages of cui-http, which the transport does not
-call; `CuiLogger` of `cui-java-tools`, which `HttpHandler` logs through and which every module already uses; and, as for
-the JDK classes the module calls itself, whether the JDK HTTP client and TLS implementation need metadata beyond what
-the native-image builder registers for the JDK. No native image of `git-timestamp` is built here.
-
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-timestamp`
 
@@ -458,12 +439,24 @@ file is neither recommended nor a valid `resource-config.json`. The main code of
 resource or resource-bundle access of its own: its DER/CMS reader and writer is plain code, the trusted certificates
 are files named by the configuration and read through `java.nio.file`, the signature check and the certification path
 are calls of `java.security` by algorithm name and by API, and the transport sends on the JDK `HttpClient` that one
-`HttpHandler` of cui-http 3.2 supplies. cui-http 3.2 ships no native-image metadata, and the classes of its package the
-transport uses reference no reflection, resource, resource bundle or `ServiceLoader` (checked against the 3.2 jar; what
-was checked and what stays unchecked: <<native-image>>). Whether
-the JDK's own providers of those algorithms and its HTTP client need metadata beyond what the native-image builder
-registers for the JDK is not checked here; like the rest of this requirement it is left to the native build of a
-consumer. The
+`HttpHandler` of cui-http 3.2 supplies.
+
+cui-http 3.2 ships no native-image metadata either, and the part of it the transport uses needs none of its own: the
+3.2 jar holds no `META-INF/native-image/` entry and no resource file besides its manifest, its Maven descriptors, its
+`module-info.class` and a Jandex index (`jar tf`), and the class files of its package `de.cuioss.http.client.handler`,
+which holds `HttpHandler` with its builder, `SecureSSLContextProvider` and `RedirectPolicy`, reference no
+`java.lang.reflect` API, no `Class.forName`, no `getResource`, no `ResourceBundle` and no `ServiceLoader`; the
+`java.lang.invoke.MethodHandles.Lookup` they name is the one javac writes for lambdas, string concatenation and the
+methods of records (a scan of the class files of the 3.2 jar and `javap` of `HttpHandler` and
+`SecureSSLContextProvider`, 2026-11-30).
+
+Not checked: the other packages of cui-http, which the transport does not call; `CuiLogger` of `cui-java-tools`, which
+`HttpHandler` logs through and which every module already uses; and whether the JDK's own providers of the algorithms,
+its HTTP client and its TLS implementation need metadata beyond what the native-image builder registers for the JDK.
+Like the rest of this requirement this is left to the native build of a consumer; no native image of `git-timestamp`
+is built here.
+
+The
 module registers `rfc3161` by the `provides` directive of its `module-info.java` only, with no
 `META-INF/services` file, so the open question of `git-store`, whether such a provider is found in a native
 image, applies to it; it concerns only the unconfigured instance, since an application builds the configured provider

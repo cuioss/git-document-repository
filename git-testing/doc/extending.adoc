@@ -1,0 +1,92 @@
+= Extending `git-testing`
+:toc: macro
+
+How a fixture or a generator is added to `git-testing`, and which tests carry the hermetic configuration. The
+behaviour behind every statement is in the xref:design.adoc[`git-testing` Design]; how the module is used is in
+xref:usage.adoc[Using `git-testing`].
+
+toc::[]
+
+== Overview
+
+`git-testing` has no plug-in mechanism of its own: a consumer extends its tests with JUnit Jupiter and
+`cui-test-generator` directly. The module itself grows by adding a fixture or a generator to its one package, following
+the pattern its existing types set.
+
+== Extension points
+
+[cols="1,2,2"]
+|===
+|Extension point |Mechanism |Existing examples
+
+|Repository fixture |a qualifier annotation that registers a JUnit Jupiter `ParameterResolver`
+|`@LocalRepository`, `@InMemory`, `@Remote`
+|Generator |a `TypedGenerator` with a factory method in `GitGenerators` |`credentials()`, `distinctTexts()`
+|Configuration isolation |an annotation that registers a JUnit Jupiter callback extension
+|`@HermeticGitConfiguration`
+|===
+
+=== Repository fixture
+
+*Contract.* A fixture is selected by its annotation on the parameter, never by the parameter type alone, so fixtures
+combine in one test. It is created per annotated parameter and closed and deleted when the test ends, also when the
+test fails. A constructor parameter under the default per-method lifecycle is created per test method; under
+`Lifecycle.PER_CLASS` it lives for the class.
+
+*How to implement.* Follow `InMemory` and `InMemoryRepositoryExtension`:
+
+* An annotation with `@Target(ElementType.PARAMETER)` and `@ExtendWith` of its resolver.
+* A `ParameterResolver` whose `supportsParameter` answers `parameterContext.isAnnotated(<annotation>.class)` and whose
+  `getTestInstantiationExtensionContextScope` returns `ExtensionContextScope.TEST_METHOD`.
+* `resolveParameter` checks the parameter type, creates the fixture and stores its cleanup in the extension context's
+  store as a value that is both `AutoCloseable` and `ExtensionContext.Store.CloseableResource` (as `ClosingRepository`
+  is), the one type Jupiter closes whatever its auto-close setting.
+* A cleanup that both closes and deletes throws the closing failure with the deletion failure suppressed in it.
+
+*Registration.* The annotation registers the resolver; add the `exports` directive only for a new package. The module
+runs its tests a second time with `junit.jupiter.extensions.store.close.autocloseable.enabled=false` (the Surefire
+execution `store-autoclose-off` of `git-testing/pom.xml`), so the cleanup is checked under both settings without a
+list of test classes.
+
+*Failure behaviour.* A fixture that cannot be created, or a parameter of the wrong type, throws
+`ParameterResolutionException`.
+
+=== Generator
+
+*Contract.* A `TypedGenerator` of `cui-test-generator` whose values carry no secret or person data that could be
+mistaken for real data, and which is safe for use by several threads where it keeps state (as `DistinctTextGenerator`
+does with its numbering).
+
+*How to implement.* A `public final class` implementing `TypedGenerator<T>`, with a test of its own in
+`git-testing` (see `DistinctTextGeneratorTest` and `GitCredentialGeneratorTest`).
+
+*Registration.* A `public static` factory method in `GitGenerators` returning a new instance, so
+`@TypeGeneratorFactorySource(factoryClass = GitGenerators.class, factoryMethod = "<name>")` can name it.
+
+*Failure behaviour.* A generator does not fail; it yields a value on every call.
+
+=== Configuration isolation and the tests that carry it
+
+*Contract.* A test that opens a repository on disk reads the Git configuration of the host unless it carries
+`@HermeticGitConfiguration`; a test on `@InMemory` alone reads nothing of the host.
+
+*How to apply it.* The rule and the hand-kept list of the test classes that carry the annotation are in
+xref:design.adoc#_tests_that_carry_the_hermetic_configuration[`git-testing` Design, Tests that Carry the Hermetic
+Configuration]. A new test class that opens a repository on disk carries the annotation and is added to that list.
+
+*Registration.* The annotation registers `HermeticGitConfigurationExtension`.
+
+*Failure behaviour.* The extension restores the previous reader after the test method, also when the method or its
+construction failed.
+
+== What is not an extension point
+
+* `ClosingRepository` and `TemporaryDirectories` are package-private helpers of the fixtures.
+* The resolvers and `HermeticGitConfigurationExtension` are `final`; they are registered by their annotations and not
+  meant to be subclassed or registered with `@ExtendWith` directly.
+* `GitCredential` is a record with the masking `toString()`; a credential of another shape is a new type.
+
+== Known gaps
+
+* The list of test classes that carry `@HermeticGitConfiguration` is kept by hand; no build check compares it with the
+  annotations in the tests.

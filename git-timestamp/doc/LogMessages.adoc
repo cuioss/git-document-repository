@@ -39,7 +39,8 @@ repository alias, the object id and the fixed detail of the outcome `UNAVAILABLE
 |Logged when the timestamp authority refused or answered with an error (a status other than granted, another HTTP
 status than 200, another media type, an unreadable reply, a nonce or imprint other than requested, a token that does
 not verify against `timestamp.trust`), or when a request with `timestamp.credentials` was not sent because the system
-property `jdk.httpclient.HttpClient.log` makes the HTTP client log request headers: the repository
+property `jdk.httpclient.HttpClient.log` makes the HTTP client log request headers or because the system property
+`javax.net.debug` makes the TLS implementation print the plaintext of the request: the repository
 alias, the object id and the fixed detail of the outcome `REFUSED`. The subject stays pending.
 |GIT_TIMESTAMP-102 |GIT_TIMESTAMP |Rejected the timestamp proof of object %s: %s, %s
 |Logged when the provider `rfc3161` rejected a stored timestamp token on verification

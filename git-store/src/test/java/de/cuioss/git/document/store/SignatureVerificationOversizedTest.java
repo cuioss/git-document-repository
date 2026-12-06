@@ -70,8 +70,12 @@ import org.junit.jupiter.params.provider.ValueSource;
  * every object above 1 MiB (JGit 7.8.1 {@code DfsReaderOptions.setStreamFileThreshold}), so a walk that loaded the
  * oversized commit would fail with JGit's {@code LargeObjectException} instead of reporting it. The reference
  * {@code refs/heads/main} is the specified layout and kept as a literal; names and contents are generated. A
- * repository on disk is covered for a commit stored as a loose object and as a whole object of a pack; a commit stored
- * as a delta in a pack is not, because JGit loads it whole whatever the stream threshold.
+ * repository on disk is covered for a commit stored as a loose object and as a whole object of a pack that no delta is
+ * based on. The delta-base case is not covered: a commit stored as a delta in a pack, or stored whole in a pack as the
+ * delta base of an object the walk reads, is loaded whole, because {@code Pack.load(WindowCursor, long)} inflates a
+ * delta base and applies a delta into one array whatever the stream threshold (source checked: {@code Pack.java},
+ * package {@code org.eclipse.jgit.internal.storage.file}, of the sources jar of JGit 7.8.1.202611041320-r, tag
+ * {@code v7.8.1.202611041320-r}; GDR-STORE-21, the limit accepted by the owner on 2026-12-03).
  */
 @EnableGeneratorController
 @DisplayName("Signature verification of an oversized commit (GDR-STORE-14)")

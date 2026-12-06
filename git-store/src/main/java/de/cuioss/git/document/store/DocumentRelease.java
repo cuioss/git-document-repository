@@ -121,7 +121,9 @@ import org.jspecify.annotations.Nullable;
  * under the transport lock, and reads it from the result of that fetch: a tag the remote already holds at the released
  * commit, for example pushed by an earlier attempt whose answer was lost, makes the release complete
  * ({@link StoreOutcome#OK}); a tag the remote holds at another commit, or a tag push that failed for another reason,
- * leaves the release {@link StoreOutcome#INCOMPLETE}, and a repeated release creates the missing tag. A lease refusal
+ * leaves the release {@link StoreOutcome#INCOMPLETE}. A repeated release creates the missing tag when its push failed;
+ * it does not complete a tag the remote holds at another commit, because the version of a release is one more than the
+ * highest release tag of the document, and that tag is now among them. A lease refusal
  * of {@code main} starts the next attempt from the fetch, up to the configured attempts, then the release is
  * {@link GitOutcome#REJECTED}. Between two attempts the release pauses through its {@link LeasePause}, after the
  * transport lock was released and never after the last attempt, with the bounded backoff of

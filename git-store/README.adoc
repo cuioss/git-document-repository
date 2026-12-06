@@ -6,7 +6,65 @@ identity trailers of every commit with their verification, the in-memory index, 
 with the own timestamp `signed`, and the person directory interface. Module `de.cuioss.git.document.store`, depending
 on `git-core` only.
 
+== What it is and what it is not
+
+`git-store` turns a server-side Git repository into the persistence of versioned documents. Every repository has a
+remote; the store works on a local bare clone of it, writes commits in core without a working tree, pushes with lease,
+signs every save and release commit in the SSH signature format and keeps an in-memory index the consumer fills.
+Every expected outcome is returned as a `StoreResult` (or a `SaveResult` for a save), never as an exception.
+
+It is not a forms or workflow engine: it knows collections, documents and files, but no schema, no YAML, no state and
+no transition; those are `git-forms`. It ships no person directory and no RFC 3161 provider: the person directory
+`git` is in `git-directory`, the anchor provider `rfc3161` in `git-timestamp`. It reads no configuration file itself;
+the caller parses the configuration and passes the tree.
+
+== Coordinates and dependencies
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-store</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+[cols="1,3"]
+|===
+|Dependency |Scope and reason
+
+|`de.cuioss:git-core` |`compile`; `requires transitive`, since `GitOutcome`, `GitResult`, `RemotePolicy`,
+`RepositoryOperations`, `TreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
+|`de.cuioss:cui-java-tools` |`compile`; `requires transitive`, logging through `CuiLogger`, and the public holder
+`GitStoreLogMessages` exposes its `LogRecord`
+|`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
+|Lombok |`provided`, `requires static`
+|===
+
+The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit and JOL
+(`org.openjdk.jol:jol-core`, for the index footprint test only). A consumer receives none of them.
+
+== Packages and entry types
+
+[cols="1,3"]
+|===
+|Package |Entry types
+
+|`de.cuioss.git.document.store` |`StoreConfiguration` and `RepositoryRegistry` with `StoreRepository`;
+`StoreProviders` with the service interfaces `SigningKeySource` (built-in `FileSigningKeySource`), `AnchorProvider`
+(built-in `SignedAnchorProvider`) and `PersonDirectory` with `PersonEntry` and `Membership`; `StoreWriter` with
+`DocumentCollection`, `DocumentKey`, `Ulid`, `Author`, `TechnicalUser`, `Attestation` with `Trailer`, `SaveStep`,
+`SaveResult`, `Release`, `Draft`, `FetchSchedule` and `AnchorSchedule`; `StoreIndex` with `IndexContributor`;
+`CommitListener`; `Codec`; `StoreReferences`; `StoreResult` and `StoreOutcome`; the verification `AllowedSigners`,
+`SignatureVerification` and `AnchorVerification` with the CI main classes `VerifySignatures` and `VerifyAnchors`;
+`GitStoreLogMessages`
+|===
+
+== Documentation
+
 * Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-21`)
 * Design and behaviour: xref:doc/design.adoc[`git-store` Design]
+* Usage: xref:doc/usage.adoc[Using `git-store`]
+* Extending: xref:doc/extending.adoc[Extending `git-store`]
 * Log messages: xref:doc/LogMessages.adoc[Log Messages for git-store]
 * Documentation index of the reactor: xref:../doc/README.adoc[Documentation]

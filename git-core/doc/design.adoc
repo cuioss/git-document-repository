@@ -13,7 +13,7 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The code is a pla
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]).
 <<GDR-CORE-2>> to <<GDR-CORE-15>> are implemented. <<GDR-CORE-1>> is met except the one JVM-wide process start of
 JGit's `SystemReader`, which `git-core` does not prevent by itself; installing `RefusingFS.systemReader` closes it and
-is the recommended setup of an embedding application. The JGit APIs named here are checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). Requirements:
+is the recommended setup of an embedding application. The JGit APIs named here are checked against JGit 7.8.1 (tag `v7.8.1.202611041320-r` of https://github.com/eclipse-jgit/jgit). Requirements:
 xref:../../doc/requirements/git-core.adoc[`git-core` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
 xref:../../doc/concepts/storage-engine.adoc[Storage Engine].
@@ -54,13 +54,13 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1].
 Every repository the operations open or create (also `init`, the bare clone and the cache repository) is built with
 `RefusingFS`. It extends JGit's `org.eclipse.jgit.util.FS_POSIX` and overrides the hook and process methods of
 `org.eclipse.jgit.util.FS` (among them `runHookIfPresent`, `runProcess`, `runInShell` and `execute`;
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS.java[JGit 7.8.0 `FS`])
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS.java[JGit 7.8.1 `FS`])
 so that they throw `CapabilityRefusedException`. A hook that is not present is reported as not present, as JGit does,
 so a repository without hooks works unchanged; the discovery of the `git` executable reports none, so JGit never runs
 `git` to locate the system configuration. Setting the execute permission of a file is done in process: JGit's
 `FS_POSIX.setExecute(file, true)` reads the umask by running `sh -c umask` through `Runtime.exec`, outside every process
 entry point of `FS`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS_POSIX.java[JGit 7.8.0 `FS_POSIX`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS_POSIX.java[JGit 7.8.1 `FS_POSIX`]),
 so `RefusingFS` grants the owner the execute permission and the group and others exactly when they may read. A refusal
 names the capability, never the refused command or its arguments.
 
@@ -68,10 +68,10 @@ One process start lies outside the repository's `FS`. JGit reads the user config
 configuration, through the process-wide `SystemReader.getInstance()` whenever it constructs a `FileRepository` or runs
 `InitCommand`; the default `SystemReader` locates the system configuration with `FS.DETECTED`, which runs
 `git --version` and `git config --system` once per JVM
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit 7.8.0 `FileRepository`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[`SystemReader`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS.java[`FS.discoverGitSystemConfig`]).
-JGit 7.8.0 offers no configuration source per repository, and `SystemReader.setInstance` changes every JGit user of the
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit 7.8.1 `FileRepository`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[`SystemReader`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS.java[`FS.discoverGitSystemConfig`]).
+JGit 7.8.1 offers no configuration source per repository, and `SystemReader.setInstance` changes every JGit user of the
 JVM, so the operations leave the process-wide `SystemReader` untouched and this process start is not prevented by
 `git-core` itself. `RefusingFS.systemReader(SystemReader)` returns a reader that opens the configuration files through
 a `RefusingFS`; an application that needs the guarantee for its whole JVM installs it before any JGit use. With it the
@@ -93,20 +93,20 @@ The hooks and programs of a remote reached over the local transport are covered 
 through `GitHook`, which calls `FS.runHookIfPresent`; its hooks are the client-side `pre-commit`, `commit-msg`,
 `post-commit` and `pre-push`. `ReceivePack` runs Java hooks only, so a native `pre-receive` hook of a local remote is
 never run by a push
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/hooks/GitHook.java[JGit
-7.8.0 `GitHook`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[`ReceivePack`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/hooks/GitHook.java[JGit
+7.8.1 `GitHook`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[`ReceivePack`]).
 A configured `remote.<name>.receivepack` is never run either: `PushCommand` keeps its own receive-pack program, the
 default `git-receive-pack`, and sets it on every transport it opens, which replaces the configured one
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java#L71[JGit
-7.8.0 `PushCommand`, line 71] and
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java#L145-L146[lines 145-146]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java#L71[JGit
+7.8.1 `PushCommand`, line 71] and
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java#L145-L146[lines 145-146]),
 so `TransportLocal` pushes through its in-process `ReceivePack`. A configured `remote.<name>.uploadpack` is used by a
 fetch (`Transport.applyConfig`), and `TransportLocal.openFetch` would start any program other than `git-upload-pack`
 through `FS.runInShell`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/Transport.java[JGit
-7.8.0 `Transport`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportLocal.java[`TransportLocal`]);
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/Transport.java[JGit
+7.8.1 `Transport`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportLocal.java[`TransportLocal`]);
 `RefusingFS` refuses that start, so the fetch ends `REFUSED_BY_POLICY` and nothing is fetched. The tests
 `remotePreReceiveHookNeverRun`, `receivePackProgramNeverRun` and `uploadPackProgramRefused` of
 `JGitRepositoryOperationsTest` cover the three cases.
@@ -120,19 +120,19 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2].
 is no absolute `https` URI with a host. A port is either omitted, which means 443, or explicit within 1 to 65535; an
 explicit port outside that range is refused on the origin and on the remote, because JGit's `URIish` keeps a parsed
 port 0 but omits it when it formats the transport URL, so the request would go to 443
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit 7.8.0 `URIish`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit 7.8.1 `URIish`]).
 
 The configured URLs are checked first, and then every transport a fetch, a push or the clone's fetch opens is checked
 again before it connects, through its `TransportConfigCallback`: `FetchCommand` and `PushCommand` resolve the remote
 name once more, and `FileRepository.getConfig()` reloads a configuration saved after the first check
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit 7.8.0 `FileRepository`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit 7.8.1 `FileRepository`]),
 so only the transport's own URL is the destination the command uses. The same check binds the transport of
 `fetchCommit` to the policy of its call.
 
 The policy also covers redirect targets. JGit's `TransportHttp` follows a redirect of the first request
 (`http.followRedirects`, default `initial`) and its `isValidRedirect` accepts any host of the same scheme
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java[JGit 7.8.0 `TransportHttp`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/HttpConfig.java[`HttpConfig`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java[JGit 7.8.1 `TransportHttp`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/HttpConfig.java[`HttpConfig`]),
 so an admitted remote could send a request on to a host the policy refuses. Every HTTP transport the operations open
 therefore creates each connection through a policy-checking `HttpConnectionFactory`, installed on that transport with
 `TransportHttp.setHttpConnectionFactory`, so a redirect target is checked before any request reaches it. The
@@ -141,7 +141,7 @@ mechanism is scoped to these transports: the process-wide `HttpTransport.setConn
 does not depend on it. A refused redirect is `REFUSED_BY_POLICY` with a detail that names the host only, and it is
 logged with the `REMOTE_REFUSED` warning. A fetch does not recurse into submodules, which
 `FetchCommand` would fetch on demand from their own remotes
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/FetchCommand.java[JGit 7.8.0 `FetchCommand`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/FetchCommand.java[JGit 7.8.1 `FetchCommand`]).
 
 `RedirectEndToEndTest` checks the refusal end to end against the CUI MockWebServer
 (`de.cuioss.test:cui-test-mockwebserver-junit5`, test scope, approved by the owner; see
@@ -166,7 +166,7 @@ and fetched. The fetch refspecs mirror the remote's branches, tags and notes int
 `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`. They are public as the
 unmodifiable list `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`, the one source of that set: a caller that prunes a
 clone passes it to `fetch` explicitly, so the prune of <<GDR-CORE-7>> deletes only references below the mirrored
-namespaces, whatever fetch refspecs the clone's configuration holds (JGit 7.8.0 `Transport.fetch` falls back to the
+namespaces, whatever fetch refspecs the clone's configuration holds (JGit 7.8.1 `Transport.fetch` falls back to the
 configured fetch refspecs only for an empty list, and `FetchProcess.deleteStaleTrackingRefs` deletes only references
 matching the destination of a fetched refspec).
 
@@ -191,8 +191,8 @@ A URL that JGit parses as a local path although it starts like an authority, a s
 `REFUSED_BY_POLICY` with the detail `not a URL` before anything is created: JGit's `URIish` matches its scheme pattern
 `[a-z][a-z0-9+-]+://` in lower case only, so `HTTPS://user:secret@host/repo.git` falls through to its local-file
 pattern and the whole string, user information included, becomes the path
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
-7.8.0 `URIish`]), where it cannot be told apart from the rest of the path. A remote policy that admits local
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+7.8.1 `URIish`]), where it cannot be told apart from the rest of the path. A remote policy that admits local
 repositories would otherwise admit it and store it.
 
 The same refusal covers a value that starts with `//` alone, the POSIX and UNC form `//server/share/repo.git`: `URIish`
@@ -209,7 +209,7 @@ caller that chose the git directory is the one that knows which remote it belong
 The push refspecs are configuration supplied by the caller (for `git-store`: `refs/heads/*`, `refs/tags/*`,
 `refs/notes/*`). A source-only refspec, a wildcard included, pushes to the reference of the same name and is configured
 as `<source>:<source>`; JGit's `new RefSpec("refs/heads/*")` rejects a source-only wildcard
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/RefSpec.java[JGit 7.8.0 `RefSpec`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/RefSpec.java[JGit 7.8.1 `RefSpec`]).
 A clone restores exactly what it mirrors, so a push destination must lie below `refs/heads/`, `refs/tags/` or
 `refs/notes/`, and it must be a valid reference name (a wildcard standing for a valid name part, so `refs/heads/x.lock`
 is refused); a refspec with another destination (for example `refs/releases/*`), a deleting or a matching refspec
@@ -246,8 +246,8 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4].
 The writer is `InCoreWriter.write(Repository, List<String> parents, CommitMetadata, List<TreeEdit>)`. The new tree is
 built from the first parent's tree in an in-core `DirCache` (`DirCache.read(ObjectReader, AnyObjectId)`, an empty
 `DirCache.newInCore()` for a root commit, and `DirCache.writeTree(ObjectInserter)`;
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[JGit
-7.8.0 `DirCache`]), and blobs, tree and commit are inserted through one `ObjectInserter`, flushed once after the
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[JGit
+7.8.1 `DirCache`]), and blobs, tree and commit are inserted through one `ObjectInserter`, flushed once after the
 commit. A `TreeEdit` is either `TreeEdit.Put`, which sets a path to content with a `TreeEdit.Mode` (a regular file,
 mode `100644`, unless the caller names an executable file, `100755`, or a symbolic link, `120000`), or
 `TreeEdit.Delete`, which removes it. `CommitMetadata` carries author, committer, message and an optional
@@ -256,13 +256,13 @@ mode `100644`, unless the caller names an executable file, `100755`, or a symbol
 Every path of the edits is checked before anything is written. The path a `TreeEdit.Put` creates is checked with one
 strictness on every host: a JGit `ObjectChecker` with `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever
 the platform the library runs on
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectChecker.java[JGit
-7.8.0 `ObjectChecker`]). Besides what JGit refuses everywhere (an empty component, `.`, `..`, `.git` in any case and
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectChecker.java[JGit
+7.8.1 `ObjectChecker`]). Besides what JGit refuses everywhere (an empty component, `.`, `..`, `.git` in any case and
 `git~1`), it refuses a component ending in a dot or a space, a character Windows forbids, a Windows device name such as
 `CON` or `aux.txt`, and a name HFS+ folds to `.git`. Owner decision: JGit's own check, `SystemReader.checkPath`, applies
 the checks of the running platform only
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-7.8.0 `SystemReader`]), so a tree written on a Linux server could hold a path a client on Windows or macOS cannot check
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+7.8.1 `SystemReader`]), so a tree written on a Linux server could hold a path a client on Windows or macOS cannot check
 out; one strictness for every host keeps every tree the library writes portable, at the cost of refusing on Linux a
 name Linux would store. The strict check applies to a created name only, the path of a put, and never to a
 `TreeEdit.Delete`: the path of a delete is checked with a plain `ObjectChecker`, which applies only what JGit refuses
@@ -273,7 +273,7 @@ the created name, and the owner decided on 2026-11-30 to keep that refusal.
 
 The edits are also checked against each other, compared after Unicode normalization to form NFC and without case: two
 edits of the same path are refused (`edits: duplicate path`), and so are two edits of which one names a directory of
-the other's path, such as a put of `a` and a put of `a/b` (`edits: overlapping path`), because JGit 7.8.0
+the other's path, such as a put of `a` and a put of `a/b` (`edits: overlapping path`), because JGit 7.8.1
 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`) and the caller's other edit would be lost without
 a word. One overlap is allowed: a delete of a path that is a directory of a put's path, such as a delete of `a` with a
 put of `a/b`; `DirCacheEditor` applies the delete of the file `a` and the put of `a/b` without losing either edit, the
@@ -298,8 +298,8 @@ With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key an
 is signed before it is inserted through
 `Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String, CredentialsProvider)`, with
 `new GpgConfig(repository.getConfig())` and the committer of the metadata
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[JGit
-7.8.0 `Signer`], since JGit 7.0); `git-core` brings no signer of its own.
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[JGit
+7.8.1 `Signer`], since JGit 7.0); `git-core` brings no signer of its own.
 
 The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
 Moving a reference to the commit is <<GDR-CORE-5>>, which writes no reflog. The outcomes: `OK` with the full id of the
@@ -313,18 +313,18 @@ raises unchecked, each named by its class only:
 * a tree of the first parent that holds a path JGit refuses, such as `.GIT` or `git~1` written by another tool:
   `DirCache.read` builds a `DirCacheEntry` per path, whose check throws the `InvalidPathException` of
   `org.eclipse.jgit.dircache`
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCacheEntry.java[JGit
-  7.8.0 `DirCacheEntry`]);
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCacheEntry.java[JGit
+  7.8.1 `DirCacheEntry`]);
 * a tree too large to be read in one piece: `CanonicalTreeParser.reset` reads a tree through
   `ObjectLoader.getCachedBytes()`, which throws a `LargeObjectException` (the notes tree of <<GDR-CORE-10>> as well,
   through `NoteMap.readTree` and `NoteParser`);
 * an invalid `gpg.format` of the repository's configuration when the commit is signed: `new GpgConfig(Config)` reads
   it through `Config.getEnum`, which throws an `IllegalArgumentException` for an unknown value
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/GpgConfig.java[JGit
-  7.8.0 `GpgConfig`]); the signer is not called.
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/GpgConfig.java[JGit
+  7.8.1 `GpgConfig`]); the signer is not called.
 
 The caller's code runs on the caller's contract and is mapped to no outcome: an unchecked exception of the `Signer`
-propagates unchanged, except the `JGitInternalException` that JGit 7.8.0 `Signer.signObject` itself wraps an encoding
+propagates unchanged, except the `JGitInternalException` that JGit 7.8.1 `Signer.signObject` itself wraps an encoding
 failure in, which is `FAILED`; a checked exception of the `Signer` (`IOException`, a `GitAPIException`) is a signing
 failure, `FAILED`. Nothing is inserted in either case.
 
@@ -340,7 +340,7 @@ that must not exist yet). An update never sets the force flag: `NEW` and `FAST_F
 delete has no new value and `RefUpdate` returns `REJECTED` for it without the flag and `FORCED` with it; `FORCED` is
 success for a delete. In both cases the expected-old check runs first, so a reference that moved yields `LOCK_FAILURE`
 and is unchanged (`RefUpdate.updateImpl`,
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[JGit 7.8.0 `RefUpdate`]).
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[JGit 7.8.1 `RefUpdate`]).
 For an update, `LOCK_FAILURE` (locked, or no longer the expected old id) re-applies the operation and retries. For a
 delete, the library reads the reference after `LOCK_FAILURE`: if it still points to the expected old id, the reference
 was only locked and the delete is retried with the same expected old id; if it moved, the delete ends with conflict, so
@@ -365,13 +365,13 @@ overflowed into a negative count, or ended early, would fail it. Neither writes 
 Every entry point, `compareAndSwapTree` below included, checks the reference name before it reads anything. A name
 that `Repository.isValidRefName` rejects (a `..` component such as `refs/heads/../../../outside/x`, a name of one
 component such as `HEAD`, a name ending `.lock`, a character git forbids;
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit
-7.8.0 `Repository`]) is `REFUSED_BY_POLICY` with the detail `refName: not a valid reference name` before any file is
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit
+7.8.1 `Repository`]) is `REFUSED_BY_POLICY` with the detail `refName: not a valid reference name` before any file is
 read or written, because the file backend maps a reference name to a path below the git directory. A name read as
 absent that overlaps an existing reference (`RefDatabase.isNameConflicting`: `refs/heads/a/b` while `refs/heads/a`
 exists, or the reverse) is `REJECTED` with the detail `refName: name conflict`: a compare-and-swap decides it after it
 read the reference and before the operation runs, a compare-and-delete in the re-read that follows its `LOCK_FAILURE`.
-Without that decision JGit 7.8.0 `RefUpdate.updateImpl` answers the name with `LOCK_FAILURE` (lines 714-718), and the
+Without that decision JGit 7.8.1 `RefUpdate.updateImpl` answers the name with `LOCK_FAILURE` (lines 714-718), and the
 loop would re-run the operation for every attempt and end in `CONFLICT`, a lost race that no retry can win.
 
 An attempt parses the commit the reference points at as it is (`RevWalk.parseAny`). A reference that points at an
@@ -401,8 +401,8 @@ the reference's current commit to a tree source, and `InCoreWriter.writeTree` co
 with the same parent, signing and single flush as `write`. Its update is created with
 `Repository.updateRef(refName, true)`, so a symbolic reference is replaced by one that points at the new commit and its
 former target is left as it is (`RefDirectory.newUpdate` and `DfsRefDatabase.newUpdate` with `detach`,
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectory.java[JGit
-7.8.0 `RefDirectory`]); `compareAndSwap` follows a symbolic reference and moves its target instead. Its outcomes are
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectory.java[JGit
+7.8.1 `RefDirectory`]); `compareAndSwap` follows a symbolic reference and moves its target instead. Its outcomes are
 those of `compareAndSwap`.
 
 For a symbolic reference replaced by `compareAndSwapTree` or deleted by `compareAndDelete`, the two backends check the
@@ -411,22 +411,22 @@ the lock (`RefDirectoryUpdate.tryLock` re-reads the reference under the lock). T
 `DfsRefUpdate.tryLock(false)` sets the old id of a symbolic reference to none, so `RefUpdate.updateImpl` compares the
 expected id with the zero id and reports `LOCK_FAILURE` for every expected id, and its compare-and-put checks only that
 the reference is still symbolic with the same target
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRefUpdate.java[JGit
-7.8.0 `DfsRefUpdate`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[JGit
-7.8.0 `RefUpdate`]). When a detaching update or a delete of a symbolic reference ends in `LOCK_FAILURE` with no old id,
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRefUpdate.java[JGit
+7.8.1 `DfsRefUpdate`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[JGit
+7.8.1 `RefUpdate`]). When a detaching update or a delete of a symbolic reference ends in `LOCK_FAILURE` with no old id,
 the updater therefore decides through one atomic `BatchRefUpdate`. On the file backend that state is reached as well,
 when another writer holds the reference's lock: `RefDirectoryUpdate.tryLock` returns before it calls
 `setOldObjectId`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectoryUpdate.java[JGit
-7.8.0 `RefDirectoryUpdate`]), so the old id is unset there too; the file backend refuses the batch, and the attempt is
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectoryUpdate.java[JGit
+7.8.1 `RefDirectoryUpdate`]), so the old id is unset there too; the file backend refuses the batch, and the attempt is
 reported as the same `LOCK_FAILURE`, a lost race. The batch is: the unlink of the symbolic reference
 (`ReceiveCommand.unlink`, expecting its target), a no-op `ReceiveCommand.link` on every further link of a symbolic chain
 that holds only while the link still points at the same target, and a command on the base reference from the expected
 id to the same id, which changes nothing and holds only while the base reference still points at the expected id.
 `ReftableBatchRefUpdate.matchOld` compares a symbolic command with the immediate target name only
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/reftable/ReftableBatchRefUpdate.java[JGit
-7.8.0 `ReftableBatchRefUpdate`]), so without the commands on the links a writer that retargeted a middle link while the
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/reftable/ReftableBatchRefUpdate.java[JGit
+7.8.1 `ReftableBatchRefUpdate`]), so without the commands on the links a writer that retargeted a middle link while the
 base reference stayed at the expected id would go unseen. A batch that lost a race is the `LOCK_FAILURE` it replaces: a
 retry, then `CONFLICT`, and for a delete the re-read above. A batch that failed on a storage error is not a lost race:
 `ReftableBatchRefUpdate.execute` reports an `IOException` as `LOCK_FAILURE` with the message `io error`, which the
@@ -448,8 +448,8 @@ would only repeat that comparison outside the lock.
 A detail names the reference and the `RefUpdate.Result`, never content or an identity
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). On a file-based repository a held `.lock` file of the reference ends an
 attempt in `LOCK_FAILURE` (`RefDirectoryUpdate.tryLock` and `LockFile.lock()`,
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/LockFile.java[JGit
-7.8.0 `LockFile`]); the in-memory DFS reference database compares and stores atomically, so there an attempt is lost
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/LockFile.java[JGit
+7.8.1 `LockFile`]); the in-memory DFS reference database compares and stores atomically, so there an attempt is lost
 only to another writer.
 
 [#GDR-CORE-6]
@@ -460,15 +460,15 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6].
 The class is `InCoreMerger`. `merge(Repository, String ours, String theirs)` takes the full ids of two commits and runs
 `MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository)` (class `StrategySimpleTwoWayInCore`, always in core): a
 three-way merge over the merge base and both tips at the path level only, which never merges file contents
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/merge/StrategySimpleTwoWayInCore.java[JGit 7.8.0 `StrategySimpleTwoWayInCore`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/merge/StrategySimpleTwoWayInCore.java[JGit 7.8.1 `StrategySimpleTwoWayInCore`]).
 Its `NameConflictTreeWalk` takes an entry equal on both sides, or unchanged on one side, as it is, a whole subtree
 included, enters a subtree changed on both sides, and reports every other entry that is no tree on one of the three
 sides as a conflict, a file on one side and a directory of the same name on the other included.
 `MergeStrategy.RECURSIVE` is not used: it merges file contents textually, which
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]
 rejects. The merge base is the one merge base of the two commits (`Merger.getBaseCommit` with `RevFilter.MERGE_BASE`;
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/merge/Merger.java[JGit
-7.8.0 `Merger`]); two commits without a common ancestor merge against the empty tree, and JGit refuses more than one
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/merge/Merger.java[JGit
+7.8.1 `Merger`]); two commits without a common ancestor merge against the empty tree, and JGit refuses more than one
 merge base with a `NoMergeBaseException` of reason `MULTIPLE_MERGE_BASES_NOT_SUPPORTED`. A clean merge inserts the
 merged tree through the merger's own inserter; the merge writes no commit and moves no reference, and the caller builds
 the merge commit from the tree id.
@@ -520,19 +520,19 @@ outcomes:
   advertisement and the remote could not lock the reference for the update because it moved or another writer held it
   after the advertisement. JGit's `ReceivePack` updates the reference against the advertised id and answers its
   `LOCK_FAILURE` with `ng <ref> failed to lock`
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[JGit
-  7.8.0 `ReceivePack.sendStatusReport`],
-  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceiveCommand.java[`ReceiveCommand.execute`]);
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[JGit
+  7.8.1 `ReceivePack.sendStatusReport`],
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceiveCommand.java[`ReceiveCommand.execute`]);
   the client turns every `ng` into `REJECTED_OTHER_REASON` with that text as the message
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/BasePackPushConnection.java[`BasePackPushConnection.readStatusReport`]),
-  (checked in the JGit 7.8.0 sources: an `ng <ref> <message>` line becomes `REJECTED_OTHER_REASON`, and the rest of
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/BasePackPushConnection.java[`BasePackPushConnection.readStatusReport`]),
+  (checked in the JGit 7.8.1 sources: an `ng <ref> <message>` line becomes `REJECTED_OTHER_REASON`, and the rest of
   the line after the reference name is `RemoteRefUpdate.getMessage()`). A native Git remote answers the same lost race,
   a reference that no longer holds the old id the push sent, with `ng <ref> incorrect old value provided`, while the
   reason that names both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client only as a
   sideband error line and never as the message. This was observed with native Git 2.56.1 as the remote (files
-  backend), the client being JGit 7.8.0, and is checked in the Git sources below. Native Git words the other lost races
-  of a lease, and the same race in another version or backend, with further texts, each read from the source at its
-  release tag:
+  backend) and a JGit 7.8.0 client, not repeated with 7.8.1, and is checked in the Git sources below. Native Git words
+  the other lost races of a lease, and the same race in another version or backend, with further texts, each read from
+  the source at its release tag:
 +
 --
 ** `incorrect old value provided`, `reference already exists` and `reference does not exist`: Git 2.56.1
@@ -571,53 +571,53 @@ A leased update whose message is exactly one of `failed to lock`, `incorrect old
 * `CREDENTIALS_INVALID`: the remote refuses the authentication, HTTP 401 or 403, recognised by the wordings of JGit's
   `JGitText` and `TransportHttp` for it (`notAuthorized`, `noCredentialsProvider`, `authenticationNotSupported`,
   `serviceNotPermitted`;
-  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[JGit
-  7.8.0 `JGitText.properties`]);
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[JGit
+  7.8.1 `JGitText.properties`]);
 * `UNREACHABLE`: every other transport failure;
 * `REFUSED_BY_POLICY`: the remote's effective URL, after `insteadOf` rewriting, is outside the remote policy, or a
   push names a remote with more than one push URL; nothing is sent. A refused pre-push hook is `REFUSED_BY_POLICY` as
   well, but later: JGit's `PushProcess` runs the hook after it read the remote's reference advertisement and before it
   sends any update
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/PushProcess.java[JGit
-  7.8.0 `PushProcess.execute`]), so the remote was contacted, but no update and no object was sent.
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/PushProcess.java[JGit
+  7.8.1 `PushProcess.execute`]), so the remote was contacted, but no update and no object was sent.
 
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when
 an update was not written
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
-7.8.0 `FetchProcess`]). The `RefUpdate.Result` values `NEW`, `FORCED`, `FAST_FORWARD` and `NO_CHANGE` are written;
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
+7.8.1 `FetchProcess`]). The `RefUpdate.Result` values `NEW`, `FORCED`, `FAST_FORWARD` and `NO_CHANGE` are written;
 `REJECTED`, `REJECTED_CURRENT_BRANCH`, `REJECTED_MISSING_OBJECT` and `REJECTED_OTHER_REASON` end the fetch `REJECTED`;
 `LOCK_FAILURE`, `IO_FAILURE` and every other result end it `FAILED`, and so does an update without a result, which
 JGit's `TrackingRefUpdate` holds until its command was applied
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TrackingRefUpdate.java[JGit
-7.8.0 `TrackingRefUpdate`]; detail `<reference>: no result`). The detail names the local reference and the result. The
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TrackingRefUpdate.java[JGit
+7.8.1 `TrackingRefUpdate`]; detail `<reference>: no result`). The detail names the local reference and the result. The
 fetch of a clone checks its mirrored references by the same rule (<<GDR-CORE-3>>).
 
 A fetch with `FetchInput.prune` set (`false` by default) also deletes every local reference that lies in the
 destination of one of its reference specifications and whose source the remote no longer advertises, through
-`FetchCommand.setRemoveDeletedRefs`; JGit 7.8.0 `FetchProcess.deleteStaleTrackingRefs` considers only the local
+`FetchCommand.setRemoveDeletedRefs`; JGit 7.8.1 `FetchProcess.deleteStaleTrackingRefs` considers only the local
 references that match a destination of the fetch's reference specifications, so a reference outside every
 destination, such as a draft below `refs/drafts/` of `git-store`, is never deleted
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
-7.8.0 `FetchProcess`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/FetchProcess.java[JGit
+7.8.1 `FetchProcess`]).
 
 Every transport of a clone, a fetch and a push runs with a compiled timeout of 60 seconds
 (`JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS`, set through `TransportCommand.setTimeout`;
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/TransportCommand.java[JGit
-7.8.0 `TransportCommand`]), as `fetchCommit` does (<<GDR-CORE-8>>): a remote that stops answering must not block a
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/TransportCommand.java[JGit
+7.8.1 `TransportCommand`]), as `fetchCommit` does (<<GDR-CORE-8>>): a remote that stops answering must not block a
 caller thread forever. The value bounds the connect and every single read, not the total duration of the operation.
 
 A call uses exactly the caller's `CredentialsProvider`, and none when the caller passes `null`: JGit's
 `TransportCommand` and `Transport` start with the process-wide `CredentialsProvider.getDefault()` and keep it when given
 `null`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/TransportCommand.java[JGit 7.8.0 `TransportCommand`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/TransportCommand.java[JGit 7.8.1 `TransportCommand`]),
 so the operations set the provider on every transport they open.
 
 Accepted exception: `http.extraHeader` and the cookies of `http.cookieFile` in the repository or user configuration
 reach the remote. JGit's `TransportHttp` reads the cookie file when it is constructed and adds the configured extra
 headers and the cookies that match the URL to every request
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java#L294[JGit
-7.8.0 `TransportHttp`, line 294] and
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java#L1093-L1097[lines
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java#L294[JGit
+7.8.1 `TransportHttp`, line 294] and
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/TransportHttp.java#L1093-L1097[lines
 1093-1097]); the library neither strips nor refuses them. They are configuration the owner of the repository wrote, the library
 writes neither of them, and every connection that carries them goes to a URL the remote policy admits, because the
 policy-checking connection factory checks each connection, a redirect target included, before it is opened. The test
@@ -625,16 +625,16 @@ policy-checking connection factory checks each connection, a redirect target inc
 
 A push has exactly one destination. JGit's `PushCommand` pushes to every push URL of a remote and reports one
 `PushResult` each
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java[JGit 7.8.0 `PushCommand`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/PushCommand.java[JGit 7.8.1 `PushCommand`]),
 so destinations could disagree; a remote with more than one push URL is refused before any contact instead. A lease
 holds only when the remote reference is at the expected head, also when it is already at the pushed commit: JGit's
 `PushProcess` reports `UP_TO_DATE` before it compares the lease and before it sets the expected old id
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/PushProcess.java[JGit 7.8.0 `PushProcess.prepareRemoteUpdates`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/PushProcess.java[JGit 7.8.1 `PushProcess.prepareRemoteUpdates`]),
 so an up-to-date update is checked against the advertised reference of the same push, and its old id is the advertised
 id; an old id of `null` means only that the push created the reference. A lease that is no full object id is
 `NOT_FOUND`, named by its field `expectedRemoteHead`: JGit's `Transport.findRemoteRefUpdatesFor` resolves a lease that
 names nothing to no lease
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/Transport.java[JGit 7.8.0 `Transport`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/Transport.java[JGit 7.8.1 `Transport`]),
 which would push without one.
 
 A detail and a log message never carry anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids. A URL is rendered from
@@ -662,23 +662,30 @@ does not answer is `UNREACHABLE`. `readFile` reads the raw blob of a path at a c
 a commit not in the cache or a path that is no regular file is `NOT_FOUND`. Both operations open the cache as its
 configuration describes it and refuse anything but a bare repository as `NOT_A_REPOSITORY`, so the git directory of a
 working tree is never used as a cache; JGit's `BaseRepositoryBuilder.setBare()` would override `core.bare`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/BaseRepositoryBuilder.java[JGit 7.8.0 `BaseRepositoryBuilder`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/BaseRepositoryBuilder.java[JGit 7.8.1 `BaseRepositoryBuilder`]).
 
 `readFile` reads a blob of at most 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 × 1024 × 1024 bytes), a
 blob of exactly that size included. The size is asked through `ObjectReader.getObjectSize` before the blob is opened,
 which reads it from the header of a loose object or from the pack entry without inflating the content
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/WindowCursor.java[JGit
-7.8.0 `WindowCursor`]), and a larger blob is `REFUSED_BY_POLICY` with the detail
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/WindowCursor.java[JGit
+7.8.1 `WindowCursor`]), and a larger blob is `REFUSED_BY_POLICY` with the detail
 `path: larger than the limit of 16 MiB`, so it is never loaded into memory. Opening the blob first would not do: JGit's
 `Repository.open` reads a blob below the streaming threshold completely into memory before it returns the loader
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/UnpackedObject.java[JGit
-7.8.0 `UnpackedObject`]). The reason is the caller's memory: the
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/UnpackedObject.java[JGit
+7.8.1 `UnpackedObject`]). The reason is the caller's memory: the
 operation returns the whole blob as one byte array, and the cache holds commits of a source the remote policy admits but
 whose content the library does not control, so without a bound one large file of a pinned commit would load into the
 heap of the process in full. The value lies far above the configuration files and documents the cache serves and below
 the JGit default `core.streamFileThreshold` of 50 MiB, above which JGit no longer keeps a blob in one array itself.
 The bound and its value are the owner's decision of 2026-11-30: `READ_FILE_LIMIT_BYTES` stays a public constant of
 16 MiB, compiled in and not configurable per call, and its value is unchanged.
+
+The bound covers the requested object only. For a blob a pack stores as a delta, `getObjectSize` answers the size of
+the delta's result, while opening it loads the objects of its delta chain whole, whatever the streaming threshold
+(JGit 7.8.1.202611041320-r, `Pack.getObjectSize` and `Pack.load`, read in the sources and not reproduced in a run). A
+blob within the bound that a pack stores as a delta against a larger object therefore still loads that larger object.
+This is the same limit `git-store` records for its blob reads
+(xref:../../git-store/doc/design.adoc[`git-store` Design]); no test covers it.
 
 [#GDR-CORE-9]
 == GDR-CORE-9: Reading
@@ -692,9 +699,9 @@ revision is `AMBIGUOUS`, an abbreviated commit id or a revision expression `NOT_
 another commit `IDENTITY_MISMATCH`, and an annotated tag is peeled to its commit. The commits of `changes` are full
 commit ids, parsed as they are (`RevWalk.parseAny`) and required to be commits, so an annotated tag or a tree is
 `NOT_FOUND`. A detail names the input field (`revision`, `path`, `from` or `to`) and the reason, never a path or
-content; a failure detail names the exception class. The JGit APIs are checked against JGit 7.8.0
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevWalk.java[`RevWalk`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/TreeWalk.java[`TreeWalk`]):
+content; a failure detail names the exception class. The JGit APIs are checked against JGit 7.8.1
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevWalk.java[`RevWalk`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/TreeWalk.java[`TreeWalk`]):
 
 * `snapshot(Repository, String revision)` returns a `Snapshot` with the commit id, the tree id and every regular and
   executable file of the tree, recursively and in the tree's order, each as a `SnapshotFile` with its path, its
@@ -707,10 +714,10 @@ link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse
   compared per parent by a `TreeWalk` with `PathFilter` and `TreeFilter.ANY_DIFF`; a root commit that holds the path
   counts as a change, a merge that equals every parent at the path does not, a directory changes when a path below it
   changes, and no rename is followed. A merge that equals one parent at the path and differs from another is kept: a
-  `RevWalk` tree filter would drop it, because for such a merge JGit 7.8.0 `TreeRevFilter` reports no change and
+  `RevWalk` tree filter would drop it, because for such a merge JGit 7.8.1 `TreeRevFilter` reports no change and
   follows only the parent the merge equals
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/TreeRevFilter.java[JGit
-  7.8.0 `TreeRevFilter`]). Without a tree filter the walk rewrites no parent, so the parents of a returned commit are
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/TreeRevFilter.java[JGit
+  7.8.1 `TreeRevFilter`]). Without a tree filter the walk rewrites no parent, so the parents of a returned commit are
   its real parents. The walk advances with `RevWalk.next()` and stops once `maxCount` commits are found, reading no
   commit beyond them; an I/O failure of the walk, a missing tree included, is `FAILED`. A path that is blank, starts or
   ends with `/` or holds an empty segment is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit
@@ -730,8 +737,8 @@ The class is `GitNotes`, built on a `ReferenceUpdater`. A note is attached to a 
 caller names, below `refs/notes/`; `git-core` reserves no notes reference itself. The notes reference points at a
 commit whose tree is the note map, which JGit's `NoteMap` reads (`NoteMap.read`, `NoteMap.readTree`), looks up
 (`NoteMap.get`, the id of the note's blob), sets (`NoteMap.set`) and writes back as a tree (`NoteMap.writeTree`)
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/NoteMap.java[JGit
-7.8.0 `NoteMap`]). A commit is addressed by its full id and must be a commit itself: it is parsed as it is
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/NoteMap.java[JGit
+7.8.1 `NoteMap`]). A commit is addressed by its full id and must be a commit itself: it is parsed as it is
 (`RevWalk.parseAny`), so neither a tree, a blob nor an annotated tag, not even one that points at a commit, receives a
 note.
 
@@ -745,8 +752,8 @@ note.
   to another writer of the notes reference; `FAILED` is an I/O or a signing failure, an invalid `gpg.format`, or a
   notes tree too large to be read in one piece (the `LargeObjectException` of `NoteMap.readTree`, which parses each
   tree with `NoteParser` through `CanonicalTreeParser.reset` and `ObjectLoader.getCachedBytes()`;
-  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/NoteParser.java[JGit
-  7.8.0 `NoteParser`]); `REJECTED` is a notes reference that does not exist and whose name conflicts with an existing
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/NoteParser.java[JGit
+  7.8.1 `NoteParser`]); `REJECTED` is a notes reference that does not exist and whose name conflicts with an existing
   reference, such as `refs/notes/a/b` while `refs/notes/a` exists (detail `refName: name conflict`, decided by the
   updater before the note is set, never a lost race, see <<GDR-CORE-5>>), a notes reference at no commit, and every
   other result of the reference update.
@@ -763,8 +770,8 @@ and commits the map's tree, with the reference's commit as the only parent. A lo
 concurrent writer left and sets the note on that tree again, so the other writer's notes are kept. Notes bypass
 `TreeEdit`, because the map decides its own fan-out: JGit's `LeafBucket.set` splits a bucket that already holds 256
 notes into a fan-out subtree before it adds another
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/LeafBucket.java[JGit
-7.8.0 `LeafBucket`]), so a note expressed as a path edit could exist at two fan-out levels, while the map's own tree
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/notes/LeafBucket.java[JGit
+7.8.1 `LeafBucket`]), so a note expressed as a path edit could exist at two fan-out levels, while the map's own tree
 holds it at exactly one path. The update of the notes reference is detaching (`Repository.updateRef(refName, true)`):
 a symbolic notes reference is replaced by one that points at the new notes commit, and its former target is left as it
 is.
@@ -779,7 +786,7 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-11[GDR-CORE-11].
 in the repository, through JGit's one-argument `ObjectReader.abbreviate(AnyObjectId)`, which starts at seven digits
 and lengthens the prefix only while it is ambiguous, so it returns seven digits even when six would identify the
 object
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectReader.java[JGit 7.8.0 `ObjectReader`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectReader.java[JGit 7.8.1 `ObjectReader`]).
 The abbreviation is for display only; an identity input is always a full id or a reference name.
 
 `branchRef`, `tagRef` and `remoteBranchRef` return the full references `refs/heads/<name>`, `refs/tags/<name>` and
@@ -794,8 +801,8 @@ or a full commit id, resolved by the full reference name or by the id itself. Ev
 `NOT_FOUND`: an abbreviated id (detail `revision: abbreviated commit id` or `localRef: abbreviated commit id`), a
 shorter prefix, and a revision expression such as `main~1` or `<prefix>~0`. JGit's `Repository.resolve` would accept
 an abbreviation from two digits on and an expression on an abbreviated base
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit 7.8.0 `Repository.resolveSimple`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/AbbreviatedObjectId.java[`AbbreviatedObjectId.isId`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit 7.8.1 `Repository.resolveSimple`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/AbbreviatedObjectId.java[`AbbreviatedObjectId.isId`]),
 so none of them reaches it. A full commit id absent from the repository is `NOT_FOUND`, not `FAILED`; a full commit id
 that reaches another commit is `IDENTITY_MISMATCH`.
 
@@ -803,11 +810,11 @@ that reaches another commit is `IDENTITY_MISMATCH`.
 `RevWalk.next()` and stops once `maxCount` commits are listed, so it reads no commit past the limit beyond the parents of
 the listed ones, which the walk parses to order the history. JGit's `RevWalk.iterator()` would read one commit ahead of
 the one it returns and rethrow a read failure as the unchecked `RevWalkException`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevWalk.java[JGit
-7.8.0 `RevWalk`]), so a missing commit past the limit would escape the operation. A commit missing further back than
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevWalk.java[JGit
+7.8.1 `RevWalk`]), so a missing commit past the limit would escape the operation. A commit missing further back than
 the parents of the listed commits does not affect the result; a missing parent of a listed commit ends `FAILED`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/PendingGenerator.java[JGit
-7.8.0 `PendingGenerator`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/PendingGenerator.java[JGit
+7.8.1 `PendingGenerator`]).
 
 [#working-trees]
 == Working Trees
@@ -816,9 +823,9 @@ The package `de.cuioss.git.document.core.worktrees` of `git-core` holds the link
 package `de.cuioss.git.document.core` and adds no third-party dependency to those of `git-core`, see
 xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]. The document store does not use it; clients that work on files on disk do.
 <<GDR-CORE-12>>, <<GDR-CORE-13>>, <<GDR-CORE-14>> and <<GDR-CORE-15>> are implemented. The JGit APIs named here are
-checked against JGit 7.8.0 (tag `v7.8.0.202609011348-r` of https://github.com/eclipse-jgit/jgit). JGit 7.8.0 has no
+checked against JGit 7.8.1 (tag `v7.8.1.202611041320-r` of https://github.com/eclipse-jgit/jgit). JGit 7.8.1 has no
 command that creates a linked working tree: its `api` package holds no worktree command
-(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit 7.8.0 `api` package]),
+(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit 7.8.1 `api` package]),
 so the package reads and writes Git's administration files of linked working trees itself. `LinkedWorktrees` is taken
 from `pm-provider-git` and changed where <<GDR-CORE-12>> demands it
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_the_worktrees_package_took_and_changed[Client: `pm-mcp-core`, What the
@@ -865,13 +872,13 @@ start point and the branch are classified by `GitIdentity` (<<GDR-CORE-11>>): on
 full commit id is resolved, an abbreviated or unknown start point never, also not for an existing branch.
 
 Before an addition claims anything it is guarded in this order: the root must be the main working tree, not a linked
-one (`PATH_REFUSED`); the branch, new or existing, must form a valid reference name `refs/heads/<branch>` by JGit 7.8.0
+one (`PATH_REFUSED`); the branch, new or existing, must form a valid reference name `refs/heads/<branch>` by JGit 7.8.1
 `Repository.isValidRefName` and be a branch name git accepts (`REFUSED_BY_POLICY`, the detail naming the field, never
 the string); the target must lie inside the root, outside the common directory with its administration area
 `worktrees/` and outside every registered linked working tree, compared by real paths (`PATH_REFUSED`). Only then is
 the start point classified and the target claimed.
 
-* *Branch name.* JGit 7.8.0 `Repository.isValidRefName` checks the full reference: it refuses `.lock` only at the end
+* *Branch name.* JGit 7.8.1 `Repository.isValidRefName` checks the full reference: it refuses `.lock` only at the end
   of the whole name and accepts `refs/heads/HEAD`, `refs/heads/@`, `refs/heads/-<name>` and `refs/heads/refs/<name>`.
   The guard refuses these short names as well: `HEAD`, a leading `-` and a component ending `.lock`, which git refuses
   as a branch name (`git check-ref-format --branch` of git 2.56.1 ends with "not a valid branch name"; a component
@@ -920,7 +927,7 @@ Concurrent additions on one repository do not interfere:
   out.
 * A refused or failed addition removes what it created and nothing else: the target directory it created or what it
   wrote into a caller-supplied one, its administration directory, its reservation, and the branch it created, the
-  latter only while it still points at the start commit, so a retry succeeds. JGit 7.8.0 `RefUpdate.delete` returns
+  latter only while it still points at the start commit, so a retry succeeds. JGit 7.8.1 `RefUpdate.delete` returns
   `LOCK_FAILURE` both for a held reference lock and for a branch no longer at the expected commit, so after a lock
   failure or a rejection the branch is read again: an absent branch was deleted, a branch at another commit was
   advanced by another writer and is kept, and a branch still at the start commit is left behind and reported as an
@@ -929,10 +936,10 @@ Concurrent additions on one repository do not interfere:
   branch is deleted before the reservation is released. An unchecked exception during an addition is rolled back in the
   same way and ends as a result, `FAILED` with the failure class.
 
-An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.0
+An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
 reads `core.autocrlf` and the other keys of `WorkingTreeOptions` with `Config.getEnum`, which throws
 `IllegalArgumentException` for a value that names no constant
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/WorkingTreeOptions.java[JGit 7.8.0 `WorkingTreeOptions`]),
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/WorkingTreeOptions.java[JGit 7.8.1 `WorkingTreeOptions`]),
 wherever a `FileTreeIterator` or a checkout is built: in `commit`, in `worktreeStatus`, in the status check of
 `worktreeRemove` and in the checkout of `worktreeAdd`, which is rolled back first.
 
@@ -994,28 +1001,28 @@ working tree's branch, never signed, whatever the repository configuration asks.
 `FAILED`, also for a repository without a working tree and for an invalid configuration value the staging reads, such
 as `core.autocrlf` (<<GDR-CORE-12>>), before anything is committed.
 
-* *Hooks.* JGit 7.8.0 `CommitCommand` runs the `post-commit` hook after it updated the branch and only logs its
+* *Hooks.* JGit 7.8.1 `CommitCommand` runs the `post-commit` hook after it updated the branch and only logs its
   failure
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/CommitCommand.java[JGit 7.8.0 `CommitCommand`]),
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/CommitCommand.java[JGit 7.8.1 `CommitCommand`]),
   so `commit` looks up the `pre-commit`, `commit-msg` and `post-commit` hooks first, with `FS.findHook` of the
   repository's `RefusingFS`, and a present one ends `REFUSED_BY_POLICY` before anything is staged; `RefusingFS` stays
   the guard against running one.
-* *Linked roots.* JGit 7.8.0 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
+* *Linked roots.* JGit 7.8.1 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
   `AddCommand` stages
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/FileTreeIterator.java[JGit 7.8.0 `FileTreeIterator`]),
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/FileTreeIterator.java[JGit 7.8.1 `FileTreeIterator`]),
   so `commit` removes the root of every registered linked working tree inside the committing one from its index
   before the commit. The registered roots are resolved as real paths by the rule of <<GDR-CORE-12>>, so a root with a
   segment that cannot be resolved (access denied, symbolic-link loop) ends the commit `FAILED` with the exception
   class.
-* *Reflog.* JGit 7.8.0 `RefDirectory.logFor("HEAD")` resolves to the `logs/HEAD` of the common directory
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectory.java[JGit 7.8.0 `RefDirectory`]),
+* *Reflog.* JGit 7.8.1 `RefDirectory.logFor("HEAD")` resolves to the `logs/HEAD` of the common directory
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/RefDirectory.java[JGit 7.8.1 `RefDirectory`]),
   the reflog of the main working tree, so a commit in a linked working tree runs without JGit's reflog and writes its
   `HEAD` entry to `logs/HEAD` of the linked working tree's own git directory and its branch entry to the branch's log
   in the common directory: `HEAD` is a ref of each working tree, the branches are shared
   (link:https://git-scm.com/docs/git-worktree[git-worktree(1)], REFS). The commit and its branch are stored before
   these entries are appended, so no failure of an entry, an unchecked one included, fails the created commit: the
   result stays `OK` with the commit, and the omission is logged as `GIT_CORE-103` with the commit id only. An invalid
-  `core.logAllRefUpdates` value is such a case: JGit 7.8.0 `Config.getEnum` throws `IllegalArgumentException` for a
+  `core.logAllRefUpdates` value is such a case: JGit 7.8.1 `Config.getEnum` throws `IllegalArgumentException` for a
   value that names no constant of `CoreConfig.LogRefUpdates`.
 
 The commit tests of `JGitWorktreeOperationsTest` cover each outcome, `reflogFailureKeepsCommit`,
@@ -1034,8 +1041,8 @@ repository-relative paths with `/` separators, sorted by path; its outcomes are 
 the status reads, such as `core.autocrlf` (<<GDR-CORE-12>>). `REFUSED_BY_POLICY` follows from the
 `RefusingFS` guarantee: the repository is opened on `RefusingFS`, so a capability the policy refuses, such as a process
 start, reaches the caller as `REFUSED_BY_POLICY` with the capability as detail (<<GDR-CORE-1>>). The sets are mapped
-from JGit's `Status` by its definitions in JGit 7.8.0
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/api/Status.java[`org.eclipse.jgit.api.Status`]):
+from JGit's `Status` by its definitions in JGit 7.8.1
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api/Status.java[`org.eclipse.jgit.api.Status`]):
 
 [cols="1,3"]
 |===
@@ -1051,7 +1058,7 @@ Ignored files are in no set. The sets are not disjoint: a file removed from the 
 and untracked, so it is in `deleted` and in `untracked`. The union of the three sets is the path union of the seven
 categories, the digest input a consumer such as `WorktreeShaDigest` of `pm-provider-git` builds on.
 
-Two behaviours of JGit 7.8.0 are settled by observation, each pinned by a test of `WorktreeStatusTest`:
+Two behaviours of JGit 7.8.1 are settled by observation, each pinned by a test of `WorktreeStatusTest`:
 
 * *Clean filter.* `StatusCommand` runs the clean filter of a driver configured through the repository's own
   `.gitattributes` when it compares the content of a tracked file whose modification time no longer matches the
@@ -1083,12 +1090,12 @@ path is derived from it, and deletes the reservation file in the real common dir
 so of two concurrent releases exactly one reports it.
 
 The guard of the release is narrower than that of an addition: `refs/heads/<branch>` must be a valid reference name by
-JGit 7.8.0 `Repository.isValidRefName`, and nothing more. Read from JGit 7.8.0, that refuses an empty name, a name
+JGit 7.8.1 `Repository.isValidRefName`, and nothing more. Read from JGit 7.8.1, that refuses an empty name, a name
 ending `.lock` (the whole name only, so an inner component `a.lock/b` passes), a path the running platform's
 `SystemReader.checkPath` refuses, a character up to the space, a component starting `.`, `..`, a name ending `.` or
 `/`, an empty component, `@{`, the characters `~ ^ : ? [ * \` and DEL, and a name of one component
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit
-7.8.0 `Repository.isValidRefName`]). The branch-name rule an addition applies on top (`HEAD`, `@`, a leading `-`, a
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Repository.java[JGit
+7.8.1 `Repository.isValidRefName`]). The branch-name rule an addition applies on top (`HEAD`, `@`, a leading `-`, a
 component ending `.lock`, a name starting `refs/`) is a rule for creating a working tree; a reservation for such a name
 can only have been left by another tool or an earlier version, and refusing its release would leave the branch blocked
 for good. The file name is the hash of the full branch name, so the narrower guard lets no caller string reach a path
@@ -1100,7 +1107,7 @@ outside the reservation area.
 
 |`OK` |The reservation was deleted; the value is the full branch name `refs/heads/<branch>`
 |`NOT_FOUND` |The branch has no reservation; the detail is `branch: no reservation`
-|`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 7.8.0 `Repository.isValidRefName`; the
+|`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 7.8.1 `Repository.isValidRefName`; the
 detail names the field only, and no file is deleted. `HEAD`, `@`, a leading `-` and a name starting `refs/` are not
 refused here
 |`NOT_A_REPOSITORY` |The root holds no repository
@@ -1138,11 +1145,11 @@ every other third-party dependency are described in <<reactor-build-checks>>.
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
 `git-core` ships `reflect-config.json` and `resource-config.json` (<<native-image-layout>>) under
-`META-INF/native-image/de.cuioss/git-core/`. JGit 7.8.0.202609011348-r ships no
+`META-INF/native-image/de.cuioss/git-core/`. JGit 7.8.1.202611041320-r ships no
 native-image metadata of its own (its jar holds no `META-INF/native-image/` entry), and its `TranslationBundle` fills
 the public fields of a translation class reflectively from the resource bundle of the same name
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.0.202609011348-r/org.eclipse.jgit/src/org/eclipse/jgit/nls/TranslationBundle.java[JGit
-7.8.0, `TranslationBundle`]). The one translation class the code paths of `git-core` reach is
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/nls/TranslationBundle.java[JGit
+7.8.1, `TranslationBundle`]). The one translation class the code paths of `git-core` reach is
 `org.eclipse.jgit.internal.JGitText`: `reflect-config.json` lists it with all public fields and its public no-argument
 constructor, `resource-config.json` lists its resource bundle, so the metadata lists one class and one translation
 bundle. The other translation class of JGit's storage, `org.eclipse.jgit.internal.storage.dfs.DfsText`, is used by the
@@ -1217,10 +1224,10 @@ rule and one ArchUnit rule:
   `git-timestamp` each list `git-store`, `git-directory` lists `git-forms`; `git-core` and `git-testing` list none. A new module adds exactly the edges the graph names.
 * The execution `consumer-isolation` of `git-core` (phase `validate`, transitive) bans every artifact in scope
   `compile` or `runtime` outside the closure a consumer of `git-core` alone receives: `org.jspecify:jspecify`, JGit
-  with the compile dependencies its 7.8.0 POM declares (`com.googlecode.javaewah:JavaEWAH`, `org.slf4j:slf4j-api`,
+  with the compile dependencies its 7.8.1 POM declares (`com.googlecode.javaewah:JavaEWAH`, `org.slf4j:slf4j-api`,
   `commons-codec:commons-codec`;
-  link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/7.8.0.202609011348-r/org.eclipse.jgit-7.8.0.202609011348-r.pom[JGit
-  7.8.0.202609011348-r POM]), and `de.cuioss:cui-java-tools`, whose 2.7.0 POM declares no compile dependency beyond
+  link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/7.8.1.202611041320-r/org.eclipse.jgit-7.8.1.202611041320-r.pom[JGit
+  7.8.1.202611041320-r POM]), and `de.cuioss:cui-java-tools`, whose 2.7.0 POM declares no compile dependency beyond
   JSpecify (link:https://repo1.maven.org/maven2/de/cuioss/cui-java-tools/2.7.0/cui-java-tools-2.7.0.pom[`cui-java-tools`
   2.7.0 POM]). Test and provided scope never reach a consumer and stay outside the rule. This rule is the consumer
   check, in place of a separate test consumer project (owner's decision, 2026-11-19): it asserts the same compile and
@@ -1317,8 +1324,10 @@ approved JGit 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, Ea
 2026-11-17, and `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule of
 <<reactor-build-checks>>, on 2026-12-04. The versions of JGit and JOL are managed in the root POM, the versions of the
 others by `cui-java-parent`, that of ArchUnit through `cui-java-bom`.
-The root POM manages JGit `7.8.1.202611041320-r` (its comment still names 7.8.0); the JGit citations of these
-documents name 7.8.0, the release they were checked against.
+The root POM manages JGit `7.8.1.202611041320-r` (its comment still names 7.8.0). The JGit citations of this
+document name 7.8.1, the release they were checked against: no difference from 7.8.0 in a source file they cite
+touches a statement made here, compared between the source jars of `7.8.0.202609011348-r` and `7.8.1.202611041320-r`
+on 2026-12-04.
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety
