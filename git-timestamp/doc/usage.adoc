@@ -79,8 +79,11 @@ StoreResult<Rfc3161AnchorProvider> built = Rfc3161AnchorProvider.from(Map.of("ti
 +
 Source: `ProductionTransportProbe.run`. `from` returns `OK` with the provider or `MALFORMED` with a detail naming the
 missing or malformed key, never its value (`timestamp.trust[<n>] is malformed`).
-. Hand the configured provider to `StoreProviders.select` as a candidate anchor provider, then open the writer with the
-  selected providers:
+. Hand the configured provider, `built.value()` of the step before once `built.isOk()`, to `StoreProviders.select` as a
+  candidate anchor provider, together with the application's own candidates for the signing key source and the person
+  directory, then open the writer with the selected providers as in
+  xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order], third item (the overload that
+  takes `StoreProviders`):
 +
 [source,java]
 ----
@@ -88,8 +91,11 @@ StoreProviders providers = value(StoreProviders.select(configuration, List.of(Te
         List.of(provider), List.of(TestStoreProviders.directory())));
 ----
 +
-Source: `Rfc3161AnchoringTest.open`, which builds its provider through a package-private overload of `from` that takes
-the HTTP client of the test authority; an application calls the public `from(Map)` of the step before.
+Source: `Rfc3161AnchoringTest.open`. In that test `provider` is built through a package-private overload of `from` that
+takes the HTTP client of the test authority, and `TestStoreProviders` is a test class of `git-timestamp` that is not part
+of its artifact: it supplies the signing key source and the person directory of the test. An application passes `built.value()` as
+the provider and its own candidates for the other two services (for example the person directory `git` of
+`git-directory`, built as that module describes).
 +
 `module-info.java` of `git-timestamp` also provides `Rfc3161AnchorProvider` to `ServiceLoader`, so
 `StoreProviders.load` finds an instance by the id `rfc3161`. That instance is created through the no-argument
@@ -156,13 +162,24 @@ the thread was interrupted while waiting (`rfc3161: interrupted while waiting fo
 |`REFUSED` |An error status, another HTTP status than 200 (a redirect included, never followed), another media type
 than `application/timestamp-reply`, a reply above 1 MiB or unreadable, a token with another nonce or imprint, a token
 that does not verify against `timestamp.trust`, and a credentialed request refused while
-`jdk.httpclient.HttpClient.log` names `headers` or `all` or `javax.net.debug` would print the plaintext of the request;
-logged as `GIT_TIMESTAMP-101`. The unconfigured instance answers `REFUSED` as well, without a log message
+`jdk.httpclient.HttpClient.log` names `headers` or `all`, or `javax.net.debug` could print the plaintext of the request
+(see below); logged as `GIT_TIMESTAMP-101`. The unconfigured instance answers `REFUSED` as well, without a log message
 |===
 
-An application that sets `timestamp.credentials` must not run with HTTP client header logging or TLS debug logging
-enabled: the module refuses every credentialed request then, before the authority is contacted, because the JDK would
-write the bearer token to its log.
+An application that sets `timestamp.credentials` must not run with HTTP client header logging or TLS debug logging that
+can print the request: the module refuses a credentialed request then, before the authority is contacted, because the
+JDK would write the bearer token to its log. The refusals are, case-insensitively:
+
+* `jdk.httpclient.HttpClient.log` with an item `headers` or `all`, from the system property or, when it is not set, the
+  default of `conf/net.properties` under `java.home`;
+* `javax.net.debug` set and empty, or containing `all`, `plaintext`, `ssl` or `keygen` (a value containing `sslctx`
+  contains `ssl` and is refused too).
+
+Not refused, because they print no record plaintext: `javax.net.debug` values made only of other options (`record`,
+`packet`, `handshake`, `data`, `verbose`, `session`, `defaultctx`, `sessioncache`, `keymanager`, `trustmanager`,
+`pluggability`, `expand`), and `jdk.httpclient.HttpClient.log` values without `headers` or `all`. The internal debug
+switches of `java.net.http`, `java.security.debug` and a `System.Logger` configuration of the logger `javax.net.ssl`
+are not read at all, so the guard does not cover them (`TimestampTransport`, class comment and `tlsDebugEnabled`).
 
 === Read what a verify answers
 

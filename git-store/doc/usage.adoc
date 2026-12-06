@@ -208,11 +208,19 @@ with the tag, the commit, the version and `branchMovedOn`. The pinned form
 
 [source,java]
 ----
-var result = fixture.writer().release(Author.of(pseudonym()), throwing, key, forked.working().name());
+return writer.release(author, ATTESTATION, key, pinned.name());
 ----
 
-Source: `ReleaseTest.AttestationOfARelease#throwingTrailersOnPinnedRelease`. An `INCOMPLETE` release is repaired by
-releasing again.
+Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release(author, key, pinned)`; the
+`ATTESTATION` is the one of _Attest a save or release_. A branch that moved on after the save is `CONFLICT`, nothing
+written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is repaired by releasing again.
+
+*A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
+whose tag is missing, and a later save B moved the branch, `release(…, B)` first completes the tag of A, before it
+checks the pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true`); B is not
+released and nothing else is written. A caller that treats `OK` as the release of B must also read `branchMovedOn`:
+`true` says the returned release is not of the current tip of the branch, so it releases again, pinned to B
+(`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`).
 
 === Expire drafts
 
@@ -308,8 +316,10 @@ the rule. Not retryable with the same input.
 |`REFUSED` |A step, a key source or a provider refused, or a call was made from a callback that holds a lock of the
 clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
-|`INCOMPLETE` |A release whose tag is missing, a due check that ended early, or a verification of a shallow history;
-release again, or let the next due check repair it.
+|`INCOMPLETE` |A release whose tag is missing or a due check that ended early: release again, or let the next due
+check repair it. A verification of a shallow history (`SignatureVerification.verify` with the detail
+`<reference>: history is shallow` or `<reference>: shallow boundary changed`) is a different case, which neither a
+release nor a due check repairs: verify again on a repository that holds the complete history.
 |`NO_PROOF` |A finding of `AnchorVerification.verifyAnchors` (`Finding.kind()`), inside a successful report: a
 checkpoint or release commit has no note of the provider. A due check, `anchor()` or the schedule of
 `anchorPeriodically`, derives the pending subjects from the checkpoint commits and, unless `anchor.releases` is false,

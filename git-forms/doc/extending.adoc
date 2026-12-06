@@ -108,7 +108,8 @@ same result.
 kind only its state and the status per stage; `Deadlines.contributor()` an `IndexContributor<Deadlines.Entry>` that
 keeps its state, the string values of the fields a `field` rule names and the positions of the deadlines whose `when`
 does not hold. A document without its file is left out, one whose file or part cannot be decoded is kept as
-`Entry.unreadable()`.
+`Entry.unreadable()`; `Deadlines` reads the parts of a document only when a deadline of the workflow declares `when`,
+so without one a part that cannot be decoded makes no `Entry.unreadable()` (`Deadlines.entryOf`).
 
 *How to implement.* Nothing to implement: the application builds `new Stages(definition)` or
 `new Deadlines(definition)` and registers the contributor for the collection of the kind:

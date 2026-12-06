@@ -85,8 +85,12 @@ import org.jspecify.annotations.Nullable;
  * is therefore streamed instead of loaded ({@code UnpackedObject.open}), and so is one stored as a whole object of a
  * pack when it is read itself ({@code Pack.load}). Two cases still load a larger commit whole: one stored as a delta in
  * a pack, and one stored whole in a pack that is the delta base of an object the walk reads, since loading a delta
- * loads its base. JGit 7.8.1.202611041320-r {@code Pack.load} inflates a delta base and applies a delta into one array
- * whatever the threshold. The repository on disk keeps its own threshold for every other reader.
+ * loads its base. Source checked: {@code org/eclipse/jgit/internal/storage/file/Pack.java} of the sources jar of
+ * JGit 7.8.1.202611041320-r (tag {@code v7.8.1.202611041320-r}), method {@code load(WindowCursor, long)}: a whole
+ * object is inflated only when {@code delta != null || sz < curs.getStreamFileThreshold()}, so a delta base is
+ * inflated whatever the threshold, and each delta is applied into a new {@code byte[]} of the result size, which fails
+ * with {@code LargeObjectException.OutOfMemory} only when that array cannot be allocated. The repository on disk keeps
+ * its own threshold for every other reader.
  * <p>
  * The verification reads only: it changes no reference and writes no object. A finished verification is logged as
  * {@code GIT_STORE-6} with the counts only, never the reference, whose name may carry a document id.
@@ -274,9 +278,10 @@ public final class SignatureVerification {
      * <p>
      * The stream threshold of the walk's reader keeps a larger commit stored as a loose object, or as a whole object of
      * a pack, from being loaded. It does not cover the delta-base case: a larger commit that a pack stores as a delta,
-     * or that is the delta base of an object this method reads, is loaded whole, because JGit 7.8.1.202611041320-r
-     * {@code Pack.load} inflates a delta base and applies a delta into one array whatever the threshold (GDR-STORE-21,
-     * the limit accepted by the owner on 2026-12-03).
+     * or that is the delta base of an object this method reads, is loaded whole, because {@code Pack.load(WindowCursor,
+     * long)} inflates a delta base and applies a delta into one array whatever the threshold (source checked in the
+     * class comment: {@code Pack.java} of JGit 7.8.1.202611041320-r; GDR-STORE-21, the limit accepted by the owner on
+     * 2026-12-03).
      *
      * @throws IOException if the commit is missing, is no commit, or its header names a parent that is no object id
      */

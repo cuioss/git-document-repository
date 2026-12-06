@@ -26,8 +26,9 @@ kind of proof writes is a second `AnchorProvider` of `git-store`.
 === A further `AnchorProvider`
 
 *Contract.* The SPI is that of `git-store`, described in
-xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]: `id()`, `obtain` of
-a proof for a subject and `verify` of a stored proof, each returning a `StoreResult`. `rfc3161` shows what such a
+xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]: `id()`, which returns the
+provider id as a `String`, `obtain` of a proof for a subject and `verify` of a stored proof, each of the two returning a
+`StoreResult`. `rfc3161` shows what such a
 provider has to do beyond the interface:
 
 * *Verify before returning a proof.* The anchoring engine of the store publishes a proof it is handed without verifying

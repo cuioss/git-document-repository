@@ -64,8 +64,8 @@ cannot pass it.
 *Registration.* None; `new CommitSigning(signer, signingKey, credentials)` is passed in the `CommitMetadata` of the
 commit. A `CommitMetadata` without signing writes an unsigned commit.
 
-*Failure behaviour.* A checked failure of the signer (a `GitAPIException`) and a `JGitInternalException` end the
-write `FAILED` with the exception class; every other unchecked exception of the signer propagates unchanged. An invalid
+*Failure behaviour.* A checked failure of the signer (a `GitAPIException` or an `IOException`) and a
+`JGitInternalException` end the write `FAILED` with the exception class (`InCoreWriter.writeCommit`); every other unchecked exception of the signer propagates unchanged. An invalid
 `gpg.format` of the repository configuration ends the write `FAILED` before the signer is called.
 
 === JGit `CredentialsProvider`

@@ -73,7 +73,9 @@ void shouldCombineFixtures(@LocalRepository Repository local, @InMemory Reposito
 
 Source: `CombinedFixturesTest.shouldCombineFixtures` of `git-testing`. The local repository and the remote are bare
 repositories in temporary directories; the in-memory repository has no directory (`getDirectory()` is `null`). The
-remote is reached by `remote.uri()`, a `file:` URL.
+remote is reached by `remote.uri()`, a `file:` URL. `LocalRemoteExtensionTest.BRANCH` (the value `refs/heads/main`) and
+`LocalRemoteExtensionTest.commitOnBranch` are package-private members of the test class of `git-testing`, not API of the
+module: a consumer names its own branch and commits to it itself.
 
 === Isolate a test class from the host's Git configuration
 

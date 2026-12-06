@@ -154,9 +154,10 @@ application passes the configured one as a candidate
 Exactly one candidate must carry the configured id, otherwise the selection ends as `MALFORMED`, naming the service
 interface and the configuration key; the same holds for an anchor provider.
 
-*Failure behaviour.* `git-store` reads only `id()`: an `id()` that throws or returns `null` ends the selection as
-`MALFORMED` with the detail `PersonDirectory: a provider id cannot be read`. The store calls no other method; the
-author of a save comes from the caller (see <<_known_gaps>>).
+*Failure behaviour.* `git-store` reads only `id()`: an `id()` that throws a `RuntimeException` or a `LinkageError`, or
+returns `null`, ends the selection as `MALFORMED` with the detail `PersonDirectory: a provider id cannot be read`; any
+other `Error` thrown by `id()` is not caught and propagates out of the selection (`StoreProviders.IdSnapshot.readId`
+catches those two classes only). The store calls no other method; the author of a save comes from the caller (see <<_known_gaps>>).
 
 === `IndexContributor`
 
@@ -223,7 +224,9 @@ written or pushed and the draft is kept. Step edits that overlap the tip as file
 
 *Contract.* `void committed(String branch, String commitId)`, called with the full branch name and the full id of each
 new commit of the subscribed branch, oldest first, exactly once per subscription. It runs on the thread of the
-operation after every lock of the store was released, so it may call the store, a save included.
+operation that moved the branch, or on the thread of a concurrent trigger of the same subscription that was already
+delivering, after every lock of the store was released. The calls of one subscription never overlap, so a listener
+must not rely on thread-local state or on the identity of the thread; it may call the store, a save included.
 
 *How to implement.* A lambda or a class:
 

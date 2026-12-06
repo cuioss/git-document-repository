@@ -7,9 +7,12 @@ working trees. Module `de.cuioss.git.document.core`, depending on no other modul
 
 == What it is and what it is not
 
-`git-core` is the foundation every other module of the reactor builds on. It reaches a Git repository through JGit, in
-process and without a `git` installation, and returns every expected outcome as a `GitResult` with one constant of the
-closed list `GitOutcome`, never as an exception.
+`git-core` is the foundation the other modules of the reactor build on, `git-testing` excepted, which depends on no
+module. It reaches a Git repository through JGit, in process and without a `git` installation, and returns every
+expected outcome as a `GitResult` with one constant of the closed list `GitOutcome`, never as an exception. Two
+exceptions to that overview: the in-core merge returns its sealed `MergeResult` (the merged tree, the conflicting
+paths as data, or the `GitOutcome` of a merge that did not run), and the methods of `GitIdentity` that read a repository throw an `IOException` (see the known gaps of
+xref:doc/usage.adoc[Using `git-core`]).
 
 It is not a document store: it knows no documents, drafts, collections, signatures of the store or anchoring; those
 are `git-store` and the modules above it. It carries no domain term in any public type, and it brings no signer of

@@ -9,7 +9,8 @@ toc::[]
 
 == Overview
 
-`git-core` offers four groups of operations, each returning a `GitResult` (or, for the merge, a `MergeResult`):
+`git-core` offers four groups of operations, each returning a `GitResult` (or, for the merge, a `MergeResult`; the
+methods of `GitIdentity` that read a repository throw `IOException` instead, see _Known gaps_):
 
 * *Repository operations* (`RepositoryOperations`, implemented by `JGitRepositoryOperations`): open and init a
   repository, clone a bare mirror, log, fetch, push with an optional lease, and the cache repository (`initCache`,
@@ -45,8 +46,9 @@ requires de.cuioss.git.document.core;
 `git-core` requires JGit transitively, so the JGit types of its API (`Repository`, `PersonIdent`,
 `CredentialsProvider`, `Signer`) are readable without a further `requires`.
 
-Configuration keys: none. `git-core` reads no configuration of its own; every input is a constructor or method
-argument.
+Configuration keys: none of its own. Every input is a constructor or method argument. The Git configuration of the
+repository an operation works on is read where JGit needs it, and an invalid value ends the operation as `FAILED`: for
+example `InCoreWriter` reads `gpg.format` when it signs a commit.
 
 == Wiring order
 
@@ -247,9 +249,11 @@ names the class of the failure, or the reference and what was reported for it.
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a blob within the bound
   that a pack stores as a delta against a larger object still loads that larger object (JGit 7.8.1.202611041320-r,
   `Pack.getObjectSize` and `Pack.load`, read in the sources).
-* *Lost race of a leased push.* A leased push that lost a race is `LEASE_REFUSED` only when the remote reports it in
-  one of the wordings `JGitRepositoryOperations` recognises (JGit and native Git); a remote reporting it otherwise
-  yields `REJECTED`.
+* *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement (JGit's
+  `REJECTED_REMOTE_CHANGED`, or an up-to-date update whose advertised id differs from the lease) is `LEASE_REFUSED`
+  whatever the wording, checked without a message. A race lost on the remote and reported as
+  `REJECTED_OTHER_REASON` is `LEASE_REFUSED` only when the remote's message is one of the wordings
+  `JGitRepositoryOperations` recognises (JGit and native Git); a remote reporting it otherwise yields `REJECTED`.
 * *Transport timeout.* Fetch, push, clone and `fetchCommit` run with
   `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds), which bounds the connect and every single read,
   not the total duration of the operation.
