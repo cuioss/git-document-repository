@@ -218,13 +218,15 @@ written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is 
 *A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
 whose tag is missing, and a later save B moved the branch, `release(…, B)` first completes the tag of A, before it
 checks the pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true` for a document;
-see below for a numbered entry); B is not released and nothing else is written. A caller that treats `OK` as the release of B must compare the returned
-`Release.commitId()` with B: `branchMovedOn` does not show whether the returned release holds B. For a document B is the
-second parent of the release commit; for a numbered entry only the entry bytes can be compared, not the attestation, and
-a later save that restores the bytes of A makes a pinned release complete the tag of A with `branchMovedOn` `false`,
-although B is neither merged nor tagged. The caller releases again, pinned to B, only when the returned release does not
-hold B; that call is `CONFLICT` once the branch moved past B
-(`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`).
+see below for a numbered entry); B is not released and nothing else is written. A caller that treats `OK` as the
+release of B must check whether the returned release holds B: `branchMovedOn` does not show it, and the id returned by
+`Release.commitId()` is the release commit, never B itself. For a document the release commit of B has B as its second
+parent, so the caller reads the parents of the commit `Release.commitId()` names; for a numbered entry only the entry
+bytes can be compared, not the attestation, and a later save that restores the bytes of A makes a pinned release
+complete the tag of A with `branchMovedOn` `false`, although B is neither merged nor tagged. The caller releases again,
+pinned to B, only when the returned release does not hold B; that call is `CONFLICT` once the branch moved past B
+(`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose assertion on the parents of the release commit of B is
+the check).
 
 === Expire drafts
 
