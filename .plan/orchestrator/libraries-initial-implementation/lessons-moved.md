@@ -382,3 +382,17 @@ Eighty-three candidate lessons of `plan-30-docs-restructure`, mostly raw Q-Gate 
 | 083 | folded (recurrence) | 125 revision 1 (leaves without search tools) |
 | 084 | landing | reconciled, `landings/PLAN-30.md` |
 | 085 | observed (finding) | the landing's correction, used in the report |
+
+# Drain of PLAN-34's lessons (2026-12-06)
+
+The 30 `candidate-lesson` messages of `plan-34-module-docs` (`plan-34-module-docs-001` to `-030`), clustered by a read-only level-3 leaf into 14 clusters; the operator chose the proposal ("1"). Module lessons went to this repository's store as four consolidated lessons (C1 to C4), one cluster was discarded (C5), and the plan-marshall tooling lessons (C6 to C12, 13 messages) were forwarded unchanged as `candidate-lesson` messages into the `lessons-routing` inbox of `/home/oliver/git/plan-marshall` (sender `libraries-initial-implementation`, written from that repository; untracked files in its ledger worktree until it lands). Message 030 (C13, re-run the architecture enrichment) stays queued for the operator's decision on its destination.
+
+| Message | Cluster | Disposition | Where |
+|---|---|---|---|
+| 001 | C5 | discarded | AGENTS.md and CLAUDE.md already state the rule (cite the source and the JGit version) |
+| 003, 010, 011, 015, 016 | C1 | promoted | local lesson `2026-12-06-20-001` (git-store, release-recovery documentation) |
+| 002, 005, 006 | C2 | promoted | local lesson `2026-12-06-20-002` (git-directory, privacy guarantees) |
+| 004, 007, 008, 012, 013, 014 | C3 | promoted | local lesson `2026-12-06-20-003` (documentation, outcome, retry and cause statements) |
+| 009 | C4 | promoted | local lesson `2026-12-06-20-004` (git-store, callback locks) |
+| 017 to 029 | C6 to C12 | promoted (forwarded) | `lessons-routing` inbox, `libraries-initial-implementation-180` to `-192` (message n goes to n + 163) |
+| 030 | C13 | queued | not dispositioned |
