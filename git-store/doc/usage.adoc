@@ -214,8 +214,13 @@ return writer.release(author, ATTESTATION, key, pinned.name());
 
 Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release(author, key, pinned)`; the
 `ATTESTATION` is the one of _Attest a save or release_. A branch that moved on after the save is `CONFLICT`, nothing
-written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is repaired by releasing again; for a
-pinned release see the paragraph below.
+written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release whose tag push failed is repaired by
+releasing again, which creates only the missing tag (`ReleaseTest.Pushes#incompleteThenRepeatCreatesOnlyTheTag`); for a
+pinned release see the paragraph below. A tag the remote already holds at another commit is not repaired that way
+(`ReleaseTest`, `refusedTagAtAnotherCommitIsIncomplete`): the store never moves or deletes a tag on the remote, and a
+repeated release does not complete the tag it could not push, because the version of a release is one more than the
+highest release tag of the document, and that tag is now among them (`DocumentRelease`). What a conflicting tag
+means, and what to do with it, the operator of the remote decides.
 
 *A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
 whose tag is missing, and a later save B moved the branch, `release(…, B)` completes the tag of A without checking the
@@ -224,12 +229,14 @@ see below for a numbered entry); B is not released and nothing else is written. 
 release of B must check whether the returned release holds B: `branchMovedOn` does not show it, and the id returned by
 `Release.commitId()` is the release commit, never B itself. For a document the release commit of B merges B onto
 `main`, so B is its second parent (its only parent while `main` does not exist; `DocumentRelease.parents`) and the
-caller reads the parents of the commit `Release.commitId()` names; for a numbered entry only the entry
-bytes can be compared, not the attestation, and a later save that restores the bytes of A makes a pinned release
-complete the tag of A with `branchMovedOn` `false`, although B is neither merged nor tagged. The caller releases again,
-pinned to B, only when the returned release does not hold B; that call is `CONFLICT` once the branch moved past B
-(`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose assertion on the parents of the release commit of B is
-the check).
+caller reads the parents of the commit `Release.commitId()` names. For a numbered entry the release commit has at most one parent and
+never names B, so the parents show nothing, and only the entry bytes can be compared, not the attestation: a later save
+that restores the bytes of A makes a pinned release complete the tag of A with `branchMovedOn` `false`, which is also
+what a release of B itself would report, so the returned `Release` cannot show whether B was released as a version of
+its own. That is a known limit (see _Limits_), and this guide gives no procedure that decides the case. For a
+document, the caller releases again, pinned to B, only when the parents show that the returned release does not hold B;
+that call is `CONFLICT` once the branch moved past B (`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose
+assertion on the parents of the release commit of B is the check).
 
 === Expire drafts
 
@@ -325,8 +332,9 @@ the rule. Not retryable with the same input.
 |`REFUSED` |A step, a key source or a provider refused, or a call was made from a callback that holds a lock of the
 clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
-|`INCOMPLETE` |A release whose tag is missing or a due check that ended early: release again, or let the next due
-check repair it. Some endings of a due check are not repaired that way, because the store does not change the state
+|`INCOMPLETE` |A release whose tag push failed or a due check that ended early: release again, or let the next due
+check repair it. A release whose tag the remote holds at another commit is not repaired by releasing again (see _Release
+a document_). Some endings of a due check are not repaired that way, because the store does not change the state
 on the remote that causes them: the operator corrects the remote. Examples are `anchor: the newest checkpoint tag points at
 no commit`, since the store never moves or deletes a checkpoint tag in that state (`AnchorEngine.checkpoint`);
 `<notes reference>: no proof predecessor is identified on the notes tip`, while the newest notes commit that adds a
@@ -378,6 +386,11 @@ names the class of the failure, or a reference with what was reported for it.
   up its storage.
 * *Validity at the committer time.* The signature verification checks a key's validity at the committer time the
   commit states, as `git verify-commit` does; the anchoring closes that gap.
+* *A pinned release of a numbered entry.* When the pinned release completes the tag of an earlier release A instead of
+  releasing the pinned save B, and B restored the entry bytes of A, the returned `Release` carries `branchMovedOn` `false`,
+  as the release of B itself would: the release commit of a numbered entry has at most one parent and never names
+  B, so the caller cannot tell from the returned release whether B was released as a version of its own (see _Release a
+  document_).
 * *Lost race in an unknown wording.* A remote that reports a lost race in a wording `git-core` does not recognise ends
   the save or release as `REJECTED` without a retry.
 * *Close does not wait.* `close()` waits only for a running due check, not for a save, release, draft write or the
