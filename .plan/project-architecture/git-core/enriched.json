@@ -2,23 +2,34 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+    "tree_sha": "19abf0b2a5689dbf3450ce313c60b264baf8fd05c9aaca0ca9d163b8c32d3139"
   },
   "insights": [],
   "internal_dependencies": [],
   "key_dependencies": [
+    "org.eclipse.jgit:org.eclipse.jgit",
+    "de.cuioss:cui-java-tools",
     "org.jspecify:jspecify"
   ],
-  "key_dependencies_reasoning": "JSpecify null-safety annotations; JGit not yet added (needs owner approval)",
+  "key_dependencies_reasoning": "JGit is the Git engine; cui-java-tools provides CuiLogger/LogRecord; JSpecify null safety. The enforcer rules direct-dependency-isolation and consumer-isolation keep the compile closure to exactly these.",
   "key_packages": {
     "git-core/src/main/java/de/cuioss/git/document/core": {
-      "description": "Root package de.cuioss.git.document.core (@NullMarked); will hold the hardened repository, identity, result, transport, reading and writing APIs."
+      "description": "Exported package de.cuioss.git.document.core: RepositoryOperations/JGitRepositoryOperations, RefusingFS, RemotePolicy, GitIdentity, GitResult/GitOutcome, InCoreWriter, ReferenceUpdater, InCoreMerger, RepositoryReader, GitNotes and the LogRecord holder GitCoreLogMessages."
+    },
+    "git-core/src/main/java/de/cuioss/git/document/core/worktrees": {
+      "description": "Exported package de.cuioss.git.document.core.worktrees: WorktreeOperations/JGitWorktreeOperations for linked working trees, commit from a working tree and WorktreeStatus."
+    },
+    "git-core/src/main/resources/META-INF": {
+      "description": "Native-image metadata (reflect-config.json, resource-config.json) for the JGit translation bundle JGitText, checked by NativeImageMetadataTest (GDR-NFR-4)."
+    },
+    "git-core/src/test/java/de/cuioss/git/document/core": {
+      "description": "Class-path tests of both packages against the git-testing fixtures, including DomainTermAbsenceTest (ArchUnit)."
     }
   },
   "purpose": "library",
-  "purpose_reasoning": "packaging=jar, no runtime deps beyond jspecify",
-  "responsibility": "Foundation library on JGit: hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge and notes. Currently a scaffold (module-info and @NullMarked package only).",
-  "responsibility_reasoning": "source: package-info.java and AGENTS.md module table",
+  "purpose_reasoning": "packaging=jar, consumed as a dependency by git-store",
+  "responsibility": "Foundation library on JGit, depending on no other module: hardened repositories (RefusingFS), remote policy, commit and reference identity, the results GitResult/GitOutcome, transport with lease, reading, the cache repository, in-core writing, compare-and-swap of references, in-core merge and notes; the package worktrees adds linked working trees, commit from a working tree and working-tree status. Every expected outcome is returned as a result, never thrown.",
+  "responsibility_reasoning": "source: module README.adoc and AGENTS.md Current state, checked against the sources on 2026-12-06",
   "skills_by_profile": {
     "implementation": {
       "defaults": [
@@ -39,6 +50,11 @@
           "skill": "pm-dev-java:java-core"
         },
         {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
           "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
           "skill": "pm-dev-java:java-null-safety"
         },
@@ -46,9 +62,9 @@
           "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
           "skill": "pm-dev-java:java-maintenance"
         },
-        "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-http"
-      ]
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": []
     },
     "module_testing": {
       "defaults": [
@@ -77,6 +93,11 @@
           "skill": "pm-dev-java:junit-core"
         },
         {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
           "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
           "skill": "pm-dev-java:java-null-safety"
         },
@@ -85,9 +106,9 @@
           "skill": "pm-dev-java:junit-integration"
         },
         "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-testing",
-        "pm-dev-java-cui:cui-http-testing"
-      ]
+        "pm-dev-java-cui:cui-testing"
+      ],
+      "optionals": []
     },
     "quality": {
       "defaults": [
@@ -108,23 +129,20 @@
           "skill": "pm-dev-java:javadoc"
         },
         {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
           "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
           "skill": "pm-dev-java:java-null-safety"
         },
         "pm-dev-java-cui:cui-logging"
-      ]
-    },
-    "security": {
-      "defaults": [
-        "pm-dev-java-cui:cui-logging",
-        {
-          "description": "CUI HTTP request-sanitization security surface",
-          "skill": "pm-dev-java-cui:cui-http"
-        }
-      ]
+      ],
+      "optionals": []
     }
   },
-  "skills_by_profile_reasoning": "general-dev: build_systems=maven / cross-cutting; operator confirmed with optionals; java: build_systems=maven / cross-cutting; operator confirmed with optionals; java-cui: build_systems=maven / cross-cutting; operator confirmed with optionals",
+  "skills_by_profile_reasoning": "general-dev, java and java-cui domains with optionals filtered per module at resolution; cui-http and cui-http-testing removed: only git-timestamp uses cui-http",
   "tips": [],
   "type": "module"
 }

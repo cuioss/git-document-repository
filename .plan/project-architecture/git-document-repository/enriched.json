@@ -2,7 +2,7 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+    "tree_sha": "2ae41a96b9897faba7546feadc198d39bf8946f447d3459240ad0fb039d82c6e"
   },
   "insights": [],
   "internal_dependencies": [],
@@ -11,8 +11,8 @@
   "key_packages": {},
   "purpose": "parent",
   "purpose_reasoning": "packaging=pom at root",
-  "responsibility": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions git-core, git-worktrees and git-testing so they are released together.",
-  "responsibility_reasoning": "source: pom.xml packaging=pom and AGENTS.md module table",
+  "responsibility": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions the six modules git-core, git-testing, git-store, git-forms, git-timestamp and git-directory so they are released together, and guards the module layering (GDR-GEN-1) with the maven-enforcer-plugin execution module-layering.",
+  "responsibility_reasoning": "source: pom.xml modules and enforcer configuration, AGENTS.md",
   "skills_by_profile": {
     "implementation": {
       "defaults": [
@@ -40,9 +40,9 @@
           "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
           "skill": "pm-dev-java:java-maintenance"
         },
-        "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-http"
-      ]
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": []
     },
     "module_testing": {
       "defaults": [
@@ -79,9 +79,9 @@
           "skill": "pm-dev-java:junit-integration"
         },
         "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-testing",
-        "pm-dev-java-cui:cui-http-testing"
-      ]
+        "pm-dev-java-cui:cui-testing"
+      ],
+      "optionals": []
     },
     "quality": {
       "defaults": [
@@ -106,19 +106,11 @@
           "skill": "pm-dev-java:java-null-safety"
         },
         "pm-dev-java-cui:cui-logging"
-      ]
-    },
-    "security": {
-      "defaults": [
-        "pm-dev-java-cui:cui-logging",
-        {
-          "description": "CUI HTTP request-sanitization security surface",
-          "skill": "pm-dev-java-cui:cui-http"
-        }
-      ]
+      ],
+      "optionals": []
     }
   },
-  "skills_by_profile_reasoning": "general-dev: build_systems=maven / cross-cutting; operator confirmed with optionals; java: build_systems=maven / cross-cutting; operator confirmed with optionals; java-cui: build_systems=maven / cross-cutting; operator confirmed with optionals",
+  "skills_by_profile_reasoning": "general-dev, java and java-cui domains with optionals filtered per module at resolution; cui-http and cui-http-testing removed: only git-timestamp uses cui-http",
   "tips": [],
   "type": "module"
 }

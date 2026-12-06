@@ -2,23 +2,28 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+    "tree_sha": "80a801cd680916322bcfa1aa9af1bfd9fa75743f65e3855b1ecad43cf1b29d73"
   },
   "insights": [],
   "internal_dependencies": [],
   "key_dependencies": [
-    "org.jspecify:jspecify"
+    "org.eclipse.jgit:org.eclipse.jgit",
+    "de.cuioss.test:cui-test-generator",
+    "org.junit.jupiter:junit-jupiter-api"
   ],
-  "key_dependencies_reasoning": "JSpecify null safety; independent of the other modules",
+  "key_dependencies_reasoning": "Fixtures create repositories with JGit and plug into JUnit 5; generators build on cui-test-generator. No reactor dependency.",
   "key_packages": {
     "git-testing/src/main/java/de/cuioss/git/document/testing": {
-      "description": "Root package de.cuioss.git.document.testing (@NullMarked); will hold repository generators, fixtures and the local remote."
+      "description": "Exported package de.cuioss.git.document.testing: the fixtures @LocalRepository, @InMemory, @Remote, @HermeticGitConfiguration with its extension, and the generators GitGenerators, GitCredentialGenerator and DistinctTextGenerator."
+    },
+    "git-testing/src/test/java/de/cuioss/git/document/testing": {
+      "description": "Tests of the fixtures and generators, including DomainTermAbsenceTest."
     }
   },
   "purpose": "library",
-  "purpose_reasoning": "packaging=jar test-support library",
-  "responsibility": "Test-support library with generators and fixtures for local and in-memory Git repositories and a local remote, consumed by the other modules' tests. Currently a scaffold.",
-  "responsibility_reasoning": "source: package-info.java and AGENTS.md module table",
+  "purpose_reasoning": "packaging=jar of test fixtures, consumed in test scope by every other module",
+  "responsibility": "Test-support library consumed in test scope: JUnit 5 fixtures for a local repository (@LocalRepository), an in-memory repository (@InMemory) and a local remote (@Remote), the hermetic Git configuration (@HermeticGitConfiguration), and cui-test-generator generators for transport credentials and distinct texts. Depends on no other module of the reactor.",
+  "responsibility_reasoning": "source: module README.adoc and AGENTS.md Current state, checked against the sources on 2026-12-06",
   "skills_by_profile": {
     "implementation": {
       "defaults": [
@@ -46,9 +51,9 @@
           "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
           "skill": "pm-dev-java:java-maintenance"
         },
-        "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-http"
-      ]
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": []
     },
     "module_testing": {
       "defaults": [
@@ -85,9 +90,9 @@
           "skill": "pm-dev-java:junit-integration"
         },
         "pm-dev-java-cui:cui-logging",
-        "pm-dev-java-cui:cui-testing",
-        "pm-dev-java-cui:cui-http-testing"
-      ]
+        "pm-dev-java-cui:cui-testing"
+      ],
+      "optionals": []
     },
     "quality": {
       "defaults": [
@@ -112,19 +117,11 @@
           "skill": "pm-dev-java:java-null-safety"
         },
         "pm-dev-java-cui:cui-logging"
-      ]
-    },
-    "security": {
-      "defaults": [
-        "pm-dev-java-cui:cui-logging",
-        {
-          "description": "CUI HTTP request-sanitization security surface",
-          "skill": "pm-dev-java-cui:cui-http"
-        }
-      ]
+      ],
+      "optionals": []
     }
   },
-  "skills_by_profile_reasoning": "general-dev: build_systems=maven / cross-cutting; operator confirmed with optionals; java: build_systems=maven / cross-cutting; operator confirmed with optionals; java-cui: build_systems=maven / cross-cutting; operator confirmed with optionals",
+  "skills_by_profile_reasoning": "general-dev, java and java-cui domains with optionals filtered per module at resolution; cui-http and cui-http-testing removed: only git-timestamp uses cui-http",
   "tips": [],
   "type": "module"
 }

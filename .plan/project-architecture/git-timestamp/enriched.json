@@ -2,19 +2,126 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+    "tree_sha": "a4c7700db7e9c8c94c92dc805762665eb55e49b1c0c8d850501684d1ad155d68"
   },
   "insights": [],
-  "internal_dependencies": [],
-  "key_dependencies": [],
-  "key_dependencies_reasoning": "",
-  "key_packages": {},
-  "purpose": "",
-  "purpose_reasoning": "",
-  "responsibility": "",
-  "responsibility_reasoning": "",
-  "skills_by_profile": {},
-  "skills_by_profile_reasoning": "",
+  "internal_dependencies": [
+    "git-store"
+  ],
+  "key_dependencies": [
+    "de.cuioss:cui-http",
+    "de.cuioss:cui-java-tools"
+  ],
+  "key_dependencies_reasoning": "cui-http 3.2 supplies the HTTPS client (owner's decision 2026-11-30); RFC 3161 DER/CMS is own code; enforcer edge git-timestamp -> git-store.",
+  "key_packages": {
+    "git-timestamp/src/main/java/de/cuioss/git/document/timestamp": {
+      "description": "Exported package de.cuioss.git.document.timestamp: Rfc3161AnchorProvider with the package-private TimestampConfiguration, TimestampTransport, SharedHttpClient, TimeStampRequests, TimeStampTokens and the DER reader/writer Der."
+    },
+    "git-timestamp/src/test/java/de/cuioss/git/document/timestamp": {
+      "description": "Tests against an in-process authority on the JDK HttpsServer, including ProductionTransportTest in a child JVM."
+    }
+  },
+  "purpose": "library",
+  "purpose_reasoning": "packaging=jar, optional AnchorProvider passed to StoreProviders.select",
+  "responsibility": "Optional RFC 3161 anchor provider rfc3161 of git-store: obtains timestamp tokens from an external authority over HTTPS (cui-http client) and verifies them against timestamp.trust (CMS signature, ESS signing certificate, PKIX path) on an own bounded DER/CMS reader and writer, returning StoreResult values.",
+  "responsibility_reasoning": "source: module README.adoc and AGENTS.md Current state, checked against the sources on 2026-12-06",
+  "skills_by_profile": {
+    "implementation": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 build-dispatch routes builds through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
+          "skill": "pm-dev-java:java-maintenance"
+        },
+        "pm-dev-java-cui:cui-logging",
+        "pm-dev-java-cui:cui-http"
+      ]
+    },
+    "module_testing": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality principles (SRP, CQS, complexity, error handling)",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Language-agnostic testing methodology (AAA, coverage, reliability, determinism)",
+          "skill": "plan-marshall:persona-module-tester"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 test-run dispatch routes through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JUnit 5 testing patterns with AAA structure, coverage analysis, and assertion standards",
+          "skill": "pm-dev-java:junit-core"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Maven integration testing with Failsafe plugin, IT naming conventions, and profiles",
+          "skill": "pm-dev-java:junit-integration"
+        },
+        "pm-dev-java-cui:cui-logging",
+        "pm-dev-java-cui:cui-testing",
+        "pm-dev-java-cui:cui-http-testing"
+      ]
+    },
+    "quality": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JavaDoc documentation standards including class, method, and code example patterns",
+          "skill": "pm-dev-java:javadoc"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        "pm-dev-java-cui:cui-logging"
+      ]
+    }
+  },
+  "skills_by_profile_reasoning": "reset before re-adding domains 2026-12-06; general-dev: maven build, Java 21 JPMS module with JSpecify, CuiLogger/LogRecord, cui-test-generator; optionals filtered per module at resolution; java: maven build, Java 21 JPMS module with JSpecify, CuiLogger/LogRecord, cui-test-generator; optionals filtered per module at resolution; java-cui: maven build, Java 21 JPMS module with JSpecify, CuiLogger/LogRecord, cui-test-generator; optionals filtered per module at resolution",
   "tips": [],
   "type": "module"
 }
