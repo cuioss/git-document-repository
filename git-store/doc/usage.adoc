@@ -217,8 +217,8 @@ written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release is 
 
 *A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
 whose tag is missing, and a later save B moved the branch, `release(…, B)` first completes the tag of A, before it
-checks the pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true`); B is not
-released and nothing else is written. A caller that treats `OK` as the release of B must compare the returned
+checks the pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true` for a document;
+see below for a numbered entry); B is not released and nothing else is written. A caller that treats `OK` as the release of B must compare the returned
 `Release.commit()` with B: `branchMovedOn` does not show whether the returned release holds B. For a document B is the
 second parent of the release commit; for a numbered entry only the entry bytes can be compared, not the attestation, and
 a later save that restores the bytes of A makes a pinned release complete the tag of A with `branchMovedOn` `false`,
@@ -321,9 +321,13 @@ the rule. Not retryable with the same input.
 clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
 |`INCOMPLETE` |A release whose tag is missing or a due check that ended early: release again, or let the next due
-check repair it. Two cases are not repaired that way. A due check that ends with `anchor: the newest checkpoint tag
+check repair it. Three cases are not repaired that way. A due check that ends with `anchor: the newest checkpoint tag
 points at no commit` repeats on every due check, since the store makes no checkpoint and never moves or deletes a
-checkpoint tag in that state (`AnchorEngine.checkpoint`): the operator corrects the tag on the remote. A
+checkpoint tag in that state (`AnchorEngine.checkpoint`): the operator corrects the tag on the remote. A due check
+that ends with `<notes reference>: no proof predecessor is identified on the notes tip` repeats on every due check as
+well, while the newest notes commit that adds a note adds several notes or one that is no base64 (`AnchorEngine`,
+`AnchorNotes.current`; `AnchorNotesTest`): the store writes exactly one note per notes commit, so the operator
+corrects the notes reference on the remote. A
 verification of a shallow history (`SignatureVerification.verify` with the detail `<reference>: history is shallow` or
 `<reference>: shallow boundary changed`, and `AnchorVerification.verifyAnchors` with the detail
 `anchors: history is shallow`) is a different case, which neither a release nor a due check repairs: verify again on a
