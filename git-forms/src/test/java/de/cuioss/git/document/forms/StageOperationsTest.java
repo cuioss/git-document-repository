@@ -28,6 +28,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -716,6 +718,49 @@ class StageOperationsTest {
                             refused, "the open predecessor named"),
                     () -> assertEquals(Map.of("finding", "early"), partInDraft(fixture, key, "assessment"),
                             "the earlier edit of the draft restored, neither the part of the tip nor a completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a complete whose save throws restores the draft and propagates the exception unchanged")
+    void throwingSaveRestoresDraft(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var failure = new IllegalStateException("signing source down");
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new DocumentTransitionsTest.ThrowingSigning(failure))) {
+            value(fixture.writer().fetch());
+            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+                    part("triage", Map.of("relevant", false)))));
+
+            var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
+
+            assertAll(
+                    () -> assertSame(failure, thrown, "the exception of the save, not replaced"),
+                    () -> assertEquals(0, thrown.getSuppressed().length, "the restore succeeded"),
+                    () -> assertEquals(Map.of("relevant", false), partInDraft(fixture, key, "triage"),
+                            "the earlier edit of the draft restored, no completion left in it"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a reopen whose save throws leaves a draft the call created without a change")
+    void throwingReopenLeavesNoDraftChange(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        var failure = new IllegalStateException("signing source down");
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                new DocumentTransitionsTest.ThrowingSigning(failure))) {
+            value(fixture.writer().fetch());
+
+            var thrown = assertThrows(IllegalStateException.class, () -> reopen(fixture, key, "triage"));
+
+            assertAll(
+                    () -> assertSame(failure, thrown, "the exception of the save, not replaced"),
+                    () -> assertEquals(partOnRemote(remote, key, "triage"), partInDraft(fixture, key, "triage"),
+                            "the part of the tip, its completion kept, not the part the reopen staged"));
         }
     }
 

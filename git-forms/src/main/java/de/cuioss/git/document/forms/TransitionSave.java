@@ -41,7 +41,9 @@ import org.jspecify.annotations.Nullable;
  * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
  * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
  * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
- * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}).
+ * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
+ * save that saves nothing includes a step or a save that throws: the draft is restored before the exception leaves,
+ * and an exception of the restore is added to it as suppressed, never in its place.
  * Every save and release passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
@@ -105,9 +107,14 @@ final class TransitionSave {
         if (ended != null) {
             return ended;
         }
-        var step = context.step(call, Objects.requireNonNull(base.value()));
-        SaveResult saved = writer.save(call.author(), call.commitAttestation(), call.key(),
-                call.change().expectedBlobIds(), call.change().message(), step);
+        TransitionStep step;
+        SaveResult saved;
+        try (var restoreOnException = new RestoreOnException(call, drafted)) {
+            step = context.step(call, Objects.requireNonNull(base.value()));
+            saved = writer.save(call.author(), call.commitAttestation(), call.key(),
+                    call.change().expectedBlobIds(), call.change().message(), step);
+            restoreOnException.returned();
+        }
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
@@ -123,6 +130,37 @@ final class TransitionSave {
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
         staging.restore(call, drafted);
         return result;
+    }
+
+    /**
+     * Restores the author's draft when the step or the save of a stage operation throws: nothing was saved then, so the
+     * draft is restored as after a save that saved nothing ({@link #notSaved}), and the exception propagates unchanged.
+     * The restore runs in {@link #close()} of a try-with-resources statement, so an exception the restore itself
+     * throws is added to the propagating exception as suppressed and never replaces it (JLS 21, 14.20.3.1), with no
+     * catch of the propagating exception. A save that returned a result restores nothing here: its result decides.
+     */
+    private final class RestoreOnException implements AutoCloseable {
+
+        private final TransitionCall call;
+        private final DraftStaging.Drafted drafted;
+        private boolean returned;
+
+        RestoreOnException(TransitionCall call, DraftStaging.Drafted drafted) {
+            this.call = call;
+            this.drafted = drafted;
+        }
+
+        /** Marks that the save returned a result. */
+        void returned() {
+            returned = true;
+        }
+
+        @Override
+        public void close() {
+            if (!returned) {
+                staging.restore(call, drafted);
+            }
+        }
     }
 
     /**

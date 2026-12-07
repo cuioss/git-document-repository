@@ -1227,6 +1227,36 @@ class DocumentTransitionsTest {
     }
 
     /**
+     * A signing key source whose {@code sign} throws the given exception, as a third-party source may; its public key
+     * is that of a {@link TestSigning}. The store does not catch it (GDR-STORE-12), so it leaves the save before
+     * anything is pushed.
+     */
+    static final class ThrowingSigning implements SigningKeySource {
+
+        private final TestSigning keys = new TestSigning(Integer.MAX_VALUE);
+        private final IllegalStateException failure;
+
+        ThrowingSigning(IllegalStateException failure) {
+            this.failure = failure;
+        }
+
+        @Override
+        public String id() {
+            return keys.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            throw failure;
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return keys.publicKey(keyReference);
+        }
+    }
+
+    /**
      * An in-memory signing key source over a generated Ed25519 key that signs a given number of times and refuses
      * every later call; its public key line is the OpenSSH form {@code ssh-ed25519 <base64>}.
      */

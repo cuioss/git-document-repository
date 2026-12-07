@@ -128,8 +128,11 @@ public interface WorktreeOperations {
      * root of a registered linked working tree inside it is not staged. A present {@code pre-commit},
      * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed. A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git
-     * does. A reflog entry that cannot be written does not fail a created commit, whatever the failure: the result is
-     * {@link GitOutcome#OK} with the commit, and the omission is logged with the commit id. An invalid configuration
+     * does. A reflog entry that cannot be written for an expected reason does not fail a created commit: for an
+     * {@link java.io.IOException} of a log file or of reading {@code HEAD}, and for an invalid
+     * {@code core.logAllRefUpdates} value, the result is {@link GitOutcome#OK} with the commit, and the omission is
+     * logged with the commit id. Any other exception of writing a reflog entry propagates after the commit and its
+     * branch were stored, so the commit exists without a returned result. An invalid configuration
      * value the staging reads, such as {@code core.autocrlf}, ends {@link GitOutcome#FAILED} with the failure class
      * only, before anything is committed.
      *
@@ -138,6 +141,8 @@ public interface WorktreeOperations {
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook, {@link GitOutcome#NOT_A_REPOSITORY} or
      *         {@link GitOutcome#FAILED}, also for a repository without a working tree and for an invalid
      *         configuration value
+     * @throws RuntimeException an unchecked exception of writing a reflog entry other than the expected ones, after the
+     *                          commit and its branch were stored
      */
     GitResult<CommitInfo> commit(CommitInput input);
 

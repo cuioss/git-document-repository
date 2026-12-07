@@ -1033,7 +1033,9 @@ as `core.autocrlf` (<<GDR-CORE-12>>), before anything is committed.
   these entries are appended, so the expected failures of an entry do not fail the created commit: an `IOException` of
   a log file, and the `IllegalArgumentException` JGit 7.8.1 `Config.getEnum` throws for a `core.logAllRefUpdates`
   value that names no constant of `CoreConfig.LogRefUpdates`. The result stays `OK` with the commit, and the omission
-  is logged as `GIT_CORE-103` with the commit id only. Any other exception propagates (<<failure-analysis>>).
+  is logged as `GIT_CORE-103` with the commit id only. Any other exception propagates (<<failure-analysis>>), after the
+  commit and its branch were stored, so the commit exists while the caller gets no result; the Javadoc of
+  `WorktreeOperations.commit` states this and limits its `OK` to the expected failures.
 
 The commit tests of `JGitWorktreeOperationsTest` cover each outcome, `reflogFailureKeepsCommit`,
 `invalidLogAllRefUpdatesKeepsCommit` and `unexpectedReflogFailurePropagates` the reflog choice, and its secrets test asserts with a JUL log capture and on the
