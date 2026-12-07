@@ -79,10 +79,18 @@
         "default:finalize-step-simplify": {
           "lane": "standard"
         },
-        "default:finalize-step-security-audit": {},
-        "default:functional-review": {},
-        "default:code-review": {},
-        "default:architecture-refresh": {},
+        "default:finalize-step-security-audit": {
+          "lane": "full"
+        },
+        "default:functional-review": {
+          "lane": "standard"
+        },
+        "default:code-review": {
+          "lane": "standard"
+        },
+        "default:architecture-refresh": {
+          "lane": "minimal"
+        },
         "default:pre-push-quality-gate": {
           "lane": "minimal"
         },
@@ -130,6 +138,7 @@
         "default:lessons-capture": {
           "lane": "standard"
         },
+        "default:finalize-step-preference-emitter": {},
         "plan-marshall:plan-retrospective": {},
         "default:record-metrics": {
           "lane": "minimal"
@@ -154,7 +163,8 @@
     "decision_confidence_threshold": 90,
     "effort": {},
     "parallelization_scope": 1,
-    "use_worktree": true
+    "use_worktree": true,
+    "epic_md_warn_bytes": 80000
   },
   "build": {
     "queue": {
@@ -166,6 +176,21 @@
           "glob": "*/src/main/*.java",
           "role": "production",
           "build_class": "compile"
+        },
+        {
+          "glob": "*/src/main/resources/*",
+          "role": "production",
+          "build_class": "compile"
+        },
+        {
+          "glob": "*/src/test/*.java",
+          "role": "test",
+          "build_class": "module-tests"
+        },
+        {
+          "glob": "*/src/test/resources/*",
+          "role": "test",
+          "build_class": "module-tests"
         },
         {
           "glob": "pom.xml",
@@ -264,7 +289,7 @@
       "plugin_cache_keep_versions": 5,
       "plugin_cache_keep_days": 3
     },
-    "provisioned_version": "0.1.2210",
-    "config_seed_fingerprint": "f0ec7e2d"
+    "provisioned_version": "0.1.2254",
+    "config_seed_fingerprint": "a39c97b8"
   }
 }
