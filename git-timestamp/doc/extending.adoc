@@ -34,8 +34,9 @@ provider has to do beyond the interface:
 * *Verify before returning a proof.* The anchoring engine of the store publishes a proof it is handed without verifying
   it and never asks again for a subject that has one, so `obtain` must return only a proof its own `verify` accepts;
   `rfc3161` verifies the token against `timestamp.trust` before it returns it.
-* *Return results, never throw.* An authority that cannot be reached is `UNAVAILABLE`, every refusal `REFUSED`; the
-  store keeps the subject pending on either.
+* *Return results for what it expects.* An authority that cannot be reached is `UNAVAILABLE`, every refusal `REFUSED`;
+  the store keeps the subject pending on either. An exception is caught only by the specific type the called API
+  documents; `rfc3161` lets an undocumented exception of the JDK propagate (see the failure behaviour below).
 * *Keep secrets out of every detail, log message and `toString`* (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]):
   `rfc3161` renders the host of its authority only, never the URL, the token or a reply.
 * *Bound what it reads.* `rfc3161` reads at most 1 MiB of a reply and refuses a stored proof above 1 MiB before parsing.
@@ -58,8 +59,12 @@ Source: `git-timestamp/src/main/java/module-info.java`.
 id that `anchor.provider` selects are refused as `MALFORMED` (`StoreProviders.unique`; other ids are not compared), so
 the application passes only the configured instance, never together with the one `ServiceLoader` created.
 
-*Failure behaviour.* That of the store: a `RuntimeException` or an `Error` other than a `VirtualMachineError` thrown
-by a provider is isolated by the store (see xref:../../git-store/doc/extending.adoc[Extending `git-store`]).
+*Failure behaviour.* That of the store: the store isolates no anchor provider, so an exception a provider throws
+propagates to the caller of the due check or of `AnchorVerification.verifyAnchors` (see
+xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]). `rfc3161` throws one
+such exception: the `RuntimeException` OpenJDK 25.0.3 throws from `X509Certificate.getSubjectAlternativeNames()` for a
+signer certificate it cannot render, reached by `verify` and by `obtain`
+(xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 
 == What is not an extension point
 

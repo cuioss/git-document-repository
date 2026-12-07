@@ -105,8 +105,10 @@ import org.jspecify.annotations.Nullable;
  * non-empty {@code directoryName} equal to the subject distinguished name by {@link X500Principal#equals}, every other
  * form equal by type and value to a subject alternative name, a {@code dNSName} without regard to case, the host-part
  * of an {@code rfc822Name} and the scheme and host of a {@code uniformResourceIdentifier} without regard to ASCII case
- * (RFC 5280, 7.2 and 7.5; RFC 3986, 6.2.2.1). Alternative names the platform cannot render name nothing. A token
- * without {@code tsa} is not restricted by it.</li>
+ * (RFC 5280, 7.2 and 7.5; RFC 3986, 6.2.2.1). Alternative names whose extension cannot be decoded, the
+ * {@link CertificateParsingException} {@link X509Certificate#getSubjectAlternativeNames()} documents, name nothing; an
+ * unchecked exception the platform throws for an extension it decodes but cannot render propagates (see
+ * {@link #verify}). A token without {@code tsa} is not restricted by it.</li>
  * </ol>
  * A token that cannot be read, or that breaks any rule, is {@link StoreOutcome#SIGNATURE_INVALID} with a fixed detail
  * that names the rule, never a value of the token. The imprint is not compared here: the provider compares it with the
@@ -228,6 +230,12 @@ final class TimeStampTokens {
 
     /**
      * Verifies a token against trusted certificates.
+     * <p>
+     * The checks catch the exceptions the JDK documents for them by type and return the broken rule. An unchecked
+     * exception of the platform that the JDK does not document is not caught and propagates unchanged: the one known is
+     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 25.0.3 throws from
+     * {@link X509Certificate#getSubjectAlternativeNames()} for a signer certificate whose iPAddress of 32 octets has a
+     * mask that is not contiguous, reached for a token whose {@code tsa} is not a {@code directoryName}.
      *
      * @param token the DER encoding of the {@code TimeStampToken}
      * @param trust the certificates of {@code timestamp.trust}, never empty
@@ -503,12 +511,12 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        }
-        // an extension the provider cannot render, such as an iPAddress of 32 octets whose mask is not contiguous, for
-        // which X509CertImpl.makeAltNames throws the unchecked RuntimeException "IPAddress cannot be parsed" (observed
-        // in OpenJDK 25.0.3): no narrower type exists to catch, and no alternative name can be compared
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (CertificateParsingException | RuntimeException e) {
+        } catch (CertificateParsingException e) {
+            // the one exception X509Certificate.getSubjectAlternativeNames() documents: an extension that cannot be
+            // decoded names nothing. An unchecked exception of the provider is not caught: for an extension it decodes
+            // but cannot render, such as an iPAddress of 32 octets whose mask is not contiguous,
+            // X509CertImpl.makeAltNames throws a RuntimeException "IPAddress cannot be parsed" (observed in OpenJDK
+            // 25.0.3), which propagates to the caller of the verification.
             return false;
         }
         if (alternatives == null) {
@@ -767,7 +775,9 @@ final class TimeStampTokens {
 
     private static void checkPath(X509Certificate signer, List<X509Certificate> carried, List<X509Certificate> trust,
             Instant at) throws Rejected {
-        Date date = Date.from(at);
+        // the owner's decision HO-21: X509Certificate.checkValidity(Date) and PKIXParameters.setDate(Date) take a
+        // java.util.Date and have no java.time overload, so the Date is held here and passed on unchanged
+        @SuppressWarnings("java:S2143") Date date = Date.from(at);
         if (trust.contains(signer)) {
             if (selfIssued(signer)) {
                 // RFC 5280, 6.1: a self-issued certificate is validated as a path of itself, anchored at itself, so
@@ -804,7 +814,10 @@ final class TimeStampTokens {
      * @return the parameters
      * @throws Rejected if the anchors are refused, which an empty set alone is
      */
-    private static PKIXParameters parameters(List<X509Certificate> anchors, Date date) throws Rejected {
+    private static PKIXParameters parameters(List<X509Certificate> anchors,
+            // the owner's decision HO-21: PKIXParameters.setDate(Date), like
+            // X509Certificate.checkValidity(Date), takes a java.util.Date and has no java.time overload
+            @SuppressWarnings("java:S2143") Date date) throws Rejected {
         Set<TrustAnchor> trustAnchors = new HashSet<>();
         for (X509Certificate certificate : anchors) {
             trustAnchors.add(new TrustAnchor(certificate, null));

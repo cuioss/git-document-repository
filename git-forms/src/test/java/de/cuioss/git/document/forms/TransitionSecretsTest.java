@@ -21,6 +21,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -31,12 +32,11 @@ import java.util.List;
 import java.util.logging.LogRecord;
 
 
-import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -53,9 +53,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * No secret reaches a log record or a detail of a transition (GDR-NFR-3): with every log record captured down to
- * trace, a transition performed, refused for missing fields, refused as invalid, refused by the verifier and ended by a
- * verifier that throws names no pseudonym, no attested value, no message of the verifier's exception, no value of the
- * data and no JSON Pointer; the findings travel as data of the result only.
+ * trace, a transition performed, refused for missing fields, refused as invalid and refused by the verifier names no
+ * pseudonym, no attested value, no value of the data and no JSON Pointer, and a verifier that throws makes the
+ * transition propagate its exception unchanged, with nothing written and no log record carrying its message; the
+ * findings travel as data of the result only.
  * <p>
  * The pseudonym, the attested values, the message of the exception and the data values are generated, long enough to
  * appear nowhere by chance; the outcomes are the specified vocabulary.
@@ -127,9 +128,13 @@ class TransitionSecretsTest {
                     bytes(WORDS.next() + "\n"))));
             var submitted = fixture.perform(author, attestation, key, "submit", List.of());
             var notVerified = fixture.perform(author, attestation, key, "approve", List.of());
-            var thrown = fixture.perform(author, attestation, key, "approve", List.of());
+            var beforeThrow = DocumentTransitionsTest.tip(remote.repository(), StoreReferences.target(key));
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> fixture.perform(author, attestation, key, "approve", List.of()),
+                    "the verifier's exception propagates unchanged");
+            var afterThrow = DocumentTransitionsTest.tip(remote.repository(), StoreReferences.target(key));
             var approved = fixture.perform(author, attestation, key, "approve", List.of());
-            for (DocumentTransitions.Result result : List.of(missing, invalid, edited, submitted, notVerified, thrown,
+            for (DocumentTransitions.Result result : List.of(missing, invalid, edited, submitted, notVerified,
                     approved)) {
                 result.detail().ifPresent(details::add);
             }
@@ -142,8 +147,9 @@ class TransitionSecretsTest {
                     () -> assertEquals(FormsOutcome.OK, edited.outcome(), "edited"),
                     () -> assertEquals(FormsOutcome.OK, submitted.outcome(), "submitted"),
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, notVerified.outcome(), "not verified"),
-                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                            thrown.outcome(), "the verifier threw"),
+                    () -> assertEquals(failure + " " + method, thrown.getMessage(),
+                            "the verifier's own exception, not a wrapper"),
+                    () -> assertEquals(beforeThrow, afterThrow, "nothing written before the verifier threw"),
                     () -> assertEquals(FormsOutcome.OK, approved.outcome(), "approved"),
                     () -> assertFalse(details.isEmpty(), "the refusals carry details"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,

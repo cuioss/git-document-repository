@@ -29,9 +29,15 @@ import de.cuioss.git.document.store.StoreResult;
  * {@link #resolve(String, String)} is called inside the per-attempt step of a save, under the save locks of the store,
  * once per catalog link of the data and on every attempt. It must therefore return within milliseconds, read only
  * state it holds in memory, and call no remote service and no operation of the store; a slow or blocking resolver
- * holds up every save of the repository. A {@link RuntimeException} it throws is caught by the store, which ends the
- * save with the passed-on {@code GitOutcome.FAILED}; the save is not retried, and the
- * detail names only the class of the exception.
+ * holds up every save of the repository.
+ * <p>
+ * A resolver reports a catalog it cannot read as a result with an outcome other than {@link StoreOutcome#OK}, never by
+ * an exception. Of the exceptions an implementation may throw, an {@link java.io.UncheckedIOException} for its own I/O
+ * failure ends the save with the passed-on {@code GitOutcome.FAILED}, as the store ends a save whose step throws one
+ * ({@link de.cuioss.git.document.store.SaveStep}); the save is not retried, and the detail names only the class of the
+ * exception. Every other exception, a bug of the resolver included, propagates unchanged to the caller of the
+ * {@link DocumentTransitions} operation whose save checks the link, with nothing pushed; the same holds when the link is
+ * checked on the saved commit of an unchanged save or on the tip of a resumed release.
  *
  * @since 0.1
  */

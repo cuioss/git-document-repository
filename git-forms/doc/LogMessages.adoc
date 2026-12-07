@@ -45,4 +45,6 @@ verification refused it; never the name of the transition, a state, a pseudonym,
 
 == ERROR Level (200-299)
 
-`git-forms` logs no message at level ERROR: an unexpected failure is returned as an outcome of the result.
+`git-forms` logs no message at level ERROR: an expected failure is returned as an outcome of the result, and an
+unexpected exception, of an `IdentityVerifier` or a `CatalogResolver` for example, propagates to the caller unlogged,
+so no `GIT_FORMS-3` is written for it (xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).

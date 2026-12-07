@@ -66,38 +66,24 @@ launcher stays in the unnamed module, and the launcher fails with an `IllegalAcc
 the module path, with `dev.harrel:json-schema` as the automatic module `dev.harrel.jsonschema`, is therefore not
 exercised by the tests; javac still compiles and checks `module-info.java`.
 
-The code of `git-forms` holds five `@SuppressWarnings`, four in its main code and one in a test: `java:S1643` on
-`DataNode.getJsonPointer`, `java:S4968` on the constructor of `LinkTargets`, `java:S1181` on the catch of
-`TransitionRunner.verify` (see below), `java:S107` on the constructor of `TransitionStep`, and `unchecked` on the test
-helper `SchemaValidatorPreparationTest.preparedFrom`. Apart from that helper nothing is cast unchecked:
+The code of `git-forms` holds four `@SuppressWarnings`, three in its main code and one in a test: `java:S1643` on
+`DataNode.getJsonPointer`, `java:S4968` on the constructor of `LinkTargets`, `java:S107` on the constructor of
+`TransitionStep`, and `unchecked` on the test helper `SchemaValidatorPreparationTest.preparedFrom`. Apart from that helper nothing is cast unchecked:
 `YamlReader.readMapping` returns the root of a document whose root must be a mapping typed as the reader builds it, so
 `FormSchema.parse` and `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml`
 with every key checked as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable
-instead of casting. Nine markers remain. Three are `cui-rewrite:disable CuiLoggerStandardsRecipe`, each on the
+instead of casting. Five markers remain. Three are `cui-rewrite:disable CuiLoggerStandardsRecipe`, each on the
 `System.out.printf` by which a measuring test of `DataNodeTest`, `DeadlinesTest` and `NestingDepthTest` prints what it
-measured. Six are `cui-rewrite:disable InvalidExceptionUsageRecipe`, and each keeps the OpenRewrite recipe of the build
-from narrowing a broad catch:
+measured. Two are `cui-rewrite:disable InvalidExceptionUsageRecipe`, both in a test helper, and each keeps the
+OpenRewrite recipe of the build from narrowing a broad catch:
 
 * on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
   it starts throws, an assertion failure or a `StackOverflowError`, to the test;
 * on the `catch (Throwable thrown)` of `NestingDepthTest.thrownBy`, a test helper that returns what a probe of the
-  validator throws, a `StackOverflowError` included, as the measured outcome;
-* on the `catch (RuntimeException e)` of `SchemaValidator.prepare`: the validator signals a schema it refuses not only
-  by its own `JsonSchemaException` types but also by exceptions of the JDK, for example the `IllegalArgumentException`
-  the constructor of its `PatternEvaluator` throws for a `pattern` that is not a string and the
-  `PatternSyntaxException` of `Pattern.compile` for one that is no regular expression (checked against the class files
-  of `dev.harrel:json-schema` 1.9.1), and such a message may quote the schema, so the catch must be broad and the
-  refusal quotes nothing;
-* on the `catch (RuntimeException e)` of `UnchangedSave.verifySaved`, which runs the checks of the step outside the
-  step isolation of the store (<<GDR-FORMS-5>>), so a callback of those checks, such as a `CatalogResolver`, that
-  throws ends the transition with the passed-on `FAILED` naming the class only, as the store ends a save whose step
-  throws;
-* on the `catch (RuntimeException e)` of `TransitionSave.checkResumed`, which runs the release-time checks on the saved
-  tip of a resumed release, likewise outside the step isolation of the store (<<GDR-FORMS-5>>), with the same
-  result for a callback that throws;
-* on the `catch (RuntimeException | Error e)` of `TransitionRunner.verify`, which isolates the `IdentityVerifier` of
-  the application (<<GDR-FORMS-7>>): a `VirtualMachineError` is rethrown by a catch before it, and every other failure
-  of the verifier ends the transition as a result, never as a throw.
+  validator throws, a `StackOverflowError` included, as the measured outcome.
+
+The main code catches no `Throwable`, `Exception`, `RuntimeException` or `Error`; the four sites that did are listed,
+with what each catches now, in <<failure-analysis>>.
 
 The template engine is decided; the owner chose on 2026-11-23 that `git-forms` uses no third-party template engine but
 an own minimal template language, a strict subset of the Mustache syntax without lambdas and without partials loaded
@@ -1131,11 +1117,12 @@ declares `verify-identity: false` on every transition, or passes a verifier of i
   it as `IDENTITY_NOT_VERIFIED` with the detail `identity: not verified`; `UNAVAILABLE`, a verifier that could not
   decide, for example because the service it asks cannot be reached, ends it with the passed-on `UNAVAILABLE` of the
   store and the detail `identity: the verifier could not decide`, and is never read as not verified. A verifier that
-  throws a `RuntimeException` or an `Error` other than a `VirtualMachineError` ends the transition with the passed-on
-  `FAILED` and the detail `identity: verifier: <class name of the throwable>`, one that returns `null` with the
-  passed-on `FAILED` and the detail `identity: verifier: no result`; a `VirtualMachineError` propagates. Every result
-  but `VERIFIED` leaves the draft, the working or collection branch and `main` unchanged, and no detail names an
-  attested value or a message of the verifier (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  returns `null` ends the transition with the passed-on `FAILED` and the detail `identity: verifier: no result`. A
+  verifier reports a failure it expects as `UNAVAILABLE`; `git-forms` catches no exception of the verifier, so one it
+  throws propagates unchanged to the caller of `perform`, `complete` or `reopen`, before anything is written
+  (<<failure-analysis>>). Every result but `VERIFIED`, and every exception of the verifier, leaves the draft, the
+  working or collection branch and `main` unchanged, and no detail names an attested value or a message of the verifier
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *Fail-closed construction.* The constructor of `DocumentTransitions` takes the verifier as its last argument and
   refuses `null` with an `IllegalArgumentException` naming the transition when a transition of the workflow requires
   identity verification, as the default workflow's transitions on `release` do. A verifier may be omitted only for a
@@ -1183,7 +1170,10 @@ them: `resolve(catalog, id)` returns `OK` with `true` when the catalog holds the
 any other outcome when the catalog cannot be read. A retired entry (`retired: true`) must resolve as `true`, so a
 document that links it can still be saved. The call runs inside the step of a save, under the save locks of the store,
 once per catalog link and on every attempt, so it must return within milliseconds, read only what it holds in memory and
-call no remote service.
+call no remote service. A catalog that cannot be read is a result, never an exception: an `UncheckedIOException` of the
+resolver ends the save as the passed-on `FAILED` of the store (`<target>: step: java.io.UncheckedIOException`), as the
+store ends a save whose step fails on its I/O, and every other exception propagates to the caller of the
+`DocumentTransitions` operation with nothing pushed (<<failure-analysis>>).
 
 The check runs in the per-attempt step of a `save` or `release` (<<GDR-FORMS-5>>), on the data of the attempt joined
 with its parts, after the validation and before `required`, so it applies on every save and on the verification of a
@@ -1312,3 +1302,48 @@ loads `git-forms`, json-schema and snakeyaml-engine child-first and records ever
 that every recorded resource of `git-forms` and json-schema is listed, the message bundle and `draft2020-12.json` among
 them, that snakeyaml-engine is asked for no resource, and that no class of snakeyaml-engine the reads load references a
 reflection API.
+
+[#failure-analysis]
+== Failure analysis
+
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or throwing `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type and returned as
+a result, every other exception propagates and is documented. The main code of `git-forms` catches none of these types.
+The sites that did, and what each now does, are these; the exceptions of `dev.harrel:json-schema` named below were read
+in its sources of version 1.9.1.
+
+[cols="2,3,4",options="header"]
+|===
+| Site | What can go wrong | Handling
+
+| `TransitionRunner.verify`, the call of the `IdentityVerifier`
+| The verifier cannot decide (a result); it returns `null`; it throws.
+| `UNAVAILABLE` is the passed-on `UNAVAILABLE`, `null` the passed-on `FAILED` (`identity: verifier: no result`). An
+exception is not caught: it propagates unchanged to the caller of `perform`, `complete` or `reopen`, before anything is
+written (<<GDR-FORMS-7>>). The former `FAILED` with the detail `identity: verifier: <class name>` and the rethrow of a
+`VirtualMachineError` are gone.
+
+| `TransitionSave.checkResumed`, the release-time checks on the tip of a resumed release
+| The clone cannot be read (`CloneReader.ReadFailure`, the specific wrapper of an `IOException`); a callback of the
+checks, a `CatalogResolver`, fails on its I/O (`UncheckedIOException`); a callback throws otherwise.
+| A `ReadFailure` ends the call with the passed-on `FAILED` (`read: <simple class name of the cause>`); an
+`UncheckedIOException`
+with the passed-on `FAILED` and the detail `<target>: step: java.io.UncheckedIOException`, the result the store gives a
+step that fails on its I/O. Every other exception propagates to the caller of `perform` before the release, so nothing
+is written (<<GDR-FORMS-5>>).
+
+| `UnchangedSave.verifySaved`, the checks of a save that ran no step
+| As for `TransitionSave.checkResumed`.
+| As for `TransitionSave.checkResumed`; every other exception propagates to the caller of the operation, nothing
+released and no stale output rewritten (<<GDR-FORMS-5>>).
+
+| `SchemaValidator.prepare`, the registration of a schema with the validator
+| The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,
+`MetaSchemaResolvingException`, `SchemaNotFoundException` and `VocabularyException`), or with an
+`IllegalArgumentException` for an `$id` `JsonParser` rejects (a non-empty fragment) or a `$id`, `$schema` or `$ref`
+text `URI.create` cannot parse (`JsonParser.getIdUri` and `UriUtil`). A `pattern` that is no regular expression is
+not refused here: `FormSchema.parse` accepts `{"pattern": "["}` (observed in a test run on 2026-12-07).
+| Caught by these two types and returned as the refusal of the schema, the passed-on `MALFORMED`, its detail quoting
+nothing of the message, which may quote the schema (<<GDR-FORMS-2>>). Every other exception propagates to the caller
+of `FormSchema.parse`.
+|===

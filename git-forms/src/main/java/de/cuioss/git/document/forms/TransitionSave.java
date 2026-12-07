@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -170,9 +171,11 @@ final class TransitionSave {
     }
 
     /**
-     * Applies the release-time checks to the saved tip of a resumed release, outside the store's step isolation, so a
-     * {@link RuntimeException} of the checks, for example from a {@link CatalogResolver}, ends the transition as the
-     * store ends a save whose step throws.
+     * Applies the release-time checks to the saved tip of a resumed release, outside a save of the store, with the
+     * failures a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved
+     * commit, and an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own
+     * I/O failure, end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every
+     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written.
      *
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
@@ -184,9 +187,7 @@ final class TransitionSave {
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
+        } catch (UncheckedIOException e) {
             return TransitionOutcomes.stepFailed(call.key(), e);
         }
         return TransitionOutcomes.fromCapture(check);

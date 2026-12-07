@@ -1224,8 +1224,8 @@ class Rfc3161VerifyTest {
     }
 
     @Test
-    @DisplayName("GDR-TSA-2: alternative names the platform cannot render name no tsa and never escape verify")
-    void shouldRejectTsaWhenAlternativeNamesUnrenderable() {
+    @DisplayName("GDR-TSA-2: the platform's exception for alternative names it cannot render propagates out of verify")
+    void shouldPropagateWhenAlternativeNamesUnrenderable() {
         var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
         byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
         byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
@@ -1241,12 +1241,16 @@ class Rfc3161VerifyTest {
         var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
                 dnsName);
         byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject(), dnsName), true);
+        var trust = List.of(ca.certificate());
 
-        var result = TimeStampTokens.verify(token, List.of(ca.certificate()));
+        // the JDK documents only CertificateParsingException for getSubjectAlternativeNames, so the undocumented
+        // unchecked exception is not caught; the check of the tsa runs before the certification path, so a signer under
+        // a CA outside timestamp.trust reaches it
+        var propagated = assertThrows(RuntimeException.class, () -> TimeStampTokens.verify(token, trust),
+                "the platform's exception propagates unchanged");
 
-        assertAll(
-                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "outcome"),
-                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(), "detail"));
+        assertEquals(RuntimeException.class, propagated.getClass(),
+                "the raw RuntimeException of X509CertImpl.makeAltNames, not a wrapper");
     }
 
     @Test

@@ -414,8 +414,8 @@ is open on `complete`.
 |Nothing was saved. The detail names the open stages by their configured names (`stages: open: <name>, <name>`);
 complete them and perform again.
 |passed on |`MALFORMED` for a configuration file, document or template the module refuses; `UNAVAILABLE` for a
-verifier that cannot decide; `FAILED` for a verifier or a catalog resolver that throws; `CONFLICT`, `REJECTED` and the
-other outcomes of the store and of Git.
+verifier that cannot decide; `FAILED` for a verifier that returns no result and for a catalog resolver that fails on
+its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
 |A conflicting save arrives as `Result.Conflicting` with the conflicting paths: read again, resolve and perform again.
 A release conflict and a draft write that lost every attempt arrive as `Result.NotPerformed` with the passed-on
 `CONFLICT`. After a lost draft write, read again and perform again. After a release conflict the saved state stays on
@@ -436,6 +436,13 @@ passed-on outcome, `REJECTED` included, is handled as the store states it in
 xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`, Outcomes and how to handle
 them].
 |===
+
+An exception of the application's own code is not turned into an outcome. An `IdentityVerifier` that throws makes
+`perform`, `complete` or `reopen` throw that exception unchanged, before anything is written; it no longer ends the
+transition as `FAILED`. A `CatalogResolver` that throws anything but an `UncheckedIOException` makes the operation throw
+it, with nothing pushed. A verifier or resolver therefore reports an expected failure as a result (`UNAVAILABLE`, or a
+non-success of the resolver) and throws only for a fault of its own (xref:design.adoc#failure-analysis[`git-forms`
+Design, Failure analysis]).
 
 A detail never carries a data value or an attested value. A detail passed on from the store can
 name a draft reference, `refs/drafts/<pseudonym>/<collection>/<id>`, for example after a failed draft write, and with
