@@ -77,6 +77,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.Note;
 import org.eclipse.jgit.notes.NoteMap;
@@ -88,6 +89,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchoring engine through {@link StoreWriter} against a {@code git-testing} local remote (GDR-STORE-15,
@@ -720,6 +723,84 @@ class AnchorEngineTest {
                         () -> assertTrue(schedule.isDone(), "the schedule ended"),
                         () -> assertFalse(future.isCancelled(), "ended by the exception, not cancelled"),
                         () -> assertEquals(1, fixture.anchors().calls().size(), "no further due check ran"));
+            } finally {
+                stop(executor);
+            }
+        }
+
+        /**
+         * Writes a commit JGit 7.8.1 cannot parse into a repository and points a reference at it through an annotated
+         * tag: a tree line that is no object id ({@code InvalidObjectIdException} of {@code RevCommit.parseCanonical}),
+         * or a commit that ends after its tree line ({@code ArrayIndexOutOfBoundsException}). A reference update parses
+         * its new target, so the malformed commit is reached through a tag object, which the update parses alone.
+         */
+        private static void malformedBehind(Repository repository, String reference, String shape)
+                throws IOException {
+            String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
+                    : "tree " + ObjectId.zeroId().name() + "\n";
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
+                var annotated = new TagBuilder();
+                annotated.setObjectId(malformed, Constants.OBJ_COMMIT);
+                annotated.setTag(word());
+                annotated.setTagger(new PersonIdent(pseudonym(), ""));
+                annotated.setMessage(word());
+                var tagObject = inserter.insert(annotated);
+                inserter.flush();
+                RefUpdate update = repository.updateRef(reference);
+                update.setNewObjectId(tagObject);
+                assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture reference is written");
+            }
+        }
+
+        /** Waits until the operations recorded at least the given number of fetches, or the deadline passed. */
+        private static boolean awaitFetches(ScriptedRepositoryOperations operations, int count)
+                throws InterruptedException {
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (operations.fetches().size() < count && System.nanoTime() < deadline) {
+                TimeUnit.MILLISECONDS.sleep(5);
+            }
+            return operations.fetches().size() >= count;
+        }
+
+        /**
+         * A malformed commit in the clone ends phase one of a due check as {@code INCOMPLETE}. JGit's transport does
+         * not send such a commit (its upload pack parses every commit it packs, and a clone of a remote that holds one
+         * fails as {@code transport failed}), so the commit is placed in the clone itself, behind the local-only
+         * reference of a kept checkpoint, which phase one parses ({@code Checkpoints.repair}) as it parses every
+         * fetched checkpoint, release and notes commit.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line"})
+        @DisplayName("GDR-STORE-15: a malformed commit ends the due check INCOMPLETE; the periodic anchoring goes on")
+        void malformedCommitEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+            var executor = new FastExecutor();
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                String kept = StoreReferences.retainedCheckpoints() + 1;
+                malformedBehind(clone, kept, shape);
+
+                var incomplete = fixture.writer().anchor();
+                int fetches = fixture.operations().fetches().size();
+                var schedule = fixture.writer().anchorPeriodically(executor);
+                var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
+                boolean ranAgain = awaitFetches(fixture.operations(), fetches + 2);
+                boolean runningAfterIncomplete = !future.isDone();
+                RefUpdate delete = clone.updateRef(kept);
+                delete.setForceUpdate(true);
+                assertEquals(RefUpdate.Result.FORCED, delete.delete(), "the fixture reference is deleted");
+                boolean anchoredLater = fixture.anchors().awaitCalls(1, WAIT);
+                schedule.cancel();
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"),
+                                incomplete, "the corrupt commit ends the due check as a result, no exception"),
+                        () -> assertTrue(ranAgain, "the periodic anchoring ran further due checks"),
+                        () -> assertTrue(runningAfterIncomplete, "no incomplete due check ended the schedule"),
+                        () -> assertTrue(anchoredLater,
+                                "once the commit is out of reach, a later periodic due check asks the provider"));
             } finally {
                 stop(executor);
             }

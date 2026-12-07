@@ -66,9 +66,11 @@ import org.jspecify.annotations.Nullable;
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, release or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
  * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
- * called, and the moves still queued wait for the next trigger. The commit the listener was handed counts as delivered;
- * the later commits of that move are delivered with the next move of the branch. A walk that fails to read the clone
- * delivers nothing and keeps the delivered tips.
+ * called, and the moves still queued wait for the next trigger. Every commit of the move the listener was handed, the
+ * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move are
+ * delivered with the next move of the branch. A subscription whose listener throws inside {@code subscribe} is closed
+ * before the exception propagates, since no handle reaches its caller: it stays registered for no later move. A walk
+ * that fails to read the clone delivers nothing and keeps the delivered tips.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -114,7 +116,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Subscribes a listener like {@link #subscribe(String, CommitListener)}, with a pause point after the start was
      * read and before {@code subscribe} returns, through which a test moves the branch and emits its event in the
-     * window where a subscription that registered only after reading its start would miss the commit.
+     * window where a subscription that registered only after reading its start would miss the commit. An exception the
+     * listener throws on a move queued meanwhile propagates unchanged, after the subscription was closed, since no
+     * handle reaches the caller.
      *
      * @param branch   the full name of the branch
      * @param listener the listener
@@ -141,7 +145,17 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             subscription.lock.unlock();
         }
-        subscription.drainWhileFree();
+        boolean drained = false;
+        try {
+            subscription.drainWhileFree();
+            drained = true;
+        } finally {
+            if (!drained) {
+                // a listener threw on a move queued while it subscribed: no handle reaches the caller, who could never
+                // close the subscription, so it is closed before the exception propagates
+                subscription.close();
+            }
+        }
         return subscription;
     }
 
@@ -292,19 +306,22 @@ final class ListenerDispatch implements StoreEvents.Observer {
                         e.getClass().getName());
                 return;
             }
-            for (ObjectId commit : commits) {
+            for (int index = 0; index < commits.size(); index++) {
                 if (closed) {
                     return;
                 }
                 boolean returned = false;
                 try {
-                    call(commit);
+                    call(commits.get(index));
                     returned = true;
                 } finally {
                     if (!returned) {
-                        // the listener threw: the commit it was handed counts as delivered, the later ones of this
-                        // move are delivered with the next move of the branch
-                        delivered = advanced(commit);
+                        // the listener threw: every commit of this move it was handed, the one that threw included,
+                        // counts as delivered, also one that is no ancestor of the one that threw (a parent of a merge
+                        // on another line); the later ones of this move are delivered with the next move of the branch
+                        for (ObjectId handed : commits.subList(0, index + 1)) {
+                            delivered = advanced(handed);
+                        }
                     }
                 }
             }

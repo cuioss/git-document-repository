@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -74,7 +75,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Per-branch post-commit listeners against a {@code git-testing} local remote (GDR-STORE-10): the calls after a pushed
  * save and a release, the oldest-first delivery of a fetch that moved a branch by several commits, an unsubscribed
- * branch, a throwing listener whose exception reaches the caller of its trigger, a listener that saves from within its call, a closed
+ * branch, a throwing listener whose exception reaches the caller of its trigger, delivers no commit twice and, thrown
+ * inside {@code subscribe}, leaves no subscription registered, a listener that saves from within its call, a closed
  * subscription, and no progress kept across writers. With every log record captured down to trace, no path, content
  * or pseudonym reaches a log record (GDR-NFR-3).
  * <p>
@@ -546,6 +548,80 @@ class CommitListenerTest {
                     () -> assertEquals(List.of(one.name(), two.name(), three.name()), after.commits(),
                             "the next listener gets every commit with the next move"),
                     () -> assertNothingLeaks(List.of(secret)));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws on a move queued while it subscribes leaves no subscription")
+    void throwingListenerInSubscribeLeavesNoSubscription(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var dispatch = new ListenerDispatch(word(), repository);
+        var calls = new Recording();
+        var thrown = new IllegalStateException(content());
+        CommitListener throwing = (name, commitId) -> {
+            calls.committed(name, commitId);
+            throw thrown;
+        };
+        ObjectId[] moved = new ObjectId[1];
+        // the event is emitted on the subscribing thread, which holds the lock: the move is queued and subscribe
+        // drains it once the start is fixed
+        Runnable moveWhileSubscribing = () -> {
+            moved[0] = commit(repository, branch, files(), tip);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, tip.name(), moved[0].name())));
+        };
+
+        var failure = assertThrows(IllegalStateException.class,
+                () -> dispatch.subscribe(branch, throwing, moveWhileSubscribing),
+                "the exception of the listener leaves subscribe");
+        List<String> callsInSubscribe = calls.commits();
+        var later = commit(repository, branch, files(), moved[0]);
+        dispatch.moved(List.of(new StoreEvents.Update(branch, moved[0].name(), later.name())));
+
+        assertAll(
+                () -> assertSame(thrown, failure, "unchanged"),
+                () -> assertEquals(List.of(moved[0].name()), callsInSubscribe,
+                        "the queued move reached the listener inside subscribe"),
+                () -> assertEquals(List.of(moved[0].name()), calls.commits(),
+                        "no subscription stays registered: a later move calls the listener no more"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws mid-move gets no commit of that move again with the next move")
+    void throwingListenerMidMoveDeliversNothingTwice(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var left = commit(repository, SCRATCH, files(), tip);
+        var right = commit(repository, SCRATCH, files(), tip);
+        var merge = commit(repository, SCRATCH, files(), left, right);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var calls = new Recording();
+        var thrown = new IllegalStateException(content());
+        CommitListener failingOnSecond = (name, commitId) -> {
+            calls.committed(name, commitId);
+            if (calls.commits().size() == 2) {
+                throw thrown;
+            }
+        };
+
+        try (var subscription = dispatch.subscribe(branch, failingOnSecond)) {
+            var mergeMove = List.of(new StoreEvents.Update(branch, tip.name(), merge.name()));
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(mergeMove),
+                    "the exception of the listener leaves the dispatch");
+            List<String> callsAfterFailure = calls.commits();
+            var next = commit(repository, branch, files(), merge);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, merge.name(), next.name())));
+            List<String> all = calls.commits();
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertEquals(Set.of(left.name(), right.name()), Set.copyOf(callsAfterFailure),
+                            "the two parents of the merge, the second one threw"),
+                    () -> assertEquals(4, all.size(), () -> "every commit once: " + all),
+                    () -> assertEquals(List.of(merge.name(), next.name()), all.subList(2, all.size()),
+                            "the next move delivers the merge and the new commit only, no parent again"));
         }
     }
 

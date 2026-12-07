@@ -34,7 +34,6 @@ import java.util.Set;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
-import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
@@ -44,7 +43,6 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
-import org.eclipse.jgit.revwalk.RevObject;
 import org.eclipse.jgit.revwalk.RevTag;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
@@ -238,8 +236,8 @@ public final class SignatureVerification {
             return StoreResult.ok(List.copyOf(unverified));
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
-        // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit included (read and parseAny
-        // convert JGit's unchecked parse failures into a CorruptObjectException), and the unchecked
+        // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit included (CommitParsing converts
+        // JGit's unchecked parse failures into a CorruptObjectException), and the unchecked
         // LargeObjectException of JGit 7.8.1 ObjectLoader.getBytes(int) and RevWalk.parseAny
         // (ObjectLoader.getCachedBytes) for an object too large to load; every other exception propagates
         catch (IOException | LargeObjectException e) {
@@ -273,26 +271,12 @@ public final class SignatureVerification {
      */
     private static ObjectId start(ObjectReader reader, RevWalk walk, ObjectId target) throws IOException {
         ObjectId current = target;
+        // a malformed commit is parsed as read() parses it, through CommitParsing, and converted the same way
         while (reader.getObjectSize(current, ObjectReader.OBJ_ANY) <= ExplicitSave.BLOB_LIMIT
-                && parseAny(walk, current) instanceof RevTag tag) {
+                && CommitParsing.parseAny(walk, current) instanceof RevTag tag) {
             current = tag.getObject().copy();
         }
         return current;
-    }
-
-    /**
-     * Parses an object of the walk; a commit {@code RevWalk.parseAny} parses as {@link #read} does, so a malformed one
-     * raises the same unchecked exceptions of JGit 7.8.1 {@code RevCommit.parseFromObject}, which are converted the
-     * same way.
-     *
-     * @throws CorruptObjectException if JGit cannot parse the object
-     */
-    private static RevObject parseAny(RevWalk walk, ObjectId id) throws IOException {
-        try {
-            return walk.parseAny(id);
-        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(id, "object");
-        }
     }
 
     /**
@@ -319,17 +303,9 @@ public final class SignatureVerification {
         }
         byte[] raw = reader.open(id, Constants.OBJ_COMMIT).getBytes(ExplicitSave.BLOB_LIMIT);
         // JGit 7.8.0 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
-        // whatever setRetainBody says; the body is released once the commit is checked
-        RevCommit commit;
-        try {
-            commit = RevCommit.parse(walk, raw);
-        }
-        // JGit 7.8.1 RevCommit.parseFromObject reads a malformed commit unchecked: a tree or parent line that is no
-        // object id raises InvalidObjectIdException (MutableObjectId.fromHexString), a commit that ends within its
-        // header lines raises ArrayIndexOutOfBoundsException (the read of raw[ptr]); both mean the commit is corrupt
-        catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(id, "commit");
-        }
+        // whatever setRetainBody says; the body is released once the commit is checked. A malformed commit is a
+        // CorruptObjectException (CommitParsing)
+        RevCommit commit = CommitParsing.parse(walk, id, raw);
         try {
             List<ObjectId> parents = Arrays.stream(commit.getParents()).map(AnyObjectId::copy).toList();
             return new Walked(id, commit.getCommitTime(), parents, check(raw, commit, allowedSigners), sequence);
@@ -367,11 +343,7 @@ public final class SignatureVerification {
         if (!SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, unsignedPayload(raw))) {
             return Reason.INVALID;
         }
-        // JGit 7.8.1 RevCommit.getCommitterIdent returns null for a missing or malformed committer line
-        PersonIdent committer = commit.getCommitterIdent();
-        if (committer == null) {
-            throw new CorruptObjectException(commit, "committer");
-        }
+        PersonIdent committer = CommitParsing.committer(commit);
         return switch (allowedSigners.check(decoded.publicKeyBlob(), committer.getWhenAsInstant())) {
             case VALID -> null;
             case UNKNOWN_KEY -> Reason.UNKNOWN_KEY;

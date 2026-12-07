@@ -851,9 +851,12 @@ image::../../doc/resources/diagrams/store-classes-and-listeners.svg["Git as the 
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]): an exception it throws propagates unchanged
   to the caller of the save, release or fetch that triggered the call, or of `subscribe` when the subscription
   delivers a move queued while it started. The commit stays pushed, the remaining listeners of that commit are not
-  called, and the dispatch counts the commit the listener was handed as delivered (a `finally` of the walk records it),
-  so the later commits of the same move follow with the next move of the branch and no commit is delivered twice.
-  Moves queued for the subscription wait for the next delivery. A listener on a periodic fetch ends that schedule.
+  called, and the dispatch counts every commit of the move the listener was handed as delivered, the one it threw on
+  included (a `finally` of the walk records each, so a parent of a merge on another line than the throwing commit is
+  not walked again), so the later commits of the same move follow with the next move of the branch and no commit is
+  delivered twice. A subscription whose listener throws inside `subscribe` is closed before the exception propagates
+  (a `finally` around its drain), since no handle reaches the caller to close it. Moves queued for the subscription
+  wait for the next delivery. A listener on a periodic fetch ends that schedule.
 * *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback: the
   observers of `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an
   `AnchorProvider` either report an expected failure as a result or throw, and what they throw propagates to the caller
@@ -1499,7 +1502,9 @@ release, fetch or due check; the references stay moved. The former rule `rethrow
 | `ListenerDispatch`, the call of a `CommitListener`
 | The listener throws.
 | Not caught (<<GDR-STORE-10>>): propagates to the caller of the operation or of `subscribe`; a `finally` of the walk
-counts the commit the listener was handed as delivered, so no commit is delivered twice. An `IOException` of the walk
+counts every commit of the move the listener was handed as delivered, the throwing one included, so no commit is
+delivered twice, and a `finally` of `subscribe` closes a subscription whose listener threw there, so none stays
+registered. An `IOException` of the walk
 itself (a missing commit, a released repository) stays caught by type and delivers nothing.
 
 | `StoreIndex`, the call of an `IndexContributor`
@@ -1539,9 +1544,16 @@ caller of `anchor()` or to the executor of the schedule. A refusal or an unreach
 
 | `AnchorEngine.safePrepare`, the first phase of a due check
 | A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
-inside the phase); a commit or tree of the clone is too large to load: the unchecked `LargeObjectException` of
-`ObjectLoader.getCachedBytes`, reached through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
-| Both end the due check as `INCOMPLETE` with the detail `anchor: <class name>`; every other exception propagates.
+inside the phase); a commit of the clone is malformed (the two unchecked parse failures of `RevCommit.parseCanonical`,
+see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read); a commit or
+tree of the clone is too large to load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, reached
+through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
+| Every parse of a commit in phase one (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`,
+which turns a malformed commit into a `CorruptObjectException`, an `IOException` of the phase. All three end the due
+check as `INCOMPLETE` with the detail `anchor: <class name>` (`anchor: CorruptObjectException` for the malformed
+commit), so the periodic anchoring goes on; every other exception propagates. The test places the malformed commit in
+the clone behind a kept checkpoint reference, since a clone of a local remote that holds one already fails as
+`transport failed` (observed with JGit 7.8.1 while writing `AnchorEngineTest`).
 
 | `AnchorNotes`, the notes of a notes commit
 | JGit `NoteMap.iterator()` and `FanoutBucket` wrap an `IOException` in a raw `RuntimeException`, which no specific
@@ -1551,9 +1563,14 @@ the notes were read before; no `NoteMap` is iterated.
 
 | `AnchorVerification.verifyAnchors`
 | The repository cannot be read: an `IOException`, one wrapped as an `UncheckedIOException` by the cached reachability
-check, or a `LargeObjectException` of a commit or tree too large to load; the provider's `id()` or `verify` throws.
-| A read failure ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`); an exception of
-the provider is not caught and propagates to the caller (<<GDR-STORE-17>>).
+check, or a `LargeObjectException` of a commit or tree too large to load; a malformed commit in the notes chain, the
+checkpoint chain, behind a release tag or in the history a reachability check walks (the two unchecked parse failures
+of `RevCommit.parseCanonical`, see `SignatureVerification.verify` below); the provider's `id()` or `verify` throws.
+| Every `RevWalk.parseCommit` and `RevWalk.isMergedInto` of the verification goes through the package-private
+`CommitParsing`, which catches the two parse failures by type and throws `CorruptObjectException`. A read failure,
+the corrupt commit included, ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`,
+`anchors: CorruptObjectException` for the corrupt commit); an exception of the provider is not caught and propagates to
+the caller (<<GDR-STORE-17>>).
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.
@@ -1576,8 +1593,8 @@ anything is pushed (<<GDR-STORE-12>>).
 `InvalidObjectIdException` for a tree or parent line that is no object id (`MutableObjectId.fromHexString`) and an
 `ArrayIndexOutOfBoundsException` for a commit that ends within its header lines; a verifying signature on a commit
 whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`).
-| The two unchecked parse failures, caught around `RevCommit.parse` and the `RevWalk.parseAny` of the start only, and
-the missing committer become a
+| The two unchecked parse failures, caught by type in `CommitParsing` around `RevCommit.parse` and the
+`RevWalk.parseAny` of the start, and the missing committer (`CommitParsing.committer`) become a
 `CorruptObjectException`; an `IOException` or a `LargeObjectException` ends the verification with the passed-on
 `FAILED` (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 

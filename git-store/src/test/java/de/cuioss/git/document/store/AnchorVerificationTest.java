@@ -77,6 +77,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchor verification {@link AnchorVerification#verifyAnchors} against a {@code git-testing} local remote
@@ -85,7 +87,8 @@ import org.junit.jupiter.api.io.TempDir;
  * the anchor allowed signers: a clean chain; a missing checkpoint number and a gap; an unreachable, a deleted and a
  * retargeted listed reference; a subject without a proof; and, with notes written directly onto the notes reference,
  * an imprint mismatch, an invalid signature, a key the allowed signers do not list, a sequence gap, a wrong predecessor
- * hash, a decreasing time and a note that is no base64. The checkpoint and notes commits the engine writes verify under
+ * hash, a decreasing time and a note that is no base64; a commit JGit cannot parse in the notes chain is the passed-on
+ * {@code FAILED}, never an exception. The checkpoint and notes commits the engine writes verify under
  * {@link SignatureVerification} with no unverified commit (GDR-STORE-14).
  * <p>
  * Keys, names, ids and contents are generated; the reference layout, the namespace and the outcomes are the specified
@@ -799,6 +802,31 @@ class AnchorVerificationTest {
 
             assertEquals(List.of(rejected(started.second(), StoreOutcome.SIGNATURE_INVALID)), verifyChain(remote),
                     "unreadable");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line"})
+        @DisplayName("GDR-STORE-17: a commit JGit cannot parse in the notes chain is the passed-on FAILED, no exception")
+        void malformedCommitInChain(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            start(repository);
+            // JGit 7.8.1 RevCommit.parseCanonical reads a tree line that is no object id as InvalidObjectIdException,
+            // and reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException)
+            String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
+                    : "tree " + ObjectId.zeroId().name() + "\n";
+            ObjectId malformed;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(US_ASCII));
+                inserter.flush();
+            }
+            // a reference update parses its new target, so the malformed commit is reached as the first parent of the
+            // notes tip, which the walk of the chain parses
+            commit(repository, notesRef, Instant.ofEpochSecond(120_000), malformed);
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    "anchors: CorruptObjectException"), result, "the corrupt commit as a read failure");
         }
 
         @Test

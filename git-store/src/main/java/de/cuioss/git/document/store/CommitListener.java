@@ -31,8 +31,10 @@ package de.cuioss.git.document.store;
  * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
  * throws propagates unchanged to the caller of the save, release or fetch that triggered the call, or of
  * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, the remaining
- * listeners of that commit are not called, and the commit counts as delivered, the later commits of the same move
- * following with the next move of the branch. On a periodic fetch the exception reaches the caller's executor and
+ * listeners of that commit are not called, and every commit of the move the listener was handed, the one it threw on
+ * included, counts as delivered and is never delivered again, the later commits of the same move following with the
+ * next move of the branch. A subscription whose listener throws inside {@link StoreWriter#subscribe} is closed before
+ * the exception propagates, since no subscription reaches the caller to close it. On a periodic fetch the exception reaches the caller's executor and
  * ends that schedule ({@link StoreWriter#fetchPeriodically}). The store keeps no progress of a listener: what must not
  * be lost has to be derivable from the Git state at start.
  *

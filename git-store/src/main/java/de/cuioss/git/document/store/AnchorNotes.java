@@ -72,7 +72,9 @@ import org.jspecify.annotations.Nullable;
  * which the caller holds ({@link RepositoryGuard}).
  * <p>
  * Every note and every kept proof is read bounded by {@link ExplicitSave#BLOB_LIMIT}, since a fetched notes reference
- * controls it; a larger one ends the due check like an unreadable object.
+ * controls it; a larger one ends the due check like an unreadable object. Every notes commit is parsed through
+ * {@link CommitParsing}, so a malformed one fetched from the remote is a {@code CorruptObjectException}, an
+ * {@link IOException} that ends the due check like an unreadable object as well.
  * <p>
  * The notes reference, the kept references and the notes commits name commit ids only; no log record names more than
  * the alias and an outcome (GDR-NFR-3).
@@ -248,9 +250,10 @@ final class AnchorNotes {
         }
         Repository repository = clone.repository();
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            @Nullable RevCommit step = walk.parseCommit(commit);
+            @Nullable RevCommit step = CommitParsing.parseCommit(walk, commit);
             while (step != null) {
-                @Nullable RevCommit parent = step.getParentCount() == 0 ? null : walk.parseCommit(step.getParent(0));
+                @Nullable RevCommit parent = step.getParentCount() == 0 ? null
+                        : CommitParsing.parseCommit(walk, step.getParent(0));
                 Map<ObjectId, ObjectId> before = parent == null ? Map.of() : notes(reader, parent);
                 List<ObjectId> added = new ArrayList<>();
                 for (Map.Entry<ObjectId, ObjectId> note : notes(reader, step).entrySet()) {
@@ -286,7 +289,7 @@ final class AnchorNotes {
             return annotated;
         }
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            annotated.addAll(notes(reader, walk.parseCommit(tip)).keySet());
+            annotated.addAll(notes(reader, CommitParsing.parseCommit(walk, tip)).keySet());
         }
         return annotated;
     }
@@ -513,7 +516,7 @@ final class AnchorNotes {
     /** Whether a notes commit has the given tip as its only parent, or no parent when there was no tip. */
     private boolean follows(ObjectId commit, @Nullable ObjectId basis) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit parsed = walk.parseCommit(commit);
+            RevCommit parsed = CommitParsing.parseCommit(walk, commit);
             if (basis == null) {
                 return parsed.getParentCount() == 0;
             }
@@ -524,7 +527,7 @@ final class AnchorNotes {
     /** The first parent of a notes commit; {@code null} for none. */
     private @Nullable ObjectId parent(ObjectId commit) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit parsed = walk.parseCommit(commit);
+            RevCommit parsed = CommitParsing.parseCommit(walk, commit);
             return parsed.getParentCount() == 0 ? null : parsed.getParent(0).copy();
         }
     }

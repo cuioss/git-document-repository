@@ -76,9 +76,11 @@ import org.jspecify.annotations.Nullable;
  * An exception of the provider is not caught: it ends the due check with the subject pending and propagates to the
  * caller of {@link StoreWriter#anchor()}, or to the executor of the periodic anchoring, which ends that schedule. It
  * never reaches the caller of a save, a release or a fetch, which hand their due check to the executor of the
- * registered schedule. In phase one an {@link IOException} of the clone, and a {@code LargeObjectException} of JGit for
- * an object too large to load, end the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the
- * exception; every other exception propagates. The reference updates of the fetch of a due check are handed to the
+ * registered schedule. In phase one an {@link IOException} of the clone, a malformed fetched commit included (a commit
+ * JGit cannot parse, or whose committer line it cannot read, read as a {@code CorruptObjectException} through
+ * {@link CommitParsing}), and a {@code LargeObjectException} of JGit for an object too large to load, end the due check
+ * as {@link StoreOutcome#INCOMPLETE} naming the class of the exception, so a periodic anchoring goes on; every other
+ * exception propagates. The reference updates of the fetch of a due check are handed to the
  * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
  * due check ended early or by an exception.
  */
@@ -199,7 +201,8 @@ final class AnchorEngine {
      *         {@link StoreOutcome#REFUSED} with {@value #CLOSED} for a closed clone, with or without a provider; or the
      *         non-success that ended the due check before any subject
      *         was asked for, for example the passed-on outcome of the fetch or {@link StoreOutcome#INCOMPLETE} naming
-     *         the class of an {@link IOException} or a {@code LargeObjectException} of the clone; a refusal of the
+     *         the class of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit, or a
+     *         {@code LargeObjectException} of the clone; a refusal of the
      *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
      *         of the provider propagates unchanged, after the updates of the fetch were emitted
      */
@@ -316,7 +319,10 @@ final class AnchorEngine {
      * Phase one, with the one unchecked exception of JGit 7.8.1 that its reads of the clone raise for an expected
      * condition mapped to {@link StoreOutcome#INCOMPLETE} naming its class: a {@link LargeObjectException} (and its
      * subclasses) of {@code ObjectLoader.getCachedBytes}, which {@code RevWalk.parseCommit} and the tree walk of the
-     * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The due check then
+     * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The other
+     * unchecked failures of those reads, the parse failures of a malformed fetched commit, never reach this method:
+     * every parse of phase one goes through {@link CommitParsing}, which turns them into the
+     * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE}. The due check then
      * ends with a result and the updates its fetch collected are still emitted. Every other exception propagates.
      */
     private StoreResult<Plan> safePrepare(AnchorNotes proofs, List<String> anchored,
@@ -469,17 +475,25 @@ final class AnchorEngine {
                         || configuration.releases() && StoreReferences.isReleaseTag(ref.getName());
                 @Nullable ObjectId target = ref.getObjectId();
                 if (subject && target != null) {
-                    commit(walk, target).ifPresent(commit -> subjects.put(commit.copy(),
-                            commit.getCommitterIdent().getWhenAsInstant()));
+                    Optional<RevCommit> commit = commit(walk, target);
+                    if (commit.isPresent()) {
+                        subjects.put(commit.get().copy(),
+                                CommitParsing.committer(commit.get()).getWhenAsInstant());
+                    }
                 }
             }
         }
         return subjects;
     }
 
+    /**
+     * The commit a tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
+     *
+     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link CommitParsing})
+     */
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
-            return Optional.of(walk.parseCommit(target));
+            return Optional.of(CommitParsing.parseCommit(walk, target));
         } catch (IncorrectObjectTypeException e) {
             return Optional.empty();
         }
