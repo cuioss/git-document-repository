@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -1376,48 +1377,26 @@ class ExplicitSaveTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: trailers() throwing on save is REFUSED naming only the class, nothing written")
+        @DisplayName("GDR-STORE-13: trailers() throwing on save propagates unchanged, nothing written")
         void throwingTrailersOnSave(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var tipId = commit(remote.repository(), target, files(word()));
             var author = Author.of(pseudonym());
-            var secret = word() + "-secret";
+            var thrown = new IllegalStateException(word() + "-secret");
 
             try (var fixture = open(remote)) {
                 var draft = fixture.draft(author, key, puts(files(word() + "x")));
                 int fetches = fixture.operations().fetches().size();
 
-                var result = fixture.writer().save(author, throwing(new IllegalStateException(secret)), key,
-                        Map.of(), word());
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> fixture.writer().save(author, throwing(thrown), key, Map.of(), word()),
+                        "the exception of the attestation is not caught");
 
-                assertAll(
-                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
-                                        "attestation: " + IllegalStateException.class.getName()), result,
-                                "the class of the throwable"),
-                        () -> assertFalse(Objects.requireNonNull(result.toResult().detail()).contains(secret),
-                                "never the message"));
+                assertSame(thrown, failure, "the same exception");
                 assertNothingWritten(fixture, fetches, remote, target, tipId, author, key, draft);
-            }
-        }
-
-        @Test
-        @DisplayName("GDR-STORE-13: an Error of trailers() other than a VirtualMachineError is isolated as REFUSED")
-        void errorOfTrailersOnSave(@Remote LocalRemote remote) {
-            var key = key(Kind.PER_DOCUMENT);
-            commit(remote.repository(), StoreReferences.target(key), files(word()));
-            var author = Author.of(pseudonym());
-            Attestation failing = () -> {
-                throw new LinkageError(word());
-            };
-
-            try (var fixture = open(remote)) {
-                fixture.draft(author, key, puts(files(word() + "x")));
-
-                var result = fixture.writer().save(author, failing, key, Map.of(), word());
-
-                assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
-                        "attestation: " + LinkageError.class.getName()), result, "isolated");
+                assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()),
+                        "a second save of the writer succeeds");
             }
         }
 

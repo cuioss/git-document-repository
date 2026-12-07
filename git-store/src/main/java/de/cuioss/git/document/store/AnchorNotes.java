@@ -45,10 +45,9 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.notes.Note;
-import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -252,11 +251,11 @@ final class AnchorNotes {
             @Nullable RevCommit step = walk.parseCommit(commit);
             while (step != null) {
                 @Nullable RevCommit parent = step.getParentCount() == 0 ? null : walk.parseCommit(step.getParent(0));
-                NoteMap before = parent == null ? NoteMap.newEmptyMap() : NoteMap.read(reader, parent);
-                List<Note> added = new ArrayList<>();
-                for (Note note : NoteMap.read(reader, step)) {
-                    if (!note.getData().equals(before.get(note))) {
-                        added.add(note);
+                Map<ObjectId, ObjectId> before = parent == null ? Map.of() : notes(reader, parent);
+                List<ObjectId> added = new ArrayList<>();
+                for (Map.Entry<ObjectId, ObjectId> note : notes(reader, step).entrySet()) {
+                    if (!note.getValue().equals(before.get(note.getKey()))) {
+                        added.add(note.getValue());
                     }
                 }
                 if (added.size() > 1) {
@@ -264,7 +263,7 @@ final class AnchorNotes {
                     return Optional.empty();
                 }
                 if (added.size() == 1) {
-                    return Optional.ofNullable(decode(ExplicitSave.readBlob(reader, added.getFirst().getData())))
+                    return Optional.ofNullable(decode(ExplicitSave.readBlob(reader, added.getFirst())))
                             .map(proof -> new Tip(commit, proof));
                 }
                 step = parent;
@@ -287,11 +286,49 @@ final class AnchorNotes {
             return annotated;
         }
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            for (Note note : NoteMap.read(reader, walk.parseCommit(tip))) {
-                annotated.add(note.copy());
-            }
+            annotated.addAll(notes(reader, walk.parseCommit(tip)).keySet());
         }
         return annotated;
+    }
+
+    /**
+     * Reads the notes of a notes commit by a recursive walk of its tree: every blob whose path, without the fan-out
+     * directories of two hex digits each, is a full object id is the note on that object. JGit 7.8.1 {@code NoteMap}
+     * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
+     * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
+     * the {@link IOException} it is.
+     *
+     * @param reader the reader of the clone
+     * @param commit the parsed notes commit
+     * @return the id of the note's blob by the annotated object, in the order of the tree
+     * @throws IOException if a tree of the notes cannot be read
+     */
+    static Map<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
+        Map<ObjectId, ObjectId> notes = new LinkedHashMap<>();
+        try (TreeWalk walk = new TreeWalk(reader)) {
+            walk.addTree(commit.getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                String path = walk.getPathString();
+                int name = path.lastIndexOf('/') + 1;
+                String id = path.replace("/", "");
+                if (walk.getFileMode(0).getObjectType() == Constants.OBJ_BLOB && ObjectId.isId(id)
+                        && fanOut(path.substring(0, name))) {
+                    notes.put(ObjectId.fromString(id), walk.getObjectId(0));
+                }
+            }
+        }
+        return notes;
+    }
+
+    /** Whether a directory part of a path, with its trailing slash, consists of fan-out directories only. */
+    private static boolean fanOut(String directories) {
+        for (int start = 0; start < directories.length(); start += 3) {
+            if (directories.length() < start + 3 || directories.charAt(start + 2) != '/') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

@@ -112,11 +112,12 @@ import org.jspecify.annotations.Nullable;
  * of the edits counting as changed, so a step put that would replace a directory of the base, or turn a file into a
  * directory, is a conflict as well, while a step edit disjoint from the base's files, such as a counter, stays valid;
  * its refusal
- * ends the save with {@link StoreOutcome#REFUSED}, and a {@link RuntimeException} or an {@link Error} other than a
- * {@link VirtualMachineError} it throws (the observer rule of {@link StoreEvents}) with the passed-on
- * {@link GitOutcome#FAILED} naming the class of the throwable by {@link Class#getName()} only, without a further
- * attempt. In both cases nothing is written or pushed, and the draft and the remote target branch stay as they are;
- * the fetch of the attempt may have moved the local mirror of the target. A draft without
+ * ends the save with {@link StoreOutcome#REFUSED}, and an {@link UncheckedIOException} it throws, or the view throws
+ * for a blob of the attempt it cannot read, with the passed-on {@link GitOutcome#FAILED} naming the class of the
+ * exception by {@link Class#getName()} only, without a further attempt. Every other exception of the step is not
+ * caught and propagates unchanged to the caller of the save. In all three cases nothing is written or pushed, and the
+ * draft and the remote target branch stay as they are; the fetch of the attempt may have moved the local mirror of the
+ * target. A draft without
  * changes calls no step. The step's edits are written into the one signed, trailer-carrying save commit; there is no
  * second commit path. The step runs under the locks of the save: one that calls back into the writer gets
  * {@link StoreOutcome#REFUSED} for a draft expiry ({@link RepositoryGuard#exclusive}) instead of a deadlock.
@@ -494,24 +495,20 @@ final class ExplicitSave {
     }
 
     /**
-     * Calls the per-attempt step. A refusal ends the save with {@link StoreOutcome#REFUSED}; a failure the observer
-     * rule of {@link StoreEvents} isolates (a {@link RuntimeException} or an {@link Error} other than a
-     * {@link VirtualMachineError}) with the passed-on {@link GitOutcome#FAILED}, naming its class by
-     * {@link Class#getName()} only and attaching no throwable to a log record.
+     * Calls the per-attempt step. A refusal ends the save with {@link StoreOutcome#REFUSED}; an
+     * {@link UncheckedIOException}, thrown by the store's own {@link AttemptView} for a blob of the attempt it cannot
+     * read or by the step for its own I/O failure, with the passed-on {@link GitOutcome#FAILED}, naming its class by
+     * {@link Class#getName()} only and attaching no throwable to a log record. Every other exception of the step, a
+     * {@link NullPointerException} for a step that returned no outcome included, propagates unchanged to the caller of
+     * the save before anything was pushed; the locks of the save are released by their {@code finally} paths.
      */
     private Stepped step(Request request, SaveStep step, AttemptView view) {
         SaveStep.Outcome outcome;
         try {
             outcome = Objects.requireNonNull(step.apply(view), "the step returned no outcome");
-        }
-        // a step that throws ends the save as a result, never as an exception (GDR-STORE-3); the observer rule of
-        // StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP27AtdQWIZKzKJg: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
+        } catch (UncheckedIOException e) {
             String type = e.getClass().getName();
-            LOGGER.debug("The save step of a save in %s threw %s", clone.alias(), type);
+            LOGGER.debug("The save step of a save in %s failed to read or write: %s", clone.alias(), type);
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type));
         }
         return switch (outcome) {

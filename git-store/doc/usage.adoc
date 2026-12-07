@@ -176,7 +176,8 @@ var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key,
 Source: `SaveStepTest.editsLandInTheSaveCommit`, whose helper calls
 `writer.save(author, ATTESTATION, key, Map.of(), word(), step)`. The step sees the tip of each attempt and the tree
 the draft produces on it (`SaveStep.Attempt`); its edits land in the one save commit. `new SaveStep.Refusal()` ends
-the save as `REFUSED`.
+the save as `REFUSED`, and an `UncheckedIOException` as the passed-on `FAILED`; any other exception of the step
+propagates out of `save`, with nothing pushed and the draft unchanged.
 
 === Attest a save or release
 
@@ -270,7 +271,9 @@ var moved = value(writer.fetch());
 
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
 moved. `writer.fetchPeriodically(executor)` runs it every `fetch.interval` on the caller's
-`ScheduledExecutorService` and returns a `FetchSchedule` to cancel; a failed run is logged and never ends the schedule.
+`ScheduledExecutorService` and returns a `FetchSchedule` to cancel; a run that returns a non-success is logged and the
+schedule goes on, while a run that throws, for example through a contributor or a listener, ends the schedule
+(`FetchSchedule.isDone()` turns `true`).
 
 [#_listen_to_new_commits]
 === Listen to new commits
@@ -285,7 +288,9 @@ try (var writer = open(remote); var working = writer.subscribe(layout.working(),
 
 Source: `CommitListenerTest.calledAfterSaveAndRelease`. The listener receives every new commit of its branch, oldest
 first, after a save, a release or a fetch moved the branch; closing the `CommitListener.Subscription` unsubscribes.
-Nothing is kept across a restart: a new writer starts at the current tips.
+Nothing is kept across a restart: a new writer starts at the current tips. A listener handles its own failures: an
+exception it throws propagates to the caller of the save, release or fetch, whose commit stays pushed, and the
+remaining listeners of that commit are not called.
 
 === Anchor
 
@@ -300,7 +305,8 @@ var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git
 Source: `AnchorEngineTest.open`. With an active anchor provider, `writer.anchor()` runs one due check and returns a
 `StoreWriter.Anchoring` with the commits anchored and those left pending; `writer.anchorPeriodically(executor)` runs
 the due check every `anchor.retry-interval` and after every save, release and fetch, and returns an `AnchorSchedule`.
-A failing provider never fails a save, release or fetch.
+A refusing or throwing provider never fails a save, release or fetch, since their due checks run on the executor. An
+exception the provider throws propagates out of `anchor()`, and on the executor it ends the periodic anchoring.
 
 === Verify signatures and anchors from CI
 
@@ -357,7 +363,7 @@ obtains their proofs. With `anchor.releases` false a release is no pending subje
 `NO_PROOF` per release, which stays and which the caller filters (see _Limits_).
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The outcome of a `PROOF_REJECTED` finding
 (`Finding.outcome()`), returned by the provider's `verify` for a stored proof; `SIGNATURE_INVALID` also for a note that
-is no base64 and for a `verify` that throws. The verification writes nothing, and no due check replaces the proof, since
+is no base64; a `verify` that throws ends the verification with its exception. The verification writes nothing, and no due check replaces the proof, since
 a commit with a note is not pending: a later verification with the same provider and trust configuration reports the
 finding again, and the stored proof is the operator's to examine. For the provider `signed`, `VerifyAnchors` exits `1`.
 |`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
@@ -378,6 +384,12 @@ names the class of the failure, or a reference with what was reported for it.
   index; both are expected to return within milliseconds and call no remote service. A call back into the writer that
   would wait for a lock its own thread holds is refused instead: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and
   `StoreIndex.open` answer `REFUSED`, and `close()` leaves the writer open and logs `GIT_STORE-114`.
+* *Callbacks are not isolated.* The store catches nothing around an `Attestation`, a `SaveStep` (but its
+  `UncheckedIOException`), an `IndexContributor`, a `CommitListener` or an `AnchorProvider`: what they throw
+  propagates to the caller of the operation that called them, and on the caller's executor it ends the periodic fetch
+  or the periodic anchoring that ran into it. An attestation that throws ends the save or release before anything is
+  written; a contributor or listener that throws after a save, release or fetch leaves what it pushed in place
+  (xref:design.adoc#failure-analysis[Failure analysis]).
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, released or indexed. A blob within the bound that a pack stores as a
   delta against a larger object still loads that larger object, and the signature verification loads a larger commit

@@ -17,7 +17,6 @@ package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -76,8 +75,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code GIT_STORE-100}, a success logged as {@code GIT_STORE-1}, {@link StoreProviders#load(StoreConfiguration)}
  * finding the test providers registered under {@code META-INF/services} and, beside them, the shipped signing key
  * source {@code file} through the class-path provider-configuration file of {@code git-store}, and GDR-NFR-3: neither
- * a configured id nor the message of a failing provider reaches a detail or a log record. A candidate whose id cannot
- * be read ends the selection as {@link StoreOutcome#MALFORMED} naming the interface (GDR-GEN-3), and
+ * a configured id nor the message of a failing provider reaches a detail or a log record. A candidate whose id is
+ * {@code null} ends the selection as {@link StoreOutcome#MALFORMED} naming the interface (GDR-GEN-3), one whose
+ * {@code id()} throws propagates that exception unchanged, and
  * {@link StoreProviders#load(StoreConfiguration)} instantiates the anchor providers only for an {@code anchor.provider}
  * other than {@code signed} (GDR-STORE-15).
  * <p>
@@ -274,53 +274,55 @@ class StoreProvidersTest {
         }
 
         @Test
-        @DisplayName("GDR-GEN-3, GDR-NFR-3: a signing key source whose id() throws is MALFORMED, its message not logged")
+        @DisplayName("GDR-NFR-3: a signing key source whose id() throws propagates, its message not logged")
         void throwingSigningKeySourceId() {
             var secret = secret();
             var signingId = id();
             var personsId = id();
-            var failing = new ThrowingIdSigningKeySource(new IllegalStateException("password=" + secret));
+            var thrown = new IllegalStateException("password=" + secret);
+            var failing = new ThrowingIdSigningKeySource(thrown);
 
-            var result = assertDoesNotThrow(() -> StoreProviders.select(configuration(signingId, personsId, null),
-                    List.of(new TestSigningKeySource(signingId), failing), List.of(),
-                    List.of(new TestPersonDirectory(personsId))), "the selection throws nothing");
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> StoreProviders.select(configuration(signingId, personsId, null),
+                            List.of(new TestSigningKeySource(signingId), failing), List.of(),
+                            List.of(new TestPersonDirectory(personsId))), "the exception of id() is not caught");
 
-            assertRefused("SigningKeySource: a provider id cannot be read", result);
-            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG, ThrowingIdSigningKeySource.class.getName()
-                    + " of " + SigningKeySource.class.getName() + " failed with "
-                    + IllegalStateException.class.getName());
-            assertSecretAbsent(secret, result);
+            assertSame(thrown, failure, "the same exception");
+            assertSecretAbsentFromLog(secret);
         }
 
         @Test
-        @DisplayName("GDR-GEN-3: a person directory whose id() throws a LinkageError is MALFORMED naming the interface")
+        @DisplayName("a person directory whose id() throws an Error propagates it unchanged")
         void linkageErrorOfPersonDirectoryId() {
             var signingId = id();
             var personsId = id();
-            var failing = new ThrowingIdPersonDirectory(new NoClassDefFoundError(secret()));
+            var thrown = new NoClassDefFoundError(secret());
+            var failing = new ThrowingIdPersonDirectory(thrown);
 
-            var result = assertDoesNotThrow(() -> StoreProviders.select(configuration(signingId, personsId, null),
-                    List.of(new TestSigningKeySource(signingId)), List.of(),
-                    List.of(failing, new TestPersonDirectory(personsId))), "the selection throws nothing");
+            var failure = assertThrows(NoClassDefFoundError.class,
+                    () -> StoreProviders.select(configuration(signingId, personsId, null),
+                            List.of(new TestSigningKeySource(signingId)), List.of(),
+                            List.of(failing, new TestPersonDirectory(personsId))), "the error of id() is not caught");
 
-            assertRefused("PersonDirectory: a provider id cannot be read", result);
-            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                    "failed with " + NoClassDefFoundError.class.getName());
+            assertSame(thrown, failure, "the same error");
         }
 
         @Test
-        @DisplayName("GDR-GEN-3: a configured anchor provider candidate whose id() throws is MALFORMED naming the interface")
+        @DisplayName("a configured anchor provider candidate whose id() throws propagates the exception unchanged")
         void throwingAnchorProviderId() {
             var signingId = id();
             var personsId = id();
             var anchorId = id();
-            var failing = new ThrowingIdAnchorProvider(new IllegalArgumentException(secret()));
+            var thrown = new IllegalArgumentException(secret());
+            var failing = new ThrowingIdAnchorProvider(thrown);
 
-            var result = assertDoesNotThrow(() -> StoreProviders.select(configuration(signingId, personsId, anchorId),
-                    List.of(new TestSigningKeySource(signingId)), List.of(new TestAnchorProvider(anchorId), failing),
-                    List.of(new TestPersonDirectory(personsId))), "the selection throws nothing");
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> StoreProviders.select(configuration(signingId, personsId, anchorId),
+                            List.of(new TestSigningKeySource(signingId)),
+                            List.of(new TestAnchorProvider(anchorId), failing),
+                            List.of(new TestPersonDirectory(personsId))), "the exception of id() is not caught");
 
-            assertRefused("AnchorProvider: a provider id cannot be read", result);
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test
@@ -454,16 +456,18 @@ class StoreProvidersTest {
         }
 
         @Test
-        @DisplayName("GDR-GEN-3: a candidate anchor provider whose id() throws is MALFORMED under anchor.provider signed")
+        @DisplayName("a candidate anchor provider whose id() throws propagates under anchor.provider signed")
         void throwingCandidateUnderSigned() {
-            var result = assertDoesNotThrow(() -> StoreProviders.select(
+            var thrown = new IllegalStateException(secret());
+
+            var failure = assertThrows(IllegalStateException.class, () -> StoreProviders.select(
                     configuration(ANCHOR_SOURCE, anchorReference, null),
                     List.of(new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference),
                             new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference)),
-                    List.of(new ThrowingIdAnchorProvider(new IllegalStateException(secret()))),
-                    List.of(new TestPersonDirectory())), "the selection throws nothing");
+                    List.of(new ThrowingIdAnchorProvider(thrown)),
+                    List.of(new TestPersonDirectory())), "the exception of id() is not caught");
 
-            assertRefused("AnchorProvider: a provider id cannot be read", result);
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test
@@ -491,22 +495,20 @@ class StoreProvidersTest {
         }
 
         @Test
-        @DisplayName("GDR-GEN-3: a signing candidate whose first id() throws ends signed as MALFORMED, logging the class")
+        @DisplayName("GDR-NFR-3: a signing candidate whose first id() throws propagates under signed, asked once")
         void signingCandidateIdThrowingFirstUnderSigned() {
             var commitSource = new OnceIdSource(new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference), 0);
             var anchorSource = new OnceIdSource(new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference),
                     1);
 
-            var result = assertDoesNotThrow(() -> select(configuration(ANCHOR_SOURCE, anchorReference, null),
-                    commitSource, anchorSource), "the selection throws nothing");
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> select(configuration(ANCHOR_SOURCE, anchorReference, null), commitSource, anchorSource),
+                    "the exception of id() is not caught");
 
-            assertRefused("SigningKeySource: a provider id cannot be read", result);
-            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG, OnceIdSource.class.getName()
-                    + " of " + SigningKeySource.class.getName() + " failed with "
-                    + IllegalStateException.class.getName());
             assertAll(
+                    () -> assertEquals(OnceIdSource.MESSAGE, failure.getMessage(), "the candidate's own exception"),
                     () -> assertEquals(1, commitSource.idCalls(), "the failing candidate is asked once"),
-                    () -> assertSecretAbsent(OnceIdSource.MESSAGE, result));
+                    () -> assertSecretAbsentFromLog(OnceIdSource.MESSAGE));
         }
 
         @Test

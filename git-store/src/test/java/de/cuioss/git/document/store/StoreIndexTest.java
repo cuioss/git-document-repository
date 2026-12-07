@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -44,6 +45,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -87,7 +89,8 @@ import org.junit.jupiter.api.io.TempDir;
  * The in-memory index against a {@code git-testing} local remote (GDR-STORE-9): the build at start from {@code main},
  * a working branch and a collection branch; the refresh after a save, a release and a fetch; the re-read of only the
  * changed documents after a save, counted by the contributor; the periodic fetch at {@code fetch.interval} on a test
- * executor; the snapshot of a tag and of a commit, which leaves the current index unchanged; and a throwing contributor.
+ * executor; the snapshot of a tag and of a commit, which leaves the current index unchanged; and a throwing contributor,
+ * whose exception reaches the caller of the operation that read the index and ends a periodic fetch.
  * With every log record captured down to trace, no path, content, id or pseudonym reaches a log record or a detail
  * (GDR-NFR-3).
  * <p>
@@ -794,29 +797,128 @@ class StoreIndexTest {
     class ContributorFailure {
 
         @Test
-        @DisplayName("GDR-STORE-9: a throwing contributor leaves its document out, logged by class name only")
-        void throwingContributorLeavesDocumentOut(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-9: a contributor throwing while the index is opened propagates; the writer goes on")
+        void throwingContributorPropagatesFromOpen(@Remote LocalRemote remote) {
             var layout = layout(remote.repository());
             var recorder = new Recorder();
-            recorder.poison = layout.collectionTree().get(path(layout.secondEntry(), ".json"));
+            String poison = Objects.requireNonNull(layout.collectionTree().get(path(layout.secondEntry(), ".json")));
+            recorder.poison = poison;
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+            var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
 
-            try (var fixture = open(remote, layout, Duration.ofMinutes(1), recorder)) {
-                var entries = fixture.entries(layout.collectionBranch(), layout.numbered());
-                String identifier = GitStoreLogMessages.WARN.CONTRIBUTOR_FAILED.resolveIdentifierString();
-                List<LogRecord> failures = TestLoggerFactory.getTestHandler().getRecords().stream()
-                        .filter(logRecord -> String.valueOf(logRecord.getMessage()).contains(identifier))
-                        .toList();
+            try (var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
+                    configuration(Duration.ofMinutes(1)), List.of(), TestKeys.ed25519().source(),
+                    new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)))) {
+                var failure = assertThrows(IllegalStateException.class, () -> StoreIndex.open(writer, contributors),
+                        "the exception of the contributor leaves open");
+                recorder.reset();
+                var commit = save(writer, Author.of(pseudonym()), layout.working(), path(layout.working(), ".json"),
+                        content());
 
                 assertAll(
-                        () -> assertEquals(Set.of(layout.firstEntry()), entries.keySet(),
-                                "the other entry is indexed, the failing one left out"),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, identifier),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                                IllegalStateException.class.getSimpleName()),
-                        () -> assertFalse(failures.isEmpty(), "the failure is logged"),
-                        () -> failures.forEach(logRecord -> assertNull(logRecord.getThrown(), "no throwable attached")),
-                        () -> assertNothingLeaks(null, List.of(Objects.requireNonNull(recorder.poison),
-                                layout.secondEntry().id(), path(layout.secondEntry(), ".json"))));
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertNotNull(commit, "the writer saves after the failed open"),
+                        () -> assertEquals(List.of(), recorder.calls(),
+                                "the index that was not returned observes the writer no longer"),
+                        () -> assertNothingLeaks(null, List.of(poison, layout.secondEntry().id(),
+                                path(layout.secondEntry(), ".json"))));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor throwing on the refresh after a save propagates; the index goes stale")
+        void throwingContributorPropagatesFromTheSave(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var author = Author.of(pseudonym());
+            var text = content();
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = text;
+                var entriesBefore = fixture.entries(layout.workingBranch(), layout.documents());
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> save(fixture.writer(), author, layout.working(), path(layout.working(), ".json"), text),
+                        "the exception of the contributor reaches the caller of the save");
+                var entriesAfterFailure = fixture.entries(layout.workingBranch(), layout.documents());
+                fixture.recorder().poison = null;
+                var nothingMoved = value(fixture.writer().fetch());
+
+                assertAll(
+                        () -> assertEquals(text, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(entriesBefore, entriesAfterFailure, "the previous index stays published"),
+                        () -> assertEquals(List.of(), nothingMoved, "the save commit was pushed and mirrored"),
+                        () -> assertEquals(Map.of(layout.working(), text),
+                                fixture.entries(layout.workingBranch(), layout.documents()),
+                                "the stale index is read again by the next fetch, after the locks were released"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor throwing on a snapshot propagates; the current index is unchanged")
+        void throwingContributorPropagatesFromSnapshot(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+
+            try (var fixture = open(remote, layout)) {
+                var sourcesBefore = fixture.index().sources();
+                fixture.recorder().poison = layout.main().get(path(layout.released(), ".json"));
+
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> fixture.index().snapshot(layout.mainTip().name()), "the snapshot propagates");
+
+                assertAll(
+                        () -> assertEquals(fixture.recorder().poison, failure.getMessage(), "unchanged"),
+                        () -> assertEquals(sourcesBefore, fixture.index().sources(), "the current sources"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()),
+                                fixture.index().commitId(StoreReferences.MAIN), "the current main"));
+            }
+        }
+
+        /** An executor that runs every fixed-delay schedule at once and every few milliseconds. */
+        private static final class FastExecutor extends ScheduledThreadPoolExecutor {
+
+            private final AtomicReference<@Nullable ScheduledFuture<?>> scheduled = new AtomicReference<>();
+
+            FastExecutor() {
+                super(1);
+            }
+
+            @Override
+            public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initial, long between,
+                    TimeUnit timeUnit) {
+                var future = super.scheduleWithFixedDelay(task, 0, 5, TimeUnit.MILLISECONDS);
+                scheduled.set(future);
+                return future;
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a periodic fetch whose contributor throws ends its schedule")
+        void throwingContributorEndsThePeriodicFetch(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var text = content();
+            var executor = new FastExecutor();
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = text;
+                var added = value(DocumentKey.of(layout.documents(), Ulid.next()));
+                commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(), Map.of(path(added, ".json"),
+                        text)), layout.mainTip());
+
+                var schedule = fixture.writer().fetchPeriodically(executor);
+                var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
+                var failure = assertThrows(ExecutionException.class, () -> future.get(WAIT_SECONDS, TimeUnit.SECONDS),
+                        "the run threw");
+
+                assertAll(
+                        () -> assertInstanceOf(IllegalStateException.class, failure.getCause(),
+                                "the exception of the contributor reached the executor"),
+                        () -> assertTrue(schedule.isDone(), "the schedule ended"),
+                        () -> assertFalse(future.isCancelled(), "ended by the exception, not cancelled"));
+            } finally {
+                executor.shutdownNow();
             }
         }
     }

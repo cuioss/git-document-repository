@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -299,7 +301,7 @@ class DebugRecordReferencesTest {
     }
 
     @Test
-    @DisplayName("a save whose step throws names the alias and the class, not the target branch")
+    @DisplayName("a save whose step throws propagates; the debug records up to it name the alias, not the branch")
     void saveWithThrowingStep(@Remote LocalRemote remote) {
         var key = key();
         commit(remote.repository(), StoreReferences.target(key), time());
@@ -307,17 +309,24 @@ class DebugRecordReferencesTest {
 
         try (var fixture = open(remote)) {
             value(fixture.writer().draft(author, key, put(), word()));
+            // the first attempt loses its lease, which writes debug records; the step of the second attempt throws
+            fixture.operations().failPushTo(StoreReferences.target(key), GitOutcome.LEASE_REFUSED);
+            var writer = fixture.writer();
+            var thrown = new IllegalStateException(word());
+            int[] calls = new int[1];
 
-            var result = fixture.writer().save(author, Attestation.empty(), key, Map.of(), word(), attempt -> {
-                throw new IllegalStateException(word());
-            });
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> writer.save(author, Attestation.empty(), key, Map.of(), word(), attempt -> {
+                        calls[0]++;
+                        if (calls[0] > 1) {
+                            throw thrown;
+                        }
+                        return new SaveStep.Edits(List.of());
+                    }), "the exception of the step is not caught");
 
-            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "the step ended the save");
             assertAll(
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), notSaved.outcome(), "FAILED"),
-                    () -> assertTrue(debugTexts().stream()
-                                    .anyMatch(text -> text.contains(IllegalStateException.class.getName())),
-                            "a debug record names the class of the exception"),
+                    () -> assertSame(thrown, failure, "the same exception"),
+                    () -> assertEquals(2, calls[0], "the step threw on the second attempt"),
                     () -> assertAliasOnly(fixture.alias(), documentValues(key, author)));
         }
     }

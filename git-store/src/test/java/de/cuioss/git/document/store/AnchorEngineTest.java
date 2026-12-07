@@ -43,9 +43,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,9 +93,10 @@ import org.junit.jupiter.api.io.TempDir;
  * The anchoring engine through {@link StoreWriter} against a {@code git-testing} local remote (GDR-STORE-15,
  * GDR-STORE-16): without an active provider nothing is anchored; the commit of every release tag is a subject unless
  * {@code anchor.releases} is {@code false}; a checkpoint is due only once {@code anchor.checkpoint-interval} has passed
- * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, throwing,
- * refusing or blocking provider leaves every save, release and fetch successful; and a due check runs after a save, a
- * release and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
+ * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, refusing or
+ * blocking provider leaves every save, release and fetch successful; the exception of a throwing provider propagates to
+ * the caller of {@link StoreWriter#anchor()}, leaves the subject pending and ends a periodic schedule; and a due check
+ * runs after a save, a release and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
  * <p>
  * {@link ScriptedAnchorProvider} records every request; {@link ScriptedRepositoryOperations} records every fetch and
  * push. Names, ids, pseudonyms, paths and contents are generated; the reference layout, the configuration keys and the
@@ -630,52 +633,95 @@ class AnchorEngineTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: a throwing or refusing provider leaves the subject pending for the next due check")
-        void throwingOrRefusingProviderLeavesSubjectPending(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: a throwing provider propagates, a refusing one leaves the subject pending")
+        void throwingProviderPropagatesRefusingLeavesPending(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
                 fixture.anchors().throwNext().fail(StoreOutcome.REFUSED);
+                var writer = fixture.writer();
 
-                var thrown = fixture.anchor();
+                var thrown = assertThrows(IllegalStateException.class, writer::anchor,
+                        "the exception of the provider reaches the caller of anchor()");
+                var notesAfterThrow = remote.repository().exactRef(StoreReferences.anchorNotes(fixture.anchors().id()));
                 var refused = fixture.anchor();
                 var anchored = fixture.anchor();
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), thrown,
-                                "a throwing provider leaves it pending"),
+                        () -> assertNotNull(thrown, "the provider's exception"),
+                        () -> assertNull(notesAfterThrow, "the throwing due check published no note"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), refused,
-                                "a refusing provider leaves it pending"),
+                                "the subject stayed pending; a refusing provider leaves it pending"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
-                                "the third due check anchors it"),
+                                "the third due check, under the released anchoring lock, anchors it"),
                         () -> assertEquals(3, fixture.anchors().calls().size(), "asked three times"));
             }
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: an Error of the provider leaves the subject pending; a VirtualMachineError propagates")
-        void errorOfProviderIsIsolated(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: an Error of the provider propagates unchanged; the next due check anchors")
+        void errorOfProviderPropagates(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
-                fixture.anchors().errorNext(new AssertionError(word())).errorNext(new StackOverflowError());
-
-                var failed = fixture.anchor();
+                var error = new AssertionError(word());
+                fixture.anchors().errorNext(error).errorNext(new StackOverflowError());
                 var writer = fixture.writer();
-                var exhausted = assertThrows(StackOverflowError.class, writer::anchor,
-                        "a VirtualMachineError is not isolated");
+
+                var failed = assertThrows(AssertionError.class, writer::anchor, "the error is not caught");
+                var exhausted = assertThrows(StackOverflowError.class, writer::anchor, "neither is a JVM error");
                 var anchored = fixture.anchor();
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), failed,
-                                "an AssertionError of the provider leaves the subject pending"),
+                        () -> assertEquals(error, failed, "the same error"),
                         () -> assertInstanceOf(VirtualMachineError.class, exhausted, "a JVM error"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
-                                "the next due check anchors it"),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                                AssertionError.class.getName()));
+                                "the subject stayed pending and the next due check anchors it"));
+            }
+        }
+
+        /** An executor that runs every fixed-delay schedule at once and every few milliseconds. */
+        private static final class FastExecutor extends ScheduledThreadPoolExecutor {
+
+            private final AtomicReference<@Nullable ScheduledFuture<?>> scheduled = new AtomicReference<>();
+
+            FastExecutor() {
+                super(1);
+            }
+
+            @Override
+            public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initial, long between,
+                    TimeUnit timeUnit) {
+                var future = super.scheduleWithFixedDelay(task, 0, 5, TimeUnit.MILLISECONDS);
+                scheduled.set(future);
+                return future;
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-15: a periodic due check whose provider throws ends its schedule")
+        void throwingProviderEndsThePeriodicAnchoring(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+            var executor = new FastExecutor();
+
+            try (var fixture = open(remote)) {
+                fixture.anchors().throwNext();
+
+                var schedule = fixture.writer().anchorPeriodically(executor);
+                var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
+                var failure = assertThrows(ExecutionException.class,
+                        () -> future.get(WAIT.toSeconds(), TimeUnit.SECONDS), "the run threw");
+
+                assertAll(
+                        () -> assertInstanceOf(IllegalStateException.class, failure.getCause(),
+                                "the exception of the provider reached the executor"),
+                        () -> assertTrue(schedule.isDone(), "the schedule ended"),
+                        () -> assertFalse(future.isCancelled(), "ended by the exception, not cancelled"),
+                        () -> assertEquals(1, fixture.anchors().calls().size(), "no further due check ran"));
+            } finally {
+                stop(executor);
             }
         }
 
@@ -780,7 +826,7 @@ class AnchorEngineTest {
     class Outcomes {
 
         @Test
-        @DisplayName("GDR-STORE-15: the updates a due check fetched reach the listeners after an unchecked failure")
+        @DisplayName("GDR-STORE-15: the updates a due check fetched reach the listeners before an exception propagates")
         void fetchedUpdatesEmittedAfterRuntimeException(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var main = commit(repository, StoreReferences.MAIN);
@@ -791,16 +837,17 @@ class AnchorEngineTest {
                 try (var subscription = fixture.writer().subscribe(StoreReferences.MAIN,
                              (branch, commitId) -> received.add(commitId))) {
                     var moved = commit(repository, StoreReferences.MAIN, main);
+                    var thrown = new IllegalStateException(word());
                     fixture.operations().beforeNextPush(() -> {
-                        throw new IllegalStateException(word());
+                        throw thrown;
                     });
+                    var writer = fixture.writer();
 
-                    var anchoring = fixture.writer().anchor();
+                    var failure = assertThrows(IllegalStateException.class, writer::anchor,
+                            "an unexpected exception of the due check propagates");
 
                     assertAll(
-                            () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE,
-                                            "anchor: " + IllegalStateException.class.getName()), anchoring,
-                                    "the unchecked failure is a result naming its class"),
+                            () -> assertEquals(thrown, failure, "the same exception"),
                             () -> assertEquals(List.of(moved.name()), received,
                                     "the commit the due check fetched is delivered all the same"),
                             () -> assertEquals(1, observer.moved().size(), "the observer is told once"),

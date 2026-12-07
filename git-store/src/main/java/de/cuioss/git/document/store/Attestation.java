@@ -34,9 +34,11 @@ import java.util.Objects;
  * names and the attestation lacks.
  * <p>
  * An application may implement this interface with a type of its own, for example to carry typed values that its
- * verifier reads back; the store sees only {@link #trailers()}. An implementation whose {@link #trailers()} throws a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} ends the save or release with
- * {@link StoreOutcome#REFUSED} and the detail {@code attestation: <class name of the throwable>}, nothing written.
+ * verifier reads back; the store sees only {@link #trailers()}, which it calls once per save or release before anything
+ * is read from or written to the clone. An implementation returns its trailers and throws nothing; the store catches
+ * nothing around the call, so an exception it throws propagates unchanged to the caller of the save or release, with
+ * nothing written. An implementation that returns {@code null} ends the call with {@link StoreOutcome#MALFORMED} and the
+ * detail {@code attestation: no trailers}.
  * <p>
  * What goes into an attestation is the application's duty: the store writes every value into the history of the
  * repository for good, so an attestation carries no personal data beyond what the application deliberately records

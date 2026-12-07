@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,6 +56,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -274,31 +276,25 @@ class AnchorVerificationTest {
     class FailingProvider {
 
         @Test
-        @DisplayName("GDR-STORE-17: an Error of the provider's verify rejects each proof and never escapes")
-        void errorOfVerifyRejectsTheProof(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: an Error of the provider's verify propagates unchanged")
+        void errorOfVerifyPropagates(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 2);
             }
-            var provider = failing(SignedAnchorProvider.verifier(anchorSigners()), new AssertionError(word()), false);
+            var error = new AssertionError(word());
+            var provider = failing(SignedAnchorProvider.verifier(anchorSigners()), error, false);
 
-            var report = value(AnchorVerification.verifyAnchors(repository, provider));
+            var thrown = assertThrows(AssertionError.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "the error is not caught");
 
-            assertAll(
-                    () -> assertEquals(2, report.proofs(), "both proofs were verified"),
-                    () -> assertEquals(2, report.findings().size(), "each rejected"),
-                    () -> assertTrue(report.findings().stream().allMatch(finding ->
-                                    finding.kind() == AnchorVerification.Kind.PROOF_REJECTED
-                                            && finding.outcome() == StoreOutcome.SIGNATURE_INVALID),
-                            "as an invalid signature"),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                            AssertionError.class.getName()));
+            assertSame(error, thrown, "the same error");
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: an Error of the provider's id ends the verification FAILED; a VM error propagates")
-        void errorOfIdFailsAndVirtualMachineErrorPropagates(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: an Error of the provider's id propagates, as does a VirtualMachineError of verify")
+        void errorOfIdPropagates(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
@@ -308,14 +304,12 @@ class AnchorVerificationTest {
             var unnamed = failing(verifier, new AssertionError(word()), true);
             var exhausted = failing(verifier, new StackOverflowError(), false);
 
-            var failed = AnchorVerification.verifyAnchors(repository, unnamed);
-
             assertAll(
-                    () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            "anchors: " + AssertionError.class.getSimpleName()), failed, "a result, not an Error"),
+                    () -> assertThrows(AssertionError.class,
+                            () -> AnchorVerification.verifyAnchors(repository, unnamed), "the id's error propagates"),
                     () -> assertThrows(StackOverflowError.class,
                             () -> AnchorVerification.verifyAnchors(repository, exhausted),
-                            "a VirtualMachineError is not isolated"));
+                            "a VirtualMachineError propagates"));
         }
     }
 
@@ -808,9 +802,10 @@ class AnchorVerificationTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-18: a provider that throws rejects the proof and the verification goes on")
+        @DisplayName("GDR-STORE-18: the exception of a provider's verify propagates to the caller of the verification")
         void throwingProvider(@Remote LocalRemote remote) throws Exception {
-            var started = start(remote.repository());
+            start(remote.repository());
+            var thrown = new IllegalStateException(word());
             var throwing = new AnchorProvider() {
 
                 @Override
@@ -826,19 +821,20 @@ class AnchorVerificationTest {
 
                 @Override
                 public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
-                    throw new IllegalStateException(word());
+                    throw thrown;
                 }
             };
+            var repository = remote.repository();
 
-            var report = value(AnchorVerification.verifyAnchors(remote.repository(), throwing));
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, throwing), "not turned into a finding");
 
-            assertEquals(List.of(rejected(started.first(), StoreOutcome.SIGNATURE_INVALID)), report.findings(),
-                    "rejected, not thrown");
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a failure that ends the verification is a passed-on failure, never an exception")
-        void failureIsPassedOn(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-17: the exception of a provider's id propagates, its message in no log record")
+        void throwingIdPropagates(@Remote LocalRemote remote) {
             var repository = remote.repository();
             String secret = word();
             var failing = new AnchorProvider() {
@@ -860,12 +856,14 @@ class AnchorVerificationTest {
                 }
             };
 
-            var result = AnchorVerification.verifyAnchors(repository, failing);
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, failing), "the id's exception propagates");
 
             assertAll(
-                    () -> assertFalse(result.isOk(), "a non-success"),
-                    () -> assertEquals("anchors: IllegalStateException", result.detail(),
-                            "the simple class name only, never the message"));
+                    () -> assertEquals(secret, failure.getMessage(), "the provider's own exception"),
+                    () -> assertTrue(TestLoggerFactory.getTestHandler().getRecords().stream()
+                                    .noneMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(secret)),
+                            "no log record carries the message"));
         }
     }
 }

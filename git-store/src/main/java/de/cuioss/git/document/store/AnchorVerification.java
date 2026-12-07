@@ -36,14 +36,13 @@ import java.util.TreeMap;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.notes.Note;
-import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -85,11 +84,11 @@ import org.jspecify.annotations.Nullable;
  * {@link Kind#NO_PROOF} for each release, which the caller of a CI run that knows the setting filters; the
  * verification reads no configuration.
  * <p>
- * The provider is pluggable code and its calls follow the observer rule of the store's callbacks: a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} of its {@code verify} rejects
- * that proof ({@link Kind#PROOF_REJECTED}) and the verification goes on; one of its {@code id} ends the verification
- * with the passed-on {@link GitOutcome#FAILED}; either is logged by its class name only, and a
- * {@link VirtualMachineError} propagates.
+ * The provider is not isolated: an exception of its {@code id} or {@code verify} ends the verification and propagates
+ * unchanged to its caller. A repository that cannot be read, an {@link IOException}, also one wrapped as an
+ * {@link UncheckedIOException} by the reachability check, or a {@code LargeObjectException} of JGit for an object too
+ * large to load, ends it with the passed-on {@link GitOutcome#FAILED} naming the class of the
+ * exception only; every other exception propagates.
  *
  * @since 0.1
  */
@@ -210,7 +209,7 @@ public final class AnchorVerification {
      *         repository with a shallow boundary; the passed-on {@link GitOutcome#FAILED} with
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint or
      *         release tag included that points at a missing object, or a note or checkpoint file above
-     *         {@link ExplicitSave#BLOB_LIMIT}
+     *         {@link ExplicitSave#BLOB_LIMIT}; an exception of the provider propagates unchanged
      * @throws NullPointerException if an argument is {@code null}
      */
     public static StoreResult<Report> verifyAnchors(Repository repository, AnchorProvider provider) {
@@ -258,13 +257,11 @@ public final class AnchorVerification {
                 return StoreResult.ok(new Report(checkpoints.size(), subjects.size(), proofs, findings));
             }
         }
-        // an unexpected failure reading the repository, or of the provider naming itself, ends the verification as a
-        // result, never as an exception, naming the class of the failure only (GDR-STORE-17, GDR-NFR-3); the observer
-        // rule of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP33AtdQWIZKzKJz: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") IOException | RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
+        // a repository that cannot be read ends the verification as a result, naming the class of the failure only
+        // (GDR-STORE-17, GDR-NFR-3): an IOException, the UncheckedIOException of the cached reachability check
+        // (reachesQuietly), or the LargeObjectException of JGit 7.8.1 ObjectLoader.getCachedBytes for a commit or tree
+        // too large to load (RevWalk.parseCommit, TreeWalk)
+        catch (IOException | UncheckedIOException | LargeObjectException e) {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                     "anchors: " + e.getClass().getSimpleName());
         }
@@ -293,19 +290,20 @@ public final class AnchorVerification {
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
         @Nullable RevCommit tip = tipId == null ? null : walk.parseCommit(tipId);
         byte[] previous = new byte[0];
-        NoteMap before = NoteMap.newEmptyMap();
+        Map<ObjectId, ObjectId> before = Map.of();
         int proofs = 0;
         for (RevCommit notesCommit : firstParents(walk, tip)) {
-            NoteMap after = NoteMap.read(reader, notesCommit);
-            for (Note note : added(before, after)) {
-                previous = verifyProof(reader, provider, note, previous, findings);
+            Map<ObjectId, ObjectId> after = AnchorNotes.notes(reader, notesCommit);
+            for (ObjectId subject : added(before, after)) {
+                previous = verifyProof(reader, provider, subject, Objects.requireNonNull(after.get(subject)), previous,
+                        findings);
                 proofs++;
             }
             before = after;
         }
-        NoteMap current = tip == null ? NoteMap.newEmptyMap() : NoteMap.read(reader, tip);
+        Map<ObjectId, ObjectId> current = tip == null ? Map.of() : AnchorNotes.notes(reader, tip);
         for (ObjectId subject : subjects) {
-            if (!current.contains(subject)) {
+            if (!current.containsKey(subject)) {
                 findings.add(new Finding(Kind.NO_PROOF, subject.name(), null, null));
             }
         }
@@ -323,14 +321,14 @@ public final class AnchorVerification {
         return commits;
     }
 
-    /** The notes a notes commit added or changed against its first parent, by subject id. */
-    private static List<Note> added(NoteMap before, NoteMap after) throws IOException {
-        List<Note> added = new ArrayList<>();
-        for (Note note : after) {
-            if (!note.getData().equals(before.get(note))) {
-                added.add(note);
+    /** The subjects whose note a notes commit added or changed against its first parent, by subject id. */
+    private static List<ObjectId> added(Map<ObjectId, ObjectId> before, Map<ObjectId, ObjectId> after) {
+        List<ObjectId> added = new ArrayList<>();
+        after.forEach((subject, note) -> {
+            if (!note.equals(before.get(subject))) {
+                added.add(subject);
             }
-        }
+        });
         added.sort(Comparator.comparing(ObjectId::name));
         return added;
     }
@@ -341,37 +339,25 @@ public final class AnchorVerification {
      *
      * @return the {@code previous} of the next proof: this proof, or the raw note when it is no base64
      */
-    private static byte[] verifyProof(ObjectReader reader, AnchorProvider provider, Note note, byte[] previous,
-            List<Finding> findings) throws IOException {
-        byte[] raw = ExplicitSave.readBlob(reader, note.getData());
+    private static byte[] verifyProof(ObjectReader reader, AnchorProvider provider, ObjectId subject, ObjectId note,
+            byte[] previous, List<Finding> findings) throws IOException {
+        byte[] raw = ExplicitSave.readBlob(reader, note);
         byte[] proof = AnchorNotes.decode(raw);
         StoreOutcome outcome = proof == null ? StoreOutcome.SIGNATURE_INVALID
-                : verify(provider, note.copy(), proof, previous);
+                : verify(provider, subject, proof, previous);
         if (outcome != StoreOutcome.OK) {
-            findings.add(new Finding(Kind.PROOF_REJECTED, note.name(), null, outcome));
+            findings.add(new Finding(Kind.PROOF_REJECTED, subject.name(), null, outcome));
         }
         return proof == null ? raw : proof;
     }
 
     /**
-     * The outcome of the provider for one proof; a failure of the provider the observer rule of {@link StoreEvents}
-     * isolates (a {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}) rejects the
-     * proof, logged by its class name only.
+     * The outcome of the provider for one proof; an outcome that is no {@link StoreOutcome} rejects the proof as
+     * {@link StoreOutcome#SIGNATURE_INVALID}. An exception of the provider is not caught and ends the verification.
      */
     private static StoreOutcome verify(AnchorProvider provider, ObjectId subject, byte[] proof, byte[] previous) {
-        try {
-            var verified = provider.verify(subject, proof.clone(), previous.clone());
-            return verified.outcome() instanceof StoreOutcome outcome ? outcome : StoreOutcome.SIGNATURE_INVALID;
-        }
-        // a provider is pluggable code; its failure rejects the proof and never ends the verification; the observer
-        // rule of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP33AtdQWIZKzKJ0: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            LOGGER.debug("The anchor provider threw %s", e.getClass().getName());
-            return StoreOutcome.SIGNATURE_INVALID;
-        }
+        var verified = provider.verify(subject, proof.clone(), previous.clone());
+        return verified.outcome() instanceof StoreOutcome outcome ? outcome : StoreOutcome.SIGNATURE_INVALID;
     }
 
     /**

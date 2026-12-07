@@ -63,10 +63,15 @@ import org.jspecify.annotations.Nullable;
  * source whose tip did not move; for a source whose tip moved, it re-reads only the documents with a path changed
  * between the indexed commit and the new tip ({@link RepositoryReader#changes}); a new source is read in full, and a
  * source whose branch is gone is dropped. Only when the changed paths cannot be read, for example because the indexed
- * commit is no longer in the clone, the source is read in full. A document whose contributor returns {@code null} or
- * fails is left out; a contributor failure isolated by the observer rule of {@link StoreEvents} (a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}) is logged
- * ({@code GIT_STORE-108}) with the class name of the throwable only, and the refresh goes on.
+ * commit is no longer in the clone, the source is read in full. A document whose contributor returns {@code null} is
+ * left out.
+ * <p>
+ * A contributor is not isolated: an exception it throws ends the refresh, the previous index stays published and is
+ * marked stale, and the exception propagates unchanged to the caller of the operation that refreshed the index, the
+ * {@link #open(StoreWriter, Map)} of the index or the save, release or fetch of the writer, whose remaining observers
+ * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. On a
+ * periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}). An index whose opening ended by such an
+ * exception is closed before the exception leaves {@code open}.
  * <p>
  * Each source is read in isolation: a source that cannot be read, for example because a blob of its tip is missing
  * from the clone, keeps the entries it was indexed with before (a new source stays out of the index), is logged
@@ -174,7 +179,9 @@ public final class StoreIndex<E> implements AutoCloseable {
         /**
          * Refreshes after an operation of the writer; a failure keeps the previous index and marks it stale, so the
          * next operation retries the refresh even when it moves no reference. The failure is marked under the lock of
-         * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark.
+         * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
+         * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
+         * after the mark.
          */
         private void refreshQuietly() {
             lock.lock();
@@ -221,7 +228,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      *         {@code collection <name>: declared twice} for two collections of one name; the passed-on
      *         {@link GitOutcome#FAILED} naming the class of the exception when the clone could not be read; or
      *         {@link StoreOutcome#REFUSED}, without waiting, when the calling thread holds a lock of the clone, inside a
-     *         save step or an anchor provider call of the writer
+     *         save step or an anchor provider call of the writer. An exception a contributor throws while the index is
+     *         built propagates unchanged, the index being closed first
      * @throws NullPointerException if an argument, a collection or a contributor is {@code null}
      */
     public static <E> StoreResult<StoreIndex<E>> open(StoreWriter writer,
@@ -261,13 +269,19 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
         var index = new StoreIndex<>(alias, repository, events, copy);
         index.events.register(index.observer);
+        boolean built = false;
         try {
             index.refresh();
+            built = true;
         } catch (IOException e) {
-            index.close();
             String type = e.getClass().getSimpleName();
             LOGGER.debug("The index of %s was not built: %s", index.alias, type);
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, "index: " + type);
+        } finally {
+            if (!built) {
+                // also when a contributor threw: the index that is not returned stops observing the writer
+                index.close();
+            }
         }
         return StoreResult.ok(index);
     }
@@ -366,7 +380,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      *         commit the clone does not hold, {@link GitOutcome#AMBIGUOUS}, or {@link GitOutcome#FAILED} naming the
      *         class of the exception; the detail names the field {@code revision}, never the revision itself; or
      *         {@link StoreOutcome#REFUSED}, without waiting, when the calling thread holds a lock of the clone, inside a
-     *         save step or an anchor provider call of the writer
+     *         save step or an anchor provider call of the writer. An exception a contributor throws propagates
+     *         unchanged and the current index stays as it is
      * @throws NullPointerException if {@code tagOrCommit} is {@code null}
      */
     public StoreResult<Snapshot<E>> snapshot(String tagOrCommit) {
@@ -425,6 +440,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private void refresh() throws IOException {
         lock.lock();
+        boolean published = false;
         try {
             // reset before the references are read: a move nested from here on overtakes this refresh
             movedDuringRefresh = false;
@@ -440,7 +456,13 @@ public final class StoreIndex<E> implements AutoCloseable {
             }
             current.set(Map.copyOf(next));
             stale = unread || movedDuringRefresh;
+            published = true;
         } finally {
+            if (!published) {
+                // an IOException of the references or an exception of a contributor: the previous index stays
+                // published, and the next operation of the writer retries
+                stale = true;
+            }
             lock.unlock();
         }
     }
@@ -585,8 +607,8 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Calls the contributor of one document with its files. A failure the observer rule of {@link StoreEvents} isolates
-     * leaves the document out and is logged with the class name of the throwable only, no throwable attached.
+     * Calls the contributor of one document with its files. An exception of the contributor is not caught: it ends
+     * the refresh or snapshot that called it and propagates.
      */
     private @Nullable E contribute(DocumentKey key, String source, Map<String, ObjectId> blobs) throws IOException {
         Map<String, byte[]> contents = new LinkedHashMap<>();
@@ -594,19 +616,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             contents.put(blob.getKey(), ExplicitSave.readBlob(repository, blob.getValue()));
         }
         IndexContributor<? extends E> contributor = Objects.requireNonNull(contributors.get(key.collection()));
-        try {
-            return contributor.contribute(new IndexContributor.Document(key, source, contents));
-        }
-        // a failing contributor leaves its document out and never fails the refresh (GDR-STORE-9); the observer rule
-        // of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP3tAtdQWIZKzKJv: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            LOGGER.warn(GitStoreLogMessages.WARN.CONTRIBUTOR_FAILED, alias, key.collection().name(),
-                    e.getClass().getName());
-            return null;
-        }
+        return contributor.contribute(new IndexContributor.Document(key, source, contents));
     }
 
     /** The regular and executable files of a tree below the directories of the collections, by path. */

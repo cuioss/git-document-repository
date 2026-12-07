@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -427,47 +428,62 @@ class ReleaseTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: trailers() throwing on release is REFUSED naming only the class, nothing written")
+        @DisplayName("GDR-STORE-13: the exception trailers() throws on release propagates, nothing written")
         void throwingTrailersOnRelease(@Remote LocalRemote remote) {
             var key = document();
             var forked = fork(remote.repository(), key);
             var secret = word();
+            var thrown = new IllegalStateException(secret);
             Attestation throwing = () -> {
-                throw new IllegalStateException(secret);
+                throw thrown;
             };
 
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
+                var writer = fixture.writer();
+                var author = Author.of(pseudonym());
 
-                var result = fixture.writer().release(Author.of(pseudonym()), throwing, key);
+                var failure = assertThrows(IllegalStateException.class, () -> writer.release(author, throwing, key),
+                        "the exception of the attestation is not caught");
 
-                assertEquals(StoreResult.of(StoreOutcome.REFUSED,
-                        "attestation: " + IllegalStateException.class.getName()), result, "the class only");
+                assertSame(thrown, failure, "the same exception");
                 assertNothingWritten(fixture, fetches, remote, key, forked);
-                assertNothingLeaks(result.detail(), List.of(secret));
+                assertNoRecordCarries(secret);
             }
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: trailers() throwing on a pinned release is REFUSED, nothing written")
+        @DisplayName("GDR-STORE-13: the exception trailers() throws on a pinned release propagates, nothing written")
         void throwingTrailersOnPinnedRelease(@Remote LocalRemote remote) {
             var key = document();
             var forked = fork(remote.repository(), key);
             var secret = word();
+            var thrown = new UnsupportedOperationException(secret);
             Attestation throwing = () -> {
-                throw new UnsupportedOperationException(secret);
+                throw thrown;
             };
 
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
+                var writer = fixture.writer();
+                var author = Author.of(pseudonym());
+                var pinned = forked.working().name();
 
-                var result = fixture.writer().release(Author.of(pseudonym()), throwing, key, forked.working().name());
+                var failure = assertThrows(UnsupportedOperationException.class,
+                        () -> writer.release(author, throwing, key, pinned),
+                        "the exception of the attestation is not caught");
 
-                assertEquals(StoreResult.of(StoreOutcome.REFUSED,
-                        "attestation: " + UnsupportedOperationException.class.getName()), result, "the class only");
+                assertSame(thrown, failure, "the same exception");
                 assertNothingWritten(fixture, fetches, remote, key, forked);
-                assertNothingLeaks(result.detail(), List.of(secret));
+                assertNoRecordCarries(secret);
             }
+        }
+
+        /** Asserts that no log record's message carries {@code secret}. */
+        private static void assertNoRecordCarries(String secret) {
+            assertTrue(TestLoggerFactory.getTestHandler().getRecords().stream()
+                            .noneMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(secret)),
+                    "no log record carries the message");
         }
 
         @Test

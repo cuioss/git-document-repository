@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,11 +82,12 @@ import org.junit.jupiter.api.io.TempDir;
  * supplied; with {@code commit.email} {@code true} the supplied addresses appear in those fields and nowhere else. No
  * log record, result detail, commit message or further commit header carries the key path of {@code signing.key}, the
  * key bytes or the detail of a refusing or unavailable signing key source, and no log record on the signing path
- * carries a throwable (GDR-STORE-12). Over the anchoring, with an unavailable, a throwing and then an answering
- * provider, a failed note push and a failed fetch, no log record or result of a due check carries a credential, an
- * address, a person name, the key path or key bytes, a document id or a reference that carries one, or the detail of
- * the provider, and none carries a throwable (GDR-STORE-15 to GDR-STORE-17). No result detail, rendering or log record
- * names a value of an {@link Attestation}, of a malformed one, or the message of a {@code trailers()} that throws
+ * carries a throwable (GDR-STORE-12). Over the anchoring, with an unavailable, a throwing (whose exception propagates
+ * to the caller of the due check) and then an answering provider, a failed note push and a failed fetch, no log record
+ * or result of a due check carries a credential, an address, a person name, the key path or key bytes, a document id or
+ * a reference that carries one, or the detail of the provider, and none carries a throwable (GDR-STORE-15 to
+ * GDR-STORE-17). No result detail, rendering or log record names a value of an {@link Attestation}, of a malformed one,
+ * or the message of a {@code trailers()} that throws, whose exception propagates from the save and the release
  * (GDR-STORE-13).
  * <p>
  * Credentials, addresses, the person name, pseudonyms, paths and contents are generated; the configuration keys are the
@@ -545,8 +547,9 @@ class WritePathSecretsTest {
         var attestation = value(Attestation.of(new Trailer("Example-Key", attested)));
         Attestation reserved = () -> List.of(new Trailer("Identity-Verification", reservedValue));
         Attestation controlled = () -> List.of(new Trailer("Example-Key", controlValue + "\u0007"));
+        var thrown = new IllegalStateException(thrownMessage);
         Attestation throwing = () -> {
-            throw new IllegalStateException(thrownMessage);
+            throw thrown;
         };
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var author = Author.of(pseudonym());
@@ -555,16 +558,27 @@ class WritePathSecretsTest {
         List<Object> rendered = new ArrayList<>(List.of(attestation, Attestation.verified(attestation)));
         List<SaveResult> refusedSaves = new ArrayList<>();
         List<StoreResult<Release>> refusedReleases = new ArrayList<>();
+        List<Throwable> propagated = new ArrayList<>();
+        ObjectId tipBeforeThrowing;
+        ObjectId tipAfterThrowing;
 
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"), user, configuration(null, keyPath()), List.of(),
                      TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
                      Clock.fixed(now, ZoneOffset.UTC)))) {
             value(writer.draft(author, key, put(word() + "x", word()), word()));
-            for (Attestation refused : List.of(reserved, controlled, throwing)) {
+            for (Attestation refused : List.of(reserved, controlled)) {
                 refusedSaves.add(writer.save(author, refused, key, Map.of(), word()));
                 refusedReleases.add(writer.release(author, refused, key));
             }
+            tipBeforeThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
+                    .getObjectId();
+            propagated.add(assertThrows(IllegalStateException.class,
+                    () -> writer.save(author, throwing, key, Map.of(), word()), "the save propagates"));
+            propagated.add(assertThrows(IllegalStateException.class,
+                    () -> writer.release(author, throwing, key), "the release propagates"));
+            tipAfterThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
+                    .getObjectId();
             rendered.add(assertInstanceOf(SaveResult.Saved.class,
                     writer.save(author, attestation, key, Map.of(), word()), "the attested save"));
             rendered.add(value(writer.release(author, attestation, key)));
@@ -586,11 +600,14 @@ class WritePathSecretsTest {
                     texts.add(String.valueOf(parameter));
                 }
             }
-            for (Throwable thrown = logRecord.getThrown(); thrown != null; thrown = thrown.getCause()) {
-                texts.add(String.valueOf(thrown));
+            for (Throwable cause = logRecord.getThrown(); cause != null; cause = cause.getCause()) {
+                texts.add(String.valueOf(cause));
             }
         }
         assertAll(
+                () -> assertTrue(propagated.stream().allMatch(failure -> failure == thrown),
+                        "the save and the release propagate the same exception of trailers()"),
+                () -> assertEquals(tipBeforeThrowing, tipAfterThrowing, "the throwing attestation pushed nothing"),
                 () -> assertTrue(refusedSaves.stream().allMatch(SaveResult.NotSaved.class::isInstance),
                         "no refused attestation is saved"),
                 () -> assertTrue(refusedReleases.stream().noneMatch(StoreResult::isOk),
@@ -645,18 +662,20 @@ class WritePathSecretsTest {
     /**
      * What the anchoring scenario left behind.
      *
-     * @param results the results of its five due checks, in order
-     * @param records the log records from the first due check on
-     * @param texts   every rendered text: the results, their details, the log messages and their parameters
-     * @param secrets every secret of the scenario
+     * @param results    the results of the four due checks that returned, in order
+     * @param propagated the exception of the provider the second due check propagated
+     * @param records    the log records from the first due check on
+     * @param texts      every rendered text: the results, their details, the log messages and their parameters
+     * @param secrets    every secret of the scenario
      */
-    private record AnchoringRun(List<StoreResult<StoreWriter.Anchoring>> results, List<LogRecord> records,
-    List<String> texts, List<String> secrets) {
+    private record AnchoringRun(List<StoreResult<StoreWriter.Anchoring>> results, IllegalStateException propagated,
+    List<LogRecord> records, List<String> texts, List<String> secrets) {
     }
 
     /**
      * Saves and releases a document with secrets in every input, then runs five due checks against a provider whose
-     * answers carry a secret: unavailable, throwing, an unpushed note, a failed fetch, and the final one.
+     * answers carry a secret: unavailable, throwing (which propagates), an unpushed note, a failed fetch, and the
+     * final one.
      */
     private AnchoringRun anchoringRun(LocalRemote remote) throws IOException {
         var key = key();
@@ -686,6 +705,7 @@ class WritePathSecretsTest {
         List<StoreResult<StoreWriter.Anchoring>> results = new ArrayList<>();
         int firstRecord;
         String releaseTag;
+        IllegalStateException propagated;
 
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"), user, configuration, List.of(),
@@ -698,7 +718,8 @@ class WritePathSecretsTest {
             firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
 
             results.add(writer.anchor());
-            results.add(writer.anchor());
+            propagated = assertThrows(IllegalStateException.class, writer::anchor,
+                    "the exception of the provider propagates from the second due check");
             operations.failPushTo(StoreReferences.anchorNotes(provider.id()), GitOutcome.UNREACHABLE);
             results.add(writer.anchor());
             operations.failFetch(GitOutcome.UNREACHABLE);
@@ -723,22 +744,23 @@ class WritePathSecretsTest {
         List<String> secrets = List.of(userName, password, userAddress, authorAddress, personName, keyReference,
                 Base64.getEncoder().encodeToString(signing.key().publicKey()), providerDetail, key.id(), releaseTag,
                 target);
-        return new AnchoringRun(results, records, texts, secrets);
+        return new AnchoringRun(results, propagated, records, texts, secrets);
     }
 
     @Test
     @DisplayName("GDR-NFR-3: in the anchoring scenario every failure leaves the subjects pending until the last due check")
     void anchoringScenarioOutcomes(@Remote LocalRemote remote) throws Exception {
-        var results = anchoringRun(remote).results();
+        var run = anchoringRun(remote);
+        var results = run.results();
 
         assertAll(
                 () -> assertEquals(2, value(results.getFirst()).pending().size(),
                         "the release commit and the checkpoint are pending"),
                 () -> assertTrue(value(results.getFirst()).anchored().isEmpty(), "unavailable: nothing anchored"),
-                () -> assertTrue(value(results.get(1)).anchored().isEmpty(), "throwing: nothing anchored"),
-                () -> assertTrue(value(results.get(2)).anchored().isEmpty(), "unpushed: nothing anchored"),
-                () -> assertFalse(results.get(3).isOk(), "the failed fetch ends the due check"),
-                () -> assertEquals(List.of(), value(results.get(4)).pending(), "finally everything anchored"));
+                () -> assertNotNull(run.propagated(), "throwing: the provider's exception propagated"),
+                () -> assertTrue(value(results.get(1)).anchored().isEmpty(), "unpushed: nothing anchored"),
+                () -> assertFalse(results.get(2).isOk(), "the failed fetch ends the due check"),
+                () -> assertEquals(List.of(), value(results.get(3)).pending(), "finally everything anchored"));
     }
 
     @Test
@@ -754,6 +776,8 @@ class WritePathSecretsTest {
         assertAll(
                 () -> assertTrue(run.records().stream().noneMatch(logRecord -> logRecord.getThrown() != null),
                         "no log record of the anchoring carries a throwable"),
+                () -> assertTrue(run.texts().stream().noneMatch(text -> text.contains(run.propagated().getMessage())),
+                        "no log record carries the message of the propagated exception"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                         GitStoreLogMessages.INFO.CHECKPOINT_CREATED.resolveIdentifierString()),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,

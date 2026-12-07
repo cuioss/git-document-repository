@@ -135,13 +135,12 @@ final class IdentityTrailers {
 
     /**
      * Reads the trailers of an attestation once and checks them: their syntax and the presence of every required key.
-     * A {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} that {@link
-     * Attestation#trailers()} throws is isolated by the rule of {@link StoreEvents}.
+     * An exception that {@link Attestation#trailers()} throws is not caught: it propagates unchanged to the caller of
+     * the save or release, before anything is written.
      *
      * @param attestation the attestation of the call
      * @param required    the keys every save and release commit must carry ({@code commit.required-trailers})
-     * @return {@link StoreOutcome#OK} with the checked trailers; {@link StoreOutcome#REFUSED} with the detail
-     *         {@code attestation: <class name of the throwable>} when {@code trailers()} threw;
+     * @return {@link StoreOutcome#OK} with the checked trailers;
      *         {@link StoreOutcome#MALFORMED} with the detail of {@link #check}, {@code attestation: no trailers} when
      *         {@code trailers()} returned {@code null}, or {@code attestation: required trailer <n>: missing} naming
      *         the position in {@code commit.required-trailers} of a key the attestation lacks; never a key or a value
@@ -152,17 +151,7 @@ final class IdentityTrailers {
         Objects.requireNonNull(required, "required");
         boolean verified = attestation instanceof Verified;
         Attestation source = attestation instanceof Verified(Attestation marked) ? marked : attestation;
-        @Nullable List<Trailer> trailers;
-        try {
-            trailers = source.trailers();
-        }
-        // an attestation of the application that throws ends the save or release as a result, never as an exception;
-        // the observer rule of StoreEvents isolates every Error but a VirtualMachineError
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            return StoreResult.of(StoreOutcome.REFUSED, DETAIL + e.getClass().getName());
-        }
+        @Nullable List<Trailer> trailers = source.trailers();
         if (trailers == null) { // NOSONAR java:S2583 - an application attestation may return null against its contract
             return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "no trailers");
         }

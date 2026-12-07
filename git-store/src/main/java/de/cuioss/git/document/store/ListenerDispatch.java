@@ -61,12 +61,14 @@ import org.jspecify.annotations.Nullable;
  * by the thread that holds it, which drains the queue before it lets go of it. Two listeners that save onto each other's
  * branch on two threads therefore never deadlock. {@link CommitListener.Subscription#close} takes the lock, so it waits
  * for a delivery in progress and no call starts after it returned; called from within a listener of another
- * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started. A failure of
- * a listener isolated by the observer rule of {@link StoreEvents} (a {@link RuntimeException} or an {@link Error} other
- * than a {@link VirtualMachineError}) is caught, logged as {@code GIT_STORE-109} with the alias, the branch and the
- * class name of the throwable ({@link Class#getName()}), no throwable attached, and never fails the trigger nor keeps
- * the next listener from its call; the commit counts as delivered. A walk that fails to read the clone delivers
- * nothing and keeps the delivered tips.
+ * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started.
+ * <p>
+ * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
+ * caller of the save, release or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
+ * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
+ * called, and the moves still queued wait for the next trigger. The commit the listener was handed counts as delivered;
+ * the later commits of that move are delivered with the next move of the branch. A walk that fails to read the clone
+ * delivers nothing and keeps the delivered tips.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -294,7 +296,17 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 if (closed) {
                     return;
                 }
-                call(commit);
+                boolean returned = false;
+                try {
+                    call(commit);
+                    returned = true;
+                } finally {
+                    if (!returned) {
+                        // the listener threw: the commit it was handed counts as delivered, the later ones of this
+                        // move are delivered with the next move of the branch
+                        delivered = advanced(commit);
+                    }
+                }
             }
             if (!commits.isEmpty()) {
                 delivered = advanced(newId);
@@ -305,14 +317,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
             enterCallback();
             try {
                 listener.committed(branch, commit.name());
-            }
-            // a failing listener never fails the save, release or fetch that triggered it (GDR-STORE-10); the observer
-            // rule of StoreEvents isolates every Error but a VirtualMachineError
-            // operator-selected: AaIOFP3GAtdQWIZKzKJi: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-                StoreEvents.rethrowIfFatal(e);
-                LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_FAILED, alias, branch, e.getClass().getName());
             } finally {
                 leaveCallback();
             }

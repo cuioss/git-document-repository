@@ -26,10 +26,15 @@ package de.cuioss.git.document.store;
  * the store, and after the index was refreshed, or on the thread of a concurrent trigger of the same subscription that
  * was delivering already; the calls of one subscription never overlap. A listener may call the store, a save included:
  * the commits that call adds are delivered after the listener returned, and listeners that save onto each other's
- * branches never deadlock. A {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} of
- * the listener is logged with its class name only, never fails the save, release or fetch and never keeps the next
- * listener from its call; the commit counts as delivered. The store keeps no progress of a listener: what must not be
- * lost has to be derivable from the Git state at start.
+ * branches never deadlock.
+ * <p>
+ * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
+ * throws propagates unchanged to the caller of the save, release or fetch that triggered the call, or of
+ * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, the remaining
+ * listeners of that commit are not called, and the commit counts as delivered, the later commits of the same move
+ * following with the next move of the branch. On a periodic fetch the exception reaches the caller's executor and
+ * ends that schedule ({@link StoreWriter#fetchPeriodically}). The store keeps no progress of a listener: what must not
+ * be lost has to be derivable from the Git state at start.
  *
  * @since 0.1
  */

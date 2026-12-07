@@ -35,6 +35,11 @@ import java.util.Set;
  * {@link StoreOutcome#NOT_SUPPORTED} for saving an entry, for unbound entries and for binding, and
  * {@link StoreOutcome#MANAGED_BY_SOURCE} for an erasure, because the operator erases there. A detail never carries a
  * name, a subject or an e-mail address (GDR-NFR-3).
+ * <p>
+ * A provider reports every failure it expects, a source that cannot be read included, as a {@link StoreResult}, for
+ * example {@link StoreOutcome#UNAVAILABLE}, and throws nothing beyond the {@link NullPointerException} of a
+ * {@code null} argument. The store catches nothing around a call of the provider: an exception it throws propagates
+ * unchanged to the caller.
  *
  * @since 0.1
  */

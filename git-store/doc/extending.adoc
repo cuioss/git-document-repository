@@ -16,10 +16,11 @@ save, the `CommitListener` of a subscription, the `Attestation` of a save or rel
 of `git-core` the writer works through. `Codec` is an interface `git-store` defines and never calls; the modules
 above it implement and call it.
 
-A listener, an index contributor, a save step and an anchor provider follow one isolation rule: a `RuntimeException`
-or an `Error` other than a `VirtualMachineError` is caught and logged by the class name of the throwable only, never
-its message; a `VirtualMachineError` propagates (xref:design.adoc#GDR-STORE-10[`git-store` Design, Post-Commit
-Listeners]). A signing key source is isolated for a `RuntimeException` only, which ends the operation as `REFUSED`; an
+A listener, an index contributor, a save step, an attestation and an anchor provider are not isolated: each reports
+an expected failure as a result where its contract has one, and what it throws propagates unchanged to the caller of
+the operation that called it; on the caller's executor it ends the periodic fetch or the periodic anchoring. The one
+exception the store turns into a result is the `UncheckedIOException` of a save step
+(xref:design.adoc#failure-analysis[`git-store` Design, Failure analysis]). A signing key source is isolated for a `RuntimeException` only, which ends the operation as `REFUSED`; an
 `Error` of it propagates.
 
 == Extension points
@@ -127,11 +128,13 @@ unconfigured (xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design]).
 `StoreProviders.load` instantiates the `ServiceLoader` candidates only when `anchor.provider` names an id other than
 `signed`, so a provider that cannot be loaded does not stop a start that does not need it.
 
-*Failure behaviour.* A non-success of `obtain`, a `RuntimeException` it throws, an empty proof and a proof larger than
-three quarters of the 16 MiB read bound leave the subject pending and end the due check, logged as `GIT_STORE-111`;
-the next due check retries. A failing provider never fails a save, release or fetch, because the due check runs off
-their thread. A `RuntimeException` of `verify` is reported by the anchor verification as a `PROOF_REJECTED` finding,
-and the verification goes on.
+*Failure behaviour.* A non-success of `obtain`, an empty proof and a proof larger than three quarters of the 16 MiB
+read bound leave the subject pending and end the due check, logged as `GIT_STORE-111`; the next due check retries. An
+exception `obtain` throws is not caught: the subject stays pending and the exception propagates out of `anchor()`, or
+reaches the caller's executor, where it ends the periodic anchoring. A refusing or throwing provider never fails a
+save, release or fetch, because their due checks run on the executor. An exception of `id()` or `verify` ends the
+anchor verification and propagates out of `AnchorVerification.verifyAnchors`; a non-success of `verify` is a
+`PROOF_REJECTED` finding, and the verification goes on.
 
 [#_persondirectory]
 === `PersonDirectory`
@@ -154,10 +157,11 @@ application passes the configured one as a candidate
 Exactly one candidate must carry the configured id, otherwise the selection ends as `MALFORMED`, naming the service
 interface and the configuration key; the same holds for an anchor provider.
 
-*Failure behaviour.* `git-store` reads only `id()`: an `id()` that throws a `RuntimeException` or a `LinkageError`, or
-returns `null`, ends the selection as `MALFORMED` with the detail `PersonDirectory: a provider id cannot be read`; any
-other `Error` thrown by `id()` is not caught and propagates out of the selection (`StoreProviders.IdSnapshot.readId`
-catches those two classes only). The store calls no other method; the author of a save comes from the caller (see <<_known_gaps>>).
+*Failure behaviour.* A provider reports every failure it expects as a `StoreResult`. `git-store` reads only `id()`: an
+`id()` that returns `null` ends the selection as `MALFORMED` with the detail `PersonDirectory: a provider id cannot be
+read`; an exception `id()` throws is not caught and propagates out of the selection
+(`StoreProviders.IdSnapshot.readId`). A provider that `ServiceLoader` cannot load or instantiate
+(`ServiceConfigurationError`) ends the selection as `MALFORMED` naming the interface. The store calls no other method; the author of a save comes from the caller (see <<_known_gaps>>).
 
 === `IndexContributor`
 
@@ -190,8 +194,11 @@ Source: `IndexFootprintTest`, constant `FIELD_MAP`.
 *Registration.* None; one contributor per `DocumentCollection` in the map passed to `StoreIndex.open`. A collection
 without a contributor is not indexed.
 
-*Failure behaviour.* A `RuntimeException` or an `Error` other than a `VirtualMachineError` leaves that document out;
-it is logged as `GIT_STORE-108` with the class name of the throwable, and the refresh goes on with the next document.
+*Failure behaviour.* `null` leaves the document out. An exception the contributor throws is not caught: it ends the
+read and propagates out of `StoreIndex.open` (which closes the index it began), `snapshot`, or the save, release or
+fetch whose refresh called it; that operation keeps what it pushed or mirrored, the remaining indexes and listeners of
+it are not called, and the index keeps its previous entries and is marked stale, so the next operation retries it. On
+a periodic fetch the exception ends the schedule.
 
 === `SaveStep`
 
@@ -215,9 +222,11 @@ of it, `mode` included.
 
 *Registration.* None; the step is the last argument of the six-argument `StoreWriter.save`.
 
-*Failure behaviour.* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`. A throwing step
-ends it as the passed-on `FAILED` with the detail `<target>: step: <class name>`, without a further attempt. Nothing is
-written or pushed and the draft is kept. Step edits that overlap the tip as file and directory end the save as
+*Failure behaviour.* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`. An
+`UncheckedIOException`, thrown by the `Attempt` view for a blob it cannot read or by the step for an I/O failure of its
+own, ends it as the passed-on `FAILED` with the detail `<target>: step: java.io.UncheckedIOException`, without a
+further attempt. Every other exception of the step, a `null` returned included, is not caught and propagates out of
+`save`. Nothing is written or pushed and the draft is kept in each case. Step edits that overlap the tip as file and directory end the save as
 `Conflicting`.
 
 === `CommitListener`
@@ -240,14 +249,17 @@ CommitListener throwing = (branch, commitId) -> {
 };
 ----
 
-Source: `CommitListenerTest.throwingListenerNeverFailsItsTrigger`, a listener that fails on purpose.
+Source: `CommitListenerTest.throwingListenerPropagatesToTheSave`, a listener that fails on purpose.
 
 *Registration.* `StoreWriter.subscribe(branch, listener)` returns a `CommitListener.Subscription`; its `close()`
 unsubscribes. Nothing about a subscription is kept: work that must not be lost is derived from the Git state at
 start.
 
-*Failure behaviour.* A throwing listener is logged as `GIT_STORE-109` with the class name of the throwable; the commit
-counts as delivered, the next listener is still called, and the save, release or fetch keeps its result.
+*Failure behaviour.* A listener handles its own failures. An exception it throws is not caught: it propagates out of
+the save, release or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it
+starts. The commit stays pushed and counts as delivered, the remaining listeners of that commit are not called, and
+the later commits of the same move follow with the next move of the branch. On a periodic fetch the exception ends the
+schedule.
 
 === `Attestation`
 
@@ -260,8 +272,8 @@ its identity verifier; the store checks every attestation on every call, so an o
 
 *Registration.* None; an argument of every save and release.
 
-*Failure behaviour.* `trailers()` that throws ends the call as `REFUSED` with the detail `attestation: <class name>`;
-`null` is `MALFORMED` with `attestation: no trailers`; a violation of the syntax or a missing key of
+*Failure behaviour.* An exception `trailers()` throws is not caught: it propagates out of the save or release before
+anything is read or written. `null` is `MALFORMED` with `attestation: no trailers`; a violation of the syntax or a missing key of
 `commit.required-trailers` is `MALFORMED` naming the position and the rule. Nothing is written in each case.
 
 === `Codec`
@@ -276,7 +288,9 @@ properties.
 
 *Registration.* None; the caller uses its codec when it builds the edits of a draft.
 
-*Failure behaviour.* Defined by the caller, since `git-store` never calls a codec.
+*Failure behaviour.* Defined by the caller, since `git-store` never calls a codec. A codec throws nothing beyond the
+`NullPointerException` of a `null` argument; nothing in the store or in its callers' contract catches around it, so an
+exception it throws propagates to the caller of the operation that called it.
 
 === `RepositoryOperations` of `git-core`
 

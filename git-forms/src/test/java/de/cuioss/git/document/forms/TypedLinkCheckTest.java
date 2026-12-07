@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -456,13 +458,14 @@ class TypedLinkCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a changed save ends it FAILED, naming the class only")
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a changed save propagates out of it with nothing saved")
     void throwingResolverOnChangedSave(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var key = document();
         var secret = "resolver-" + Ulid.next();
+        var thrown = new IllegalStateException(secret);
         CatalogResolver resolver = (catalog, id) -> {
-            throw new IllegalStateException(secret);
+            throw thrown;
         };
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -470,17 +473,13 @@ class TypedLinkCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
                     definition, links, DocumentTransitionsTest.VERIFY_EVERY));
+            var link = Map.of("related", "team:payments");
 
-            var result = linking.submit(key, Map.of("related", "team:payments"));
+            var propagated = assertThrows(IllegalStateException.class, () -> linking.submit(key, link),
+                    "the resolver's exception propagates out of the save");
 
-            var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
-                    () -> "not performed: " + result.outcome() + " " + result.detail());
             assertAll(
-                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                            notPerformed.outcome(), "the passed-on FAILED of the step isolation"),
-                    () -> assertEquals(Optional.of(StoreReferences.target(key) + ": step: "
-                                    + IllegalStateException.class.getName()), result.detail(),
-                            "the detail names the class of the exception only"),
+                    () -> assertSame(thrown, propagated, "the exception the resolver threw, not a wrapper"),
                     () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                             "no log record carries the message of the exception"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));

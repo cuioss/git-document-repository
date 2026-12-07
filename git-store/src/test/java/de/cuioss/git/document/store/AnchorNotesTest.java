@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -724,6 +725,76 @@ class AnchorNotesTest {
 
                 assertEquals(List.of(moved.name()), received, "the commit the due check fetched is delivered");
             }
+        }
+    }
+
+    /** Inserts a notes commit over {@code tree} without a parent. */
+    private static RevCommit notesCommit(Repository repository, ObjectInserter inserter, ObjectId tree)
+            throws IOException {
+        var builder = new CommitBuilder();
+        var ident = new PersonIdent(word(), "", Instant.ofEpochSecond(100_000), ZoneOffset.UTC);
+        builder.setTreeId(tree);
+        builder.setAuthor(ident);
+        builder.setCommitter(ident);
+        builder.setMessage(word());
+        var id = inserter.insert(builder);
+        inserter.flush();
+        try (var walk = new RevWalk(repository)) {
+            return walk.parseCommit(id);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: the notes of a notes commit are read flat and through fan-out directories only")
+    void notesReadFlatAndFannedOut(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var flat = ObjectId.fromString("11" + "a".repeat(Constants.OBJECT_ID_STRING_LENGTH - 2));
+        var fanned = ObjectId.fromString("ab" + "c".repeat(Constants.OBJECT_ID_STRING_LENGTH - 2));
+        try (ObjectInserter inserter = repository.newObjectInserter();
+             ObjectReader reader = repository.newObjectReader()) {
+            var flatNote = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.US_ASCII));
+            var fannedNote = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.US_ASCII));
+            var other = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.US_ASCII));
+            var fanOut = new TreeFormatter();
+            fanOut.append(fanned.name().substring(2), FileMode.REGULAR_FILE, fannedNote);
+            var notFanOut = new TreeFormatter();
+            notFanOut.append(fanned.name().substring(3), FileMode.REGULAR_FILE, other);
+            var root = new TreeFormatter();
+            root.append(flat.name(), FileMode.REGULAR_FILE, flatNote);
+            root.append("README", FileMode.REGULAR_FILE, other);
+            root.append("ab", FileMode.TREE, inserter.insert(fanOut));
+            root.append("abc", FileMode.TREE, inserter.insert(notFanOut));
+            var commit = notesCommit(repository, inserter, inserter.insert(root));
+            // a tree of fan-out directories only, as JGit writes it, to compare against JGit's own reading
+            var fannedRoot = new TreeFormatter();
+            fannedRoot.append("ab", FileMode.TREE, inserter.insert(fanOut));
+            var fannedCommit = notesCommit(repository, inserter, inserter.insert(fannedRoot));
+
+            var notes = AnchorNotes.notes(reader, commit);
+            var fannedNotes = AnchorNotes.notes(reader, fannedCommit);
+
+            NoteMap jgit = NoteMap.read(reader, fannedCommit);
+            assertAll(
+                    () -> assertEquals(Map.of(flat, flatNote, fanned, fannedNote), notes,
+                            "the flat and the fanned-out note, no other entry"),
+                    () -> assertEquals(Map.of(fanned, fannedNote), fannedNotes, "the note of a fan-out tree"),
+                    () -> assertEquals(jgit.get(fanned), fannedNotes.get(fanned), "as JGit reads it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: a notes tree that cannot be read is an IOException, never a raw RuntimeException")
+    void unreadableNotesTreeIsIOException(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var missing = ObjectId.fromString("3".repeat(Constants.OBJECT_ID_STRING_LENGTH));
+        try (ObjectInserter inserter = repository.newObjectInserter();
+             ObjectReader reader = repository.newObjectReader()) {
+            var root = new TreeFormatter();
+            root.append("ab", FileMode.TREE, missing);
+            var commit = notesCommit(repository, inserter, inserter.insert(root));
+
+            assertThrows(IOException.class, () -> AnchorNotes.notes(reader, commit),
+                    "the missing fan-out tree is reported as the IOException it is");
         }
     }
 }
