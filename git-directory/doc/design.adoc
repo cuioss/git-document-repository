@@ -12,7 +12,8 @@ catalog against its schema and to offer the catalogs as the `CatalogResolver` of
 directly on `main`, without a release workflow, through the `StoreWriter` of `git-store`. Rationale: xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs].
 Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]. How the module is used
 and extended: xref:usage.adoc[Using `git-directory`] and xref:extending.adoc[Extending `git-directory`]. No statement
-of this document depends on a JGit API beyond the `Repository` of a bare clone, so it cites no JGit version.
+of this document depends on a JGit API beyond the `Repository` of a bare clone and the exceptions of a blob read,
+which <<failure-analysis>> names as JGit 7.8.1 declares them.
 
 Every requirement of this module is implemented: <<GDR-DIR-1>> to <<GDR-DIR-8>>, with the outcome list
 `DirectoryOutcome` and the result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The writes of the
@@ -85,8 +86,11 @@ xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]. The protect
 (xref:../../doc/concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection], the
 sources cited there for GitHub and GitLab), so the branch protection of those two servers can meet it; the other
 servers are not checked. Each read is published whole as an immutable value. A read after a
-commit of `main` that fails, an unchecked failure included, marks the catalogs or the person directory stale and is
-logged (`GIT_DIRECTORY-102`): while stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
+commit of `main` that fails as a result, because the tip or a blob of it cannot be read (<<failure-analysis>>), marks
+the catalogs or the person directory stale and is logged (`GIT_DIRECTORY-102`); any other exception of the read
+propagates unchanged out of the listener, marks nothing stale and leaves the published value as it was, and since
+`git-store` isolates no listener it reaches the caller of the save, release or fetch that delivered the commit
+(xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). While stale every read of `Catalogs` and of `GitPersonDirectory` returns `UNAVAILABLE`
 with the fixed detail `directory: stale, the last read of main failed`, and no data of the previous value is served;
 the previous value is kept only so that the next read can reuse what it parsed, and the next successful read of `main`
 clears the mark, for the person directory the read after a save of the same instance included. The store reports a
@@ -98,9 +102,10 @@ descends from it clears the mark, so no read serves an index without a commit a 
 stays successful. The store delivers the saved commit to the listener at the push already, so a later fetch that
 merely moves `main` of the clone to it delivers none: the read that clears the mark is the one after the next commit
 of `main` the store delivers, since every write of the instance is refused as `UNAVAILABLE` while it is stale. A read and its stale
-mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails subscribes nothing and leaves no published state, the
-value a commit of `main` published in the meantime included, so every read returns `UNAVAILABLE` again and a later
-attach on the same instance may succeed. Closing the subscription the attach returns ends the reads and removes the
+mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails, as a result or by an exception that then
+propagates out of `attach`, subscribes nothing and leaves no published state, the value a commit of `main` published
+in the meantime included, so every read returns `UNAVAILABLE` again and a later attach on the same instance may
+succeed. Closing the subscription the attach returns ends the reads and removes the
 published value, so every read returns `UNAVAILABLE` with the detail `directory: not attached` again, and the instance
 may be attached anew; closing an earlier subscription again leaves a later attachment in place. A resolution,
 `CatalogResolver.resolve` included, reads only the published value in memory, never the repository, so it is fit to
@@ -179,11 +184,12 @@ The layout of the files is the module's own, since the data layout of `git-forms
   significant digit) exceeds 1000 in magnitude, `1e1001` or `1e2147483647` for example, are refused as a malformed
   value with its position (line and column), never with the value (`NUMBER_OUT_OF_RANGE` for the exponent); `1e1000`
   and `1e-1000` are read. One such number marks only its own catalog unreadable, and a catalog without one stays
-  readable, as does every catalog when the schema validation fails with an unchecked exception for another reason: it
-  marks only the catalog being read unreadable (`GIT_DIRECTORY-101`, no exception text). An unchecked failure of the
-  first read of an attach is a failed attach result that leaves nothing subscribed and nothing published, so that a
-  later attach is possible, and one of a read after a commit of `main` marks the catalogs stale and is logged
-  (`GIT_DIRECTORY-102`, see <<GDR-DIR-8>>).
+  readable. The one exception the schema validation declares, an `IllegalArgumentException` for data outside the JSON
+  data model, marks only the catalog being read unreadable (`GIT_DIRECTORY-101`, no exception text); the reader rules
+  such data out already. Any other exception of the validation propagates (<<failure-analysis>>): out of an attach
+  after its rollback, which leaves nothing subscribed and nothing published so that a later attach is possible, and
+  out of a read after a commit of `main` to the caller of the operation that delivered it, marking nothing stale (see
+  <<GDR-DIR-8>>).
 
 [source,yaml]
 ----
@@ -437,3 +443,61 @@ for the providers of `git-store`; the open question of `git-store`, a provider r
 alone, does not concern `git-directory`. Either way it would concern only the unconfigured instance, since an application
 builds the configured provider with `GitPersonDirectory.from` and passes it to `StoreProviders.select` directly
 (<<GDR-DIR-8>>).
+
+[#failure-analysis]
+== Failure analysis
+
+The owner's rule of 2026-12-07 (xref:../../AGENTS.md[`AGENTS.md`, Conventions]) allows no catch of `Throwable`,
+`Exception`, `RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type
+and returned as a result, and every other exception propagates and is documented. `git-directory` held five such
+catches; each is replaced as the table states.
+
+[cols="2,3,3"]
+|===
+|Former site |What can go wrong there, and its source |Now
+
+|`Catalogs.attach`, the first read (formerly `firstRead`)
+|Reading the tip of `main` and its blobs, and parsing the YAML files. The reference and the snapshot are read by
+`MainTip.read`, which returns their failures as results. A blob is read by `MainTip.content` through JGit 7.8.1
+`ObjectLoader.getBytes(int)`, which declares `IOException`, `MissingObjectException` (an `IOException`) and the
+unchecked `LargeObjectException`, for an object above the limit and, as `LargeObjectException.OutOfMemory`, for an
+array it cannot allocate (checked against `org/eclipse/jgit/lib/ObjectLoader.java` of the sources of
+`org.eclipse.jgit` 7.8.1.202611041320-r). The YAML is parsed by `DirectoryYaml`, which turns every
+`YamlEngineException` of snakeyaml-engine 3.2 into `MALFORMED`; it is the superclass of the exceptions of the reader
+(`ReaderException`), the scanner and the parser (`ScannerException` and `ParserException`, through
+`MarkedYamlEngineException`), checked against the classes of `org.snakeyaml:snakeyaml-engine` 3.2, so none escapes
+it. The schema of an application catalog is parsed by `FormSchema.parse` of `git-forms`, which returns a refusal as
+its result.
+|`load` catches `IOException \| LargeObjectException` around the read of the files and returns the passed-on
+`FAILED` naming the exception class; the attach returns it as its failed result. Every other exception propagates out
+of `attach`; a `finally` closes the subscription first, so nothing stays subscribed or published either way.
+
+|`Catalogs.refresh`, the read after a commit of `main`
+|As for the first read.
+|A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`, as before. Every other exception propagates
+out of the `CommitListener`, marks nothing stale and leaves the published snapshot; `git-store` isolates no listener,
+so it reaches the caller of the save, release or fetch that delivered the commit.
+
+|`GitPersonDirectory.attach`, the first read (formerly `firstRead`)
+|As for `Catalogs`: `MainTip.read`, `MainTip.content` and `DirectoryYaml`, read by `PersonIndex.read`.
+|As for `Catalogs.attach`.
+
+|`GitPersonDirectory.refresh`
+|As for the first read.
+|As for `Catalogs.refresh`; the directory is marked stale only for a failed result.
+
+|`CatalogSnapshot`, the schema validation of an application entry
+|`SchemaValidator.validate` and `SchemaValidator.required` of `git-forms` declare one exception, an
+`IllegalArgumentException` for data outside the JSON data model or nested deeper than 128 levels. `DirectoryYaml`
+reads only data of that model, at most 128 levels deep, so it is not expected. An `ArithmeticException` of
+`BigDecimal.remainder` under `multipleOf`, which the former comment named, is ruled out by the bound of the exponent
+`DirectoryYaml` applies (<<GDR-DIR-1>>).
+|The catch is `IllegalArgumentException` and refuses only the catalog being read (`GIT_DIRECTORY-101`, no exception
+text), as the documented failure of the called code. Every other exception propagates, out of the read as above.
+|===
+
+`MainTip.content` throws an `IllegalArgumentException` for a path the tip does not hold; every caller passes a path
+the tip lists, so that throw is a programming error and propagates. `PersonSave` keeps its three throws of
+`UncheckedIOException`, a specific type: it catches the type itself where it reads the tip before a save, and inside a
+save step the store ends the save on it as the passed-on `FAILED`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]).

@@ -61,8 +61,9 @@ the path is replaced by `<directory>/(file name is no id)`. The file name of an 
 id, and the path holds it; an id that is also a person's name would reach the log, so whoever assigns ids must not
 choose a person's name or e-mail address as an id (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]).
 |GIT_DIRECTORY-102 |GIT_DIRECTORY |Could not read in repository %s the %s, marking the directory stale: %s
-|Logged when a re-read after a new commit of `main` failed: the repository alias, what was read (`catalogs` or
-`person directory`) and the class name of the failure, or the rule of a read that exceeds a bound. The directory is
+|Logged when a re-read after a new commit of `main` returned a failed result, the tip or a blob of it unreadable: the
+repository alias, what was read (`catalogs` or `person directory`) and the class name of the failure, or the rule of a
+read that exceeds a bound; an exception the read does not expect propagates and is not logged here. The directory is
 marked stale: every read answers `UNAVAILABLE` with the detail `directory: stale, the last read of main failed` and no
 data of the previous state is served, until the next successful read of `main`, which for the person directory can be
 the read after a save of the same instance. The person directory logs it as well when the local `main` of its clone
@@ -76,4 +77,6 @@ first in path order holds the subject hash, and the second entry stays resolvabl
 
 == ERROR Level (200-299)
 
-`git-directory` logs no message at level ERROR: an unexpected failure is returned as an outcome of the result.
+`git-directory` logs no message at level ERROR: an expected failure is returned as an outcome of the result, and an
+unexpected exception propagates unchanged to the caller, unlogged by the module
+(xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).

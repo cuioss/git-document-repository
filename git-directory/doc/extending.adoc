@@ -55,8 +55,13 @@ schema or catalog file changes by a commit to `main`; the attached `Catalogs` re
 *Failure behaviour.* An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and
 logged as `GIT_DIRECTORY-100`; write such a value quoted. A file that breaks any other rule, an entry that violates the
 schema or a duplicate id included, makes its catalog unreadable and is logged as `GIT_DIRECTORY-101`, and a resolution
-in that catalog is `MALFORMED` until a later commit repairs it; the other catalogs stay served. A failed read of `main` marks the catalogs stale
-(`GIT_DIRECTORY-102`). The id of an entry file reaches the log in its path, so an id must name no person.
+in that catalog is `MALFORMED` until a later commit repairs it; the other catalogs stay served. An entry the schema
+validation refuses with its one declared exception, an `IllegalArgumentException` for data outside the JSON data
+model, makes its catalog unreadable the same way; any other exception of the validation propagates, out of `attach`
+or, for a read after a commit of `main`, to the caller of the `save`, `release` or `fetch` that delivered the commit.
+A read of `main` that fails as a result, the tip or a blob of it unreadable, marks the catalogs stale
+(`GIT_DIRECTORY-102`); see xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]. The id of an
+entry file reaches the log in its path, so an id must name no person.
 
 === A further `PersonDirectory`
 
@@ -74,6 +79,10 @@ provider `git` shows what such a provider has to do beyond the interface:
   index, never an entry.
 * *Answer from memory.* A resolution reads only the value published at the last read of `main`, never the
   repository, so it is fit to run inside the save step of the store, as the catalog resolution of `git-forms` does.
+* *Return expected failures, let the rest propagate.* `git` returns a read of `main` that cannot read the tip or a
+  blob of it as a failed result and marks itself stale, and lets every other exception of a read propagate unchanged,
+  out of `attach` after a rollback and out of its `CommitListener` to the caller of the operation that delivered the
+  commit (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 
 *How to implement.* A class implementing `de.cuioss.git.document.store.PersonDirectory`, in a module of its own that
 requires `de.cuioss.git.document.store`. `module-info.java` of `git-directory` shows the registration:

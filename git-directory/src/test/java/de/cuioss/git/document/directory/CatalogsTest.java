@@ -667,33 +667,31 @@ class CatalogsTest {
     }
 
     @Test
-    // the unchecked failure of the first read is forced through the package-private seam from(tree, afterSubscribe),
-    // which runs between the subscription and the first read
-    @DisplayName("GDR-DIR-1: an unchecked failure of the first read of attach is a failed result, rolled back, never thrown")
-    void shouldRollBackAfterUncheckedFailureOfFirstRead(@Remote LocalRemote remote) throws Exception {
+    // no data the reader accepts makes the first read throw an unchecked exception, so it is forced through the
+    // package-private seam from(tree, afterSubscribe), which runs inside the rollback of attach before the first read
+    @DisplayName("GDR-DIR-1: an unchecked exception of the first read of attach propagates unchanged after the rollback")
+    void shouldPropagateUncheckedExceptionOfFirstReadAfterRollBack(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
-        var planted = word();
+        var planted = new IllegalStateException(word());
         AtomicBoolean fail = new AtomicBoolean(true);
         var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
             if (fail.getAndSet(false)) {
-                throw new IllegalStateException(planted);
+                throw planted;
             }
         }));
 
         try (var opened = opened(remote, alias)) {
-            var failed = assertDoesNotThrow(() -> catalogs.attach(opened.writer(), opened.repository()),
-                    "the unchecked failure does not escape");
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> catalogs.attach(opened.writer(), opened.repository()), "the unchecked exception propagates");
             var resolved = catalogs.resolve("role", "auditor");
             var entry = catalogs.entry("role:auditor");
             var again = catalogs.attach(opened.writer(), opened.repository());
 
             assertAll(
-                    () -> assertFalse(failed.isOk(), "the attach fails"),
-                    () -> assertTrue(String.valueOf(failed.detail()).contains("IllegalStateException"),
-                            () -> "the class name of the failure: " + failed.detail()),
-                    () -> assertFalse(String.valueOf(failed.detail()).contains(planted), "never its text"),
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "nothing stays published"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
                             "entry as unattached"),
                     () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
@@ -1018,6 +1016,35 @@ class CatalogsTest {
     }
 
     @Test
+    // no data the reader accepts makes a read throw an unchecked exception, so it is forced through the package-private
+    // seam from(tree, afterSubscribe, afterFailedRead), which runs inside refresh() after the read and before the stale
+    // mark; a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    @DisplayName("GDR-DIR-1: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
+    void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var planted = new IllegalStateException(word());
+        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
+        }, () -> {
+            throw planted;
+        }));
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            commitMissingBlobOnMain(opened.repository(), CatalogSnapshot.ROLES);
+
+            var thrown = assertThrows(IllegalStateException.class, catalogs::refresh,
+                    "the unchecked exception propagates");
+            var resolved = catalogs.resolve("role", "auditor");
+
+            assertAll(
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
+                    () -> assertTrue(value(resolved), "the published snapshot is served, not marked stale"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+        }
+    }
+
+    @Test
     // the window between a failed read and its stale mark is reached through the package-private seam
     // from(tree, afterSubscribe, afterFailedRead); the newer read runs on another thread, as the first read of an attach
     // does beside the read of a delivered commit
@@ -1105,7 +1132,7 @@ class CatalogsTest {
     @Test
     // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
     // package-private seam CatalogSnapshot.read(tip, configuration, alias, previous, validation)
-    @DisplayName("GDR-DIR-1 and GDR-NFR-3: a failure of the validator refuses only its catalog, logged without the exception text")
+    @DisplayName("GDR-DIR-1 and GDR-NFR-3: the IllegalArgumentException the validator declares refuses only its catalog, logged without the exception text")
     void shouldRefuseOnlyCatalogWhoseValidationFails(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
@@ -1116,7 +1143,7 @@ class CatalogsTest {
 
         var snapshot = CatalogSnapshot.read(tip, configuration, alias, null, (schema, entry) -> {
             if ("billing".equals(entry.get("id"))) {
-                throw new IllegalStateException(planted);
+                throw new IllegalArgumentException(planted);
             }
             return CatalogSnapshot.SCHEMA_VALIDATION.valid(schema, entry);
         });
@@ -1133,7 +1160,27 @@ class CatalogsTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "[0]: outside the data model of the schema validation"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, planted),
-                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "IllegalStateException"));
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "IllegalArgumentException"));
+    }
+
+    @Test
+    // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
+    // package-private seam CatalogSnapshot.read(tip, configuration, alias, previous, validation)
+    @DisplayName("GDR-DIR-1: any other exception of the validator, here an ArithmeticException, propagates unchanged out of the read")
+    void shouldPropagateOtherExceptionOfValidation(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var configuration = value(DirectoryConfiguration.from(tree(section(alias),
+                DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+        var tip = value(MainTip.read(remote.repository()));
+        var planted = new ArithmeticException(word());
+
+        var thrown = assertThrows(ArithmeticException.class,
+                () -> CatalogSnapshot.read(tip, configuration, alias, null, (schema, entry) -> {
+                    throw planted;
+                }), "the exception the validator does not declare propagates");
+
+        assertSame(planted, thrown, "the exception is passed on unchanged");
     }
 
     @Test
