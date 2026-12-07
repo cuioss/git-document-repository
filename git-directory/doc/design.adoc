@@ -105,7 +105,13 @@ of `main` the store delivers, since every write of the instance is refused as `U
 mark are one operation, so a failed read never marks stale a newer value another read published meanwhile. An attach whose first read fails, as a result or by an exception that then
 propagates out of `attach`, subscribes nothing and leaves no published state, the value a commit of `main` published
 in the meantime included, so every read returns `UNAVAILABLE` again and a later attach on the same instance may
-succeed. Closing the subscription the attach returns ends the reads and removes the
+succeed. The same holds for an attach whose subscription throws before it returns: `git-store` delivers a commit
+of `main` queued while the subscription started from within `subscribe`, and an exception of that read propagates
+out of `subscribe` after the store closed its subscription; the attach then releases the clone it reserved (and, for
+`GitPersonDirectory`, the writer) and the value that read published, so a later attach may succeed
+(`shouldReleaseAttachWhoseSubscriptionThrows` in `CatalogsTest` and `GitPersonDirectoryTest`, through a
+package-private `attach` that takes the subscription as a function, since no test of the module can queue a commit in
+that window). Closing the subscription the attach returns ends the reads and removes the
 published value, so every read returns `UNAVAILABLE` with the detail `directory: not attached` again, and the instance
 may be attached anew; closing an earlier subscription again leaves a later attachment in place. A resolution,
 `CatalogResolver.resolve` included, reads only the published value in memory, never the repository, so it is fit to
@@ -470,13 +476,17 @@ it. The schema of an application catalog is parsed by `FormSchema.parse` of `git
 its result.
 |`load` catches `IOException \| LargeObjectException` around the read of the files and returns the passed-on
 `FAILED` naming the exception class; the attach returns it as its failed result. Every other exception propagates out
-of `attach`; a `finally` closes the subscription first, so nothing stays subscribed or published either way.
+of `attach`; a `finally` closes the subscription first, so nothing stays subscribed or published either way. The
+`finally` begins before the subscription: an exception of a read the subscription runs before it returns releases the
+reservation and the published value instead.
 
 |`Catalogs.refresh`, the read after a commit of `main`
 |As for the first read.
 |A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`, as before. Every other exception propagates
 out of the `CommitListener`, marks nothing stale and leaves the published snapshot; `git-store` isolates no listener,
-so it reaches the caller of the save, release or fetch that delivered the commit.
+so it reaches the caller of the save, release or fetch that delivered the commit. `shouldPropagateUncheckedExceptionOfRefresh`
+plants the exception inside the read, in the reference read of the repository the catalogs are attached to (a
+`FileRepository` of the test over the same clone, `ThrowingClone`), so a catch around the read would fail it.
 
 |`GitPersonDirectory.attach`, the first read (formerly `firstRead`)
 |As for `Catalogs`: `MainTip.read`, `MainTip.content` and `DirectoryYaml`, read by `PersonIndex.read`.

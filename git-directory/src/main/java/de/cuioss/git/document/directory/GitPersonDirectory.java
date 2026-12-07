@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 
@@ -393,12 +394,31 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         blob that cannot be read; nothing is subscribed then, no index stays published and a later attach is
      *         possible
      * @throws NullPointerException if an argument is {@code null}
-     * @throws RuntimeException     any other unchecked exception of the first read propagates unchanged after the same
-     *                              rollback: nothing stays subscribed or published and a later attach is possible
+     * @throws RuntimeException     any other unchecked exception of the first read, or of a read the subscription runs
+     *                              before it returns, when it delivers a commit of {@code main} queued while it
+     *                              started, propagates unchanged after the same rollback: nothing stays subscribed or
+     *                              published and a later attach is possible
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
+        return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
+    }
+
+    /**
+     * Attaches the provider like {@link #attach(StoreWriter, Repository)}, subscribing through the given function; the
+     * seam of a test whose subscription delivers a commit of {@code main} before it returns, as the store does with a
+     * commit queued while the subscription started, which no test of this module can queue in that window.
+     *
+     * @param writer    the writer of the repository {@code directory.persons.repository} names
+     * @param clone     the JGit repository of the writer's bare clone
+     * @param subscribe subscribes the listener to {@code main} of the writer and returns the subscription
+     * @return as {@link #attach(StoreWriter, Repository)}
+     */
+    DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone,
+            Function<CommitListener, CommitListener.Subscription> subscribe) {
+        Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(clone, "clone");
+        Objects.requireNonNull(subscribe, "subscribe");
         DirectoryConfiguration section = configuration;
         if (section == null) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_CONFIGURED));
@@ -414,14 +434,16 @@ public final class GitPersonDirectory implements PersonDirectory {
             this.clone = clone;
             this.writer = writer;
         }
-        var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
-        synchronized (this) {
-            this.attachment = subscription;
-        }
-        // a commit of main between the subscription and a failed first read may have published an index: a failed
-        // attachment, a failed result or a propagating exception alike, leaves no published state
+        // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
+        // throw with the read of that commit, after it published an index; a failed attachment, a failed result or a
+        // propagating exception alike, leaves nothing reserved and no published state
+        @Nullable Attachment subscription = null;
         boolean attached = false;
         try {
+            subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            synchronized (this) {
+                this.attachment = subscription;
+            }
             afterSubscribe.run();
             StoreResult<PersonIndex> first = load();
             if (!first.isOk()) {
@@ -430,10 +452,20 @@ public final class GitPersonDirectory implements PersonDirectory {
             attached = true;
             return DirectoryResult.ok(subscription);
         } finally {
-            if (!attached) {
+            if (subscription != null && !attached) {
                 subscription.close();
+            } else if (subscription == null) {
+                release();
             }
         }
+    }
+
+    /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
+    private synchronized void release() {
+        clone = null;
+        writer = null;
+        awaited = null;
+        state.set(null);
     }
 
     /**

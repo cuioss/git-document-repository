@@ -1,0 +1,67 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.eclipse.jgit.internal.storage.file.FileRepository;
+import org.eclipse.jgit.lib.RefDatabase;
+import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A second JGit repository over the bare clone of a writer whose reference reads throw a planted unchecked exception
+ * on demand, so that an unchecked exception arises inside the read of the tip of {@code main} itself. JGit 7.8.1
+ * {@code Repository.exactRef} is final and reads through {@link #getRefDatabase()}, which this class overrides.
+ */
+final class ThrowingClone extends FileRepository {
+
+    private final AtomicReference<@Nullable IllegalStateException> planted = new AtomicReference<>();
+
+    /**
+     * Opens the directory of the clone a second time.
+     *
+     * @param clone the bare clone of the writer
+     * @throws IOException if the directory cannot be opened as a repository
+     */
+    ThrowingClone(Repository clone) throws IOException {
+        super(clone.getDirectory());
+    }
+
+    /**
+     * Makes every reference read throw the exception until {@link #heal()}.
+     *
+     * @param exception the exception to throw
+     */
+    void plant(IllegalStateException exception) {
+        planted.set(exception);
+    }
+
+    /** Lets every reference read succeed again. */
+    void heal() {
+        planted.set(null);
+    }
+
+    @Override
+    public RefDatabase getRefDatabase() {
+        IllegalStateException exception = planted.get();
+        if (exception != null) {
+            throw exception;
+        }
+        return super.getRefDatabase();
+    }
+}

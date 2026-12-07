@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -172,12 +173,31 @@ public final class Catalogs implements CatalogResolver {
      *         later attach is possible
      * @throws NullPointerException if an argument is {@code null}
      * @throws RuntimeException     any other unchecked exception of the first read, for example of the schema
-     *                              validation of an application entry, propagates unchanged after the same rollback:
-     *                              nothing stays subscribed or published and a later attach is possible
+     *                              validation of an application entry, or of a read the subscription runs before it
+     *                              returns, when it delivers a commit of {@code main} queued while it started,
+     *                              propagates unchanged after the same rollback: nothing stays subscribed or published
+     *                              and a later attach is possible
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
+        return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
+    }
+
+    /**
+     * Attaches the catalogs like {@link #attach(StoreWriter, Repository)}, subscribing through the given function; the
+     * seam of a test whose subscription delivers a commit of {@code main} before it returns, as the store does with a
+     * commit queued while the subscription started, which no test of this module can queue in that window.
+     *
+     * @param writer    the writer of the repository {@code directory.repository} names
+     * @param clone     the JGit repository of the writer's bare clone
+     * @param subscribe subscribes the listener to {@code main} of the writer and returns the subscription
+     * @return as {@link #attach(StoreWriter, Repository)}
+     */
+    DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone,
+            Function<CommitListener, CommitListener.Subscription> subscribe) {
+        Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(clone, "clone");
+        Objects.requireNonNull(subscribe, "subscribe");
         if (!configuration.repository().equals(writer.alias())) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     DirectoryConfiguration.KEY_REPOSITORY + ": another repository"));
@@ -188,15 +208,17 @@ public final class Catalogs implements CatalogResolver {
             }
             this.clone = clone;
         }
-        var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
-        synchronized (this) {
-            this.attachment = subscription;
-        }
-        // a commit of main between the subscription and a failed first read may have published a snapshot: a failed
-        // attachment, a failed result or a propagating exception alike, leaves no published state, and a read answers
-        // as an unattached instance does
+        // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
+        // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
+        // propagating exception alike, leaves nothing reserved and no published state, and a read answers as an
+        // unattached instance does
+        @Nullable Attachment subscription = null;
         boolean attached = false;
         try {
+            subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            synchronized (this) {
+                this.attachment = subscription;
+            }
             afterSubscribe.run();
             StoreResult<CatalogSnapshot> first = load();
             if (!first.isOk()) {
@@ -205,10 +227,18 @@ public final class Catalogs implements CatalogResolver {
             attached = true;
             return DirectoryResult.ok(subscription);
         } finally {
-            if (!attached) {
+            if (subscription != null && !attached) {
                 subscription.close();
+            } else if (subscription == null) {
+                release();
             }
         }
+    }
+
+    /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
+    private synchronized void release() {
+        clone = null;
+        state.set(null);
     }
 
     /**

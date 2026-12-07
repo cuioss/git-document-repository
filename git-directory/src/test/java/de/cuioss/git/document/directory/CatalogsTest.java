@@ -53,10 +53,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CatalogResolver;
+import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -753,6 +755,56 @@ class CatalogsTest {
     }
 
     @Test
+    // the store delivers a commit of main queued while a subscription starts before subscribe returns, closing the
+    // subscription when the listener throws; no test of this module can queue a commit in that window, so the
+    // package-private seam attach(writer, clone, subscribe) subscribes and then delivers two commits as the store does,
+    // the first read publishing a snapshot and the second throwing inside the read of the clone
+    @DisplayName("GDR-DIR-1: an attach whose subscription throws leaves no reservation and no snapshot, and may be repeated")
+    void shouldReleaseAttachWhoseSubscriptionThrows(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var planted = new IllegalStateException(word());
+        var catalogs = catalogs(alias);
+        AtomicReference<@Nullable StoreResult<Boolean>> publishedMeanwhile = new AtomicReference<>();
+
+        try (var opened = opened(remote, alias); var clone = new ThrowingClone(opened.repository())) {
+            var writer = opened.writer();
+            var tip = Objects.requireNonNull(opened.repository().resolve(MainTip.MAIN)).name();
+            Function<CommitListener, CommitListener.Subscription> deliveringQueuedCommits = listener -> {
+                var subscription = writer.subscribe(MainTip.MAIN, listener);
+                boolean delivered = false;
+                try {
+                    listener.committed(MainTip.MAIN, tip);
+                    publishedMeanwhile.set(catalogs.resolve("role", "auditor"));
+                    clone.plant(planted);
+                    listener.committed(MainTip.MAIN, tip);
+                    delivered = true;
+                } finally {
+                    if (!delivered) {
+                        subscription.close();
+                    }
+                }
+                return subscription;
+            };
+
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> catalogs.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
+            clone.heal();
+            var resolved = catalogs.resolve("role", "auditor");
+            var again = catalogs.attach(writer, clone);
+
+            assertAll(
+                    () -> assertTrue(value(Objects.requireNonNull(publishedMeanwhile.get())),
+                            "the first delivered commit published a snapshot"),
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve as unattached"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "no snapshot stays published"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "and reads the catalogs"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: a writer of another repository is refused, and a second attach as well")
     void shouldRefuseForeignWriterAndSecondAttach(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
@@ -1018,25 +1070,24 @@ class CatalogsTest {
     }
 
     @Test
-    // no data the reader accepts makes a read throw an unchecked exception, so it is forced through the package-private
-    // seam from(tree, afterSubscribe, afterFailedRead), which runs inside refresh() after the read and before the stale
-    // mark; a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    // no data the reader accepts makes a read throw an unchecked exception, so it is planted inside the read itself,
+    // into the reference read of the clone the catalogs are attached to; a broad catch around the read would turn it
+    // into a failed result and a stale mark, which this test refutes (shouldBeStaleAfterFailedRefresh is the control
+    // of a failed result); the refresh is called through the package-private seam refresh()
     @DisplayName("GDR-DIR-1: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
     void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
         var planted = new IllegalStateException(word());
-        var catalogs = value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), () -> {
-        }, () -> {
-            throw planted;
-        }));
+        var catalogs = catalogs(alias);
 
-        try (var opened = opened(remote, alias)) {
-            value(catalogs.attach(opened.writer(), opened.repository()));
-            commitMissingBlobOnMain(opened.repository(), CatalogSnapshot.ROLES);
+        try (var opened = opened(remote, alias); var clone = new ThrowingClone(opened.repository())) {
+            value(catalogs.attach(opened.writer(), clone));
+            clone.plant(planted);
 
             var thrown = assertThrows(IllegalStateException.class, catalogs::refresh,
                     "the unchecked exception propagates");
+            clone.heal();
             var resolved = catalogs.resolve("role", "auditor");
 
             assertAll(
