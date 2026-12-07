@@ -387,6 +387,35 @@ class SignatureVerificationTest {
     }
 
     @Test
+    // JGit 7.8.1 RawParseUtils.parsePersonIdent hands the seconds of the committer line to Instant.ofEpochSecond, which
+    // throws DateTimeException beyond Instant.MAX; the committer is read only for a signature that verifies, at whose
+    // time the validity of the key is checked, and CommitParsing.committer converts it into a CorruptObjectException
+    @DisplayName("GDR-STORE-14: a verifying signature on a commit whose committer time lies beyond Instant.MAX is FAILED")
+    void committerTimeOutOfRange(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var reference = "refs/heads/" + word();
+        try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(word(), FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
+            var commit = new CommitBuilder();
+            commit.setTreeId(inserter.insert(tree));
+            commit.setAuthor(MalformedObjects.committedAt(word()));
+            commit.setCommitter(MalformedObjects.committedAt(word()));
+            commit.setMessage(word());
+            byte[] payload = MalformedObjects.withCommitterOutOfRange(commit);
+            var id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));
+            inserter.flush();
+            setRef(remote.repository(), reference, id);
+        }
+
+        var result = SignatureVerification.verify(remote.repository(), reference, allowed(line("", key)));
+
+        assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                reference + ": CorruptObjectException"), result, "the committer time out of range as a read failure");
+    }
+
+    @Test
     @DisplayName("GDR-STORE-14: an exception of the repository other than a read failure propagates unchanged")
     void unexpectedExceptionPropagates() throws Exception {
         var thrown = new IllegalStateException(word());

@@ -805,6 +805,55 @@ class AnchorEngineTest {
             }
         }
 
+        /**
+         * A notes tree that ends inside an entry ends phase one of a due check as {@code INCOMPLETE}: JGit 7.8.1
+         * {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
+         * {@code AnchorNotes.notes} converts into a {@code CorruptObjectException}. JGit's transport walks every tree it
+         * packs, so the notes commit is written into the clone itself, and the fetch of the due check is scripted to
+         * leave the clone unchanged, as a fetch that found the remote unchanged does.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-15: a truncated notes tree ends the due check INCOMPLETE, no exception")
+        void truncatedNotesTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            var main = commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.anchorNotes(fixture.anchors().id()), main,
+                        shape);
+                fixture.operations().unchangedFetches(1);
+
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the truncated notes tree ends the due check as a result, no exception");
+            }
+        }
+
+        /**
+         * A release commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
+         * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
+         * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code CommitParsing.committer} converts
+         * into a {@code CorruptObjectException}. JGit's transport does not read the committer line, so the commit
+         * reaches the clone through the fetch.
+         */
+        @Test
+        @DisplayName("GDR-STORE-15: a subject whose committer time lies beyond Instant.MAX ends the due check INCOMPLETE")
+        void committerOutOfRangeEndsIncomplete(@Remote LocalRemote remote) throws Exception {
+            var main = commit(remote.repository(), StoreReferences.MAIN);
+            var tree = remote.repository().parseCommit(main).getTree().copy();
+            MalformedObjects.committerOutOfRangeCommit(remote.repository(), StoreReferences.releaseTag(document(), 1),
+                    tree);
+
+            try (var fixture = open(remote)) {
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the committer time out of range ends the due check as a result, no exception");
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-15: a proof whose base64 note exceeds the blob bound is refused, never kept or published")
         void oversizedProofIsRefused(@Remote LocalRemote remote) throws Exception {

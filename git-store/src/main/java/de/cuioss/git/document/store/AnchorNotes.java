@@ -38,6 +38,7 @@ import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
@@ -73,8 +74,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every note and every kept proof is read bounded by {@link ExplicitSave#BLOB_LIMIT}, since a fetched notes reference
  * controls it; a larger one ends the due check like an unreadable object. Every notes commit is parsed through
- * {@link CommitParsing}, so a malformed one fetched from the remote is a {@code CorruptObjectException}, an
- * {@link IOException} that ends the due check like an unreadable object as well.
+ * {@link CommitParsing}, and every notes tree is walked by {@link #notes}, so a malformed one fetched from the remote is a
+ * {@code CorruptObjectException}, an {@link IOException} that ends the due check like an unreadable object as well.
  * <p>
  * The notes reference, the kept references and the notes commits name commit ids only; no log record names more than
  * the alias and an outcome (GDR-NFR-3).
@@ -300,11 +301,18 @@ final class AnchorNotes {
      * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
      * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
      * the {@link IOException} it is.
+     * <p>
+     * A notes tree is fetched from the remote, so it may be malformed. JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * reads the mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name
+     * without checking that the object id is there, so a tree that ends inside an entry raises
+     * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
+     * and is converted into the {@link CorruptObjectException} it is, as {@link CommitParsing} does for a commit.
      *
      * @param reader the reader of the clone
      * @param commit the parsed notes commit
      * @return the id of the note's blob by the annotated object, in the order of the tree
-     * @throws IOException if a tree of the notes cannot be read
+     * @throws CorruptObjectException if a tree of the notes is malformed, named by the notes commit
+     * @throws IOException            if a tree of the notes cannot be read
      */
     static Map<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
         Map<ObjectId, ObjectId> notes = new LinkedHashMap<>();
@@ -320,6 +328,8 @@ final class AnchorNotes {
                     notes.put(ObjectId.fromString(id), walk.getObjectId(0));
                 }
             }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(commit, "notes tree");
         }
         return notes;
     }

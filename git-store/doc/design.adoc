@@ -1553,32 +1553,52 @@ caller of `anchor()` or to the executor of the schedule. A refusal or an unreach
 | `AnchorEngine.safePrepare`, the first phase of a due check
 | A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
 inside the phase); a commit of the clone is malformed (the three unchecked parse failures of `RevCommit.parseCanonical`,
-see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read); a commit or
+see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read, or whose
+seconds lie beyond `Instant.MAX`); a notes tree of the clone ends inside an entry; a commit or
 tree of the clone is too large to load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, reached
 through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
 | Every parse of a commit in phase one (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`,
-which turns a malformed commit into a `CorruptObjectException`, an `IOException` of the phase. All three end the due
+which turns a malformed commit into a `CorruptObjectException`, an `IOException` of the phase, and so does every read
+of a notes tree (`AnchorNotes.notes`, below). All three end the due
 check as `INCOMPLETE` with the detail `anchor: <class name>` (`anchor: CorruptObjectException` for the malformed
-commit), so the periodic anchoring goes on; every other exception propagates. The test places the malformed commit in
-the clone behind a kept checkpoint reference, since a clone of a local remote that holds one already fails as
-`transport failed` (observed with JGit 7.8.1 while writing `AnchorEngineTest`).
+commit or notes tree), so the periodic anchoring goes on; every other exception propagates. The test places the
+malformed commit in the clone behind a kept checkpoint reference, since a clone of a local remote that holds one already
+fails as `transport failed` (observed with JGit 7.8.1 while writing `AnchorEngineTest`); it writes the truncated notes
+tree into the clone's notes reference and scripts the fetch of the due check to leave the clone unchanged
+(`truncatedNotesTreeEndsIncomplete`), since JGit's transport walks every tree it packs. A committer time beyond
+`Instant.MAX` passes the transport, which does not read the committer line, so `committerOutOfRangeEndsIncomplete`
+fetches it behind a release tag. JGit 7.8.1 `RawParseUtils.parsePersonIdent` hands the seconds of the committer line,
+parsed as a `long`, to `Instant.ofEpochSecond`, which throws `DateTimeException` beyond `Instant.MAX`
+(`org/eclipse/jgit/util/RawParseUtils.java` of the sources of `org.eclipse.jgit` 7.8.1.202611041320-r; an invalid zone
+offset is read as UTC there and raises nothing); `CommitParsing.committer` converts it into a
+`CorruptObjectException`.
 
 | `AnchorNotes`, the notes of a notes commit
 | JGit `NoteMap.iterator()` and `FanoutBucket` wrap an `IOException` in a raw `RuntimeException`, which no specific
 catch could take.
 | The notes are read with a `TreeWalk` instead (`AnchorNotes.notes`), whose `IOException` is checked and handled where
-the notes were read before; no `NoteMap` is iterated.
+the notes were read before; no `NoteMap` is iterated. A notes tree is fetched, so it may be malformed: JGit 7.8.1
+`CanonicalTreeParser.parseEntry` reads the mode and the name of an entry without a bound and sets the end of the entry
+20 bytes after the name without checking that the object id is there, so a tree that ends inside an entry raises
+`ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`
+(`org/eclipse/jgit/treewalk/CanonicalTreeParser.java` of the sources of `org.eclipse.jgit` 7.8.1.202611041320-r).
+`AnchorNotes.notes` catches it by type around the walk and throws `CorruptObjectException` naming the notes commit
+(`AnchorNotesTest.truncatedNotesTreeIsCorrupt`).
 
 | `AnchorVerification.verifyAnchors`
 | The repository cannot be read: an `IOException`, one wrapped as an `UncheckedIOException` by the cached reachability
 check, or a `LargeObjectException` of a commit or tree too large to load; a malformed commit in the notes chain, the
 checkpoint chain, behind a release tag or in the history a reachability check walks (the three unchecked parse failures
-of `RevCommit.parseCanonical`, see `SignatureVerification.verify` below); the provider's `id()` or `verify` throws.
+of `RevCommit.parseCanonical`, see `SignatureVerification.verify` below) or a truncated notes tree; the provider's `id()`
+or `verify` throws.
 | Every `RevWalk.parseCommit` and `RevWalk.isMergedInto` of the verification goes through the package-private
 `CommitParsing`, which catches the three parse failures by type and throws `CorruptObjectException`. A read failure,
 the corrupt commit included, ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`,
-`anchors: CorruptObjectException` for the corrupt commit); an exception of the provider is not caught and propagates to
-the caller (<<GDR-STORE-17>>).
+`anchors: CorruptObjectException` for the corrupt commit or notes tree). The verification reads everything first, the
+stored proofs in chain order with the proof before each, and calls `verify` of the provider only after that handler, so
+an exception of the provider is not caught and propagates to the caller unchanged, an `UncheckedIOException` or a
+`LargeObjectException` of the provider included (`providerUncheckedIOExceptionPropagates`,
+`providerLargeObjectExceptionPropagates`; <<GDR-STORE-17>>).
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.
@@ -1602,9 +1622,11 @@ anything is pushed, after the references the fetch of the operation moved were e
 `ArrayIndexOutOfBoundsException` for a commit that ends within its header lines and a `ClassCastException` for a tree or
 parent line naming an object the walk already holds as another type (`RevWalk.lookupTree` and `RevWalk.lookupCommit`
 cast the pooled object unchecked); a verifying signature on a commit
-whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`).
+whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`) or whose seconds lie beyond
+`Instant.MAX` (`DateTimeException`, see `AnchorEngine.safePrepare` above).
 | The three unchecked parse failures, caught by type in `CommitParsing` around `RevCommit.parse` and the
-`RevWalk.parseAny` of the start, and the missing committer (`CommitParsing.committer`) become a
+`RevWalk.parseAny` of the start, and the missing or out-of-range committer (`CommitParsing.committer`,
+`SignatureVerificationTest.committerTimeOutOfRange`) become a
 `CorruptObjectException`; an `IOException` or a `LargeObjectException` ends the verification with the passed-on
 `FAILED` (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 

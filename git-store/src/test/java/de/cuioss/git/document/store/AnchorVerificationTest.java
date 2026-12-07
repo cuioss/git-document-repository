@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,6 +59,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -840,6 +842,92 @@ class AnchorVerificationTest {
                 return "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
             }
             return "tree " + tree + "\n";
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-17: a truncated notes tree in the chain is the passed-on FAILED, no exception")
+        void truncatedNotesTreeInChain(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var started = start(repository);
+            // JGit 7.8.1 CanonicalTreeParser reads past the end of a tree that ends inside an entry
+            // (ArrayIndexOutOfBoundsException); AnchorNotes.notes converts it into a CorruptObjectException
+            var truncated = MalformedObjects.truncatedTreeCommit(repository, "refs/heads/" + word(), started.second(),
+                    shape);
+            commit(repository, notesRef, Instant.ofEpochSecond(120_000), truncated);
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    "anchors: CorruptObjectException"), result, "the corrupt notes tree as a read failure");
+        }
+
+        /** A provider whose verify fails with what {@link #fail()} throws; it obtains nothing. */
+        private abstract static class FailingVerify implements AnchorProvider {
+
+            @Override
+            public String id() {
+                return SignedAnchorProvider.PROVIDER_ID;
+            }
+
+            @Override
+            public StoreResult<byte[]> obtain(String repository, ObjectId subject, Instant commitTime,
+                    byte[] previous) {
+                return StoreResult.of(StoreOutcome.REFUSED, "verify only");
+            }
+
+            @Override
+            public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+                fail();
+                return StoreResult.of(StoreOutcome.REFUSED, "fail() throws");
+            }
+
+            /** Throws the exception of the test. */
+            abstract void fail();
+        }
+
+        @Test
+        // an UncheckedIOException is a read failure when the repository raises it (reachesQuietly); the provider is
+        // called outside that handler, so its own one propagates
+        @DisplayName("GDR-STORE-18: an UncheckedIOException of a provider's verify propagates unchanged, not as FAILED")
+        void providerUncheckedIOExceptionPropagates(@Remote LocalRemote remote) throws Exception {
+            start(remote.repository());
+            var thrown = new UncheckedIOException(new IOException(word()));
+            var provider = new FailingVerify() {
+
+                @Override
+                void fail() {
+                    throw thrown;
+                }
+            };
+            var repository = remote.repository();
+
+            var failure = assertThrows(UncheckedIOException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "not turned into FAILED");
+
+            assertSame(thrown, failure, "the same exception");
+        }
+
+        @Test
+        // a LargeObjectException is a read failure when JGit raises it for an object too large to load; the provider
+        // is called outside that handler, so its own one propagates
+        @DisplayName("GDR-STORE-18: a LargeObjectException of a provider's verify propagates unchanged, not as FAILED")
+        void providerLargeObjectExceptionPropagates(@Remote LocalRemote remote) throws Exception {
+            start(remote.repository());
+            var thrown = new LargeObjectException();
+            var provider = new FailingVerify() {
+
+                @Override
+                void fail() {
+                    throw thrown;
+                }
+            };
+            var repository = remote.repository();
+
+            var failure = assertThrows(LargeObjectException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "not turned into FAILED");
+
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test

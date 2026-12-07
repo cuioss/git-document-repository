@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.time.DateTimeException;
 
 
 import org.eclipse.jgit.errors.CorruptObjectException;
@@ -40,7 +41,9 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * caller turns them into the {@link IOException} path that already ends its operation as a result: the passed-on
  * {@code FAILED} of {@link SignatureVerification} and {@link AnchorVerification}, {@link StoreOutcome#INCOMPLETE} of
  * the due check of {@link AnchorEngine}. A committer line JGit cannot read ({@code RevCommit.getCommitterIdent}
- * returns {@code null}) is converted the same way by {@link #committer}. Every other exception propagates.
+ * returns {@code null}) or whose time lies outside the range of {@link java.time.Instant} ({@code RawParseUtils}
+ * hands the seconds to {@code Instant.ofEpochSecond}, which throws {@link DateTimeException}) is converted the same way
+ * by {@link #committer}. Every other exception propagates.
  */
 final class CommitParsing {
 
@@ -123,11 +126,20 @@ final class CommitParsing {
      *
      * @param commit the commit
      * @return its committer
-     * @throws CorruptObjectException if the commit has no committer line JGit can read
+     * @throws CorruptObjectException if the commit has no committer line JGit can read, or one whose time lies outside
+     *                                the range of {@link java.time.Instant}
      */
     static PersonIdent committer(RevCommit commit) throws CorruptObjectException {
-        // JGit 7.8.1 RevCommit.getCommitterIdent returns null for a missing or malformed committer line
-        PersonIdent committer = commit.getCommitterIdent();
+        // JGit 7.8.1 RevCommit.getCommitterIdent returns null for a missing or malformed committer line, and
+        // RawParseUtils.parsePersonIdent passes the seconds of the line, parsed as a long, to Instant.ofEpochSecond,
+        // which throws DateTimeException for a value outside Instant.MIN to Instant.MAX (an invalid zone offset is read
+        // as UTC by parseZoneOffset and raises nothing)
+        PersonIdent committer;
+        try {
+            committer = commit.getCommitterIdent();
+        } catch (DateTimeException e) {
+            throw new CorruptObjectException(commit, "committer");
+        }
         if (committer == null) {
             throw new CorruptObjectException(commit, "committer");
         }

@@ -58,6 +58,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     private final Map<String, Deque<Consumer<PushInput>>> beforePushByRef = new HashMap<>();
     private final List<CloneInput> clones = new ArrayList<>();
     private final List<FetchInput> fetches = new ArrayList<>();
+    private int unchangedFetches;
     private final List<PushInput> pushes = new ArrayList<>();
 
     /**
@@ -68,6 +69,18 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      */
     synchronized ScriptedRepositoryOperations failFetch(GitOutcome... outcomes) {
         fetchScript.addAll(List.of(outcomes));
+        return this;
+    }
+
+    /**
+     * Scripts the next fetches to succeed without changing the clone, as a fetch that found the remote unchanged does,
+     * so a test can read a reference it wrote into the clone that a mirroring fetch would overwrite.
+     *
+     * @param count the number of fetches
+     * @return this double
+     */
+    synchronized ScriptedRepositoryOperations unchangedFetches(int count) {
+        unchangedFetches += count;
         return this;
     }
 
@@ -184,10 +197,18 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     @Override
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
         GitOutcome scripted;
+        boolean unchanged;
         synchronized (this) {
             fetches.add(input);
             scripted = fetchScript.poll();
+            unchanged = scripted == null && unchangedFetches > 0;
+            if (unchanged) {
+                unchangedFetches--;
+            }
             notifyAll();
+        }
+        if (unchanged) {
+            return GitResult.ok(List.of());
         }
         return scripted == null ? delegate.fetch(input) : GitResult.of(scripted, SCRIPTED);
     }
