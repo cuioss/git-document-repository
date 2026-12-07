@@ -1,0 +1,39 @@
+<!-- GENERATED FILE — never hand-edit. Rendered from this epic's ledger (status.json, resume_anchor.md, queue/*.json) by `orchestrator regenerate-view --slug libraries-iteration-2`. On a merge conflict in this file, do not merge it by hand: merge the source files, run `orchestrator regenerate-view --slug libraries-iteration-2`, and `git add` the result. -->
+
+# Queue view: Libraries iteration 2: leftovers, readable documentation, contact attributes, messaging
+
+## START HERE
+
+**Resume anchor**: RESTART HERE (2026-12-07). Epic decomposed: 10 staged plans, nothing emitted. HOLD every row until libraries-initial-implementation PLAN-35-exception-handling has landed and been analysed (analyze in that epic, then close it).
+
+NEXT ACTION after that: on the operator's word, hand off PLAN-01-docs-readable — NOT via /plan-marshall: give the operator the Claude Code prompt in the spec's ## Hand-Off Command (the lane field says plan-marshall only for want of a vocabulary value). Then PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations.
+
+STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies a document (2026-12-04); nothing emitted or landed without the operator's word; scripts run from /home/oliver/git/git-document-repository.
+**Phase**: orchestrating
+**Archived**: 0 rows in queue/archive/, 0 files in plans/archive/ and 0 charters in workstreams/archive/
+**Queue** (staged, in order):
+1. PLAN-01 (WS-01)
+2. PLAN-02 (WS-02)
+3. PLAN-05 (WS-02)
+4. PLAN-03 (WS-02)
+5. PLAN-08 (WS-04)
+6. PLAN-04 (WS-02)
+7. PLAN-06 (WS-02)
+8. PLAN-07 (WS-03)
+9. PLAN-09 (WS-04)
+10. PLAN-10 (WS-04)
+
+## Ordered Queue
+
+| # | Plan | Workstream | Status | Surface (expected) | Lane |
+|---|------|------------|--------|--------------------|------|
+| 1 | PLAN-01 | WS-01 | staged | AGENTS.md; README.adoc; doc/; git-core/README.adoc; git-core/doc/; git-directory/README.adoc; git-directory/doc/; git-forms/README.adoc; git-forms/doc/; git-store/README.adoc; git-store/doc/; git-testing/README.adoc; git-testing/doc/; git-timestamp/README.adoc; git-timestamp/doc/ | plan-marshall |
+| 2 | PLAN-02 | WS-02 | staged | AGENTS.md; doc/requirements/general.adoc; doc/requirements/git-core.adoc; git-core/doc/; git-core/src/main/java/de/cuioss/git/document/core/; git-core/src/test/java/de/cuioss/git/document/core/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-store/src/main/java/de/cuioss/git/document/store/; git-testing/src/ | plan-marshall |
+| 3 | PLAN-05 | WS-02 | staged | AGENTS.md; git-timestamp/doc/; git-timestamp/pom.xml; git-timestamp/src/main/java/de/cuioss/git/document/timestamp/; git-timestamp/src/test/java/de/cuioss/git/document/timestamp/ | plan-marshall |
+| 4 | PLAN-03 | WS-02 | staged | AGENTS.md; doc/requirements/git-store.adoc; git-store/doc/; git-store/pom.xml; git-store/src/main/java/de/cuioss/git/document/store/; git-store/src/test/java/de/cuioss/git/document/store/ | plan-marshall |
+| 5 | PLAN-08 | WS-04 | staged | AGENTS.md; doc/README.adoc; doc/adr/; doc/concepts/messaging.adoc; doc/concepts/module-structure.adoc; doc/requirements/git-messaging-inbox.adoc; doc/requirements/git-messaging.adoc; doc/resources/diagrams/ | plan-marshall |
+| 6 | PLAN-04 | WS-02 | staged | AGENTS.md; doc/requirements/general.adoc; doc/requirements/git-forms.adoc; git-forms/doc/; git-forms/pom.xml; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/ | plan-marshall |
+| 7 | PLAN-06 | WS-02 | staged | AGENTS.md; doc/adr/0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc; doc/concepts/directory-and-catalogs.adoc; doc/requirements/git-directory.adoc; git-directory/doc/; git-directory/pom.xml; git-directory/src/main/java/de/cuioss/git/document/directory/; git-directory/src/test/java/de/cuioss/git/document/directory/; git-store/src/main/java/de/cuioss/git/document/store/PersonDirectory.java | plan-marshall |
+| 8 | PLAN-07 | WS-03 | staged | AGENTS.md; doc/concepts/data-protection.adoc; doc/concepts/directory-and-catalogs.adoc; doc/requirements/git-directory.adoc; doc/resources/diagrams/; git-directory/README.adoc; git-directory/doc/; git-directory/src/main/java/de/cuioss/git/document/directory/; git-directory/src/test/java/de/cuioss/git/document/directory/; git-store/src/main/java/de/cuioss/git/document/store/PersonEntry.java | plan-marshall |
+| 9 | PLAN-09 | WS-04 | staged | AGENTS.md; doc/requirements/git-messaging.adoc; pom.xml | plan-marshall |
+| 10 | PLAN-10 | WS-04 | staged | AGENTS.md; doc/requirements/git-messaging-inbox.adoc; pom.xml | plan-marshall |
