@@ -1623,8 +1623,8 @@ stored proofs in chain order with the proof before each, and calls `verify` of t
 an exception of the provider is not caught and propagates to the caller unchanged, an `UncheckedIOException` or a
 `LargeObjectException` of the provider included (`providerUncheckedIOExceptionPropagates`,
 `providerLargeObjectExceptionPropagates`; <<GDR-STORE-17>>). A checkpoint tree that ends inside an entry is read
-through `Checkpoints.refsFileBlob` and the walk of `refsFileOnly`, each converting the `ArrayIndexOutOfBoundsException`
-into a `CorruptObjectException`, and is reported as the finding `CHECKPOINT_UNREADABLE`, by its tag and by its file
+through `Checkpoints.refsFileBlob`, which converts the `ArrayIndexOutOfBoundsException` into a
+`CorruptObjectException`, and by the walk of `refsFileOnly`, which reads either as a malformed tree, and is reported as the finding `CHECKPOINT_UNREADABLE`, by its tag and by its file
 `refs`, instead of ending the verification (`truncatedCheckpointTree`); a blob of the checkpoint that cannot be read
 still ends it as `FAILED`.
 

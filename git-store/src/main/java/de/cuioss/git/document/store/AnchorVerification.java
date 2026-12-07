@@ -482,27 +482,14 @@ public final class AnchorVerification {
 
     /**
      * Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else; a
-     * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}.
+     * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}. A checkpoint tree is fetched, so
+     * it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} raises
+     * {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is corrupt, as a
+     * {@link CorruptObjectException} does.
+     *
+     * @throws IOException if the tree cannot be read
      */
     private static boolean refsFileOnly(Repository repository, RevCommit commit) throws IOException {
-        try {
-            return refsFileOnlyTree(repository, commit);
-        } catch (CorruptObjectException e) {
-            LOGGER.debug("The tree of a checkpoint is malformed: %s", e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    /**
-     * Walks the tree of a checkpoint. A checkpoint tree is fetched, so it may be malformed: JGit 7.8.1
-     * {@code CanonicalTreeParser.parseEntry} raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside
-     * an entry, which means the tree is corrupt and is converted into the {@link CorruptObjectException} it is, as
-     * {@link AnchorNotes#notes} does for a notes tree.
-     *
-     * @throws CorruptObjectException if the tree is malformed, named by the checkpoint commit
-     * @throws IOException            if the tree cannot be read
-     */
-    private static boolean refsFileOnlyTree(Repository repository, RevCommit commit) throws IOException {
         try (TreeWalk walk = new TreeWalk(repository)) {
             walk.addTree(commit.getTree());
             if (!walk.next() || !Checkpoints.REFS_FILE.equals(walk.getPathString())
@@ -510,8 +497,9 @@ public final class AnchorVerification {
                 return false;
             }
             return !walk.next();
-        } catch (ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(commit, "checkpoint tree");
+        } catch (CorruptObjectException | ArrayIndexOutOfBoundsException e) {
+            LOGGER.debug("The tree of a checkpoint is malformed: %s", e.getClass().getSimpleName());
+            return false;
         }
     }
 

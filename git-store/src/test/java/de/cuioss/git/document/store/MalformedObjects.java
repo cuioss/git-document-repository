@@ -58,25 +58,13 @@ final class MalformedObjects {
     }
 
     /**
-     * The raw bytes of a tree with one regular file named by an object id, as a notes tree holds a note, cut off in the
-     * given shape.
-     *
-     * @param annotated the object id the entry is named by
-     * @param shape     {@link #ENDS_IN_ID} or {@link #ENDS_IN_NAME}
-     * @return the truncated tree
-     */
-    static byte[] truncatedTree(ObjectId annotated, String shape) {
-        return truncatedTree(annotated.name(), shape);
-    }
-
-    /**
      * The raw bytes of a tree with one regular file of the given name, cut off in the given shape.
      *
      * @param name  the name of the entry
      * @param shape {@link #ENDS_IN_ID} or {@link #ENDS_IN_NAME}
      * @return the truncated tree
      */
-    static byte[] truncatedTree(String name, String shape) {
+    private static byte[] truncatedTree(String name, String shape) {
         String entry = "100644 " + name;
         if (ENDS_IN_NAME.equals(shape)) {
             return entry.getBytes(US_ASCII);
@@ -86,8 +74,9 @@ final class MalformedObjects {
     }
 
     /**
-     * Writes a commit whose tree is truncated onto a reference, forcing it; the reference update parses the commit, not
-     * its tree, and no inserter checks a tree.
+     * Writes a commit onto a reference, forcing it, whose tree holds one regular file named by an object id, as a notes
+     * tree holds a note, truncated; the reference update parses the commit, not its tree, and no inserter checks a
+     * tree.
      *
      * @param repository the repository
      * @param ref        the reference, for example a notes reference
@@ -98,7 +87,7 @@ final class MalformedObjects {
      */
     static ObjectId truncatedTreeCommit(Repository repository, String ref, ObjectId annotated, String shape)
             throws IOException {
-        return truncatedTreeCommit(repository, ref, truncatedTree(annotated, shape), "m");
+        return truncatedTreeCommit(repository, ref, truncatedTree(annotated.name(), shape), "m");
     }
 
     /**
