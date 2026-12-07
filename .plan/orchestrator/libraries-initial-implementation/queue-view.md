@@ -4,20 +4,26 @@
 
 ## START HERE
 
-**Resume anchor**: RESTART HERE (2026-12-06). BOTH DOCUMENTATION PLANS LANDED AND RECONCILED: PLAN-34 (PR #109, 2f97ad1) and PLAN-33 (PR #111, 703fac7, after a closed first PR #110); landings/PLAN-34.md and landings/PLAN-33.md, rows, specs and the WS-06 charter archived. The queue has no live row; nothing is staged, nothing is emittable.
+**Resume anchor**: RESTART HERE (2026-12-07). One staged row: PLAN-35-exception-handling (WS-07). Nothing running.
 
-NEXT ACTION: OPERATOR DECISION on 14 queued candidate-lesson messages. (1) plan-34-module-docs-030 (re-run the architecture enrichment for the six modules: a small plan of this epic, or a lesson for the plan-marshall inbox). (2) docs-currency-003 to -011, -014, -015, -019, -020: six plan-marshall tooling lessons (functional-review rubric ignores an operator-sanctioned scope extension 003 to 008; criteria evidenced only by later finalize steps 009 to 011; description-drift check flags verbatim quotes of the outline's Decisions 014, 015; foreground Bash backgrounded at about 180 s against the 600000 ms build rule 019; account-wide review-bot quota treated as a per-PR window 020), forwarded to the plan-marshall lessons-routing inbox (a write into /home/oliver/git/plan-marshall, standing rule 3) on the operator's word; the leaf proposes folding the stub messages 004 to 008 into 003 as evidence. (3) docs-currency-022: a rule (forward advisory findings open at merge) plus five concrete documentation defects of this repository (epic.md Open Defects, PLAN-33 layer 3): one small documentation plan on the operator's word. Already done today: 7 covered docs-currency lessons discarded; PLAN-34's lessons 29 of 30 dispositioned (lessons-moved.md).
+DONE 2026-12-06/07: plan-marshall lessons forwarded (lessons-routing -193 to -198 landed by plan-marshall PR 2111, cc012eb; -199 written there, landed with the plan-marshall ledger land of this session if it succeeded - check `land status` in ~/git/plan-marshall). Architecture enrichment merged as PR #113 (cb00a8b). Inbox drained. Cleanup: 29 entries to history.md, owner-register.md. handle-open complete: HO-1 to HO-21 in epic.md Decisions § 2026-12-07 handle-open.
 
-OPEN FOR THE OPERATOR: as before (epic.md Open Defects), plus PLAN-34's layer-3 minors L3-1 to L3-4 and its Done-when gaps, PLAN-33's L3-1 to L3-5 (the four NOTEs claim a tracked plan that does not exist), the 0.1.0 release (operator act, /release), epic.md needs condense (about 130 KB), the plan-marshall registry pin and configuration (0.1.2210 against 0.1.2237, /marshall-steward). The ledger changes of these analyses are saved in the ledger worktree, not committed or landed.
+STANDING RULE (owner, 2026-12-07, HO-20): catching/throwing Throwable, Exception, RuntimeException is always a bug outside framework code; framework-code exemptions are the owner's word.
+
+NEXT ACTION: on the operator's word, emit PLAN-35:
+/plan-marshall task="implement .plan/orchestrator/libraries-initial-implementation/plans/PLAN-35-exception-handling.md"
+PLAN-35 runs alone and first. After it lands, stage (on the operator's word) the documentation plan first (HO-18 AGENTS.md split per module, HO-14 NFR-4, HO-13/HO-15 docs, the PLAN-33/34 text findings, JGit 7.8.0 comment sweep), then one container plan per module carrying HO-5, HO-9, HO-10, HO-11, HO-12, HO-13, HO-15, HO-16 and HO-19's Done-when.
+
+OPEN FOR THE OPERATOR: owner-register.md (0.1.0 release via /release, S4449 suppressions, GIT_STORE_REQUIRE_CROSS_CHECKS, /marshall-steward).
 
 STANDING RULES and OPERATIONS: unchanged (epic.md Decisions; scripts run from /home/oliver/git/git-document-repository and exit 0 on error; nothing launched, landed or emitted without the operator's word).
 **Phase**: orchestrating
 **Archived**: 34 rows in queue/archive/, 34 files in plans/archive/ and 6 charters in workstreams/archive/
 **Queue** (staged, in order):
-- (empty)
+1. PLAN-35 (WS-07)
 
 ## Ordered Queue
 
 | # | Plan | Workstream | Status | Surface (expected) | Lane |
 |---|------|------------|--------|--------------------|------|
-| — | (empty) | — | — | — | — |
+| 1 | PLAN-35 | WS-07 | staged | AGENTS.md; doc/design.adoc; doc/extending.adoc; doc/requirements/general.adoc; doc/requirements/git-store.adoc; doc/usage.adoc; git-core/src/main/java/de/cuioss/git/document/core/worktrees/JGitWorktreeOperations.java; git-directory/src/main/java/de/cuioss/git/document/directory/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-store/src/main/java/de/cuioss/git/document/store/; git-testing/src/main/java/de/cuioss/git/document/testing/LocalRepositoryExtension.java; git-timestamp/src/main/java/de/cuioss/git/document/timestamp/TimeStampTokens.java | plan-marshall |
