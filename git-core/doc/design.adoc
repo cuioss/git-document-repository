@@ -947,7 +947,14 @@ wherever a `FileTreeIterator` or a checkout is built: in `commit`, in `worktreeS
 
 `worktreeList` skips an administration directory whose `gitdir` or `HEAD` is not present, one being initialized or
 removed, so it does not fail the list or the removal of another working tree; a locked working tree with complete files
-is listed. A relative `gitdir` is resolved against the administration directory.
+is listed. A relative `gitdir` is resolved against the administration directory. The administration area is read
+through a `DirectoryStream`, whose iterator reports an I/O error during the iteration as the unchecked
+`DirectoryIteratorException`
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/DirectoryStream.html[JDK 21 `DirectoryStream`]);
+`LinkedWorktrees.list` throws the `IOException` it wraps, so a failed listing ends `worktreeList`, `worktreeAdd` (rolled
+back like every other failure of an addition) and `worktreeRemove` as `FAILED` and no such exception escapes.
+`LinkedWorktreesTest.failedIterationIsIOException` forces the iteration failure through a file system of the test, and
+`JGitWorktreeOperationsTest.unlistableWorktreesFail` the results of a listing denied by the permissions.
 
 [cols="1,3"]
 |===

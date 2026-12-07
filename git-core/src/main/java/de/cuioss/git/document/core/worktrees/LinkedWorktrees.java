@@ -17,6 +17,7 @@ package de.cuioss.git.document.core.worktrees;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
@@ -105,10 +106,15 @@ final class LinkedWorktrees {
      * Lists the linked worktrees of a common git directory, ordered by name. An administration directory without
      * {@code gitdir} or {@code HEAD} is being initialized or removed and is skipped; a locked worktree whose files are
      * complete is listed, locked.
+     * <p>
+     * An I/O error while the entries of {@code worktrees} are iterated surfaces from the iterator of the
+     * {@link DirectoryStream} as the unchecked {@link DirectoryIteratorException} (JDK 21 {@code DirectoryStream}); it is
+     * thrown here as the {@link IOException} it wraps, so every caller sees the failure as an I/O failure.
      *
      * @param commonDir the common git directory
      * @return the linked worktrees
-     * @throws IOException if a present administration file cannot be read
+     * @throws IOException if the administration directories cannot be listed or a present administration file cannot
+     *                     be read
      */
     static List<Worktree> list(Path commonDir) throws IOException {
         Path base = commonDir.resolve(WORKTREES);
@@ -119,6 +125,8 @@ final class LinkedWorktrees {
         var admins = new ArrayList<Path>();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(base, Files::isDirectory)) {
             entries.forEach(admins::add);
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
         }
         admins.sort(null);
         for (Path admin : admins) {

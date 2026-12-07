@@ -1229,6 +1229,50 @@ class JGitWorktreeOperationsTest {
             }
         }
 
+        /**
+         * The listing of the linked working trees fails as an I/O failure: here the area {@code worktrees} cannot be
+         * opened. A failure while its entries are iterated reaches {@link LinkedWorktrees#list(Path)} as the
+         * {@link IOException} its {@code DirectoryIteratorException} wraps ({@link LinkedWorktreesTest}), so it takes
+         * the same path into the result.
+         */
+        @Test
+        @DisplayName("GDR-CORE-12: a list or an addition whose listing of the linked working trees fails is FAILED")
+        void unlistableWorktreesFail(@LocalRepository Repository source) throws Exception {
+            assumeTrue(posix(), "POSIX permissions");
+            var main = mainTree(source, temp);
+            var worktree = added(main, name());
+            var area = main.admin(name()).getParent();
+            var branch = name();
+            var path = main.root().resolve(name());
+            Files.setPosixFilePermissions(area, PosixFilePermissions.fromString("-wx------"));
+            GitResult<List<Worktree>> listing;
+            GitResult<Worktree> addition;
+            try {
+                // the superuser bypasses the permissions, so the denial must actually take effect
+                assumeTrue(!Files.isReadable(area), "the permissions deny the listing to this user");
+
+                listing = operations.worktreeList(main.root());
+                addition = operations.worktreeAdd(onNewBranch(main, path, branch));
+            } finally {
+                Files.setPosixFilePermissions(area, PosixFilePermissions.fromString("rwx------"));
+            }
+
+            var listedResult = listing;
+            var addedResult = addition;
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, listedResult.outcome(), "the failed listing is a failure"),
+                    () -> assertEquals("AccessDeniedException", listedResult.detail(),
+                            "the list detail is the exception class"),
+                    () -> assertEquals(GitOutcome.FAILED, addedResult.outcome(), "the failed addition is a failure"),
+                    () -> assertEquals("AccessDeniedException", addedResult.detail(),
+                            "the addition detail is the exception class"),
+                    () -> assertFalse(Files.exists(path), "no target is left"),
+                    () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                    () -> assertEquals(List.of(), reservations(main), "no branch is reserved"),
+                    () -> assertTrue(Files.isDirectory(worktree.path()), "the linked working tree is kept"),
+                    () -> assertEquals(2, listed(main).size(), "no working tree is added"));
+        }
+
         @Test
         @DisplayName("GDR-CORE-12: a missing segment and a segment below a file still resolve as missing")
         void missingSegmentStillResolves(@LocalRepository Repository source) throws Exception {
