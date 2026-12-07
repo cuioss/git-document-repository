@@ -860,7 +860,10 @@ image::../../doc/resources/diagrams/store-classes-and-listeners.svg["Git as the 
 * *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback: the
   observers of `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an
   `AnchorProvider` either report an expected failure as a result or throw, and what they throw propagates to the caller
-  of the operation, the first throwing observer ending the emission. The only exception the store turns into a result
+  of the operation, the first throwing observer ending the emission. A save, a release and a due check emit the
+  updates of their fetch through `StoreEvents.Emission`, closed by a try-with-resources, so the moves reach the
+  observers also when the operation ends by an exception; an exception an observer throws then is added to the
+  operation's as suppressed. The only exception the store turns into a result
   there is the `UncheckedIOException` of a save step (<<GDR-STORE-3>>). The two scheduled runners of a writer, the
   periodic fetch and the due check of the anchoring on the caller's executor, catch nothing either, so an exception
   ends its schedule. Every site is listed in <<failure-analysis>>.
@@ -934,7 +937,8 @@ A signing key source reports a refusal or an unreachable key store as a result a
 exception of its `publicKey` (`CommitSignatures.prepare`) or its `sign` (`SourceSigner.sign`, called by
 `InCoreWriter` of `git-core`, which lets an unchecked exception of the signer pass) is not caught and propagates
 unchanged to the caller of the save or release, or of the due check that writes a checkpoint or a notes commit,
-before anything is pushed (`CommitSignatureTest`, <<failure-analysis>>). The store attaches no such exception to a log
+before anything is pushed, after the references the fetch of the operation moved were emitted (`CommitSignatureTest`,
+`CommitListenerTest`, <<failure-analysis>>). The store attaches no such exception to a log
 record, so a source keeps its key reference and key material out of the message of an exception it throws.
 `GIT_STORE-110` names the alias, the class of the reference (`main`, `branch`, `tag`, `checkpoint tag`,
 `notes reference`) and the outcome, never the reference name.
@@ -1289,8 +1293,9 @@ changed (JGit 7.8.1).
   `GIT_STORE-112` by the part that pushed, every other failure as `GIT_STORE-111`. An exception the provider throws is
   not caught: the subject stays pending and the exception propagates (<<failure-analysis>>). An `IOException` or a JGit
   `LargeObjectException` of the first phase ends the due check as `INCOMPLETE` naming the class of the exception, and
-  the reference updates its fetch collected are emitted in every case (a `finally`), also when the due check ended
-  early or by an exception. The due check reads the
+  the reference updates its fetch collected are emitted in every case (the close of a `StoreEvents.Emission`), also
+  when the due check ended early or by an exception, an exception of an observer then added to the provider's as
+  suppressed. The due check reads the
   closed flag of the clone under the anchoring lock, which `StoreWriter.close()` takes to set it and to release the
   repository: a due check handed to the caller's executor and run after the close does nothing (`anchor()` then
   returns `REFUSED` with `anchor: the writer is closed`, also for a writer without an active provider, whose open
@@ -1497,7 +1502,10 @@ the sources of JGit 7.8.1.202611041320-r.
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (an exception of a contributor or a listener).
 | Not caught: the first observer that throws ends the emission and the exception propagates to the caller of the save,
-release, fetch or due check; the references stay moved. The former rule `rethrowIfFatal` is gone.
+release, fetch or due check; the references stay moved. A save, a release and a due check emit through
+`StoreEvents.Emission`, closed by a try-with-resources: the updates their fetch moved are emitted also when the
+operation ends by an exception of a step, a signing key source or an anchor provider, and an exception an observer
+throws then is added to the operation's as suppressed. The former rule `rethrowIfFatal` is gone.
 
 | `ListenerDispatch`, the call of a `CommitListener`
 | The listener throws.
@@ -1520,7 +1528,7 @@ returns `null`.
 | The `UncheckedIOException` is caught by type and ends the save as the passed-on `FAILED`
 (`<target>: step: java.io.UncheckedIOException`) without a further attempt; every other exception propagates to the
 caller of `save` with nothing pushed, the draft and the remote target unchanged and the locks released by their
-`finally` paths (<<GDR-STORE-3>>).
+`finally` paths, after the references the fetch of the attempt moved were emitted (<<GDR-STORE-3>>).
 
 | `IdentityTrailers.read`, the call of `Attestation.trailers()`
 | The attestation throws.
@@ -1584,7 +1592,7 @@ operation; the source throws.
 | A result or a mismatching signature is captured and reported through `IOException` to JGit, ending the operation
 with the outcome of the source (`<reference>: signing: not signed`). An exception is not caught: `InCoreWriter` of
 `git-core` lets an unchecked exception of the signer pass, so it propagates to the caller of the operation before
-anything is pushed (<<GDR-STORE-12>>).
+anything is pushed, after the references the fetch of the operation moved were emitted (<<GDR-STORE-12>>).
 
 | `SignatureVerification.verify`
 | The repository cannot be read (`IOException`); a commit or tag is too large to load: the unchecked

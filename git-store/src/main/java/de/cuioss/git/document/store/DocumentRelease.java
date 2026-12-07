@@ -254,9 +254,10 @@ final class DocumentRelease {
         @Nullable ObjectId pinned = expectedCommitId == null ? null : ObjectId.fromString(expectedCommitId);
         var request = new Request(author, identity, key, source, pinned, new ArrayList<>());
         RepositoryGuard guard = clone.guard();
-        StoreResult<Release> result = report(source, guard.shared(() -> attempts(request)));
-        events.emit(request.updates());
-        return result;
+        // the moves the fetch of an attempt made reach the observers also when the signing key source throws
+        try (var emission = events.emission(request.updates())) {
+            return report(source, guard.shared(() -> attempts(request)));
+        }
     }
 
     /**

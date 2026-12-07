@@ -391,10 +391,11 @@ final class ExplicitSave {
         var request = new Request(author, target, Objects.requireNonNull(draftRef.value()), expected,
                 Objects.requireNonNull(composed.value()), step, new ArrayList<>());
         RepositoryGuard guard = clone.guard();
-        SaveResult result = report(target,
-                guard.shared(() -> guard.draft(request.draft(), () -> saveDraft(request))));
-        events.emit(request.updates());
-        return result;
+        // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
+        // throws
+        try (var emission = events.emission(request.updates())) {
+            return report(target, guard.shared(() -> guard.draft(request.draft(), () -> saveDraft(request))));
+        }
     }
 
     /**

@@ -21,6 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
+
 import de.cuioss.git.document.core.RepositoryOperations;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
@@ -211,5 +212,46 @@ final class StoreEvents {
         List<Update> moved = List.copyOf(updates);
         observers.forEach(observer -> observer.moved(moved));
         listeners.moved(moved);
+    }
+
+    /**
+     * Opens the emission of one operation, to be closed by a try-with-resources around the operation once every lock
+     * of the store was released.
+     *
+     * @param updates the list the operation collects its updates into; read when the emission is closed
+     * @return the emission, which hands {@code updates} to {@link #emit} when it is closed
+     */
+    Emission emission(List<Update> updates) {
+        return new Emission(updates);
+    }
+
+    /**
+     * The emission of one operation's updates, run when it is closed, so a try-with-resources around the operation
+     * hands the updates a fetch already moved to the observers however the operation ended: by a result or by an
+     * exception. When the operation throws and the emission throws as well, the emission's exception is added to the
+     * operation's as suppressed, by the semantics of try-with-resources, so neither is lost; when only the emission
+     * throws, its exception propagates.
+     */
+    final class Emission implements AutoCloseable {
+
+        private final List<Update> updates;
+        private boolean skipped;
+
+        private Emission(List<Update> updates) {
+            this.updates = Objects.requireNonNull(updates, "updates");
+        }
+
+        /** Skips the emission, for an operation that reaches no observer; called on the thread that closes it. */
+        void skip() {
+            skipped = true;
+        }
+
+        /** Hands the updates to {@link #emit}, unless {@link #skip} was called. */
+        @Override
+        public void close() {
+            if (!skipped) {
+                emit(updates);
+            }
+        }
     }
 }

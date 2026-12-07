@@ -25,8 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations;
@@ -204,7 +204,8 @@ final class AnchorEngine {
      *         the class of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit, or a
      *         {@code LargeObjectException} of the clone; a refusal of the
      *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
-     *         of the provider propagates unchanged, after the updates of the fetch were emitted
+     *         of the provider propagates unchanged, after the updates of the fetch were emitted; an exception an
+     *         observer throws during that emission is added to it as suppressed
      */
     StoreResult<StoreWriter.Anchoring> dueCheck(BooleanSupplier closed) {
         Objects.requireNonNull(closed, "closed");
@@ -217,12 +218,14 @@ final class AnchorEngine {
         AnchorProvider active = provider;
         AnchorNotes proofs = notes;
         List<StoreEvents.Update> updates = new ArrayList<>();
-        // set under the anchoring lock that reads the closed flag, so the decision to emit follows that same read
-        AtomicBoolean refused = new AtomicBoolean();
-        try {
+        // the updates the fetch collected reach the index and the listeners however a due check that ran ended, an
+        // exception of an observer suppressed into one of the provider; a due check refused for a closed clone reaches
+        // no observer, which would read the released repository
+        try (var emission = events.emission(updates)) {
             return guard.anchoring(() -> {
                 if (closed.getAsBoolean()) {
-                    refused.set(true);
+                    // skipped under the anchoring lock that reads the closed flag, so the decision follows that read
+                    emission.skip();
                     return StoreResult.of(StoreOutcome.REFUSED, CLOSED);
                 }
                 if (active == null || proofs == null) {
@@ -230,12 +233,6 @@ final class AnchorEngine {
                 }
                 return run(active, proofs, guard, updates);
             });
-        } finally {
-            // the updates the fetch collected reach the index and the listeners however a due check that ran ended;
-            // a due check refused for a closed clone reaches no observer, which would read the released repository
-            if (!refused.get()) {
-                events.emit(updates);
-            }
         }
     }
 

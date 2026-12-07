@@ -268,7 +268,9 @@ public final class StoreWriter implements AutoCloseable {
      * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
      * still have updated the clone, a moved remote target included, and those references are emitted to the index and
-     * the listeners as after any fetch.
+     * the listeners as after any fetch. A source that throws ends the save the same way, its exception propagating
+     * after those references were emitted; an exception an {@link IndexContributor} or a {@link CommitListener} throws
+     * there is added to it as suppressed.
      * <p>
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is read or
      * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
@@ -320,7 +322,9 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * An exception of the step other than an {@link java.io.UncheckedIOException} is not caught: it propagates
      * unchanged to the caller with nothing pushed, the draft and the remote target branch unchanged and the locks of the
-     * save released.
+     * save released. The references the fetch of that attempt moved in the clone still reach the indexes and the
+     * listeners before it propagates; an exception an {@link IndexContributor} or a {@link CommitListener} throws there
+     * is added to it as suppressed.
      *
      * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
@@ -379,7 +383,10 @@ public final class StoreWriter implements AutoCloseable {
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
      * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
      * release pushed propagates unchanged as well: the release commit and its tag stay pushed, and the remaining
-     * indexes and listeners of the release are not called.
+     * indexes and listeners of the release are not called. An exception of the {@link SigningKeySource} propagates
+     * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
+     * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
+     * as suppressed.
      *
      * @param author      the user who releases, author of the release commit and its trailer {@code Actor}
      * @param attestation what the application attests about that user, written after {@code Actor}

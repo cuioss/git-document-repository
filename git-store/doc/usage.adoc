@@ -391,8 +391,9 @@ names the class of the failure, or a reference with what was reported for it.
   they throw
   propagates to the caller of the operation that called them, and on the caller's executor it ends the periodic fetch
   or the periodic anchoring that ran into it. An attestation that throws ends the save or release before anything is
-  written, and a signing key source that throws ends it before anything is pushed (it was `REFUSED` before); a
-  contributor or listener that throws after a save, release or fetch leaves what it pushed in place
+  written, and a step or a signing key source that throws ends it before anything is pushed, after the references the
+  fetch of the operation moved reached the indexes and listeners (an exception of one of those is kept as suppressed);
+  a contributor or listener that throws after a save, release or fetch leaves what it pushed in place
   (xref:design.adoc#failure-analysis[Failure analysis]).
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, released or indexed. A blob within the bound that a pack stores as a
