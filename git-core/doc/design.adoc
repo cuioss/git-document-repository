@@ -1211,9 +1211,10 @@ exceptions named here:
 |Rolled back, then `FAILED` with the failure class (`REFUSED_BY_POLICY` for a `CapabilityRefusedException`). Any other
 exception leaves the attempt through a `finally` that rolls it back as well, a failure of that rollback logged at
 DEBUG with its class only, and propagates unchanged
-|`worktreeAdd`, the rollback after a failed attempt
+|`worktreeAdd`, the rollback after a failed attempt (`rollBackAfterExpected`)
 |The rollback steps delete files and a reference: an `IOException` or an `UncheckedIOException`
 |Added to the failure being reported as suppressed; any other exception propagates
+(`ioFailureOfRollbackAfterExpectedSuppressed`, `unexpectedFailureOfRollbackAfterExpectedPropagates`)
 |`attempt`, one rollback step
 |As above
 |Returned as the first failure or added to it as suppressed, so the next step runs; any other exception propagates

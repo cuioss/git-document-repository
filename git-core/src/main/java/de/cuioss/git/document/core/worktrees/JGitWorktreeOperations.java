@@ -229,16 +229,29 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         } catch (IOException | UncheckedIOException | JGitInternalException | IllegalArgumentException
                 | NoWorkTreeException | LargeObjectException e) {
             settled = true;
-            try {
-                attempt.rollBack();
-            } catch (IOException | UncheckedIOException cleanup) {
-                e.addSuppressed(cleanup);
-            }
+            rollBackAfterExpected(attempt, e);
             return failure(e);
         } finally {
             if (!settled) {
                 rollBackBeforeUnexpected(attempt);
             }
+        }
+    }
+
+    /**
+     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. An I/O failure of
+     * the rollback ({@link IOException}, {@link UncheckedIOException}) is added to the expected failure as suppressed;
+     * {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is not caught: it
+     * propagates unchanged, as {@link AddAttempt#rollBack()} lets it pass, and the expected failure is dropped.
+     *
+     * @param attempt the attempt to roll back
+     * @param failure the expected failure that ended it
+     */
+    static void rollBackAfterExpected(AddAttempt attempt, Exception failure) {
+        try {
+            attempt.rollBack();
+        } catch (IOException | UncheckedIOException cleanup) {
+            failure.addSuppressed(cleanup);
         }
     }
 

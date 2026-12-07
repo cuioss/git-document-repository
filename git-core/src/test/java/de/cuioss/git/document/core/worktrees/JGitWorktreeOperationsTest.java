@@ -2235,6 +2235,60 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-12: an I/O failure of the rollback after an expected failure is kept as suppressed")
+        void ioFailureOfRollbackAfterExpectedSuppressed(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var expected = new JGitInternalException(name());
+            var rollbackFailure = new UncheckedIOException(new IOException(name()));
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseTarget() {
+                        throw rollbackFailure;
+                    }
+                };
+
+                JGitWorktreeOperations.rollBackAfterExpected(attempt, expected);
+            }
+
+            assertArrayEquals(new Throwable[]{rollbackFailure}, expected.getSuppressed(),
+                    "the I/O failure of the rollback is added to the expected failure");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception of the rollback after an expected failure propagates")
+        void unexpectedFailureOfRollbackAfterExpectedPropagates(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var expected = new JGitInternalException(name());
+            var unexpected = new IllegalStateException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            IllegalStateException thrown;
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseTarget() {
+                        throw unexpected;
+                    }
+                };
+
+                thrown = assertThrows(IllegalStateException.class,
+                        () -> JGitWorktreeOperations.rollBackAfterExpected(attempt, expected),
+                        "the unexpected exception of the rollback is not caught");
+            }
+
+            var reported = thrown;
+            assertAll(
+                    () -> assertSame(unexpected, reported, "the exception reaches the caller unchanged"),
+                    () -> assertArrayEquals(new Throwable[0], expected.getSuppressed(),
+                            "the unexpected exception is not added to the expected failure"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-12: the rollback runs the target release, the branch deletion and the reservation release "
                 + "although each step before fails with an I/O failure")
         void rollBackRunsEveryStep(@LocalRepository Repository source) throws Exception {
