@@ -70,7 +70,10 @@ import org.jspecify.annotations.Nullable;
  * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move are
  * delivered with the next move of the branch. A subscription whose listener throws inside {@code subscribe} is closed
  * before the exception propagates, since no handle reaches its caller: it stays registered for no later move. A walk
- * that fails to read the clone delivers nothing and keeps the delivered tips.
+ * that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the walk is parsed through
+ * {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a
+ * failure ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
+ * committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -222,7 +225,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /** Marks a commit uninteresting; one the clone no longer holds marks nothing. */
     private static void uninteresting(RevWalk walk, ObjectId commit) throws IOException {
         try {
-            walk.markUninteresting(walk.parseCommit(commit));
+            walk.markUninteresting(CommitParsing.parseCommit(walk, commit));
         } catch (MissingObjectException e) {
             LOGGER.debug("A boundary commit is no longer in the clone");
         }
@@ -345,14 +348,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
             try (RevWalk walk = new RevWalk(repository)) {
                 walk.sort(RevSort.TOPO, true);
                 walk.sort(RevSort.REVERSE, true);
-                walk.markStart(walk.parseCommit(newId));
+                walk.markStart(CommitParsing.parseCommit(walk, newId));
                 for (ObjectId known : start) {
                     uninteresting(walk, known);
                 }
                 for (ObjectId known : delivered) {
                     uninteresting(walk, known);
                 }
-                for (RevCommit commit = walk.next(); commit != null; commit = walk.next()) {
+                for (RevCommit commit = CommitParsing.next(walk, newId); commit != null;
+                     commit = CommitParsing.next(walk, newId)) {
                     commits.add(commit.copy());
                 }
             }
@@ -365,7 +369,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
             next.add(newId);
             try (RevWalk walk = new RevWalk(repository)) {
                 for (ObjectId known : delivered) {
-                    if (!walk.isMergedInto(walk.parseCommit(known), walk.parseCommit(newId))) {
+                    if (!CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, known),
+                            CommitParsing.parseCommit(walk, newId))) {
                         next.add(known);
                     }
                 }

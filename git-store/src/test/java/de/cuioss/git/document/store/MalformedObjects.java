@@ -66,7 +66,18 @@ final class MalformedObjects {
      * @return the truncated tree
      */
     static byte[] truncatedTree(ObjectId annotated, String shape) {
-        String entry = "100644 " + annotated.name();
+        return truncatedTree(annotated.name(), shape);
+    }
+
+    /**
+     * The raw bytes of a tree with one regular file of the given name, cut off in the given shape.
+     *
+     * @param name  the name of the entry
+     * @param shape {@link #ENDS_IN_ID} or {@link #ENDS_IN_NAME}
+     * @return the truncated tree
+     */
+    static byte[] truncatedTree(String name, String shape) {
+        String entry = "100644 " + name;
         if (ENDS_IN_NAME.equals(shape)) {
             return entry.getBytes(US_ASCII);
         }
@@ -87,16 +98,56 @@ final class MalformedObjects {
      */
     static ObjectId truncatedTreeCommit(Repository repository, String ref, ObjectId annotated, String shape)
             throws IOException {
+        return truncatedTreeCommit(repository, ref, truncatedTree(annotated, shape), "m");
+    }
+
+    /**
+     * Writes a commit whose tree holds one regular file of the given name, truncated, onto a reference, forcing it.
+     *
+     * @param repository the repository
+     * @param ref        the reference, for example a checkpoint tag or a branch
+     * @param name       the name of the entry, for example {@code refs} or the directory of a collection
+     * @param message    the message of the commit
+     * @param shape      {@link #ENDS_IN_ID} or {@link #ENDS_IN_NAME}
+     * @param parents    the parents of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId truncatedTreeCommit(Repository repository, String ref, String name, String message, String shape,
+            ObjectId... parents) throws IOException {
+        return truncatedTreeCommit(repository, ref, truncatedTree(name, shape), message, parents);
+    }
+
+    private static ObjectId truncatedTreeCommit(Repository repository, String ref, byte[] tree, String message,
+            ObjectId... parents) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var commit = new CommitBuilder();
             var ident = new PersonIdent("a", "", BUILT_AT, ZoneOffset.UTC);
-            commit.setTreeId(inserter.insert(Constants.OBJ_TREE, truncatedTree(annotated, shape)));
+            commit.setTreeId(inserter.insert(Constants.OBJ_TREE, tree));
+            commit.setParentIds(parents);
             commit.setAuthor(ident);
             commit.setCommitter(ident);
-            commit.setMessage("m");
+            commit.setMessage(message);
             var id = inserter.insert(commit);
             inserter.flush();
             setRef(repository, ref, id);
+            return id;
+        }
+    }
+
+    /**
+     * Writes a commit whose tree line is no object id, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with
+     * {@code InvalidObjectIdException}; no reference points at it, since a reference update parses its new target.
+     *
+     * @param repository the repository
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId invalidTreeIdCommit(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_COMMIT,
+                    ("tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n").getBytes(US_ASCII));
+            inserter.flush();
             return id;
         }
     }

@@ -31,10 +31,12 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
@@ -80,7 +82,9 @@ import org.jspecify.annotations.Nullable;
  * ({@code GIT_STORE-113}) with the alias and the class of the source ({@code main}, {@code working branch} or
  * {@code collection branch}), never its reference name, and the other sources are published fresh. Every blob handed to
  * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}, so a document with a larger blob makes its source
- * unreadable in that sense, and makes a snapshot the passed-on {@link GitOutcome#FAILED}.
+ * unreadable in that sense, and makes a snapshot the passed-on {@link GitOutcome#FAILED}. A source commit JGit cannot
+ * parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
+ * 7.8.1.202611041320-r) and makes its source unreadable the same way.
  * <p>
  * Refreshes are serialised by the lock of the index, the one lock of the writer's {@link StoreEvents} shared by every
  * index of that writer, and always rebuild from the tips read under that lock, so a refresh
@@ -551,10 +555,18 @@ public final class StoreIndex<E> implements AutoCloseable {
             throws IOException {
         RevCommit commit;
         try (RevWalk walk = new RevWalk(repository)) {
-            commit = walk.parseCommit(tip);
+            // a malformed fetched commit is a CorruptObjectException (CommitParsing), so its source is unread
+            commit = CommitParsing.parseCommit(walk, tip);
         }
         if (indexed != null) {
-            var changes = reader.changes(repository, indexed.commit().name(), commit.name());
+            GitResult<List<PathChange>> changes;
+            try {
+                changes = reader.changes(repository, indexed.commit().name(), commit.name());
+            } catch (ArrayIndexOutOfBoundsException e) {
+                // RepositoryReader of git-core walks both trees with the CanonicalTreeParser of JGit 7.8.1, which raises
+                // this for a tree that ends inside an entry, as in files below
+                throw new CorruptObjectException(commit, "tree");
+            }
             if (changes.isOk()) {
                 List<String> paths = Objects.requireNonNull(changes.value()).stream().map(PathChange::path).toList();
                 return new Source<>(commit.copy(), reread(source, scope, indexed, commit.getTree(), paths));
@@ -637,7 +649,17 @@ public final class StoreIndex<E> implements AutoCloseable {
         return contributor.contribute(new IndexContributor.Document(key, source, contents));
     }
 
-    /** The regular and executable files of a tree below the directories of the collections, by path. */
+    /**
+     * The regular and executable files of a tree below the directories of the collections, by path.
+     * <p>
+     * A tree of a source branch is fetched, so it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is
+     * corrupt and is converted into the {@link CorruptObjectException} it is, as {@code AnchorNotes.notes} does for a
+     * notes tree; the source is then unread ({@code GIT_STORE-113}).
+     *
+     * @throws CorruptObjectException if a tree is malformed, named by the walked tree
+     * @throws IOException            if a tree cannot be read
+     */
     private Map<String, ObjectId> files(RevTree tree, List<DocumentCollection> scope) throws IOException {
         Map<String, ObjectId> files = new LinkedHashMap<>();
         if (scope.isEmpty()) {
@@ -656,6 +678,8 @@ public final class StoreIndex<E> implements AutoCloseable {
                     files.put(walk.getPathString(), walk.getObjectId(0));
                 }
             }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(tree, "tree");
         }
         return files;
     }

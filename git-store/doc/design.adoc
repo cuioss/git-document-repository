@@ -1523,13 +1523,25 @@ throws then is added to the operation's as suppressed. The former rule `rethrowI
 counts every commit of the move the listener was handed as delivered, the throwing one included, so no commit is
 delivered twice, and a `finally` of `subscribe` closes a subscription whose listener threw there, so none stays
 registered. An `IOException` of the walk
-itself (a missing commit, a released repository) stays caught by type and delivers nothing.
+itself (a missing commit, a released repository) stays caught by type and delivers nothing. The walk parses fetched
+commits, so a malformed one raises the three unchecked parse failures of `RevCommit.parseCanonical` (see
+`SignatureVerification.verify` below) from `RevWalk.parseCommit`, `RevWalk.next` and `RevWalk.isMergedInto`; every
+one of these calls goes through `CommitParsing` (`CommitParsing.next` for the walk), which turns them into a
+`CorruptObjectException`, so such a move delivers nothing (`CommitListenerTest.malformedCommitDeliversNothing`). The
+dispatch reads neither a committer time nor a tree.
 
 | `StoreIndex`, the call of an `IndexContributor`
 | The contributor throws.
 | Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot`, or the operation whose refresh called
 it; a refresh that did not publish marks the index stale (`finally`), and `open` closes the index it began
-(`finally`). An `IOException` of a read of the clone stays caught by type per source (`GIT_STORE-113`).
+(`finally`). An `IOException` of a read of the clone stays caught by type per source (`GIT_STORE-113`). A source is
+fetched, so its commit or tree may be malformed: the commit is parsed through `CommitParsing`, and a tree that ends
+inside an entry, which raises `ArrayIndexOutOfBoundsException` from JGit 7.8.1 `CanonicalTreeParser` (see `AnchorNotes`
+below) in the walk of the files (`StoreIndex.files`) or in the changed paths `RepositoryReader.changes` of `git-core`
+reads, is caught by type there and thrown as `CorruptObjectException`; the source is then unread, a new source stays
+out and a known one keeps its entries (`StoreIndexTest.truncatedTreeNewSourceStaysOut`,
+`truncatedTreeMovedSourceKeepsItsEntries`). No committer time is read. `snapshot` reads through
+`RepositoryReader.snapshot` of `git-core` and is not converted here.
 
 | `ExplicitSave.step`, the call of a `SaveStep`
 | The store's own `Attempt` view cannot read a blob (`UncheckedIOException` wrapping an `IOException`); the step fails
@@ -1564,14 +1576,16 @@ caller of `anchor()` or to the executor of the schedule. A refusal or an unreach
 | A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
 inside the phase); a commit of the clone is malformed (the three unchecked parse failures of `RevCommit.parseCanonical`,
 see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read, or whose
-seconds lie beyond `Instant.MAX`); a notes tree of the clone ends inside an entry; a commit or
+seconds lie beyond `Instant.MAX`); a notes tree or the tree of the newest checkpoint ends inside an entry; a commit or
 tree of the clone is too large to load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, reached
 through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
 | Every parse of a commit in phase one (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`,
 which turns a malformed commit into a `CorruptObjectException`, an `IOException` of the phase, and so does every read
-of a notes tree (`AnchorNotes.notes`, below). All three end the due
+of a notes tree (`AnchorNotes.notes`, below) and of a checkpoint tree (`Checkpoints.refsFileBlob`, which catches the
+`ArrayIndexOutOfBoundsException` of the walk by type, as `AnchorNotes.notes` does;
+`truncatedCheckpointTreeEndsIncomplete`). All three end the due
 check as `INCOMPLETE` with the detail `anchor: <class name>` (`anchor: CorruptObjectException` for the malformed
-commit or notes tree), so the periodic anchoring goes on; every other exception propagates. The test places the
+commit, notes tree or checkpoint tree), so the periodic anchoring goes on; every other exception propagates. The test places the
 malformed commit in the clone behind a kept checkpoint reference, since a clone of a local remote that holds one already
 fails as `transport failed` (observed with JGit 7.8.1 while writing `AnchorEngineTest`); it writes the truncated notes
 tree into the clone's notes reference and scripts the fetch of the due check to leave the clone unchanged
@@ -1608,7 +1622,23 @@ the corrupt commit included, ends the verification with the passed-on `FAILED` (
 stored proofs in chain order with the proof before each, and calls `verify` of the provider only after that handler, so
 an exception of the provider is not caught and propagates to the caller unchanged, an `UncheckedIOException` or a
 `LargeObjectException` of the provider included (`providerUncheckedIOExceptionPropagates`,
-`providerLargeObjectExceptionPropagates`; <<GDR-STORE-17>>).
+`providerLargeObjectExceptionPropagates`; <<GDR-STORE-17>>). A checkpoint tree that ends inside an entry is read
+through `Checkpoints.refsFileBlob` and the walk of `refsFileOnly`, each converting the `ArrayIndexOutOfBoundsException`
+into a `CorruptObjectException`, and is reported as the finding `CHECKPOINT_UNREADABLE`, by its tag and by its file
+`refs`, instead of ending the verification (`truncatedCheckpointTree`); a blob of the checkpoint that cannot be read
+still ends it as `FAILED`.
+
+| `DraftExpiry.deleteIfStale`, `DraftReferences.list`, the committer time of a draft commit
+| A draft commit is malformed or its committer line cannot be read or its seconds lie beyond `Instant.MAX`
+(`DateTimeException` of `RawParseUtils.parsePersonIdent`, see `AnchorEngine.safePrepare` above). Drafts are never
+pushed or fetched (ADR 0003, the fetch reference specifications of `git-core`), so such a commit is written by a local
+process or a damaged repository only; it is converted either way.
+| The commit is parsed and its committer read through `CommitParsing.parseCommit` and `CommitParsing.committer`, which
+throw `CorruptObjectException`; the expiry ends as the passed-on `FAILED` (`refs/drafts/: CorruptObjectException`),
+drafts deleted before it in name order staying deleted and no garbage collected
+(`DraftExpiryTest.committerOutOfRangeIsFailed`), and the listing as the passed-on `FAILED`
+(`refs/drafts/<pseudonym>/: CorruptObjectException`, `StoreWriterDraftTest.committerOutOfRangeListingIsFailed`), each
+the result the method already returned for a read failure (<<GDR-STORE-2>>, <<GDR-STORE-7>>).
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.

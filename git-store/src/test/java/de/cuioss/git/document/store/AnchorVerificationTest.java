@@ -604,6 +604,32 @@ class AnchorVerificationTest {
                             == Kind.CHECKPOINT_UNREADABLE), () -> "every checkpoint has its shape: " + findings));
         }
 
+        /**
+         * A checkpoint whose tree ends inside its one entry {@code refs}: JGit 7.8.1
+         * {@code CanonicalTreeParser.parseEntry} reads past its end ({@code ArrayIndexOutOfBoundsException}), which the
+         * verification converts into a {@code CorruptObjectException} and reports as an unreadable checkpoint, by its
+         * tag and by its file, instead of throwing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-16: a checkpoint tree that ends inside its entry is unreadable, no exception")
+        void truncatedCheckpointTree(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var engine = threeCheckpoints(remote);
+            var truncated = MalformedObjects.truncatedTreeCommit(repository, StoreReferences.checkpoint(4),
+                    Checkpoints.REFS_FILE, Checkpoints.MESSAGE + 4, shape, engine.get(2));
+
+            var findings = verify(remote).findings();
+
+            assertAll(
+                    () -> assertTrue(findings.contains(chain(truncated, 4, Kind.CHECKPOINT_UNREADABLE)),
+                            () -> "the checkpoint by its tag: " + findings),
+                    () -> assertTrue(findings.contains(new Finding(Kind.CHECKPOINT_UNREADABLE, truncated.name(),
+                            Checkpoints.REFS_FILE, null)), () -> "the checkpoint by its file: " + findings),
+                    () -> assertFalse(findings.contains(chain(truncated, 4, Kind.CHECKPOINT_CHAIN_BROKEN)),
+                            () -> "it follows checkpoint 3: " + findings));
+        }
+
         @Test
         @DisplayName("GDR-STORE-16: a checkpoint tag on a blob, a tree without the refs file and a malformed line are unreadable")
         void unreadableCheckpoints(@Remote LocalRemote remote) throws Exception {

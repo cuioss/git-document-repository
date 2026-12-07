@@ -26,21 +26,24 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevObject;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The parse of a commit the store reads from a repository it does not control, with JGit's unchecked parse failures
  * converted into the checked {@link CorruptObjectException} they mean (checked against JGit 7.8.1.202611041320-r).
  * <p>
  * JGit 7.8.1 {@code RevCommit.parseCanonical}, which {@code RevWalk.parseCommit}, {@code RevWalk.parseAny},
- * {@code RevCommit.parse} and the walk of {@code RevWalk.isMergedInto} reach for every commit they parse, reads a
+ * {@code RevCommit.parse}, {@code RevWalk.next} and the walk of {@code RevWalk.isMergedInto} reach for every commit they
+ * parse, reads a
  * malformed commit unchecked: a tree or parent line that is no object id raises {@link InvalidObjectIdException}
  * ({@code MutableObjectId.fromString}), a commit that ends within its header lines raises
  * {@link ArrayIndexOutOfBoundsException} (the read of {@code raw[ptr]}), and a tree or parent line that names an
  * object the walk already holds as another type raises {@link ClassCastException} ({@code RevWalk.lookupTree} and
  * {@code RevWalk.lookupCommit} cast the pooled object unchecked). All three mean the commit is corrupt, so every
  * caller turns them into the {@link IOException} path that already ends its operation as a result: the passed-on
- * {@code FAILED} of {@link SignatureVerification} and {@link AnchorVerification}, {@link StoreOutcome#INCOMPLETE} of
- * the due check of {@link AnchorEngine}. A committer line JGit cannot read ({@code RevCommit.getCommitterIdent}
+ * {@code FAILED} of {@link SignatureVerification}, {@link AnchorVerification}, {@link DraftExpiry} and the listing of
+ * {@link DraftReferences}, {@link StoreOutcome#INCOMPLETE} of the due check of {@link AnchorEngine}, the unread source
+ * of {@link StoreIndex} and the walk of {@link ListenerDispatch} that delivers nothing. A committer line JGit cannot read ({@code RevCommit.getCommitterIdent}
  * returns {@code null}) or whose time lies outside the range of {@link java.time.Instant} ({@code RawParseUtils}
  * hands the seconds to {@code Instant.ofEpochSecond}, which throws {@link DateTimeException}) is converted the same way
  * by {@link #committer}. Every other exception propagates.
@@ -118,6 +121,23 @@ final class CommitParsing {
             return walk.isMergedInto(base, tip);
         } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
             throw new CorruptObjectException(tip, "commit");
+        }
+    }
+
+    /**
+     * The next commit of a walk, as {@code RevWalk.next} does, which parses every commit it reaches.
+     *
+     * @param walk  the walk, started by the caller
+     * @param start the commit the walk was started at, which names the exception
+     * @return the next commit; {@code null} when the walk is done
+     * @throws CorruptObjectException if JGit cannot parse a commit of the walk, named by the start
+     * @throws IOException            as {@code RevWalk.next}, for a missing object
+     */
+    static @Nullable RevCommit next(RevWalk walk, AnyObjectId start) throws IOException {
+        try {
+            return walk.next();
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw new CorruptObjectException(start, "commit");
         }
     }
 

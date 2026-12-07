@@ -832,6 +832,34 @@ class AnchorEngineTest {
         }
 
         /**
+         * A newest checkpoint whose tree ends inside its one entry {@code refs} ends phase one of a due check as
+         * {@code INCOMPLETE}: JGit 7.8.1 {@code CanonicalTreeParser} reads past its end
+         * ({@code ArrayIndexOutOfBoundsException}), which {@code Checkpoints.refsFileBlob} converts into a
+         * {@code CorruptObjectException}. JGit's transport walks every tree it packs, so the checkpoint is written into
+         * the clone itself, and the fetch of the due check is scripted to leave the clone unchanged.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-16: a truncated checkpoint tree ends the due check INCOMPLETE, no exception")
+        void truncatedCheckpointTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.checkpoint(1), Checkpoints.REFS_FILE,
+                        Checkpoints.MESSAGE + 1, shape);
+                fixture.operations().unchangedFetches(1);
+                // past the interval after the commit time of the checkpoint, so the due check reads its tree
+                fixture.clock().advance(Duration.ofDays(36_500));
+
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the truncated checkpoint tree ends the due check as a result, no exception");
+            }
+        }
+
+        /**
          * A release commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
          * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
          * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code CommitParsing.committer} converts

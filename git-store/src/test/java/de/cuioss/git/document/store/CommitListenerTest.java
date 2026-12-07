@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -592,6 +593,31 @@ class CommitListenerTest {
 
             assertEquals(List.of(first.name(), second.name()), listener.commits(),
                     "both commits, oldest first, none twice, nothing of main");
+        }
+    }
+
+    /**
+     * A move onto a commit whose tree line is no object id: JGit 7.8.1 parses it with an unchecked exception, which
+     * {@code CommitParsing} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of the
+     * exception reaching the caller of the operation.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a move onto a malformed commit delivers nothing and throws nothing")
+    void malformedCommitDeliversNothing(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var first = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var listener = new Recording();
+        var malformed = MalformedObjects.invalidTreeIdCommit(repository);
+
+        try (var subscription = dispatch.subscribe(branch, listener)) {
+            var updates = List.of(new StoreEvents.Update(branch, first.name(), malformed.name()));
+
+            assertDoesNotThrow(() -> dispatch.moved(updates), "the walk throws nothing");
+
+            assertEquals(List.of(), listener.commits(), "nothing is delivered");
         }
     }
 

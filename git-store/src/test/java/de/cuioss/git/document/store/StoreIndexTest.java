@@ -69,6 +69,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -83,6 +84,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The in-memory index against a {@code git-testing} local remote (GDR-STORE-9): the build at start from {@code main},
@@ -460,6 +463,80 @@ class StoreIndexTest {
                                 layout.workingBranch(), layout.collectionBranch())), "every other source"),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                                 GitStoreLogMessages.WARN.INDEX_SOURCE_UNREAD.resolveIdentifierString()));
+            }
+        }
+
+        /**
+         * A tree that ends inside its one entry, named as the directory of the collection so the walk's filter reaches
+         * it: JGit 7.8.1 {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
+         * the index converts into a {@code CorruptObjectException}, so the new source is unread instead of throwing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-9: a new source whose tree ends inside an entry stays out of the index, no exception")
+        void truncatedTreeNewSourceStaysOut(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var otherBranch = StoreReferences.target(other);
+            MalformedObjects.truncatedTreeCommit(repository, otherBranch, layout.documents().name(), word(), shape,
+                    layout.mainTip());
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(assertDoesNotThrow(() -> StoreIndex.open(word(), repository, events,
+                    contributors), "the open throws nothing"))) {
+                assertAll(
+                        () -> assertFalse(index.sources().contains(otherBranch), "the unreadable source is left out"),
+                        () -> assertTrue(index.sources().contains(StoreReferences.MAIN), "main is indexed"),
+                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                                GitStoreLogMessages.WARN.INDEX_SOURCE_UNREAD.resolveIdentifierString()),
+                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                                CorruptObjectException.class.getName()));
+            }
+        }
+
+        /**
+         * A working branch moved onto a commit whose tree ends inside an entry: the changed paths are read through
+         * {@code RepositoryReader.changes} of {@code git-core}, whose tree walk raises
+         * {@code ArrayIndexOutOfBoundsException} there, which the index converts into a {@code CorruptObjectException},
+         * so the source keeps its previous entries instead of the refresh throwing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-9: a source moved onto a tree that ends inside an entry keeps its entries, no exception")
+        void truncatedTreeMovedSourceKeepsItsEntries(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                var workingBefore = index.entries(layout.workingBranch(), layout.documents());
+                var workingCommit = index.commitId(layout.workingBranch()).orElseThrow();
+                var truncated = MalformedObjects.truncatedTreeCommit(repository, layout.workingBranch(),
+                        layout.documents().name(), word(), shape, ObjectId.fromString(workingCommit));
+
+                assertDoesNotThrow(() -> events.emit(List.of(new StoreEvents.Update(layout.workingBranch(),
+                        workingCommit, truncated.name()))), "the refresh throws nothing");
+
+                assertAll(
+                        () -> assertEquals(workingBefore, index.entries(layout.workingBranch(), layout.documents()),
+                                "the unreadable source keeps its previous entries"),
+                        () -> assertEquals(Optional.of(workingCommit), index.commitId(layout.workingBranch()),
+                                "at its previous commit"),
+                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                                CorruptObjectException.class.getName()));
             }
         }
 

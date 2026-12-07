@@ -35,6 +35,7 @@ import java.util.TreeMap;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
@@ -69,7 +70,9 @@ import org.jspecify.annotations.Nullable;
  * before it ({@link Kind#CHECKPOINT_CHAIN_BROKEN}), so a moved checkpoint tag or a history rewritten between two
  * checkpoints is reported; a checkpoint tag on the commit of a lower one ({@link Kind#CHECKPOINT_DUPLICATE}); and a
  * checkpoint that cannot be read as one, by its tag, its message, its tree or a line of its file
- * ({@link Kind#CHECKPOINT_UNREADABLE}).</li>
+ * ({@link Kind#CHECKPOINT_UNREADABLE}); a checkpoint tree that ends inside an entry, which JGit 7.8.1 reads with an
+ * unchecked {@link ArrayIndexOutOfBoundsException} converted into a {@link CorruptObjectException}, is such a tree, once
+ * by its tag and once by its file {@value Checkpoints#REFS_FILE}.</li>
  * </ul>
  * A repository with a shallow boundary (JGit 7.8.0 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
@@ -477,8 +480,29 @@ public final class AnchorVerification {
         }
     }
 
-    /** Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else. */
+    /**
+     * Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else; a
+     * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}.
+     */
     private static boolean refsFileOnly(Repository repository, RevCommit commit) throws IOException {
+        try {
+            return refsFileOnlyTree(repository, commit);
+        } catch (CorruptObjectException e) {
+            LOGGER.debug("The tree of a checkpoint is malformed: %s", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * Walks the tree of a checkpoint. A checkpoint tree is fetched, so it may be malformed: JGit 7.8.1
+     * {@code CanonicalTreeParser.parseEntry} raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside
+     * an entry, which means the tree is corrupt and is converted into the {@link CorruptObjectException} it is, as
+     * {@link AnchorNotes#notes} does for a notes tree.
+     *
+     * @throws CorruptObjectException if the tree is malformed, named by the checkpoint commit
+     * @throws IOException            if the tree cannot be read
+     */
+    private static boolean refsFileOnlyTree(Repository repository, RevCommit commit) throws IOException {
         try (TreeWalk walk = new TreeWalk(repository)) {
             walk.addTree(commit.getTree());
             if (!walk.next() || !Checkpoints.REFS_FILE.equals(walk.getPathString())
@@ -486,6 +510,8 @@ public final class AnchorVerification {
                 return false;
             }
             return !walk.next();
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(commit, "checkpoint tree");
         }
     }
 
@@ -505,14 +531,23 @@ public final class AnchorVerification {
     /**
      * Reports every reference a checkpoint lists that no longer reaches, or for a tag points at, the listed id, and a
      * line of the file {@value Checkpoints#REFS_FILE} that is not of the form {@code <object id> SP <reference name>}
-     * as {@link Kind#CHECKPOINT_UNREADABLE}. The reachability of a listed object id from a reference is decided once
+     * as {@link Kind#CHECKPOINT_UNREADABLE}, as well as a malformed checkpoint tree, whose file cannot be read
+     * ({@link Checkpoints#refsFileBlob}). The reachability of a listed object id from a reference is decided once
      * per verification for each tip the reference is observed at, keyed by the listed id, the reference name and that
      * tip, so a reference that moves during the run is decided again at its new tip, and one that stays unchanged is
      * decided once however many checkpoints list it. Package-private for the test of that cache.
      */
     static void listedReferences(Repository repository, RevWalk walk, RevCommit checkpoint,
             Map<String, Boolean> reached, List<Finding> findings) throws IOException {
-        String content = new String(Checkpoints.content(repository, checkpoint), UTF_8);
+        @Nullable ObjectId blob;
+        try {
+            blob = Checkpoints.refsFileBlob(repository, checkpoint);
+        } catch (CorruptObjectException e) {
+            // a malformed checkpoint tree: no line of its file can be read
+            findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, checkpoint.name(), Checkpoints.REFS_FILE, null));
+            return;
+        }
+        String content = blob == null ? "" : new String(ExplicitSave.readBlob(repository, blob), UTF_8);
         boolean unreadable = false;
         for (String line : content.split("\n")) {
             if (!line.isEmpty() && !listedReference(repository, walk, checkpoint, line, reached, findings)) {
