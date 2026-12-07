@@ -33,7 +33,9 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * {@code RevCommit.parse} and the walk of {@code RevWalk.isMergedInto} reach for every commit they parse, reads a
  * malformed commit unchecked: a tree or parent line that is no object id raises {@link InvalidObjectIdException}
  * ({@code MutableObjectId.fromString}), a commit that ends within its header lines raises
- * {@link ArrayIndexOutOfBoundsException} (the read of {@code raw[ptr]}). Both mean the commit is corrupt, so every
+ * {@link ArrayIndexOutOfBoundsException} (the read of {@code raw[ptr]}), and a tree or parent line that names an
+ * object the walk already holds as another type raises {@link ClassCastException} ({@code RevWalk.lookupTree} and
+ * {@code RevWalk.lookupCommit} cast the pooled object unchecked). All three mean the commit is corrupt, so every
  * caller turns them into the {@link IOException} path that already ends its operation as a result: the passed-on
  * {@code FAILED} of {@link SignatureVerification} and {@link AnchorVerification}, {@link StoreOutcome#INCOMPLETE} of
  * the due check of {@link AnchorEngine}. A committer line JGit cannot read ({@code RevCommit.getCommitterIdent}
@@ -56,7 +58,7 @@ final class CommitParsing {
     static RevCommit parseCommit(RevWalk walk, AnyObjectId id) throws IOException {
         try {
             return walk.parseCommit(id);
-        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
             throw new CorruptObjectException(id, "commit");
         }
     }
@@ -73,7 +75,7 @@ final class CommitParsing {
     static RevObject parseAny(RevWalk walk, AnyObjectId id) throws IOException {
         try {
             return walk.parseAny(id);
-        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
             throw new CorruptObjectException(id, "object");
         }
     }
@@ -91,7 +93,7 @@ final class CommitParsing {
     static RevCommit parse(RevWalk walk, AnyObjectId id, byte[] raw) throws IOException {
         try {
             return RevCommit.parse(walk, raw);
-        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
             throw new CorruptObjectException(id, "commit");
         }
     }
@@ -110,7 +112,7 @@ final class CommitParsing {
     static boolean isMergedInto(RevWalk walk, RevCommit base, RevCommit tip) throws IOException {
         try {
             return walk.isMergedInto(base, tip);
-        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException e) {
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
             throw new CorruptObjectException(tip, "commit");
         }
     }

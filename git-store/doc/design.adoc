@@ -1544,7 +1544,7 @@ caller of `anchor()` or to the executor of the schedule. A refusal or an unreach
 
 | `AnchorEngine.safePrepare`, the first phase of a due check
 | A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
-inside the phase); a commit of the clone is malformed (the two unchecked parse failures of `RevCommit.parseCanonical`,
+inside the phase); a commit of the clone is malformed (the three unchecked parse failures of `RevCommit.parseCanonical`,
 see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read); a commit or
 tree of the clone is too large to load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, reached
 through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
@@ -1564,10 +1564,10 @@ the notes were read before; no `NoteMap` is iterated.
 | `AnchorVerification.verifyAnchors`
 | The repository cannot be read: an `IOException`, one wrapped as an `UncheckedIOException` by the cached reachability
 check, or a `LargeObjectException` of a commit or tree too large to load; a malformed commit in the notes chain, the
-checkpoint chain, behind a release tag or in the history a reachability check walks (the two unchecked parse failures
+checkpoint chain, behind a release tag or in the history a reachability check walks (the three unchecked parse failures
 of `RevCommit.parseCanonical`, see `SignatureVerification.verify` below); the provider's `id()` or `verify` throws.
 | Every `RevWalk.parseCommit` and `RevWalk.isMergedInto` of the verification goes through the package-private
-`CommitParsing`, which catches the two parse failures by type and throws `CorruptObjectException`. A read failure,
+`CommitParsing`, which catches the three parse failures by type and throws `CorruptObjectException`. A read failure,
 the corrupt commit included, ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`,
 `anchors: CorruptObjectException` for the corrupt commit); an exception of the provider is not caught and propagates to
 the caller (<<GDR-STORE-17>>).
@@ -1591,9 +1591,11 @@ anything is pushed (<<GDR-STORE-12>>).
 `LargeObjectException` of `ObjectLoader.getBytes(int)` and, through `RevWalk.parseAny`, of
 `ObjectLoader.getCachedBytes`; a malformed commit: `RevCommit.parseFromObject` raises the unchecked
 `InvalidObjectIdException` for a tree or parent line that is no object id (`MutableObjectId.fromHexString`) and an
-`ArrayIndexOutOfBoundsException` for a commit that ends within its header lines; a verifying signature on a commit
+`ArrayIndexOutOfBoundsException` for a commit that ends within its header lines and a `ClassCastException` for a tree or
+parent line naming an object the walk already holds as another type (`RevWalk.lookupTree` and `RevWalk.lookupCommit`
+cast the pooled object unchecked); a verifying signature on a commit
 whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`).
-| The two unchecked parse failures, caught by type in `CommitParsing` around `RevCommit.parse` and the
+| The three unchecked parse failures, caught by type in `CommitParsing` around `RevCommit.parse` and the
 `RevWalk.parseAny` of the start, and the missing committer (`CommitParsing.committer`) become a
 `CorruptObjectException`; an `IOException` or a `LargeObjectException` ends the verification with the passed-on
 `FAILED` (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).

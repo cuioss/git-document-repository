@@ -805,15 +805,16 @@ class AnchorVerificationTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line"})
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line",
+                "parent line that names its own tree"})
         @DisplayName("GDR-STORE-17: a commit JGit cannot parse in the notes chain is the passed-on FAILED, no exception")
         void malformedCommitInChain(String shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             start(repository);
             // JGit 7.8.1 RevCommit.parseCanonical reads a tree line that is no object id as InvalidObjectIdException,
-            // and reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException)
-            String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
-                    : "tree " + ObjectId.zeroId().name() + "\n";
+            // reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException), and casts
+            // the tree it pooled for the tree line to a commit for a parent line naming the same id (ClassCastException)
+            String raw = malformedCommit(shape);
             ObjectId malformed;
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(US_ASCII));
@@ -827,6 +828,18 @@ class AnchorVerificationTest {
 
             assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                     "anchors: CorruptObjectException"), result, "the corrupt commit as a read failure");
+        }
+
+        /** The raw text of a commit JGit 7.8.1 cannot parse, in the shape the parameter names. */
+        private static String malformedCommit(String shape) {
+            String tree = ObjectId.zeroId().name();
+            if (shape.startsWith("tree id")) {
+                return "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n";
+            }
+            if (shape.startsWith("parent line")) {
+                return "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
+            }
+            return "tree " + tree + "\n";
         }
 
         @Test

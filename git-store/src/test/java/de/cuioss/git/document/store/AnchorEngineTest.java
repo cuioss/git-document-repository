@@ -731,13 +731,21 @@ class AnchorEngineTest {
         /**
          * Writes a commit JGit 7.8.1 cannot parse into a repository and points a reference at it through an annotated
          * tag: a tree line that is no object id ({@code InvalidObjectIdException} of {@code RevCommit.parseCanonical}),
-         * or a commit that ends after its tree line ({@code ArrayIndexOutOfBoundsException}). A reference update parses
+         * a commit that ends after its tree line ({@code ArrayIndexOutOfBoundsException}), or a parent line naming the
+         * id of the tree line, which the walk pooled as a tree ({@code ClassCastException}). A reference update parses
          * its new target, so the malformed commit is reached through a tag object, which the update parses alone.
          */
         private static void malformedBehind(Repository repository, String reference, String shape)
                 throws IOException {
-            String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
-                    : "tree " + ObjectId.zeroId().name() + "\n";
+            String tree = ObjectId.zeroId().name();
+            String raw;
+            if (shape.startsWith("tree id")) {
+                raw = "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n";
+            } else if (shape.startsWith("parent line")) {
+                raw = "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
+            } else {
+                raw = "tree " + tree + "\n";
+            }
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 var malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
                 var annotated = new TagBuilder();
@@ -771,7 +779,8 @@ class AnchorEngineTest {
          * fetched checkpoint, release and notes commit.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line"})
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line",
+                "parent line that names its own tree"})
         @DisplayName("GDR-STORE-15: a malformed commit ends the due check INCOMPLETE; the periodic anchoring goes on")
         void malformedCommitEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
