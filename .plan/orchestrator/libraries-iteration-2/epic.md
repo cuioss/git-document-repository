@@ -1,0 +1,84 @@
+# Epic: Libraries iteration 2 — leftovers, readable documentation, contact attributes, messaging
+
+slug: libraries-iteration-2
+
+> Hand-written narrative for one epic under `.plan/orchestrator/libraries-iteration-2/`. The layout and
+> authority contract live in the central standard — see
+> `persona-plan-orchestrator/standards/orchestration-model.md`. The ledger JSON files
+> (`status.json`, the `queue/{PLAN-ID}.json` rows) and `resume_anchor.md` are the machine
+> authority; any statement here that conflicts with them is stale prose.
+>
+> START HERE and the Ordered Queue are not in this file. They live in the generated,
+> git-tracked `queue-view.md` next to it. `queue-view.md` is never hand-edited. A merge conflict in it is never merged by
+> hand: merge the source files, run
+> `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug libraries-iteration-2`
+> on the merged tree, and `git add` the result.
+
+## Vision
+
+The first epic (`libraries-initial-implementation`) built the six modules. This epic finishes what it left open and
+adds what the application needs next. Four strands:
+
+1. **Leftovers.** Every open finding and owner decision of the first epic (its handle-open of 2026-12-07, HO-1 to
+   HO-21) lands in one container plan per module.
+2. **Readable documentation.** Fewer words, no filler ("reactor" nearly everywhere), no text walls, and diagrams
+   where a picture explains faster. Done by Claude Code directly, not through plan-marshall or a runbook.
+3. **Contact attributes, image and initials in the directory.** A person gets communication attributes (internal,
+   e-mail, phone, ...) typed by a catalog of communication types, an optional profile image the user provides, and
+   unique 2-3 letter initials as the name-based fallback; the UI renders them. Shown as a diagram in the `git-directory` README.
+4. **Messaging.** Two new modules: `git-messaging` (message model, `send(body, types...)` API, channel SPI and the
+   mapping from catalog types to channels) and `git-messaging-inbox` (the application-local channel: inbox, done,
+   tasks of a workflow). Every message carries a fully qualified link to the document to edit.
+
+Done when all ten plans have landed and nothing the first epic left open is untracked.
+
+## Queue annotations
+
+- **All rows** — hold until the first epic's PLAN-35-exception-handling (running since 2026-12-07) has landed and
+  been analysed: it touches all six modules and every code plan here starts on its result. Its owner rule (no
+  `catch`/`throw` of raw `Throwable`, `Exception`, `RuntimeException`, `Error` outside framework code) binds every
+  plan of this epic.
+- **PLAN-01** — lane is **Claude Code directly** (the operator, 2026-12-07: "implemented by claude code directly
+  without plan-marshall, not runbook as well"). The row's `lane` field says `plan-marshall` only because the lane
+  vocabulary has no other value; `next` must NOT emit a `/plan-marshall` command for it. The hand-off is the prompt in
+  the spec's `## Hand-Off Command`. It runs first and alone: it rewrites the documents every other plan edits.
+- **PLAN-02 to PLAN-06** — one container plan per module (the first epic's HO-5). Scope 2: two may run together when
+  their modules differ; PLAN-06 waits for PLAN-03 (store accessor, `PersonDirectory` interface), PLAN-04's
+  pseudonym check waits for PLAN-03's author lookup.
+- **PLAN-07** — after PLAN-06 (same files of `git-directory`).
+- **PLAN-08** — documents only (concept, ADR, requirements, module structure); may run beside a container plan.
+- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-04.
+
+## Decisions
+
+- 2026-12-07 — **Epic created** (operator: "prepare the next orchestrator. It should consist of all leftovers of this
+  one and some new topics"). Answers to the init questions: parallelization scope **2**; plan profile
+  **consolidating** (a landing's residue is appended to the open staged plan of the same module); messaging in **two
+  modules** (`git-messaging` with model, API, SPI and catalog mapping; `git-messaging-inbox` with the local
+  implementation); document structure **kept and documented** (see below).
+- 2026-12-07 — **Document structure: already there, kept.** The operator asked whether a document is a directory
+  with fixed file names (`meta.json`, `data.json`, `text1.adoc`, ...). It is, for a per-document kind
+  (`DocumentLayout`, `git-forms`, ADR-0008): `<collection>/<ulid>/` holds `document.yaml` (the structured fields and
+  the state), `narrative/<name>.adoc` (free-text fragments), `<property>.yaml` per split part (`gdr-split`) and
+  `report.adoc` (generated output); a numbered kind stores one `<collection>/<number>.yaml` beside `.counter`. Who
+  changed what and why is in the commit and its trailers, not in a meta file. Differences to the idea: the directory
+  is named by the ULID, not the document name (names change, keys must not); YAML, not JSON (ADR-0008); no meta file.
+  The operator chose to keep it and document it: PLAN-01 deliverable 6 adds the diagram to the `git-forms` README.
+- 2026-12-07 — **Leftovers carried over** from `libraries-initial-implementation` (its `epic.md` § Decisions
+  "handle-open 2026-12-07", HO-1 to HO-21, and its Open Defects; landing records under its `landings/`): routed as
+  HO-5 decided — one container plan per module (PLAN-02 to PLAN-06) — plus PLAN-01 for the documentation decisions
+  (HO-14, HO-18, the PLAN-33/PLAN-34 text findings, the JGit 7.8.0 citations). Its `owner-register.md` (0.1.0 release
+  via `/release`, the S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`) stays the operator's and is not a plan.
+  The first epic closes after PLAN-35's landing analysis.
+- 2026-12-07 — **Profile image and initials** (operator: "some kind of gravatar ... a storage of user provided images, and if not there the name based variant ... the directory must provide unique 2-3 letter combinations. The visuals stay in the UI"). Appended to PLAN-07 (same surface, consolidating profile) as deliverables 4 and 5 through `corpus append-deliverable`; PLAN-07 now has five deliverables, under the cap of six.
+
+## Open Defects
+
+- None of its own yet. The carried findings are owned by PLAN-01 to PLAN-06 (see each spec's Deliverables).
+
+## Watches
+
+- **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
+  landing that reports none retires it. — at each landing.
+- **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
+  to plan-marshall's lessons-routing inbox if it hurts at `next`. — at PLAN-01's emit.

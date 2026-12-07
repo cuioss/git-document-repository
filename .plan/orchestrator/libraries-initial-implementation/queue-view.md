@@ -10,7 +10,7 @@ DONE 2026-12-06/07: plan-marshall lessons forwarded (lessons-routing -193 to -19
 
 STANDING RULE (owner, 2026-12-07, HO-20): catching/throwing Throwable, Exception, RuntimeException is always a bug outside framework code; framework-code exemptions are the owner's word.
 
-NEXT ACTION: wait for PLAN-35 (inbox message or landing: analyze), then on the operator's word stage the follow-ups below. PLAN-35 was emitted as:
+NEXT ACTION: wait for PLAN-35 (inbox message or landing: analyze), then close this epic: its follow-ups are already staged in the successor epic libraries-iteration-2 (PLAN-01 to PLAN-10; carry any PLAN-35 residue there). PLAN-35 was emitted as:
 /plan-marshall task="implement .plan/orchestrator/libraries-initial-implementation/plans/PLAN-35-exception-handling.md"
 PLAN-35 runs alone and first. After it lands, stage (on the operator's word) the documentation plan first (HO-18 AGENTS.md split per module, HO-14 NFR-4, HO-13/HO-15 docs, the PLAN-33/34 text findings, JGit 7.8.0 comment sweep), then one container plan per module carrying HO-5, HO-9, HO-10, HO-11, HO-12, HO-13, HO-15, HO-16 and HO-19's Done-when.
 

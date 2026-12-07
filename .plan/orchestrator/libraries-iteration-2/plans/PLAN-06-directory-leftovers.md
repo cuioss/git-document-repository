@@ -1,0 +1,103 @@
+# PLAN-06: `git-directory` leftovers and the read-only `PersonDirectory`
+
+epic: libraries-iteration-2
+workstream: WS-02
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+The open findings and owner decisions of the first epic for `git-directory`, and the `PersonDirectory` interface change. One container plan per module, as the first epic decided (HO-5 of `.plan/orchestrator/libraries-initial-implementation/epic.md`). The items are decided; this
+plan implements them, each with a test that fails without the fix, and updates the module's design and guides.
+
+## Deliverables
+
+1. **`PersonDirectory` read-only (HO-13).** Remove `save`, `saveUnbound`, `unbound`, `bind`, `erase` from the interface in `git-store` outright, no deprecation; drop the refusing overrides in `GitPersonDirectory` (the attested methods stay); update ADR-0006, GDR-DIR-3 and the guides. Both modules in this plan, so the build never breaks.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+2. **Catalog check (HO-15).** A validating catalog check (a `SaveStep` or check an application plugs into its catalog saves on the `MAIN` collection) refusing, as `MALFORMED` before the commit, a deleted entry, an unknown team `parent` and a parent cycle, reusing the read check of `Catalogs`; close open question 2 of `doc/concepts/directory-and-catalogs.adoc`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+3. **PLAN-16's findings and PLAN-15's residue.** Entries "PLAN-16's layer-3 and layer-2 findings" and "PLAN-15's layer-3 and layer-2 findings" (the clone check in `attach`, with PLAN-03's accessor).
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+4. **EasyMock and log test (HO-12, HO-16).** For `git-directory`.
+   - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+
+## Standing Constraints
+
+- **Source of every item:** `.plan/orchestrator/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
+  named entries) and `.plan/orchestrator/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
+  already fixed (PLAN-35-exception-handling touched every module) is reported as such in the PR body, not redone; an item
+  whose premise no longer holds is reported, not forced.
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception, e.g. `IllegalStateException(e)`)
+  is fine. Catch only the specific exceptions that are expected outcomes and document what propagates.
+- **Owner decisions are applied, not re-asked** (HO-n are decided). A finding that needs a decision the ledger does not
+  hold is put to the owner through the question tool, never decided by the plan.
+- **EasyMock** is approved in test scope for `git-store`, `git-forms`, `git-timestamp`, `git-directory` (HO-12): declare
+  it as `git-core/pom.xml` does (version from `cui-java-parent`, an approval comment of 2026-12-07) and convert the
+  hand-written test doubles where EasyMock fits; real in-process stand-ins (the `HttpsServer` authority, the
+  `git-testing` fixtures) stay.
+- **Log-message holder test** (HO-16): one plain code test over the module's `LogRecord` holder — identifiers unique and
+  each within its level's range. It reads no document.
+- **No test verifies a document** (owner, 2026-12-04). Requirements change only on the owner's word; design and guides
+  follow the code in the same deliverable, written to the rules of PLAN-01 (`doc/README.adoc` style section).
+- `AGENTS.md`: edit only this module's "Current state" paragraph (split per module by PLAN-01).
+- No dependency beyond the approved EasyMock without the owner; do not touch `.github/project.yml`. Build through the
+  canonical commands in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- Every carried item is listed in the PR body as fixed (with its test), already fixed at the base, or no longer valid
+  (with the evidence).
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: the items and their decisions are recorded in `.plan/orchestrator/libraries-initial-implementation/epic.md` at `5a1ec57` (§ Decisions "handle-open
+  2026-12-07", § Open Defects).
+- HYPOTHESIS: line numbers cited are those of `cb00a8b`; PLAN-35 and PLAN-01 will have moved them.
+
+## Expected Surface
+
+- HYPOTHESIS: `git-directory/src/main/java/de/cuioss/git/document/directory/`
+- HYPOTHESIS: `git-directory/src/test/java/de/cuioss/git/document/directory/`
+- HYPOTHESIS: `git-directory/pom.xml`
+- HYPOTHESIS: `git-directory/doc/`
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/PersonDirectory.java`
+- HYPOTHESIS: `doc/adr/0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc`
+- HYPOTHESIS: `doc/requirements/git-directory.adoc`
+- HYPOTHESIS: `doc/concepts/directory-and-catalogs.adoc`
+- HYPOTHESIS: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-03
+- Waits for the first epic's PLAN-35-exception-handling to land. Overlaps with: the other container plans only on
+  `AGENTS.md` (separate per-module paragraphs after PLAN-01).
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-06-directory-leftovers.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.
