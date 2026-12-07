@@ -257,8 +257,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /**
      * Rolls back an attempt that an unexpected exception is leaving, so the exception propagates without the claimed
-     * target, the created branch or the reservation left behind. A failure of the rollback must not replace the
-     * exception it is rolling back; {@link AddAttempt#rollBack()} has logged it already.
+     * target, the created branch or the reservation left behind. Only an I/O failure of the rollback
+     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged, so it does not replace the exception
+     * being rolled back; {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is
+     * not caught: it propagates and replaces the exception being rolled back.
      */
     private static void rollBackBeforeUnexpected(AddAttempt attempt) {
         try {

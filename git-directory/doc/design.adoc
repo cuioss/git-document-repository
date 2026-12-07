@@ -455,14 +455,14 @@ builds the configured provider with `GitPersonDirectory.from` and passes it to `
 
 The owner's rule of 2026-12-07 (xref:../../AGENTS.md[`AGENTS.md`, Conventions]) allows no catch of `Throwable`,
 `Exception`, `RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type
-and returned as a result, and every other exception propagates and is documented. `git-directory` held five such
-catches; each is replaced as the table states.
+and returned as a result, and every other exception propagates and is documented. The table names each site of
+`git-directory` that reads the repository or calls code that can fail, what can go wrong there, and its outcome.
 
 [cols="2,3,3"]
 |===
-|Former site |What can go wrong there, and its source |Now
+|Site |What can go wrong there, and its source |Outcome
 
-|`Catalogs.attach`, the first read (formerly `firstRead`)
+|`Catalogs.attach`, the first read
 |Reading the tip of `main` and its blobs, and parsing the YAML files. The reference and the snapshot are read by
 `MainTip.read`, which returns their failures as results. A blob is read by `MainTip.content` through JGit 7.8.1
 `ObjectLoader.getBytes(int)`, which declares `IOException`, `MissingObjectException` (an `IOException`) and the
@@ -482,13 +482,13 @@ reservation and the published value instead.
 
 |`Catalogs.refresh`, the read after a commit of `main`
 |As for the first read.
-|A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`, as before. Every other exception propagates
+|A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`. Every other exception propagates
 out of the `CommitListener`, marks nothing stale and leaves the published snapshot; `git-store` isolates no listener,
 so it reaches the caller of the save, release or fetch that delivered the commit. `shouldPropagateUncheckedExceptionOfRefresh`
 plants the exception inside the read, in the reference read of the repository the catalogs are attached to (a
 `FileRepository` of the test over the same clone, `ThrowingClone`), so a catch around the read would fail it.
 
-|`GitPersonDirectory.attach`, the first read (formerly `firstRead`)
+|`GitPersonDirectory.attach`, the first read
 |As for `Catalogs`: `MainTip.read`, `MainTip.content` and `DirectoryYaml`, read by `PersonIndex.read`.
 |As for `Catalogs.attach`.
 
@@ -500,7 +500,7 @@ plants the exception inside the read, in the reference read of the repository th
 |`SchemaValidator.validate` and `SchemaValidator.required` of `git-forms` declare one exception, an
 `IllegalArgumentException` for data outside the JSON data model or nested deeper than 128 levels. `DirectoryYaml`
 reads only data of that model, at most 128 levels deep, so it is not expected. An `ArithmeticException` of
-`BigDecimal.remainder` under `multipleOf`, which the former comment named, is ruled out by the bound of the exponent
+`BigDecimal.remainder` under `multipleOf` is ruled out by the bound of the exponent
 `DirectoryYaml` applies (<<GDR-DIR-1>>).
 |The catch is `IllegalArgumentException` and refuses only the catalog being read (`GIT_DIRECTORY-101`, no exception
 text), as the documented failure of the called code. Every other exception propagates, out of the read as above.

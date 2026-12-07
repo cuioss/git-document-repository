@@ -438,7 +438,7 @@ them].
 |===
 
 An exception of the application's own code is not turned into an outcome. An `IdentityVerifier` that throws makes
-`perform`, `complete` or `reopen` throw that exception unchanged, before anything is written; it no longer ends the
+`perform`, `complete` or `reopen` throw that exception unchanged, before anything is written; it does not end the
 transition as `FAILED`. A `CatalogResolver` that throws anything but an `UncheckedIOException` makes the operation throw
 it, with nothing pushed. A verifier or resolver therefore reports an expected failure as a result (`UNAVAILABLE`, or a
 non-success of the resolver) and throws only for a fault of its own (xref:design.adoc#failure-analysis[`git-forms`

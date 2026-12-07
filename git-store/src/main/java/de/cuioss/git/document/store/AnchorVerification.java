@@ -215,28 +215,32 @@ public final class AnchorVerification {
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint or
      *         release tag included that points at a missing object, a commit or notes tree JGit cannot parse
      *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
-     *         {@link ExplicitSave#BLOB_LIMIT}; the provider is called only after every read of the repository
+     *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository and
+     *         {@link AnchorProvider#verify} is called only after every read of the repository
      * @throws NullPointerException if an argument is {@code null}
-     * @throws RuntimeException     any exception of {@link AnchorProvider#verify}, an {@link UncheckedIOException} or a
-     *                              {@link LargeObjectException} included, propagates unchanged
+     * @throws RuntimeException     any exception of {@link AnchorProvider#id} or {@link AnchorProvider#verify}, an
+     *                              {@link UncheckedIOException} or a {@link LargeObjectException} included, propagates
+     *                              unchanged
      */
     public static StoreResult<Report> verifyAnchors(Repository repository, AnchorProvider provider) {
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(provider, "provider");
+        // read outside the handler below, so an exception of the provider's id propagates unchanged
+        String providerId = provider.id();
         Reading reading;
         try {
             if (!repository.getObjectDatabase().getShallowCommits().isEmpty()) {
                 return StoreResult.of(StoreOutcome.INCOMPLETE, SHALLOW);
             }
-            reading = read(repository, provider.id());
+            reading = read(repository, providerId);
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
         // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed commit or notes tree included (CommitParsing and
         // AnchorNotes.notes convert JGit's unchecked parse failures into a CorruptObjectException), the
         // UncheckedIOException of the cached reachability check (reachesQuietly), or the LargeObjectException of JGit
         // 7.8.1 ObjectLoader.getCachedBytes for a commit or tree too large to load (RevWalk.parseCommit, TreeWalk); the
-        // provider is called only after the reads, outside this handler, so an exception of the provider, one of these
-        // types included, propagates unchanged
+        // provider is called only outside this handler, its id before the reads and verify after them, so an
+        // exception of the provider, one of these types included, propagates unchanged
         catch (IOException | UncheckedIOException | LargeObjectException e) {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                     "anchors: " + e.getClass().getSimpleName());
@@ -251,7 +255,7 @@ public final class AnchorVerification {
             }
         }
         findings.addAll(reading.laterFindings());
-        LOGGER.info(GitStoreLogMessages.INFO.ANCHORS_VERIFIED, provider.id(), reading.checkpoints(),
+        LOGGER.info(GitStoreLogMessages.INFO.ANCHORS_VERIFIED, providerId, reading.checkpoints(),
                 reading.subjects(), reading.proofs().size(), findings.size());
         return StoreResult.ok(new Report(reading.checkpoints(), reading.subjects(), reading.proofs().size(), findings));
     }

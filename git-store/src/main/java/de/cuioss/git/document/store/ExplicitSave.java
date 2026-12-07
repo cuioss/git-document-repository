@@ -354,8 +354,9 @@ final class ExplicitSave {
      *         its changed paths (detail {@value #GITLINK}),
      *         {@link StoreOutcome#REFUSED} for a refusal
      *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
-     *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, {@link GitOutcome#FAILED} for a step
-     *         that threw, {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
+     *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
+     *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
+     *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
      *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}) or at once for a permanent
      *         rejection of the push, or the passed-on outcome that ended the save, for example
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}

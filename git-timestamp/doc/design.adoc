@@ -510,9 +510,8 @@ not caught: by the operator's decision of 2026-12-07 `TimeStampTokens.renderable
 with `Der` before `getSubjectAlternativeNames` is called, and a certificate whose extension `Der` cannot read or whose
 `iPAddress` of 32 octets has a mask that is not contiguous names nothing, so the token is `SIGNATURE_INVALID` with the
 same detail. `verify` thus returns a result for such a proof, and `AnchorVerification.verifyAnchors` of `git-store`
-records it as a rejected proof and checks the remaining proofs (GDR-STORE-17). The former catch of
-`CertificateParsingException | RuntimeException` is gone; an unchecked exception of the platform that is not known
-still propagates. The `tsa` check runs before the check of the certification path, so the case can be reached with a
+records it as a rejected proof and checks the remaining proofs (GDR-STORE-17). Only `CertificateParsingException` is
+caught there; an unchecked exception of the platform that is not known propagates. The `tsa` check runs before the check of the certification path, so the case can be reached with a
 token whose signer is not trusted.
 |===
 

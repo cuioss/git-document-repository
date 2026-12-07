@@ -316,6 +316,39 @@ class AnchorVerificationTest {
                             () -> AnchorVerification.verifyAnchors(repository, exhausted),
                             "a VirtualMachineError propagates"));
         }
+
+        @Test
+        @DisplayName("GDR-STORE-17: an UncheckedIOException of the provider's id propagates unchanged, never FAILED")
+        void uncheckedIoOfIdPropagates(@Remote LocalRemote remote) throws IOException {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var failure = new UncheckedIOException(new IOException(word()));
+            var verifier = SignedAnchorProvider.verifier(anchorSigners());
+            var provider = new AnchorProvider() {
+
+                @Override
+                public String id() {
+                    throw failure;
+                }
+
+                @Override
+                public StoreResult<byte[]> obtain(String repositoryName, ObjectId subject, Instant commitTime,
+                        byte[] previous) {
+                    return verifier.obtain(repositoryName, subject, commitTime, previous);
+                }
+
+                @Override
+                public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+                    return verifier.verify(subject, proof, previous);
+                }
+            };
+
+            var thrown = assertThrows(UncheckedIOException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider),
+                    "the id's exception is not turned into FAILED");
+
+            assertSame(failure, thrown, "the same exception");
+        }
     }
 
     @Nested

@@ -1515,7 +1515,7 @@ called, so an index the emission did not reach is refreshed by the next operatio
 save, a release and a due check emit through
 `StoreEvents.Emission`, closed by a try-with-resources: the updates their fetch moved are emitted also when the
 operation ends by an exception of a step, a signing key source or an anchor provider, and an exception an observer
-throws then is added to the operation's as suppressed. The former rule `rethrowIfFatal` is gone.
+throws then is added to the operation's as suppressed.
 
 | `ListenerDispatch`, the call of a `CommitListener`
 | The listener throws.
@@ -1555,7 +1555,7 @@ caller of `save` with nothing pushed, the draft and the remote target unchanged 
 | `IdentityTrailers.read`, the call of `Attestation.trailers()`
 | The attestation throws.
 | Not caught (<<GDR-STORE-13>>): propagates to the caller of the save or release before anything is read or written.
-`null` stays `MALFORMED` (`attestation: no trailers`). The `REFUSED` detail `attestation: <class name>` is gone.
+`null` is `MALFORMED` (`attestation: no trailers`).
 
 | `StoreProviders.loadAll`, `ServiceLoader`
 | A provider cannot be located, loaded or instantiated: `ServiceConfigurationError`, as the `ServiceLoader` Javadoc of
@@ -1601,7 +1601,7 @@ offset is read as UTC there and raises nothing); `CommitParsing.committer` conve
 | JGit `NoteMap.iterator()` and `FanoutBucket` wrap an `IOException` in a raw `RuntimeException`, which no specific
 catch could take.
 | The notes are read with a `TreeWalk` instead (`AnchorNotes.notes`), whose `IOException` is checked and handled where
-the notes were read before; no `NoteMap` is iterated. A notes tree is fetched, so it may be malformed: JGit 7.8.1
+the notes are read; no `NoteMap` is iterated. A notes tree is fetched, so it may be malformed: JGit 7.8.1
 `CanonicalTreeParser.parseEntry` reads the mode and the name of an entry without a bound and sets the end of the entry
 20 bytes after the name without checking that the object id is there, so a tree that ends inside an entry raises
 `ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`
@@ -1618,11 +1618,12 @@ or `verify` throws.
 | Every `RevWalk.parseCommit` and `RevWalk.isMergedInto` of the verification goes through the package-private
 `CommitParsing`, which catches the three parse failures by type and throws `CorruptObjectException`. A read failure,
 the corrupt commit included, ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`,
-`anchors: CorruptObjectException` for the corrupt commit or notes tree). The verification reads everything first, the
-stored proofs in chain order with the proof before each, and calls `verify` of the provider only after that handler, so
-an exception of the provider is not caught and propagates to the caller unchanged, an `UncheckedIOException` or a
-`LargeObjectException` of the provider included (`providerUncheckedIOExceptionPropagates`,
-`providerLargeObjectExceptionPropagates`; <<GDR-STORE-17>>). A checkpoint tree that ends inside an entry is read
+`anchors: CorruptObjectException` for the corrupt commit or notes tree). The verification reads the provider's `id()`
+before that handler, then reads everything else, the stored proofs in chain order with the proof before each, and calls
+`verify` of the provider only after that handler, so an exception of the provider is not caught and propagates to the
+caller unchanged, an `UncheckedIOException` or a `LargeObjectException` of the provider included
+(`providerUncheckedIOExceptionPropagates`, `providerLargeObjectExceptionPropagates`, `uncheckedIoOfIdPropagates`;
+<<GDR-STORE-17>>). A checkpoint tree that ends inside an entry is read
 through `Checkpoints.refsFileBlob`, which converts the `ArrayIndexOutOfBoundsException` into a
 `CorruptObjectException`, and by the walk of `refsFileOnly`, which reads either as a malformed tree, and is reported as the finding `CHECKPOINT_UNREADABLE`, by its tag and by its file
 `refs`, instead of ending the verification (`truncatedCheckpointTree`); a blob of the checkpoint that cannot be read
@@ -1683,8 +1684,8 @@ after a save, release or fetch ends only itself, with its exception on the execu
 goes on.
 |===
 
-The log records `GIT_STORE-108` (a throwing contributor) and `GIT_STORE-109` (a throwing listener) existed only for
-isolated failures and are removed.
+No log record is written for a throwing contributor or listener: the exception reaches the caller, and the
+identifiers `GIT_STORE-108` and `GIT_STORE-109` are not assigned.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

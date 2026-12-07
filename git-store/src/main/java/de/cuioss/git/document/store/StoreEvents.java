@@ -41,7 +41,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
- * the events (GDR-STORE-10); the observers after it are not called. Since every registered observer is told that a move
+ * the events (GDR-STORE-10); the observers after it are not called. The one exception is an emission run by an
+ * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is
+ * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
+ * propagates. Since every registered observer is told that a move
  * may outdate it before the first one is called ({@link Observer#invalidate}), an index the failed emission did not
  * reach is marked stale and refreshed by the next operation of the writer, also one that moves nothing. The references
  * the operation moved stay moved, since the emission runs after the operation completed.
