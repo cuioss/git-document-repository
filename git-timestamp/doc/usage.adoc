@@ -268,13 +268,14 @@ check replaces a stored proof.
 |As `SIGNATURE_INVALID`: a `PROOF_REJECTED` finding with this outcome.
 |===
 
-An exception is no outcome. `verify`, and `obtain`, which verifies a token before returning it, can throw one exception
-the JDK does not document: OpenJDK 25.0.3 throws a `RuntimeException` ("IPAddress cannot be parsed") from
+An exception is no outcome. OpenJDK 21 and 25 throw a `RuntimeException` ("IPAddress cannot be parsed") from
 `X509Certificate.getSubjectAlternativeNames()` for a signer certificate with an `iPAddress` of 32 octets whose mask is
-not contiguous, reached when the token carries a `tsa` that is not a distinguished name. It is not caught: it propagates
-to the caller of the store, of `AnchorVerification.verifyAnchors` or of the due check, as the store passes on every
-exception of an anchor provider. Before this change such a certificate named nothing and the token was
-`SIGNATURE_INVALID` (xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
+not contiguous; `verify` and `obtain` read the alternative names with the module's own DER reader first, so such a
+certificate names nothing and a token whose `tsa` is not a distinguished name is `SIGNATURE_INVALID`, and
+`AnchorVerification.verifyAnchors` goes on with the remaining proofs. An unchecked exception of the platform that is
+not known is not caught and propagates to the caller of the store, of `AnchorVerification.verifyAnchors` or of the due
+check, as the store passes on every exception of an anchor provider
+(xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 
 `CHAIN_BROKEN` is never returned: `rfc3161` forms no chain and ignores the previous proof. No detail or log message
 carries the URL of the authority, the bearer token, the body of a reply or the content of a certificate file; the

@@ -106,9 +106,10 @@ import org.jspecify.annotations.Nullable;
  * form equal by type and value to a subject alternative name, a {@code dNSName} without regard to case, the host-part
  * of an {@code rfc822Name} and the scheme and host of a {@code uniformResourceIdentifier} without regard to ASCII case
  * (RFC 5280, 7.2 and 7.5; RFC 3986, 6.2.2.1). Alternative names whose extension cannot be decoded, the
- * {@link CertificateParsingException} {@link X509Certificate#getSubjectAlternativeNames()} documents, name nothing; an
- * unchecked exception the platform throws for an extension it decodes but cannot render propagates (see
- * {@link #verify}). A token without {@code tsa} is not restricted by it.</li>
+ * {@link CertificateParsingException} {@link X509Certificate#getSubjectAlternativeNames()} documents, name nothing, and
+ * so do alternative names the platform decodes but cannot render, an {@code iPAddress} with a mask that is not
+ * contiguous, found by reading the extension with {@link Der} first (see {@link #verify}). A token without {@code tsa}
+ * is not restricted by it.</li>
  * </ol>
  * A token that cannot be read, or that breaks any rule, is {@link StoreOutcome#SIGNATURE_INVALID} with a fixed detail
  * that names the rule, never a value of the token. The imprint is not compared here: the provider compares it with the
@@ -224,6 +225,12 @@ final class TimeStampTokens {
     /** The tag number of {@code registeredID}, the last form of a {@code GeneralName}. */
     private static final int REGISTERED_ID = 8;
 
+    /** The object identifier of the subject alternative name extension (RFC 5280, 4.2.1.6). */
+    private static final String SUBJECT_ALT_NAME = "2.5.29.17";
+
+    /** The octets of an IPv6 address; an {@code iPAddress} of twice as many carries a mask after the address. */
+    private static final int IPV6_OCTETS = 16;
+
     private TimeStampTokens() {
         // static helpers only
     }
@@ -232,10 +239,12 @@ final class TimeStampTokens {
      * Verifies a token against trusted certificates.
      * <p>
      * The checks catch the exceptions the JDK documents for them by type and return the broken rule. An unchecked
-     * exception of the platform that the JDK does not document is not caught and propagates unchanged: the one known is
-     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 25.0.3 throws from
+     * exception of the platform that the JDK does not document is not caught and propagates unchanged. The one known,
+     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 21 and 25 throw from
      * {@link X509Certificate#getSubjectAlternativeNames()} for a signer certificate whose iPAddress of 32 octets has a
-     * mask that is not contiguous, reached for a token whose {@code tsa} is not a {@code directoryName}.
+     * mask that is not contiguous, is not reached: the alternative names are read with {@link Der} first, and such a
+     * certificate names nothing, so a token whose {@code tsa} is not a {@code directoryName} is
+     * {@link StoreOutcome#SIGNATURE_INVALID} with the detail {@value #TSA_NAME_MISMATCH}.
      *
      * @param token the DER encoding of the {@code TimeStampToken}
      * @param trust the certificates of {@code timestamp.trust}, never empty
@@ -508,6 +517,9 @@ final class TimeStampTokens {
         if (expected == null) {
             return false;
         }
+        if (!renderableAlternativeNames(certificate)) {
+            return false;
+        }
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
@@ -526,6 +538,62 @@ final class TimeStampTokens {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether the platform can render every subject alternative name of the certificate, read with {@link Der} before
+     * {@link X509Certificate#getSubjectAlternativeNames()} is called. OpenJDK 21 {@code X509CertImpl.makeAltNames}
+     * renders an {@code iPAddress} through {@code IPAddressName.getName()}, which throws an {@code IOException} for an
+     * address of 32 octets, an IPv6 address with a mask, whose mask bits are not contiguous ones followed by zeros, and
+     * wraps it in a raw {@link RuntimeException} ("IPAddress cannot be parsed"; checked against
+     * {@code sun/security/x509/X509CertImpl.java} and {@code IPAddressName.java} of openjdk/jdk21u, and the same in
+     * OpenJDK 25.0.3). Such a name, like an extension that cannot be read, names nothing, so the token's {@code tsa} does
+     * not name the signer and the proof is {@link StoreOutcome#SIGNATURE_INVALID}, with no unchecked exception to catch.
+     * Every other length of an {@code iPAddress} is rendered or refused as a {@link CertificateParsingException} by the
+     * platform itself.
+     *
+     * @return {@code false} for an extension {@link Der} cannot read or an {@code iPAddress} whose mask is not
+     *         contiguous; {@code true} otherwise, also without the extension
+     */
+    private static boolean renderableAlternativeNames(X509Certificate certificate) {
+        byte[] extension = certificate.getExtensionValue(SUBJECT_ALT_NAME);
+        if (extension == null) {
+            return true;
+        }
+        try {
+            // the extension value is the DER encoding of the OCTET STRING extnValue, which holds GeneralNames
+            byte[] names = Der.parse(extension).expect(Der.OCTET_STRING).content();
+            for (Der.Element name : Der.parse(names).children(Der.TAG_SEQUENCE)) {
+                if (name.tag() == Der.contextPrimitive(IP_ADDRESS) && !contiguousMask(name.content())) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Der.DerException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the mask of an IPv6 {@code iPAddress} with a mask (32 octets) is a run of ones followed by zeros only,
+     * the check of OpenJDK 21 {@code IPAddressName.getName()}; an address of another length has no such check.
+     */
+    private static boolean contiguousMask(byte[] address) {
+        if (address.length != 2 * IPV6_OCTETS) {
+            return true;
+        }
+        boolean zeroSeen = false;
+        for (int index = IPV6_OCTETS; index < address.length; index++) {
+            for (int bit = Byte.SIZE - 1; bit >= 0; bit--) {
+                boolean one = (address[index] >> bit & 1) == 1;
+                if (!one) {
+                    zeroSeen = true;
+                } else if (zeroSeen) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**

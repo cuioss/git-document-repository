@@ -352,10 +352,11 @@ link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/
   (link:https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.1[RFC 3986, 6.2.2.1]: "the scheme and host are
   case-insensitive"), a value that is no absolute URI with a host exactly; no further normalization is applied.
   Alternative names whose extension cannot be decoded, the `CertificateParsingException` that
-  `getSubjectAlternativeNames` documents, name nothing. An unchecked exception of the platform is not caught: for an
-  `iPAddress` of 32 octets whose mask is not contiguous, `getSubjectAlternativeNames` of OpenJDK 25.0.3 throws the
-  unchecked `RuntimeException` "IPAddress cannot be parsed" on its first call (and returns the names on a later call on
-  the same instance), and that exception propagates out of `verify` (<<failure-analysis>>). Otherwise the token is refused with the
+  `getSubjectAlternativeNames` documents, name nothing, and so do alternative names the platform decodes but cannot
+  render: for an `iPAddress` of 32 octets whose mask is not contiguous, `getSubjectAlternativeNames` of OpenJDK 21 and
+  25 throws the unchecked `RuntimeException` "IPAddress cannot be parsed" on its first call (and returns the names on a
+  later call on the same instance), so the extension is read with the module's own DER reader first and such a
+  certificate is not handed to the platform (<<failure-analysis>>). Otherwise the token is refused with the
   detail `rfc3161: the token's tsa is not a name of the signer certificate`, which names no value of the token. A token
   without `tsa` is not restricted by it.
 
@@ -398,8 +399,9 @@ allowed key and a CA-issued signer trusted directly verifying, and a self-issued
 signature fails under its key untrusted; a `tsa` naming the subject distinguished name, also as `PrintableString`, or
 the `dNSName`, also in upper case, verifying like a token without `tsa`, and a `tsa` naming another distinguished name
 or another DNS name `SIGNATURE_INVALID` with the detail `TSA_NAME_MISMATCH` and no log record carrying it; a signer
-whose alternative names hold an `iPAddress` with a mask that is not contiguous making `verify` throw the exception of
-the platform; an empty `directoryName` against a directly
+whose alternative names hold an `iPAddress` with a mask that is not contiguous, which the platform cannot render,
+`SIGNATURE_INVALID` with the detail `TSA_NAME_MISMATCH` (`shouldRejectWhenAlternativeNamesUnrenderable`), and one with a
+contiguous mask beside the `dNSName` verifying (`shouldAcceptContiguousMaskBesideTsaName`); an empty `directoryName` against a directly
 trusted signer whose subject is empty, an `rfc822Name` whose local-part differs in case and a `uniformResourceIdentifier` whose path, port, user
 information, query, fragment or scheme differs `SIGNATURE_INVALID` with the detail `TSA_NAME_MISMATCH`, also a URI with an empty port against one without
 a port and, against a signer URI with the port 443, the same URI with the port `0443`, with no port or with the port
@@ -497,15 +499,21 @@ that is not a `directoryName`
 for the method
 (link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/cert/X509Certificate.html#getSubjectAlternativeNames()[Java
 SE 21, `X509Certificate.getSubjectAlternativeNames`]); the provider decodes the extension but cannot render a name: for
-an `iPAddress` of 32 octets whose mask is not contiguous, `X509CertImpl.makeAltNames` of OpenJDK 25.0.3 throws a raw
-`RuntimeException` ("IPAddress cannot be parsed").
+an `iPAddress` of 32 octets whose mask is not contiguous, `X509CertImpl.makeAltNames` throws a raw
+`RuntimeException` ("IPAddress cannot be parsed"), since `IPAddressName.getName` checks that mask and throws an
+`IOException`, which `makeAltNames` wraps (checked against `sun/security/x509/X509CertImpl.java` and
+`IPAddressName.java` of openjdk/jdk21u, and the same in OpenJDK 25.0.3); every other length of an `iPAddress` is
+refused when the extension is decoded, as `CertificateParsingException`.
 | `CertificateParsingException` is caught by type: the certificate names nothing and the token is `SIGNATURE_INVALID`
-with the detail of a `tsa` that is no name of the signer (<<GDR-TSA-2>>). The `RuntimeException` is not caught: it
-propagates out of `verify`, to the caller of `Rfc3161AnchorProvider.verify`, `AnchorVerification.verifyAnchors` of
-`git-store` among them, which does not catch an exception of the provider, and out of `obtain`, which verifies a token
-before returning it, to the anchoring of `git-store`, which does not catch it either. The former catch of
-`CertificateParsingException | RuntimeException`, under which `verify` never threw, is gone. The `tsa` check runs before
-the check of the certification path, so the exception can be reached with a token whose signer is not trusted.
+with the detail of a `tsa` that is no name of the signer (<<GDR-TSA-2>>). The `RuntimeException` is not reached and so
+not caught: by the operator's decision of 2026-12-07 `TimeStampTokens.renderableAlternativeNames` reads the extension
+with `Der` before `getSubjectAlternativeNames` is called, and a certificate whose extension `Der` cannot read or whose
+`iPAddress` of 32 octets has a mask that is not contiguous names nothing, so the token is `SIGNATURE_INVALID` with the
+same detail. `verify` thus returns a result for such a proof, and `AnchorVerification.verifyAnchors` of `git-store`
+records it as a rejected proof and checks the remaining proofs (GDR-STORE-17). The former catch of
+`CertificateParsingException | RuntimeException` is gone; an unchecked exception of the platform that is not known
+still propagates. The `tsa` check runs before the check of the certification path, so the case can be reached with a
+token whose signer is not trusted.
 |===
 
 The main code holds two `@SuppressWarnings("java:S2143")`, both in `TimeStampTokens`, on the `java.util.Date` of the

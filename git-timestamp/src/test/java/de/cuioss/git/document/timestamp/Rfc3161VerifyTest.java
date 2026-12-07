@@ -1224,15 +1224,16 @@ class Rfc3161VerifyTest {
     }
 
     @Test
-    @DisplayName("GDR-TSA-2: the platform's exception for alternative names it cannot render propagates out of verify")
-    void shouldPropagateWhenAlternativeNamesUnrenderable() {
+    @DisplayName("GDR-TSA-2: alternative names the platform cannot render name nothing: the token is SIGNATURE_INVALID")
+    void shouldRejectWhenAlternativeNamesUnrenderable() {
         var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
         byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
         byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
         // the certificate parser accepts the entry; the first rendering of the alternative names throws the unchecked
-        // java.lang.RuntimeException "IPAddress cannot be parsed" from X509CertImpl.makeAltNames (observed with OpenJDK
-        // 25.0.3, Temurin). A later call on the same instance returns the names, so the probe uses a certificate of its
-        // own: the certificate factory hands out one instance per encoding.
+        // java.lang.RuntimeException "IPAddress cannot be parsed" from X509CertImpl.makeAltNames (OpenJDK 21 and 25,
+        // IPAddressName.getName checks the mask of an address of 32 octets). A later call on the same instance returns
+        // the names, so the probe uses a certificate of its own: the certificate factory hands out one instance per
+        // encoding.
         var probe = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
                 dnsName);
         var probeCertificate = probe.certificate();
@@ -1243,14 +1244,29 @@ class Rfc3161VerifyTest {
         byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject(), dnsName), true);
         var trust = List.of(ca.certificate());
 
-        // the JDK documents only CertificateParsingException for getSubjectAlternativeNames, so the undocumented
-        // unchecked exception is not caught; the check of the tsa runs before the certification path, so a signer under
-        // a CA outside timestamp.trust reaches it
-        var propagated = assertThrows(RuntimeException.class, () -> TimeStampTokens.verify(token, trust),
-                "the platform's exception propagates unchanged");
+        // the alternative names are read with Der before the platform renders them, so the unchecked exception is never
+        // raised; the check of the tsa runs before the certification path, so a signer under a CA outside
+        // timestamp.trust reaches it
+        var result = TimeStampTokens.verify(token, trust);
 
-        assertEquals(RuntimeException.class, propagated.getClass(),
-                "the raw RuntimeException of X509CertImpl.makeAltNames, not a wrapper");
+        assertAll(
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "a result, no exception"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(),
+                        "the unrenderable names name nothing, the dNSName among them included"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an iPAddress with a contiguous mask is rendered and the dNSName beside it still names the signer")
+    void shouldAcceptContiguousMaskBesideTsaName() {
+        byte[] masked = Arrays.copyOf(tsaIpv6(), 32);
+        Arrays.fill(masked, 16, 24, (byte) 0xFF);
+        byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
+        var named = TestCertificates.signerWithAlternativeNames(ca, "tsa with a contiguous mask",
+                TestTimestampAuthority.ipAddress(masked), dnsName);
+
+        var result = verifyTsaTrusting(named.certificate(), named, dnsName);
+
+        assertTrue(result.isOk(), () -> "the dNSName of the signer: " + result.detail());
     }
 
     @Test

@@ -61,10 +61,11 @@ the application passes only the configured instance, never together with the one
 
 *Failure behaviour.* That of the store: the store isolates no anchor provider, so an exception a provider throws
 propagates to the caller of the due check or of `AnchorVerification.verifyAnchors` (see
-xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]). `rfc3161` throws one
-such exception: the `RuntimeException` OpenJDK 25.0.3 throws from `X509Certificate.getSubjectAlternativeNames()` for a
-signer certificate it cannot render, reached by `verify` and by `obtain`
-(xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
+xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]). `rfc3161` throws no
+exception for a token it can read: the one known unchecked exception of the platform, the `RuntimeException` OpenJDK 21
+and 25 throw from `X509Certificate.getSubjectAlternativeNames()` for a signer certificate whose `iPAddress` they cannot
+render, is avoided by reading the alternative names with the module's own DER reader first, so such a token is
+`SIGNATURE_INVALID` (xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 
 == What is not an extension point
 
