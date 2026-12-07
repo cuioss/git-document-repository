@@ -726,7 +726,7 @@ class DraftExpiryTest {
 
                 assertAll(
                         () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED),
-                                null, StoreReferences.DRAFTS + ": CorruptObjectException"), result,
+                                        null, StoreReferences.DRAFTS + ": CorruptObjectException"), result,
                                 "the malformed draft ends the expiry as a read failure"),
                         () -> assertEquals(malformed, Objects.requireNonNull(repository.exactRef(draftRef))
                                 .getObjectId(), "the malformed draft is kept"));

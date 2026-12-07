@@ -490,7 +490,7 @@ class StoreIndexTest {
             contributors.put(layout.numbered(), recorder);
 
             try (var index = value(assertDoesNotThrow(() -> StoreIndex.open(word(), repository, events,
-                    contributors), "the open throws nothing"))) {
+                         contributors), "the open throws nothing"))) {
                 assertAll(
                         () -> assertFalse(index.sources().contains(otherBranch), "the unreadable source is left out"),
                         () -> assertTrue(index.sources().contains(StoreReferences.MAIN), "main is indexed"),

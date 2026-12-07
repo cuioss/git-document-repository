@@ -584,7 +584,7 @@ class StoreWriterDraftTest {
                 var result = assertDoesNotThrow(() -> drafts.list(author.pseudonym()), "the listing throws nothing");
 
                 assertEquals(new StoreResult<List<Draft>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                        StoreReferences.drafts(author.pseudonym()) + ": CorruptObjectException"), result,
+                                StoreReferences.drafts(author.pseudonym()) + ": CorruptObjectException"), result,
                         "the malformed draft ends the listing as a read failure");
             }
         }
