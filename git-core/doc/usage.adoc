@@ -51,9 +51,10 @@ repository an operation works on is read where JGit needs it, and an invalid val
 example `InCoreWriter` reads `gpg.format` when it signs a commit. The one exception is the reflog entry of a `commit`
 in a linked working tree: when it cannot be written, the failure is logged as the warning `REFLOG_NOT_WRITTEN`
 (`GIT_CORE-103`), the entry is not written and `commit` still returns `OK`, so `FAILED` cannot detect a missing reflog
-entry. The tests cover three causes: an invalid `core.logAllRefUpdates`, a directory where the `HEAD` reflog of the
-linked working tree belongs, and an unchecked exception of the reflog step. The warning carries only the id of the
-created commit, so it does not tell which cause it was (`JGitWorktreeOperations`, `JGitWorktreeOperationsTest`).
+entry. Two causes end this way: an invalid `core.logAllRefUpdates` and an I/O failure of the entry, such as a
+directory where the `HEAD` reflog of the linked working tree belongs. Any other exception of the reflog step
+propagates to the caller of `commit`, the commit and its branch being stored already. The warning carries only the id
+of the created commit, so it does not tell which cause it was (`JGitWorktreeOperations`, `JGitWorktreeOperationsTest`).
 
 == Wiring order
 
@@ -242,6 +243,11 @@ names the class of the failure, or the reference and what was reported for it.
 |`NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`, `WORKTREE_DIRTY`, `WORKTREE_LOCKED`,
 `PATH_REFUSED` |Outcomes of the `worktrees` package; see the design.
 |===
+
+An operation returns as `FAILED` only the failures its called code is known to raise (JGit 7.8.1, listed in
+xref:design.adoc#failure-analysis[Design, Failure Analysis]). Any other exception, an unexpected unchecked one of
+JGit or a programming error, propagates unchanged to the caller instead of ending as `FAILED`; a `worktreeAdd` it
+interrupts is rolled back before it propagates. The caller decides whether to catch it.
 
 [#limits]
 == Limits

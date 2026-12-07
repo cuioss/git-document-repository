@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -53,6 +54,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitCoreLogMessages;
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RefusingFS;
@@ -71,6 +73,7 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.hooks.PostCommitHook;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.ConfigConstants;
@@ -1612,9 +1615,11 @@ class JGitWorktreeOperationsTest {
 
     /**
      * A refusing file system whose checkout of the working tree at {@code armed} fails once with an unchecked
-     * exception, after running {@code before}: JGit 7.8.0 {@code Checkout.checkout} reads the modification time of
+     * exception, after running {@code before}: JGit 7.8.1 {@code Checkout.checkout} reads the modification time of
      * every file it wrote through {@link org.eclipse.jgit.util.FS#lastModifiedInstant(File)}, so the failure strikes
-     * after the branch was created and the administration directory was written.
+     * after the branch was created and the administration directory was written. By default the failure is a
+     * {@link JGitInternalException}, one the addition reports as {@code FAILED}; a test of the propagation passes an
+     * unexpected one.
      */
     private static final class FailingCheckoutFS extends RefusingFS {
 
@@ -1627,11 +1632,17 @@ class JGitWorktreeOperationsTest {
 
         private final Path armed;
         private final Action before;
+        private final RuntimeException failure;
         private final AtomicBoolean fired = new AtomicBoolean();
 
         FailingCheckoutFS(Path armed, Action before) {
+            this(armed, before, new JGitInternalException("an expected failure of the checkout"));
+        }
+
+        FailingCheckoutFS(Path armed, Action before, RuntimeException failure) {
             this.armed = armed;
             this.before = before;
+            this.failure = failure;
         }
 
         @Override
@@ -1642,7 +1653,7 @@ class JGitWorktreeOperationsTest {
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
-                throw new IllegalStateException("an unchecked failure of the checkout");
+                throw failure;
             }
             return super.lastModifiedInstant(f);
         }
@@ -1929,8 +1940,8 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-12: an unchecked failure of the addition is a result and leaves nothing behind")
-        void uncheckedFailureRolledBack(@LocalRepository Repository source) throws Exception {
+        @DisplayName("GDR-CORE-12: an expected unchecked failure of the addition is a result and leaves nothing behind")
+        void expectedFailureRolledBack(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
             var branch = name();
             var path = main.root().resolve(name());
@@ -1947,10 +1958,10 @@ class JGitWorktreeOperationsTest {
                     onExistingBranch(main, onExisting, existing, Constants.HEAD));
 
             assertAll(
-                    () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the unchecked failure is a result"),
-                    () -> assertEquals("IllegalStateException", result.detail(), "the detail is the failure class"),
+                    () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the expected failure is a result"),
+                    () -> assertEquals("JGitInternalException", result.detail(), "the detail is the failure class"),
                     () -> assertEquals(GitOutcome.FAILED, existingResult.outcome(),
-                            "the unchecked failure on an existing branch is a result"),
+                            "the expected failure on an existing branch is a result"),
                     () -> assertFalse(Files.exists(path), "the target is removed again"),
                     () -> assertFalse(Files.exists(onExisting), "the target on the existing branch is removed again"),
                     () -> assertFalse(Files.exists(main.admin(path.getFileName().toString())),
@@ -1960,6 +1971,30 @@ class JGitWorktreeOperationsTest {
                     () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "the created branch is deleted"),
                     () -> assertNotNull(refId(main.root(), Constants.R_HEADS + existing),
                             "the existing branch is kept"),
+                    () -> assertEquals(List.of(), reservations(main), "no branch reservation is left"),
+                    () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception of the addition propagates unchanged after the rollback")
+        void unexpectedFailurePropagatesRolledBack(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var path = main.root().resolve(name());
+            var unexpected = new IllegalStateException(name());
+            var failing = new JGitWorktreeOperations(new FailingCheckoutFS(path, () -> {
+            }, unexpected));
+
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> failing.worktreeAdd(onNewBranch(main, path, branch)),
+                    "the unexpected exception is no result");
+
+            assertAll(
+                    () -> assertSame(unexpected, thrown, "the exception reaches the caller unchanged"),
+                    () -> assertFalse(Files.exists(path), "the target is removed again"),
+                    () -> assertFalse(Files.exists(main.admin(path.getFileName().toString())),
+                            "the administration directory is removed again"),
+                    () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "the created branch is deleted"),
                     () -> assertEquals(List.of(), reservations(main), "no branch reservation is left"),
                     () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
         }
@@ -2046,7 +2081,7 @@ class JGitWorktreeOperationsTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the failed addition is a result"),
-                    () -> assertEquals("IllegalStateException", result.detail(),
+                    () -> assertEquals("JGitInternalException", result.detail(),
                             "the detail is the class of the failure that was rolled back"),
                     () -> assertEquals(main.head(), refId(main.root(), Constants.R_HEADS + branch),
                             "the branch the lock kept is still at its start commit"),
@@ -2183,16 +2218,33 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception of a rollback step propagates and is not collected")
+        void unexpectedRollbackStepPropagates() {
+            var earlier = new IOException(name());
+            var unexpected = new IllegalStateException(name());
+
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> JGitWorktreeOperations.attempt(earlier, () -> {
+                        throw unexpected;
+                    }), "the unexpected exception is not collected as a failure");
+
+            assertAll(
+                    () -> assertSame(unexpected, thrown, "the exception reaches the caller unchanged"),
+                    () -> assertArrayEquals(new Throwable[0], earlier.getSuppressed(),
+                            "the unexpected exception is not added to the earlier failure"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-12: the rollback runs the target release, the branch deletion and the reservation release "
-                + "although each step before throws unchecked")
+                + "although each step before fails with an I/O failure")
         void rollBackRunsEveryStep(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
             var calls = new ArrayList<String>();
-            var targetFailure = new IllegalStateException(name());
+            var targetFailure = new UncheckedIOException(new IOException(name()));
             var branchFailure = new UncheckedIOException(new IOException(name()));
-            var reservationFailure = new IllegalArgumentException(name());
+            var reservationFailure = new UncheckedIOException(new IOException(name()));
             var input = onNewBranch(main, main.root().resolve(name()), name());
-            RuntimeException thrown;
+            UncheckedIOException thrown;
             try (Repository repository = open(main.root())) {
                 var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
                         input.path()) {
@@ -2215,7 +2267,7 @@ class JGitWorktreeOperationsTest {
                         throw reservationFailure;
                     }
                 };
-                thrown = assertThrows(RuntimeException.class, attempt::rollBack,
+                thrown = assertThrows(UncheckedIOException.class, attempt::rollBack,
                         "the rollback reports its first failure");
             }
 
@@ -2262,8 +2314,35 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-13: an unchecked failure of the reflog step does not fail the created commit")
-        void uncheckedReflogFailureKeepsCommit(@LocalRepository Repository source) throws Exception {
+        @DisplayName("GDR-CORE-12: an unexpected exception of the reservation release after a complete addition "
+                + "propagates")
+        void unexpectedReservationReleaseFailurePropagates(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            var unexpected = new IllegalStateException(name());
+            IllegalStateException thrown;
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseReservation() {
+                        throw unexpected;
+                    }
+                };
+                var startLookup = GitIdentity.lookup(repository, Constants.HEAD);
+                thrown = assertThrows(IllegalStateException.class, () -> attempt.run(startLookup),
+                        "the unexpected exception is not logged as an unreleased reservation");
+            }
+
+            assertSame(unexpected, thrown, "the exception reaches the caller unchanged");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.RESERVATION_NOT_RELEASED.resolveIdentifierString());
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: an unexpected exception of the reflog step propagates after the commit is stored")
+        void unexpectedReflogFailurePropagates(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
@@ -2271,22 +2350,27 @@ class JGitWorktreeOperationsTest {
             Files.writeString(worktree.path().resolve(name()), content());
             var config = main.root().resolve(Constants.DOT_GIT).resolve(Constants.CONFIG);
             var original = Files.readString(config);
-            // an unterminated section after the branch was updated: JGit 7.8.0 FileRepository.getConfig reloads the
-            // outdated configuration in the reflog step and throws the unchecked RuntimeException for it
+            // an unterminated section after the branch was updated: JGit 7.8.1 FileRepository.getConfig reloads the
+            // outdated configuration in the reflog step and wraps its ConfigInvalidException in a plain
+            // RuntimeException, which no catch by type can tell from a programming error
             var committing = new JGitWorktreeOperations(new PostCommitActionFS(
                     () -> Files.writeString(config, original + "[" + name() + "\n")));
 
-            var result = committing.commit(commitInput(worktree.path()));
-            Files.writeString(config, original);
+            RuntimeException thrown;
+            try {
+                thrown = assertThrows(RuntimeException.class, () -> committing.commit(commitInput(worktree.path())),
+                        "the plain RuntimeException of JGit is no result");
+            } finally {
+                Files.writeString(config, original);
+            }
 
-            var info = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail());
+            var reported = thrown;
             assertAll(
-                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the created commit is reported"),
-                    () -> assertEquals(ObjectId.fromString(info.id()), refId(main.root(), Constants.R_HEADS + branch),
-                            "the branch is at the stored commit"),
-                    () -> assertTrue(TestLoggerFactory.getTestHandler().getRecordsAsString().contains(info.id()),
-                            "the warning names the commit id"));
-            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    () -> assertEquals(RuntimeException.class, reported.getClass(),
+                            "the exception is JGit's plain RuntimeException, unchanged"),
+                    () -> assertNotEquals(main.head(), refId(main.root(), Constants.R_HEADS + branch),
+                            "the commit and its branch are stored before the exception"));
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
                     GitCoreLogMessages.WARN.REFLOG_NOT_WRITTEN.resolveIdentifierString());
         }
     }

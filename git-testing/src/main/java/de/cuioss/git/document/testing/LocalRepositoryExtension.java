@@ -153,7 +153,8 @@ public final class LocalRepositoryExtension implements ParameterResolver {
             repository.create(true);
             return new TemporaryRepository(repository, directory);
         }
-        // the rollback must also run for an unchecked failure of JGit
+        // framework code by the owner's decision of 2026-12-07: the extension is JUnit infrastructure, so the rollback
+        // must also run for an unchecked failure of JGit
         // cui-rewrite:disable InvalidExceptionUsageRecipe
         catch (IOException | RuntimeException e) {
             var failure = new ParameterResolutionException(
@@ -179,7 +180,8 @@ public final class LocalRepositoryExtension implements ParameterResolver {
             try {
                 repository.close();
             }
-            // an unchecked failure of the closing must not skip the deletion or replace the propagated failure
+            // framework code by the owner's decision of 2026-12-07: an unchecked failure of the closing must not skip
+            // the deletion or replace the propagated failure
             // cui-rewrite:disable InvalidExceptionUsageRecipe
             catch (RuntimeException closingFailure) {
                 failure.addSuppressed(closingFailure);
@@ -221,7 +223,8 @@ public final class LocalRepositoryExtension implements ParameterResolver {
             try {
                 repository.close();
             }
-            // an unchecked failure of the closing must not skip the deletion
+            // framework code by the owner's decision of 2026-12-07: an unchecked failure of the closing must not skip
+            // the deletion
             // cui-rewrite:disable InvalidExceptionUsageRecipe
             catch (RuntimeException e) {
                 closingFailure = e;

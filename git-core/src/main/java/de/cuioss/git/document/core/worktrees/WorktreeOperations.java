@@ -44,6 +44,13 @@ import org.jspecify.annotations.Nullable;
  * operations do not replace, and the default reader runs {@code git} once per JVM to locate the system
  * configuration. No process starts only where the application installed {@link RefusingFS#systemReader} before any
  * JGit use. No result detail carries an author or committer name, an e-mail address or a commit message (GDR-NFR-3).
+ * <p>
+ * An implementation reports every expected failure of an operation as a {@link de.cuioss.git.document.core.GitResult}
+ * with its {@link GitOutcome}, caught by its specific type: an I/O failure, an invalid configuration value, a refused
+ * capability, a repository without a working tree. Any other exception, an unexpected unchecked one of JGit or a
+ * programming error, is not turned into {@link GitOutcome#FAILED}: it propagates unchanged to the caller of the
+ * operation. {@link JGitWorktreeOperations} names the exceptions it reports, checked against JGit 7.8.1, and rolls back
+ * an addition before such an exception leaves {@link #worktreeAdd(WorktreeAddInput)}.
  *
  * @since 0.1
  */

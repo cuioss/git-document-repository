@@ -160,6 +160,34 @@ nothing: the constructor fixtures of `PerClassLifecycleTest` are created in the 
 first test method, and so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
 `GitWorktreeListCompatibilityTest` starts reads the configuration of the host itself.
 
+[#failure-analysis]
+== Failure Analysis
+
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_): a catch or throw of `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code is a bug. `LocalRepositoryExtension` is framework code by the
+owner's decision of 2026-12-07: it is JUnit Jupiter infrastructure whose cleanup must run whatever JGit raises, so a
+temporary directory is never left behind and the first failure is never replaced. It keeps three catches of
+`RuntimeException`, each carrying a comment naming that decision:
+
+[cols="2,3,3"]
+|===
+|Site |What can go wrong |Handling
+
+|`createBareRepository`, building and creating the bare repository
+|`FileRepositoryBuilder.build` and `Repository.create` raise an `IOException` or an unchecked exception of JGit
+|Wrapped in a `ParameterResolutionException` naming the annotation and the directory; the repository is closed and the
+directory deleted before it is thrown
+|`rollBack`, closing the repository created before a failure
+|`Repository.close` declares no exception and may raise an unchecked one
+|Added as suppressed to the failure being propagated, so the directory is still deleted
+|`TemporaryRepository.close`, closing the repository after the test
+|As above
+|Kept as the first failure; the directory is still deleted, a failure of the deletion added as suppressed, then the
+closing failure is thrown
+|===
+
+Every other catch of `git-testing` names a specific type.
+
 == Module Descriptor and Module Path
 
 The module descriptor `git-testing/src/main/java/module-info.java` requires the third-party modules transitively, so
