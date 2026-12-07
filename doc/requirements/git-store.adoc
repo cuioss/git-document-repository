@@ -126,7 +126,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[`git-store`, In-Memory 
 
 * The store must call every registered listener in process with each new commit of the branches it subscribes to,
   oldest first: after every save or release the store pushed, and after every fetch that moves a subscribed branch.
-* A failing listener must not fail the save, release or fetch that triggered it; a `VirtualMachineError` propagates.
+* A listener that throws propagates its exception to the caller of the save, release or fetch that triggered it; the
+  commit stays pushed and the remaining listeners of that commit are not called.
 * The store must keep no progress of listeners; work that must not be lost must be derivable from the Git state at
   start, as the anchoring derives its pending subjects from its notes (<<GDR-STORE-17>>).
 

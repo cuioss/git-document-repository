@@ -95,10 +95,11 @@ an anchor provider call, is refused without waiting, leaves the writer open and 
 issued there is refused the same way, as `REFUSED` without a log), `CloneWrites` (drafts, listing, save, release, expiry), `CloneSchedules` (fetch,
 periodic fetch, anchoring, the coalescing due-check trigger) and `CloneOpening` (checks the arguments of `open`, builds
 the providers and those parts), `DraftReferences`,
-`ExplicitSave`, `DocumentRelease`, `DocumentPaths`, `DraftExpiry`, `StoreEvents` (the notification seam and the one
-isolation rule of the store's callbacks: a listener, contributor, step or anchor provider isolates a
-`RuntimeException` and every `Error` but a `VirtualMachineError`, the two scheduled runners every `Throwable`; it owns
-the one lock of the writer's indexes),
+`ExplicitSave`, `DocumentRelease`, `DocumentPaths`, `DraftExpiry`, `StoreEvents` (the notification seam: the store isolates
+no callback, so an exception of a listener, contributor, save step, attestation or anchor provider propagates to the
+caller of the operation, the first throwing listener or contributor ending the emission, and only an
+`UncheckedIOException` of a save step ends the save as the passed-on `FAILED`; the periodic fetch and the periodic
+anchoring end on an unexpected exception; it owns the one lock of the writer's indexes),
 `ListenerDispatch`, `CommitIdentities` and `RepositoryGuard`. Every save and release
 commit is signed in the SSH signature format (GDR-STORE-12) through the package-private `SshSignatures` (an own
 SSHSIG encoder, no dependency), `SourceSigner` and `CommitSignatures`, and carries the identity trailers of
@@ -106,13 +107,13 @@ SSHSIG encoder, no dependency), `SourceSigner` and `CommitSignatures`, and carri
 list of `Trailer` pairs written verbatim after a syntax check only (`Attestation.of` returns a violation as
 `MALFORMED`, naming the position and the rule, never a value; `Actor` and `Identity-Verification` are reserved), and,
 for an attestation marked by `Attestation.verified`, the evidence trailer `Identity-Verification: performed`, which
-records that the caller of the store states a verification ran; draft commits are neither. A `RuntimeException` of a third-party signing key source
-is isolated as `REFUSED`. Every blob read of the store is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). The signature
+records that the caller of the store states a verification ran; draft commits are neither. An exception of a signing key source
+propagates to the caller of the save or release before anything is pushed. Every blob read of the store is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). The signature
 verification (GDR-STORE-14) is `AllowedSigners` (Git's `allowed_signers` format, read bounded: a regular file of at
 most 64 KiB and 1024 lines in UTF-8, a malformed file or path a result), `SignatureVerification` (a second `gpgsig`
 header is `INVALID`, no commit body retained) and the CI main class `VerifySignatures`.
 The anchoring (GDR-STORE-15 to GDR-STORE-18) is `StoreWriter.open` with the selected `StoreProviders`, `anchor()`
-(one due check, returning `StoreWriter.Anchoring`; an unchecked failure of its first phase `INCOMPLETE`, a closed
+(one due check, returning `StoreWriter.Anchoring`; a read or write failure of its first phase `INCOMPLETE`, a closed
 writer `REFUSED`, an empty proof refused) and `anchorPeriodically` on the caller's executor returning an
 `AnchorSchedule`, over the package-private `AnchorEngine` (due check under the clone's anchoring lock, a coalesced due
 check after every save, release and fetch), `Checkpoints` (checkpoint commits with the file `refs`, never-moved tags
@@ -304,6 +305,12 @@ These follow the conventions of the foundation code that moves into this reposit
   `de.cuioss.git.document.<suffix>`.
 - Null safety with JSpecify: `@NullMarked` per package, `@Nullable` where needed.
 - Expected outcomes are returned as results, not thrown as exceptions.
+- The owner's rule of 2026-12-07: "Catching / throwing a throwable / Exception / RuntimeException is always a bug if
+  not in framework code. The plan needs to understand what can go wrong and document the corresponding exception." It
+  targets the raw types `Throwable`, `Exception`, `RuntimeException` and `Error` only; a specific type such as
+  `IllegalStateException`, also as a wrapper of a checked exception, is not a broad throw. Catch an expected failure
+  by its specific type and return it as the module's result; let every other exception propagate and document it. The
+  one framework exemption is `LocalRepositoryExtension` of `git-testing` (owner's decision of 2026-12-07).
 - Logging with `CuiLogger` and a `LogRecord` holder per module.
 - Tests: JUnit 5, `cui-test-generator` for test data, EasyMock for test doubles, ArchUnit
   (`com.tngtech.archunit:archunit` in test scope, in plain JUnit 5 tests) for the rule on domain terms.
