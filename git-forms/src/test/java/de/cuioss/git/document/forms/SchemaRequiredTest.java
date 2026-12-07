@@ -86,7 +86,7 @@ class SchemaRequiredTest {
     class LongChains {
 
         /** Parses a schema file on a thread with the default stack size, as {@link NestingDepthTest} runs its cases. */
-        private FormsResult<FormSchema> parseOnDefaultStack(byte[] file) throws InterruptedException {
+        private FormsResult<FormSchema> parseOnDefaultStack(byte[] file) {
             AtomicReference<@Nullable FormsResult<FormSchema>> parsed = new AtomicReference<>();
             NestingDepthTest.onDefaultStack(() -> parsed.set(FormSchema.parse(PATH, file)));
             return Objects.requireNonNull(parsed.get(), "the parse returned");
@@ -94,7 +94,7 @@ class SchemaRequiredTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a schema of 55,000 flat $defs chained through properties to $ref parses")
-        void flatChainWithoutRequiredParses() throws InterruptedException {
+        void flatChainWithoutRequiredParses() {
             var result = parseOnDefaultStack(flatChain(FLAT_DEFINITIONS, "{}"));
 
             assertTrue(result.isOk(), () -> "a result, accepted: " + result.detail());
@@ -102,7 +102,7 @@ class SchemaRequiredTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: required at the end of 55,000 flat $defs under anyOf is refused as MALFORMED")
-        void flatChainWithRequiredRefused() throws InterruptedException {
+        void flatChainWithRequiredRefused() {
             var result = parseOnDefaultStack(flatChain(FLAT_DEFINITIONS, "{\"required\":[\"p\"]}"));
 
             assertAll(

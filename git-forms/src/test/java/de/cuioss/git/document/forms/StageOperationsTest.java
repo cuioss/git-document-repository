@@ -728,7 +728,7 @@ class StageOperationsTest {
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
         var failure = new IllegalStateException("signing source down");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new DocumentTransitionsTest.ThrowingSigning(failure))) {
+                     new DocumentTransitionsTest.ThrowingSigning(failure))) {
             value(fixture.writer().fetch());
             performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", false)))));
@@ -752,7 +752,7 @@ class StageOperationsTest {
         seed(remote, key, completed(Map.of("relevant", true)), null, null);
         var failure = new IllegalStateException("signing source down");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
-                new DocumentTransitionsTest.ThrowingSigning(failure))) {
+                     new DocumentTransitionsTest.ThrowingSigning(failure))) {
             value(fixture.writer().fetch());
 
             var thrown = assertThrows(IllegalStateException.class, () -> reopen(fixture, key, "triage"));

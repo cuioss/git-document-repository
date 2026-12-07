@@ -690,7 +690,7 @@ class GitPersonDirectoryTest {
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
 
         try (var opened = opened(remote, alias, directory(alias), persons);
-                var clone = new ThrowingClone(opened.repository())) {
+             var clone = new ThrowingClone(opened.repository())) {
             value(persons.attach(opened.writer(), clone));
             clone.plant(planted);
 
@@ -722,7 +722,7 @@ class GitPersonDirectoryTest {
         AtomicReference<@Nullable StoreResult<String>> publishedMeanwhile = new AtomicReference<>();
 
         try (var opened = opened(remote, alias, directory(alias), persons);
-                var clone = new ThrowingClone(opened.repository())) {
+             var clone = new ThrowingClone(opened.repository())) {
             var writer = opened.writer();
             var tip = Objects.requireNonNull(opened.repository().resolve(MainTip.MAIN)).name();
             Function<CommitListener, CommitListener.Subscription> deliveringQueuedCommits = listener -> {

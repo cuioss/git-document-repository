@@ -188,14 +188,20 @@ class NestingDepthTest {
      * Runs an executable on a new thread with the default stack size, failing on whatever it throws: JUnit's
      * {@code assertDoesNotThrow} turns a failure of the executable, an assertion failure or a {@link StackOverflowError}
      * included, into an assertion failure, which ends the thread and is handed to the test by its uncaught-exception
-     * handler.
+     * handler. An interrupt of the waiting test thread fails the test, its interrupt status restored, so no test method
+     * declares a checked exception.
      */
-    static void onDefaultStack(Executable executable) throws InterruptedException {
+    static void onDefaultStack(Executable executable) {
         AtomicReference<@Nullable Throwable> failed = new AtomicReference<>();
         Thread thread = new Thread(() -> assertDoesNotThrow(executable, "the run on the default stack"));
         thread.setUncaughtExceptionHandler((ended, failure) -> failed.set(failure));
         thread.start();
-        thread.join();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("interrupted while waiting for the run on the default stack", e);
+        }
         var failure = failed.get();
         if (failure != null) {
             fail("the run on a thread with the default stack failed", failure);
@@ -227,7 +233,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-3: data nested 128 levels decodes and encodes back to the same text")
-        void decodesAndEncodes() throws InterruptedException {
+        void decodesAndEncodes() {
             var key = KEYS.next();
             var yaml = sequenceChainYaml(key, LIMIT);
 
@@ -244,7 +250,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels in sequences validates under a recursive schema")
-        void sequencesValidate() throws InterruptedException {
+        void sequencesValidate() {
             var key = KEYS.next();
             var schema = recursiveSchema(key);
             var data = sequenceChain(key, LIMIT);
@@ -256,7 +262,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels in mappings validates and required names the deepest field")
-        void mappingsValidate() throws InterruptedException {
+        void mappingsValidate() {
             var key = KEYS.next();
             var schema = recursiveSchema(key);
             var data = mappingChain(key, LIMIT);
@@ -270,7 +276,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a schema file nested 128 levels is accepted")
-        void schemaFileAccepted() throws InterruptedException {
+        void schemaFileAccepted() {
             onDefaultStack(() -> {
                 var result = FormSchema.parse(PATH, nestedSchemaFile(LIMIT));
                 assertTrue(result.isOk(), () -> "accepted: " + result.detail());
@@ -279,7 +285,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-3: data nested 128 levels in block style decodes and encodes back to the same value")
-        void blockStyleDecodes() throws InterruptedException {
+        void blockStyleDecodes() {
             var key = KEYS.next();
             var yaml = mappingChainBlockYaml(key, LIMIT);
 
@@ -295,7 +301,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a schema of real sub-schemas nested 128 levels parses, validates, orders and checks")
-        void realSubSchemasAccepted() throws InterruptedException {
+        void realSubSchemasAccepted() {
             var key = KEYS.next();
             int schemaLevels = (LIMIT - 2) / 2;
 
@@ -317,7 +323,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels under a chain of 128 schemas at each level ends in a result")
-        void depthTimesChain() throws InterruptedException {
+        void depthTimesChain() {
             var key = KEYS.next();
             // the reference to the root under properties starts the longest chain, so the root starts one of 127
             var parsed = FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1));
@@ -341,7 +347,7 @@ class NestingDepthTest {
          */
         @Test
         @DisplayName("GDR-FORMS-2: validate at 128 levels under a chain of 127 at each level overflows the default stack")
-        void validateDepthTimesChainOverflows() throws InterruptedException {
+        void validateDepthTimesChainOverflows() {
             var key = KEYS.next();
             var data = mappingChain(key, LIMIT);
             var overflowing = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1))
@@ -402,7 +408,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a chain of 128 schemas applied to the same value parses, validates and is checked")
-        void chainAccepted() throws InterruptedException {
+        void chainAccepted() {
             onDefaultStack(() -> {
                 var parsed = FormSchema.parse(PATH, chainSchemaFile(LIMIT));
                 assertTrue(parsed.isOk(), () -> "accepted: " + parsed.detail());

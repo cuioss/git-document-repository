@@ -309,7 +309,7 @@ public final class AnchorVerification {
      *                           those of the proofs
      */
     private record Reading(int checkpoints, int subjects, List<Finding> checkpointFindings, List<StoredProof> proofs,
-            List<Finding> laterFindings) {
+    List<Finding> laterFindings) {
     }
 
     /** One stored proof to verify; a class, not a record, since it holds arrays and is never compared. */
