@@ -927,11 +927,12 @@ for signatures: the SSHSIG encoding is the own `SshSignatures`, and Ed25519 come
   an encrypted key (`signing: encrypted key not supported`) and a file that is no valid key
   (`signing: key malformed`) are `REFUSED`. No detail names the path or a key byte.
 
-The signing key source is third-party code: a `RuntimeException` of its `publicKey` or `sign` is isolated by
-`CommitSignatures` and `SourceSigner`, ending the save, release, checkpoint or
-note as `REFUSED`, logged by its class name only and without the throwable. A `RuntimeException` of `publicKey` carries
-the detail `signing: key source refused`; one of `sign` is captured by `SourceSigner` as a failed signature and carries
-the detail `<reference>: signing: not signed` (`CommitSignatureTest`).
+A signing key source reports a refusal or an unreachable key store as a result and is not isolated otherwise: an
+exception of its `publicKey` (`CommitSignatures.prepare`) or its `sign` (`SourceSigner.sign`, called by
+`InCoreWriter` of `git-core`, which lets an unchecked exception of the signer pass) is not caught and propagates
+unchanged to the caller of the save or release, or of the due check that writes a checkpoint or a notes commit,
+before anything is pushed (`CommitSignatureTest`, <<failure-analysis>>). The store attaches no such exception to a log
+record, so a source keeps its key reference and key material out of the message of an exception it throws.
 `GIT_STORE-110` names the alias, the class of the reference (`main`, `branch`, `tag`, `checkpoint tag`,
 `notes reference`) and the outcome, never the reference name.
 
@@ -1054,7 +1055,9 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   header, the format, the decoding and the signature are checked before the key. The armor markers `-----BEGIN SSH SIGNATURE-----` and
   `-----END SSH SIGNATURE-----` must each stand on a line of their own, as OpenSSH reads them; the indentation of a
   commit header is ignored. An unknown reference is the passed-on `NOT_FOUND`, a read failure the passed-on `FAILED`
-  naming the class of the exception. A walk that reaches a shallow commit, one listed in the repository's `shallow`
+  naming the class of the exception: an `IOException`, a `CorruptObjectException` for a commit JGit cannot parse or a
+  verifying signature on a commit without a readable committer line, or a JGit `LargeObjectException`; every other
+  exception propagates (<<failure-analysis>>). A walk that reaches a shallow commit, one listed in the repository's `shallow`
   file (JGit 7.8.1 `ObjectDatabase.getShallowCommits`, whose parents `RevWalk` treats as absent), is `INCOMPLETE` with
   the detail `<reference>: history is shallow`, never a success, because no commit beyond the boundary is checked. The
   shallow commits are read again after the walk, and a boundary that changed while the walk ran is `INCOMPLETE` with
@@ -1551,6 +1554,32 @@ the notes were read before; no `NoteMap` is iterated.
 check, or a `LargeObjectException` of a commit or tree too large to load; the provider's `id()` or `verify` throws.
 | A read failure ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`); an exception of
 the provider is not caught and propagates to the caller (<<GDR-STORE-17>>).
+
+| `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
+| The source refuses or cannot be reached (a result); the source throws.
+| A result ends the save or release as `REFUSED` (`signing: key source refused`) or `UNAVAILABLE`
+(`signing: key source unavailable`). An exception is not caught: it propagates to the caller of the save or release,
+or of the due check that writes a checkpoint or a notes commit, before anything is written or pushed (<<GDR-STORE-12>>).
+
+| `SourceSigner.sign`, the call of `SigningKeySource.sign`
+| The source refuses or cannot be reached (a result); its signature does not verify with the public key read for the
+operation; the source throws.
+| A result or a mismatching signature is captured and reported through `IOException` to JGit, ending the operation
+with the outcome of the source (`<reference>: signing: not signed`). An exception is not caught: `InCoreWriter` of
+`git-core` lets an unchecked exception of the signer pass, so it propagates to the caller of the operation before
+anything is pushed (<<GDR-STORE-12>>).
+
+| `SignatureVerification.verify`
+| The repository cannot be read (`IOException`); a commit or tag is too large to load: the unchecked
+`LargeObjectException` of `ObjectLoader.getBytes(int)` and, through `RevWalk.parseAny`, of
+`ObjectLoader.getCachedBytes`; a malformed commit: `RevCommit.parseFromObject` raises the unchecked
+`InvalidObjectIdException` for a tree or parent line that is no object id (`MutableObjectId.fromHexString`) and an
+`ArrayIndexOutOfBoundsException` for a commit that ends within its header lines; a verifying signature on a commit
+whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`).
+| The two unchecked parse failures, caught around `RevCommit.parse` and the `RevWalk.parseAny` of the start only, and
+the missing committer become a
+`CorruptObjectException`; an `IOException` or a `LargeObjectException` ends the verification with the passed-on
+`FAILED` (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (an exception of a contributor or a listener).

@@ -320,6 +320,8 @@ Source: the Javadoc of `VerifySignatures` and `VerifyAnchors`; the tests are `Ve
 `VerifyAnchorsTest`. Both exit `0` without a finding, `1` with one and `2` for a usage error or another non-success.
 The allowed-signers file must come from the trusted CI configuration, never from the checkout under verification.
 Inside an application, `SignatureVerification.verify` and `AnchorVerification.verifyAnchors` return the same results.
+A repository that cannot be read, also one holding a commit JGit cannot parse, is the passed-on `FAILED` naming the
+class of the exception; any other exception propagates (xref:design.adoc#failure-analysis[Failure analysis]).
 
 == Outcomes and how to handle them
 
@@ -385,10 +387,12 @@ names the class of the failure, or a reference with what was reported for it.
   would wait for a lock its own thread holds is refused instead: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and
   `StoreIndex.open` answer `REFUSED`, and `close()` leaves the writer open and logs `GIT_STORE-114`.
 * *Callbacks are not isolated.* The store catches nothing around an `Attestation`, a `SaveStep` (but its
-  `UncheckedIOException`), an `IndexContributor`, a `CommitListener` or an `AnchorProvider`: what they throw
+  `UncheckedIOException`), an `IndexContributor`, a `CommitListener`, an `AnchorProvider` or a `SigningKeySource`: what
+  they throw
   propagates to the caller of the operation that called them, and on the caller's executor it ends the periodic fetch
   or the periodic anchoring that ran into it. An attestation that throws ends the save or release before anything is
-  written; a contributor or listener that throws after a save, release or fetch leaves what it pushed in place
+  written, and a signing key source that throws ends it before anything is pushed (it was `REFUSED` before); a
+  contributor or listener that throws after a save, release or fetch leaves what it pushed in place
   (xref:design.adoc#failure-analysis[Failure analysis]).
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, released or indexed. A blob within the bound that a pack stores as a

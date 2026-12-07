@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -83,7 +85,9 @@ import org.junit.jupiter.params.provider.EnumSource;
  * {@code gpgsig} header in the SSH signature format that verifies, over the commit without that header, under the
  * public key of the {@link TestKeys} source; draft commits carry none. A source that refuses or cannot be reached, for
  * the public key or for the signature, and a source that hands out an {@code ssh-rsa} key end the save and the release
- * with that outcome, nothing pushed, draft and branches unchanged; the public key is fetched once across a save with
+ * with that outcome, nothing pushed, draft and branches unchanged; a source that throws on either call makes the save
+ * and the release propagate its exception unchanged, nothing pushed, and leaves the writer usable; the public key is
+ * fetched once across a save with
  * several attempts; and {@link StoreWriter#open} without {@code signing.key} is {@link StoreOutcome#MALFORMED}.
  * {@link ScriptedRepositoryOperations} refuses leases and records the transport inputs.
  * <p>
@@ -279,7 +283,10 @@ class CommitSignatureTest {
         }
     }
 
-    /** A signing key source over a test key that throws a {@link RuntimeException} on one of its calls. */
+    /**
+     * A signing key source over a test key that throws one {@link IllegalStateException} on one of its calls until
+     * {@link #recover()} is called.
+     */
     private static final class Throwing implements SigningKeySource {
 
         /** The message of the thrown exception, which must reach no log record. */
@@ -292,10 +299,22 @@ class CommitSignatureTest {
 
         private final TestKeys.Source keys;
         private final Call call;
+        private final IllegalStateException thrown = new IllegalStateException(MESSAGE);
+        private volatile boolean throwing = true;
 
         Throwing(TestKeys.Source keys, Call call) {
             this.keys = keys;
             this.call = call;
+        }
+
+        /** The exception the source throws. */
+        IllegalStateException thrown() {
+            return thrown;
+        }
+
+        /** Makes the source answer every later call through its test key. */
+        void recover() {
+            throwing = false;
         }
 
         @Override
@@ -305,16 +324,16 @@ class CommitSignatureTest {
 
         @Override
         public StoreResult<byte[]> sign(String keyReference, byte[] data) {
-            if (call == Call.SIGN) {
-                throw new IllegalStateException(MESSAGE);
+            if (throwing && call == Call.SIGN) {
+                throw thrown;
             }
             return keys.sign(keyReference, data);
         }
 
         @Override
         public StoreResult<String> publicKey(String keyReference) {
-            if (call == Call.PUBLIC_KEY) {
-                throw new IllegalStateException(MESSAGE);
+            if (throwing && call == Call.PUBLIC_KEY) {
+                throw thrown;
             }
             return keys.publicKey(keyReference);
         }
@@ -608,7 +627,7 @@ class CommitSignatureTest {
 
         @ParameterizedTest(name = "throws on {0}")
         @EnumSource(Throwing.Call.class)
-        @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws is isolated as REFUSED; GIT_STORE-110 names no reference")
+        @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates out of save and release, nothing pushed")
         void throwingSource(Throwing.Call call, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -616,28 +635,55 @@ class CommitSignatureTest {
             var targetTip = Objects.requireNonNull(tip(remote.repository(), target));
             var author = Author.of(pseudonym());
             var source = new Throwing(TestKeys.ed25519().source(), call);
-            var detail = call == Throwing.Call.PUBLIC_KEY ? CommitSignatures.SOURCE_REFUSED
-                    : target + CommitSignatures.NOT_SIGNED;
 
             try (var fixture = open(remote, source)) {
                 var draft = fixture.draft(author, key);
 
-                var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, ATTESTATION, key);
+                var fromSave = assertThrows(IllegalStateException.class, () -> fixture.save(author, key),
+                        "the exception of the source propagates out of the save");
+                // the release on the same writer also shows that the save released its locks on the way out
+                var fromRelease = assertThrows(IllegalStateException.class,
+                        () -> fixture.writer().release(author, ATTESTATION, key),
+                        "the exception of the source propagates out of the release");
 
                 var logged = SourceSignerTest.logged();
-                var signing = logged.lines()
-                        .filter(line -> line.startsWith(GitStoreLogMessages.WARN.SIGNING_FAILED
-                                .resolveIdentifierString()))
-                        .toList();
                 assertAll(
-                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED, detail), saved, "the save"),
-                        () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, detail), released, "the release"),
-                        () -> assertEquals(2, signing.size(), () -> "one signing record each: " + logged),
-                        () -> assertTrue(signing.stream().noneMatch(line -> line.contains(key.id())),
-                                () -> "the signing records name the reference class only: " + signing),
-                        () -> assertFalse(logged.contains(Throwing.MESSAGE), "the throwable is not logged"));
-                assertNothingChanged(fixture, remote, key, author, draft, targetTip, mainTip);
+                        () -> assertSame(source.thrown(), fromSave, "the save passes the exception on unchanged"),
+                        () -> assertSame(source.thrown(), fromRelease, "the release passes it on unchanged"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(targetTip, tip(remote.repository(), target),
+                                "the remote target is unchanged"),
+                        () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN),
+                                "main is unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"),
+                        () -> assertEquals(targetTip, fixture.localTip(target), "the local target is unchanged"),
+                        () -> assertEquals(ObjectId.fromString(draft),
+                                fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                                "the draft is kept"),
+                        () -> assertFalse(logged.contains(GitStoreLogMessages.WARN.SIGNING_FAILED
+                                .resolveIdentifierString()), () -> "no signing failure is logged: " + logged),
+                        () -> assertFalse(logged.contains(Throwing.MESSAGE), "the exception is not logged"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-12: after a source that threw, the same writer saves once the source signs again")
+        void writerUsableAfterThrowingSource(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var keys = TestKeys.ed25519();
+            var source = new Throwing(keys.source(), Throwing.Call.SIGN);
+
+            try (var fixture = open(remote, source)) {
+                fixture.draft(author, key);
+                assertThrows(IllegalStateException.class, () -> fixture.save(author, key), "the first save");
+                source.recover();
+
+                var saved = fixture.save(author, key);
+
+                var savedCommit = assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved);
+                assertSignedBy(remote.repository(), ObjectId.fromString(savedCommit.commitId()), keys);
             }
         }
 

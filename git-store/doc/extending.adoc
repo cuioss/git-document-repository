@@ -16,12 +16,11 @@ save, the `CommitListener` of a subscription, the `Attestation` of a save or rel
 of `git-core` the writer works through. `Codec` is an interface `git-store` defines and never calls; the modules
 above it implement and call it.
 
-A listener, an index contributor, a save step, an attestation and an anchor provider are not isolated: each reports
-an expected failure as a result where its contract has one, and what it throws propagates unchanged to the caller of
-the operation that called it; on the caller's executor it ends the periodic fetch or the periodic anchoring. The one
-exception the store turns into a result is the `UncheckedIOException` of a save step
-(xref:design.adoc#failure-analysis[`git-store` Design, Failure analysis]). A signing key source is isolated for a `RuntimeException` only, which ends the operation as `REFUSED`; an
-`Error` of it propagates.
+A listener, an index contributor, a save step, an attestation, an anchor provider and a signing key source are not
+isolated: each reports an expected failure as a result where its contract has one, and what it throws propagates
+unchanged to the caller of the operation that called it; on the caller's executor it ends the periodic fetch or the
+periodic anchoring. The one exception the store turns into a result is the `UncheckedIOException` of a save step
+(xref:design.adoc#failure-analysis[`git-store` Design, Failure analysis]).
 
 == Extension points
 
@@ -81,16 +80,18 @@ detail is never passed on. `UNAVAILABLE` ends the operation as `UNAVAILABLE`, ev
 the detail depends on the method that failed:
 
 * `publicKey`, read once for an operation, when its first attempt writes a commit, and not at all by an operation that
-  writes none: the detail `signing: key source unavailable` or `signing: key source refused`; a `RuntimeException` of
-  `publicKey` is isolated as `REFUSED` with `signing: key source refused`, and a public key of a type that is not
-  supported ends as `REFUSED` with `signing: key type not supported` (`CommitSignatures.prepare`).
-* `sign`, called per commit: a non-success, a `RuntimeException` or a signature that does not verify with the public
-  key read for the operation is captured by the signer (`SourceSigner`) and ends the operation with the outcome of the
-  source, `REFUSED` for the exception and the mismatch, and the detail `<reference>: signing: not signed`
-  (`CommitSignatures.outcomeOf`). For a release the reference is the working or collection branch released from
-  (`CommitSignatureTest`).
+  writes none: the detail `signing: key source unavailable` or `signing: key source refused`, and a public key of a
+  type that is not supported ends as `REFUSED` with `signing: key type not supported` (`CommitSignatures.prepare`).
+* `sign`, called per commit: a non-success or a signature that does not verify with the public key read for the
+  operation is captured by the signer (`SourceSigner`) and ends the operation with the outcome of the source,
+  `REFUSED` for the mismatch, and the detail `<reference>: signing: not signed` (`CommitSignatures.outcomeOf`). For a
+  release the reference is the working or collection branch released from (`CommitSignatureTest`).
 
-No detail names the key reference or key material.
+An exception of `publicKey` or `sign` is not caught: it propagates unchanged to the caller of the save or release, or
+of `anchor()` and the executor of a due check that writes a checkpoint or a notes commit, before anything is pushed
+(it was isolated as `REFUSED` before). Report every expected failure as a result, and keep the key reference and key
+material out of the message of an exception, since the store does not wrap it. No detail names the key reference or key
+material.
 
 === `AnchorProvider`
 

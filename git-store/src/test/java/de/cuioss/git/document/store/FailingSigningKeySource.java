@@ -18,6 +18,9 @@ package de.cuioss.git.document.store;
 /**
  * A signing key source whose creation by {@link java.util.ServiceLoader} always fails, with the message a test sets in
  * {@link #failure}; it is registered only by a test that hands {@code ServiceLoader} its own services file.
+ * {@code ServiceLoader} wraps the exception of the constructor in a {@link java.util.ServiceConfigurationError}, the one
+ * failure the provider selection catches by type; it never reaches the store as a {@link SigningKeySource} whose calls
+ * throw, which propagate unchanged since the signing catches nothing (GDR-STORE-12).
  */
 public class FailingSigningKeySource extends TestSigningKeySource {
 

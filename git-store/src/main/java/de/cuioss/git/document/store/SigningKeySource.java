@@ -26,6 +26,13 @@ package de.cuioss.git.document.store;
  * An expected non-success is a {@link StoreResult}, never an exception: {@link StoreOutcome#UNAVAILABLE} when the
  * source cannot be reached, {@link StoreOutcome#REFUSED} when it refuses to sign or to hand out a public key. A detail
  * never carries key material, a key reference or a credential of the source (GDR-NFR-3).
+ * <p>
+ * An implementation reports every failure it expects, an unreachable key store, a missing or unreadable key, a refusal,
+ * as such a result. The store catches no exception of a source: one that {@link #publicKey} or {@link #sign} throws
+ * (a {@link RuntimeException} of the implementation, or an {@link Error}) propagates unchanged to the caller of the
+ * save or release, or of the anchoring that writes a checkpoint or a proof, before anything is pushed. Since the store
+ * attaches no such exception to a log record and adds no detail to it, an implementation keeps key material, the key
+ * reference and its credentials out of the message of an exception it throws (GDR-NFR-3).
  *
  * @since 0.1
  */

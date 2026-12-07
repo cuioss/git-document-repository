@@ -39,9 +39,9 @@ import org.jspecify.annotations.Nullable;
  * base. A signing failure while a commit is written surfaces from {@code InCoreWriter} as the passed-on
  * {@link GitOutcome#FAILED}; {@link #outcomeOf} maps it back to the outcome of the source.
  * <p>
- * The source is third-party code: a {@link RuntimeException} of {@link SigningKeySource#publicKey} or
- * {@link SigningKeySource#sign} is isolated as {@link StoreProviders} isolates a provider, ending the operation with
- * {@link StoreOutcome#REFUSED} and {@value #SOURCE_REFUSED}, logged by its class name only and without the throwable.
+ * The source reports a refusal or an unreachable store as a result. An exception of {@link SigningKeySource#publicKey}
+ * or {@link SigningKeySource#sign} is not caught: it propagates unchanged to the caller of the save or release, or of
+ * the due check that writes a checkpoint or a notes commit, before anything is pushed.
  * <p>
  * Every non-success is logged as {@code GIT_STORE-110} with the alias, the class of the reference
  * ({@link #referenceClass}) and the outcome. No detail and no log record names the reference, the key reference, key
@@ -91,18 +91,9 @@ final class CommitSignatures {
      *         be reached
      */
     StoreResult<Prepared> prepare(String reference) {
-        StoreResult<String> line;
-        try {
-            line = source.publicKey(keyReference);
-        }
-        // a third-party source is pluggable code; its failure ends the operation as a refusal, never as an exception,
-        // logged by its class name only and without the throwable, whose message may name the key reference
-        // (GDR-NFR-3), as StoreProviders isolates a provider
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
-            LOGGER.debug("The signing key source threw %s", e.getClass().getName());
-            return refused(reference, StoreResult.of(StoreOutcome.REFUSED, SOURCE_REFUSED));
-        }
+        // an exception of the source is not caught: it propagates to the caller of the save or release, which has
+        // written nothing yet
+        StoreResult<String> line = source.publicKey(keyReference);
         if (!line.isOk()) {
             return refused(reference, sourceFailure(line.outcome()));
         }

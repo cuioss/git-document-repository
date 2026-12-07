@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,6 +59,8 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
+import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -67,6 +70,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefDatabase;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
@@ -77,6 +81,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The signature verification of GDR-STORE-14 over commits the store wrote, against a {@code git-testing} local remote:
@@ -86,8 +92,9 @@ import org.junit.jupiter.api.io.TempDir;
  * repository is never consulted; an unknown reference is the passed-on {@code NOT_FOUND}; a walk that reaches a shallow
  * commit, or over a shallow boundary that changed while it ran, is {@code INCOMPLETE}. Crafted commits pin the header
  * rules: a signed merge verifies and both parents are walked, a {@code mergetag} header is part of the signed payload, a
- * second {@code gpgsig} header is {@code INVALID}, a commit above the read bound is {@code MALFORMED}, and no log
- * record names the reference.
+ * second {@code gpgsig} header is {@code INVALID}, a commit above the read bound is {@code MALFORMED}, a commit JGit
+ * cannot parse is the passed-on {@code FAILED}, any other exception of the repository propagates, and no log record
+ * names the reference.
  * <p>
  * The commit time of the store is fixed per test, and every validity bound lies a day away from it, so the fixture
  * times differ by construction. Principals, paths, contents and pseudonyms are generated; the reasons, the outcomes and
@@ -352,6 +359,69 @@ class SignatureVerificationTest {
 
         assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), null,
                 reference + ": not found"), result, "not found");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line"})
+    @DisplayName("GDR-STORE-14: a commit JGit cannot parse is the passed-on FAILED naming CorruptObjectException")
+    void malformedCommit(String shape, @Remote LocalRemote remote) throws Exception {
+        var reference = "refs/heads/" + word();
+        // JGit 7.8.1 RevCommit.parseFromObject reads a tree line that is no object id as InvalidObjectIdException, and
+        // reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException)
+        String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
+                : "tree " + ObjectId.zeroId().name() + "\n";
+        ObjectId malformed;
+        try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
+            malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
+            inserter.flush();
+        }
+        // a reference update parses its new target, so the malformed commit is reached as the parent of a valid one
+        commit(remote.repository(), reference, Instant.ofEpochSecond(Generators.integers(0, 2_000_000_000).next()),
+                null, malformed);
+
+        var result = SignatureVerification.verify(remote.repository(), reference, allowed(line("",
+                TestKeys.ed25519())));
+
+        assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                reference + ": CorruptObjectException"), result, "the corrupt commit as a read failure");
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-14: an exception of the repository other than a read failure propagates unchanged")
+    void unexpectedExceptionPropagates() throws Exception {
+        var thrown = new IllegalStateException(word());
+        var signers = allowed(line("", TestKeys.ed25519()));
+        try (var repository = new ThrowingRefsRepository(thrown)) {
+            repository.throwing = true;
+
+            var propagated = assertThrows(IllegalStateException.class,
+                    () -> SignatureVerification.verify(repository, StoreReferences.MAIN, signers),
+                    "no RuntimeException is turned into a result");
+            // close() of the repository reaches the reference database as well
+            repository.throwing = false;
+
+            assertSame(thrown, propagated, "the exception of the repository, unchanged");
+        }
+    }
+
+    /** An in-memory repository whose reference database throws once {@link #throwing} is set. */
+    private static final class ThrowingRefsRepository extends InMemoryRepository {
+
+        private final IllegalStateException thrown;
+        boolean throwing;
+
+        ThrowingRefsRepository(IllegalStateException thrown) {
+            super(new DfsRepositoryDescription(word()));
+            this.thrown = thrown;
+        }
+
+        @Override
+        public RefDatabase getRefDatabase() {
+            if (throwing) {
+                throw thrown;
+            }
+            return super.getRefDatabase();
+        }
     }
 
     @Test
