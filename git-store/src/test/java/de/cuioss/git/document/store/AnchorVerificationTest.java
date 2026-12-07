@@ -319,7 +319,7 @@ class AnchorVerificationTest {
 
         @Test
         @DisplayName("GDR-STORE-17: an UncheckedIOException of the provider's id propagates unchanged, never FAILED")
-        void uncheckedIoOfIdPropagates(@Remote LocalRemote remote) throws IOException {
+        void uncheckedIoOfIdPropagates(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             var failure = new UncheckedIOException(new IOException(word()));
