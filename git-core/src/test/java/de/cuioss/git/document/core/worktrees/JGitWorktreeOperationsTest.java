@@ -2281,9 +2281,8 @@ class JGitWorktreeOperationsTest {
                         "the unexpected exception of the rollback is not caught");
             }
 
-            var reported = thrown;
             assertAll(
-                    () -> assertSame(unexpected, reported, "the exception reaches the caller unchanged"),
+                    () -> assertSame(unexpected, thrown, "the exception reaches the caller unchanged"),
                     () -> assertArrayEquals(new Throwable[0], expected.getSuppressed(),
                             "the unexpected exception is not added to the expected failure"));
         }
