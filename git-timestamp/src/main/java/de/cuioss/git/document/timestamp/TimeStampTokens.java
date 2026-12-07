@@ -513,10 +513,7 @@ final class TimeStampTokens {
             alternatives = certificate.getSubjectAlternativeNames();
         } catch (CertificateParsingException e) {
             // the one exception X509Certificate.getSubjectAlternativeNames() documents: an extension that cannot be
-            // decoded names nothing. An unchecked exception of the provider is not caught: for an extension it decodes
-            // but cannot render, such as an iPAddress of 32 octets whose mask is not contiguous,
-            // X509CertImpl.makeAltNames throws a RuntimeException "IPAddress cannot be parsed" (observed in OpenJDK
-            // 25.0.3), which propagates to the caller of the verification.
+            // decoded names nothing; an unchecked exception of the provider propagates (see verify)
             return false;
         }
         if (alternatives == null) {

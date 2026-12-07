@@ -91,8 +91,6 @@ final class CommitSignatures {
      *         be reached
      */
     StoreResult<Prepared> prepare(String reference) {
-        // an exception of the source is not caught: it propagates to the caller of the save or release, which has
-        // written nothing yet
         StoreResult<String> line = source.publicKey(keyReference);
         if (!line.isOk()) {
             return refused(reference, sourceFailure(line.outcome()));

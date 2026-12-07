@@ -87,8 +87,6 @@ final class SourceSigner implements Signer {
             failure = StoreResult.of(StoreOutcome.REFUSED, CommitSignatures.KEY_TYPE_NOT_SUPPORTED);
             throw new IOException(FAILURE_MESSAGE);
         }
-        // an exception of the source is not caught: it propagates through InCoreWriter of git-core, which lets an
-        // unchecked exception of the signer pass, to the caller of the save or release before anything is pushed
         StoreResult<byte[]> signed = source.sign(keyReference,
                 SshSignatures.signedData(SshSignatures.NAMESPACE_GIT, data));
         byte[] signature = signed.value();
