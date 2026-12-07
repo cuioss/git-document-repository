@@ -2,19 +2,145 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+    "tree_sha": "271c00ec24a372f33160619c96e77cb22e1387f23ce90abae28aac00f048c692"
   },
   "insights": [],
-  "internal_dependencies": [],
-  "key_dependencies": [],
-  "key_dependencies_reasoning": "",
-  "key_packages": {},
-  "purpose": "",
-  "purpose_reasoning": "",
-  "responsibility": "",
-  "responsibility_reasoning": "",
-  "skills_by_profile": {},
-  "skills_by_profile_reasoning": "",
+  "internal_dependencies": [
+    "git-core"
+  ],
+  "key_dependencies": [
+    "de.cuioss:cui-java-tools",
+    "org.jspecify:jspecify"
+  ],
+  "key_dependencies_reasoning": "Builds only on git-core (enforcer edge git-store -> git-core); no third-party compile dependency beyond cui-java-tools and JSpecify; SSHSIG encoding is own code.",
+  "key_packages": {
+    "git-store/src/main/java/de/cuioss/git/document/store": {
+      "description": "Exported package de.cuioss.git.document.store: StoreWriter facade with the package-private StoreClone, CloneWrites, CloneSchedules and CloneOpening; ExplicitSave, DocumentRelease, StoreIndex, signing (SshSignatures, SignatureVerification, AllowedSigners), anchoring (AnchorEngine, Checkpoints, AnchorNotes, SignedAnchorProvider) and the CI main classes VerifySignatures and VerifyAnchors."
+    },
+    "git-store/src/main/resources/META-INF": {
+      "description": "ServiceLoader registration of the built-in signing key source FileSigningKeySource (META-INF/services/de.cuioss.git.document.store.SigningKeySource)."
+    },
+    "git-store/src/test/java/de/cuioss/git/document/store": {
+      "description": "Class-path tests against the git-testing fixtures, including concurrency, anchoring and IndexFootprintTest (JOL, GDR-NFR-1)."
+    }
+  },
+  "purpose": "library",
+  "purpose_reasoning": "packaging=jar, consumed by git-forms and git-timestamp",
+  "responsibility": "The document store on git-core: repository registry, typed configuration, codec and service interfaces with provider selection, drafts, explicit save with lease, release with tag, draft expiry, SSH-format commit signing with identity trailers and their verification, the in-memory index with contributors, fetch and post-commit listeners, and the anchoring (checkpoints, proofs as notes, the provider signed, anchor verification). Outcomes are StoreResult/SaveResult values.",
+  "responsibility_reasoning": "source: module README.adoc and AGENTS.md Current state, checked against the sources on 2026-12-06",
+  "skills_by_profile": {
+    "implementation": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 build-dispatch routes builds through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
+          "skill": "pm-dev-java:java-maintenance"
+        },
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": []
+    },
+    "module_testing": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality principles (SRP, CQS, complexity, error handling)",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Language-agnostic testing methodology (AAA, coverage, reliability, determinism)",
+          "skill": "plan-marshall:persona-module-tester"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 test-run dispatch routes through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JUnit 5 testing patterns with AAA structure, coverage analysis, and assertion standards",
+          "skill": "pm-dev-java:junit-core"
+        },
+        {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Maven integration testing with Failsafe plugin, IT naming conventions, and profiles",
+          "skill": "pm-dev-java:junit-integration"
+        },
+        "pm-dev-java-cui:cui-logging",
+        "pm-dev-java-cui:cui-testing"
+      ],
+      "optionals": []
+    },
+    "quality": {
+      "defaults": [
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JavaDoc documentation standards including class, method, and code example patterns",
+          "skill": "pm-dev-java:javadoc"
+        },
+        {
+          "description": "Lombok patterns including @Delegate, @Builder, @Value, @Data, @UtilityClass for reducing boilerplate",
+          "requires": "lombok",
+          "skill": "pm-dev-java:java-lombok"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        "pm-dev-java-cui:cui-logging"
+      ],
+      "optionals": []
+    }
+  },
+  "skills_by_profile_reasoning": "general-dev, java and java-cui domains with optionals filtered per module at resolution; cui-http and cui-http-testing removed: only git-timestamp uses cui-http",
   "tips": [],
   "type": "module"
 }

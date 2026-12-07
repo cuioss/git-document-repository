@@ -1,6 +1,6 @@
 {
-  "description": "Base libraries for Git as the Persistence of Versioned Documents: a server-side Git repository, reached through JGit in memory without working trees, as the persistence of an application in which users maintain versioned documents. A multi-module Maven reactor whose modules are released together and consumed separately.",
-  "description_reasoning": "source: README.adoc 'What is it?' section and AGENTS.md Project section",
+  "description": "Base libraries for Git as the Persistence of Versioned Documents: a server-side Git repository, reached through JGit in memory without working trees, as the persistence of an application in which users maintain versioned documents. A multi-module Maven reactor of six modules (git-core, git-testing, git-store, git-forms, git-timestamp, git-directory) released together and consumed separately.",
+  "description_reasoning": "source: README.adoc and AGENTS.md Project section",
   "extensions_used": [
     "plan-marshall",
     "pm-documents"
@@ -14,52 +14,52 @@
       }
     },
     "git-core": {
-      "description": "Foundation library on JGit: hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge and notes. Currently a scaffold (module-info and @NullMarked package only).",
+      "description": "Foundation library on JGit, depending on no other module: hardened repositories (RefusingFS), remote policy, commit and reference identity, the results GitResult/GitOutcome, transport with lease, reading, the cache repository, in-core writing, compare-and-swap of references, in-core merge and notes; the package worktrees adds linked working trees, commit from a working tree and working-tree status. Every expected outcome is returned as a result, never thrown.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+        "tree_sha": "19abf0b2a5689dbf3450ce313c60b264baf8fd05c9aaca0ca9d163b8c32d3139"
       }
     },
     "git-directory": {
-      "description": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the person directory git with its first login, periodic confirmation, erasure and prefilled entries (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the store delivers a new commit of main. Its writes are the attested methods of GitPersonDirectory.",
+      "description": "Optional catalogs and default person directory on git-forms: Catalogs (roles, teams and application catalogs as the CatalogResolver of git-forms) and GitPersonDirectory (the PersonDirectory provider git of git-store) with first login, prefilled entries, periodic confirmation, erasure and reference resolution, reading the tip of main and refreshing through a CommitListener. Outcomes are DirectoryResult values.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "88f417520b6eb8701e75cc5cb141a78b3e4d8fed3557fdf65107c84789662da4"
+        "tree_sha": "820d2f581a3d6af8bfd8f7dada3cc482021c5b9f69808c3d1275c021e0438396"
       }
     },
     "git-document-repository": {
-      "description": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions git-core, git-worktrees and git-testing so they are released together.",
+      "description": "Root Maven reactor POM (parent de.cuioss:cui-java-parent) that aggregates and versions the six modules git-core, git-testing, git-store, git-forms, git-timestamp and git-directory so they are released together, and guards the module layering (GDR-GEN-1) with the maven-enforcer-plugin execution module-layering.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+        "tree_sha": "2ae41a96b9897faba7546feadc198d39bf8946f447d3459240ad0fb039d82c6e"
       }
     },
     "git-forms": {
-      "description": "",
+      "description": "Schema-driven documents on git-store: kinds of documents as configuration (kinds.yaml), JSON Schema 2020-12 validation, data layout with a YAML codec, an own minimal template language with generated-output check, the workflow with transitions over the store mechanisms and stages within a document, one condition language, deadlines per state, identity verification per transition, typed links and running numbers. Outcomes are FormsResult/DocumentTransitions.Result values.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+        "tree_sha": "fb232241a7611a285f10e93aa67c411a377fc442658dcd4babed280629ac2d5d"
       }
     },
     "git-store": {
-      "description": "",
+      "description": "The document store on git-core: repository registry, typed configuration, codec and service interfaces with provider selection, drafts, explicit save with lease, release with tag, draft expiry, SSH-format commit signing with identity trailers and their verification, the in-memory index with contributors, fetch and post-commit listeners, and the anchoring (checkpoints, proofs as notes, the provider signed, anchor verification). Outcomes are StoreResult/SaveResult values.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+        "tree_sha": "271c00ec24a372f33160619c96e77cb22e1387f23ce90abae28aac00f048c692"
       }
     },
     "git-testing": {
-      "description": "Test-support library with generators and fixtures for local and in-memory Git repositories and a local remote, consumed by the other modules' tests. Currently a scaffold.",
+      "description": "Test-support library consumed in test scope: JUnit 5 fixtures for a local repository (@LocalRepository), an in-memory repository (@InMemory) and a local remote (@Remote), the hermetic Git configuration (@HermeticGitConfiguration), and cui-test-generator generators for transport credentials and distinct texts. Depends on no other module of the reactor.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "2410b926db52773cd33a205a8ef501c6fd0462d373e0e893a7debd9f098bf5bb"
+        "tree_sha": "80a801cd680916322bcfa1aa9af1bfd9fa75743f65e3855b1ecad43cf1b29d73"
       }
     },
     "git-timestamp": {
-      "description": "",
+      "description": "Optional RFC 3161 anchor provider rfc3161 of git-store: obtains timestamp tokens from an external authority over HTTPS (cui-http client) and verifies them against timestamp.trust (CMS signature, ESS signing certificate, PKIX path) on an own bounded DER/CMS reader and writer, returning StoreResult values.",
       "generation": {
         "by": "architecture",
-        "tree_sha": "8fdb6b86c0be200029ad737d557b5fa9488d82301bda43b158e2bc4c1a92b61d"
+        "tree_sha": "a4c7700db7e9c8c94c92dc805762665eb55e49b1c0c8d850501684d1ad155d68"
       }
     }
   },

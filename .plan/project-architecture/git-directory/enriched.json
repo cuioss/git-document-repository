@@ -2,12 +2,17 @@
   "best_practices": [],
   "generation": {
     "by": "architecture",
-    "tree_sha": "88f417520b6eb8701e75cc5cb141a78b3e4d8fed3557fdf65107c84789662da4"
+    "tree_sha": "820d2f581a3d6af8bfd8f7dada3cc482021c5b9f69808c3d1275c021e0438396"
   },
   "insights": [],
-  "internal_dependencies": [],
-  "key_dependencies": [],
-  "key_dependencies_reasoning": "",
+  "internal_dependencies": [
+    "git-forms"
+  ],
+  "key_dependencies": [
+    "org.snakeyaml:snakeyaml-engine",
+    "de.cuioss:cui-java-tools"
+  ],
+  "key_dependencies_reasoning": "Bounded YAML reading on snakeyaml-engine (declared directly); enforcer edge git-directory -> git-forms, reaching git-store transitively.",
   "key_packages": {
     "git-directory/src/main/java/de/cuioss/git/document/directory": {
       "components": [
@@ -27,53 +32,117 @@
         "PersonSave",
         "PersonYaml"
       ],
-      "description": "The one exported package de.cuioss.git.document.directory. Public API: the closed outcome list DirectoryOutcome with the result DirectoryResult and the LogRecord holder GitDirectoryLogMessages; Catalogs and CatalogEntry (GDR-DIR-1, the CatalogResolver of git-forms, resolution of <catalog>:<id>, GDR-DIR-4); and GitPersonDirectory, the default PersonDirectory of git-store, with its attested writes (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). Package-private behind them: DirectoryConfiguration, DirectoryYaml (bounded YAML with a root sequence), MainTip, CatalogSnapshot, SubjectHash, Pseudonyms, PersonIndex, PersonSave, PersonYaml."
+      "description": "Exported package de.cuioss.git.document.directory: Catalogs, CatalogEntry, GitPersonDirectory, DirectoryOutcome/DirectoryResult, with the package-private DirectoryConfiguration, DirectoryYaml, MainTip, PersonIndex, PersonSave, PersonYaml, SubjectHash and Pseudonyms."
+    },
+    "git-directory/src/main/resources/META-INF": {
+      "description": "ServiceLoader registration META-INF/services/de.cuioss.git.document.store.PersonDirectory."
+    },
+    "git-directory/src/test/java/de/cuioss/git/document/directory": {
+      "description": "Class-path tests against the git-testing fixtures, including DirectorySecretsTest (GDR-NFR-3)."
     }
   },
   "purpose": "library",
-  "purpose_reasoning": "packaging=jar, no main class or application entry point, no Quarkus or deployment signals; exports one package as a library and registers a ServiceLoader provider (module-info provides PersonDirectory with GitPersonDirectory); consumed by an application, depends on git-forms only",
-  "responsibility": "Optional directory of the store on git-forms: the catalogs of roles, teams and application entries held as list files on main (GDR-DIR-1), and the person directory git with its first login, periodic confirmation, erasure and prefilled entries (GDR-DIR-2, GDR-DIR-3, GDR-DIR-5 to GDR-DIR-7). It resolves <catalog>:<id> references as the CatalogResolver of git-forms and resolves pseudonyms to their entry or former member and a role in a team to its holders (GDR-DIR-4), answering from an in-memory read republished whole whenever the store delivers a new commit of main. Its writes are the attested methods of GitPersonDirectory.",
-  "responsibility_reasoning": "git-directory/pom.xml description and module-info.java (provides PersonDirectory with GitPersonDirectory, requires transitive git-forms), package-info.java, AGENTS.md module table and current-state paragraph, doc/requirements/git-directory.adoc",
+  "purpose_reasoning": "packaging=jar, optional provider registered through ServiceLoader",
+  "responsibility": "Optional catalogs and default person directory on git-forms: Catalogs (roles, teams and application catalogs as the CatalogResolver of git-forms) and GitPersonDirectory (the PersonDirectory provider git of git-store) with first login, prefilled entries, periodic confirmation, erasure and reference resolution, reading the tip of main and refreshing through a CommitListener. Outcomes are DirectoryResult values.",
+  "responsibility_reasoning": "source: module README.adoc and AGENTS.md Current state, checked against the sources on 2026-12-06",
   "skills_by_profile": {
     "implementation": {
       "defaults": [
-        "plan-marshall:persona-plan-marshall-agent",
-        "plan-marshall:ref-code-quality",
-        "pm-dev-java:java-core",
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 build-dispatch routes builds through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Java code maintenance standards including prioritization, refactoring triggers, and compliance",
+          "skill": "pm-dev-java:java-maintenance"
+        },
         "pm-dev-java-cui:cui-logging"
       ],
-      "optionals": [
-        "pm-dev-java:java-null-safety"
-      ]
+      "optionals": []
     },
     "module_testing": {
       "defaults": [
-        "plan-marshall:persona-plan-marshall-agent",
-        "plan-marshall:ref-code-quality",
-        "plan-marshall:persona-module-tester",
-        "pm-dev-java:java-core",
-        "pm-dev-java:junit-core",
-        "pm-dev-java-cui:cui-logging"
-      ],
-      "optionals": [
-        "pm-dev-java:java-null-safety",
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality principles (SRP, CQS, complexity, error handling)",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Language-agnostic testing methodology (AAA, coverage, reliability, determinism)",
+          "skill": "plan-marshall:persona-module-tester"
+        },
+        {
+          "description": "marshalld build-server consumption client (submit/wait/ping/preflight) \u2014 test-run dispatch routes through the daemon when the project is registered, else falls back in-process",
+          "skill": "plan-marshall:build-server-client"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JUnit 5 testing patterns with AAA structure, coverage analysis, and assertion standards",
+          "skill": "pm-dev-java:junit-core"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
+        {
+          "description": "Maven integration testing with Failsafe plugin, IT naming conventions, and profiles",
+          "skill": "pm-dev-java:junit-integration"
+        },
+        "pm-dev-java-cui:cui-logging",
         "pm-dev-java-cui:cui-testing"
-      ]
+      ],
+      "optionals": []
     },
     "quality": {
       "defaults": [
-        "plan-marshall:persona-plan-marshall-agent",
-        "plan-marshall:ref-code-quality",
-        "pm-dev-java:java-core",
-        "pm-dev-java:javadoc",
+        {
+          "description": "Foundational agent behavior rules (user interaction, tool usage, research, dependency management)",
+          "skill": "plan-marshall:persona-plan-marshall-agent"
+        },
+        {
+          "description": "Language-agnostic code quality, refactoring, and documentation principles",
+          "skill": "plan-marshall:ref-code-quality"
+        },
+        {
+          "description": "Core Java patterns including modern features and performance optimization",
+          "skill": "pm-dev-java:java-core"
+        },
+        {
+          "description": "JavaDoc documentation standards including class, method, and code example patterns",
+          "skill": "pm-dev-java:javadoc"
+        },
+        {
+          "description": "JSpecify null safety annotations with @NullMarked, @Nullable, and package-level configuration",
+          "skill": "pm-dev-java:java-null-safety"
+        },
         "pm-dev-java-cui:cui-logging"
       ],
-      "optionals": [
-        "pm-dev-java:java-null-safety"
-      ]
+      "optionals": []
     }
   },
-  "skills_by_profile_reasoning": "Domains general-dev, java and java-cui, all high confidence (build_systems=maven, jar). Optional java-null-safety kept because the package is @NullMarked with JSpecify; optional cui-testing kept for module_testing because the tests use cui-test-generator and cui-test-juli-logger. cui-http and junit-integration omitted: no HTTP client, no integration tests.",
+  "skills_by_profile_reasoning": "general-dev, java and java-cui domains with optionals filtered per module at resolution; cui-http and cui-http-testing removed: only git-timestamp uses cui-http",
   "tips": [],
   "type": "module"
 }
