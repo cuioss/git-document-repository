@@ -44,9 +44,11 @@ import org.jspecify.annotations.Nullable;
  * A non-success of the source is captured and surfaces to JGit as an {@link IOException} whose message carries no key
  * reference, no key material and no detail of the source (GDR-NFR-3); JGit reports the write as failed, and
  * {@link #failure()} hands the captured outcome to the commit path, so it can report {@link StoreOutcome#REFUSED} or
- * {@link StoreOutcome#UNAVAILABLE} instead. An exception the source throws is not caught: {@code InCoreWriter} lets an
- * unchecked exception of the signer pass, so it propagates unchanged to the caller of the save or release before
- * anything is pushed. A signature of the source is verified against the public key line given
+ * {@link StoreOutcome#UNAVAILABLE} instead. An exception the source throws is not caught here: {@code InCoreWriter}
+ * lets an unchecked exception of the signer pass, so it propagates unchanged to the caller of the operation before the
+ * commit being signed is pushed, with one exception: a {@code JGitInternalException}, which {@code InCoreWriter} ends
+ * as the passed-on {@code GitOutcome#FAILED} naming its class ({@code CommitSigning} of {@code git-core}); no outcome
+ * is captured for it, so {@link #failure()} stays empty. A signature of the source is verified against the public key line given
  * at construction before it is encoded: a key replaced between the read of the public key and the signing (the source
  * {@code file} reads its key file on every call) is captured as {@link StoreOutcome#REFUSED} with the detail
  * {@value #KEY_MISMATCH}, so no commit carries a key that did not make its signature. An instance serves one save or

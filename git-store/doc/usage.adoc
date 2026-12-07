@@ -306,7 +306,9 @@ Source: `AnchorEngineTest.open`. With an active anchor provider, `writer.anchor(
 `StoreWriter.Anchoring` with the commits anchored and those left pending; `writer.anchorPeriodically(executor)` runs
 the due check every `anchor.retry-interval` and after every save, release and fetch, and returns an `AnchorSchedule`.
 A refusing or throwing provider never fails a save, release or fetch, since their due checks run on the executor. An
-exception the provider throws propagates out of `anchor()`, and on the executor it ends the periodic anchoring.
+exception the provider throws propagates out of `anchor()`. On the executor, an exception of the periodic due check
+ends the periodic anchoring; an exception of a due check that a save, release or fetch handed to the executor ends only
+that due check.
 
 === Verify signatures and anchors from CI
 
@@ -391,7 +393,8 @@ names the class of the failure, or a reference with what was reported for it.
   they throw
   propagates to the caller of the operation that called them, and on the caller's executor it ends the periodic fetch
   or the periodic anchoring that ran into it. An attestation that throws ends the save or release before anything is
-  written, and a step or a signing key source that throws ends it before anything is pushed, after the references the
+  written, and a step or a signing key source that throws ends it before the commit being signed is pushed (a due
+  check keeps on the remote what it pushed before, its checkpoint or an earlier note), after the references the
   fetch of the operation moved reached the indexes and listeners (an exception of one of those is kept as suppressed);
   a contributor or listener that throws after a save, release or fetch leaves what it pushed in place
   (xref:design.adoc#failure-analysis[Failure analysis]).

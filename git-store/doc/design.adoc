@@ -940,8 +940,12 @@ A signing key source reports a refusal or an unreachable key store as a result a
 exception of its `publicKey` (`CommitSignatures.prepare`) or its `sign` (`SourceSigner.sign`, called by
 `InCoreWriter` of `git-core`, which lets an unchecked exception of the signer pass) is not caught and propagates
 unchanged to the caller of the save or release, or of the due check that writes a checkpoint or a notes commit,
-before anything is pushed, after the references the fetch of the operation moved were emitted (`CommitSignatureTest`,
-`CommitListenerTest`, <<failure-analysis>>). The store attaches no such exception to a log
+before the commit being signed is pushed, after the references the fetch of the operation moved were emitted
+(`CommitSignatureTest`, `CommitListenerTest`, <<failure-analysis>>). Nothing of a save or release is pushed then; a due
+check keeps on the remote what it pushed before, its checkpoint and the notes of the subjects it anchored earlier, and
+the next due check resumes with the subject still pending. The one exception of `sign` that does not propagate is a
+`JGitInternalException`: `InCoreWriter` ends the write as the passed-on `FAILED` naming its class (`CommitSigning` of
+`git-core`), not mapped by `CommitSignatures.outcomeOf` and not logged as `GIT_STORE-110`. The store attaches no such exception to a log
 record, so a source keeps its key reference and key material out of the message of an exception it throws.
 `GIT_STORE-110` names the alias, the class of the reference (`main`, `branch`, `tag`, `checkpoint tag`,
 `notes reference`) and the outcome, never the reference name.
@@ -1140,7 +1144,8 @@ yields the time the proof establishes, no proof (a subject without a stored proo
 
 A provider reports a refusal or an unreachable authority as a result and is not isolated otherwise: an exception of
 `obtain` ends the due check with the subject pending and propagates unchanged to the caller of `anchor()`, or to the
-caller's executor, where it ends the periodic anchoring; an exception of `id()` or `verify` ends the verification of
+caller's executor, where an exception of the periodic due check ends the periodic anchoring and one of a due check a
+save, release or fetch handed over ends only that due check; an exception of `id()` or `verify` ends the verification of
 `AnchorVerification` and propagates unchanged to its caller. Since the due checks that follow a save, a release or a
 fetch run on the caller's executor, an exception of the provider never reaches that save, release or fetch, and the
 requirement that a failing provider never fails them holds (<<failure-analysis>>).
@@ -1643,8 +1648,9 @@ schedule ends.
 
 | `CloneSchedules`, the due check on the caller's executor
 | The due check throws (an exception of the provider, a contributor or a listener).
-| Reaches the executor; the periodic anchoring ends, and a due check handed over after an operation ends with its
-exception on the executor that ran it.
+| Reaches the executor; an exception of the periodic due check ends the periodic anchoring, and a due check handed over
+after a save, release or fetch ends only itself, with its exception on the executor that ran it; the periodic anchoring
+goes on.
 |===
 
 The log records `GIT_STORE-108` (a throwing contributor) and `GIT_STORE-109` (a throwing listener) existed only for

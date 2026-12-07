@@ -30,7 +30,12 @@ package de.cuioss.git.document.store;
  * An implementation reports every failure it expects, an unreachable key store, a missing or unreadable key, a refusal,
  * as such a result. The store catches no exception of a source: one that {@link #publicKey} or {@link #sign} throws
  * (a {@link RuntimeException} of the implementation, or an {@link Error}) propagates unchanged to the caller of the
- * save or release, or of the anchoring that writes a checkpoint or a proof, before anything is pushed. Since the store
+ * save or release, or of the anchoring that writes a checkpoint or a proof, before the commit being signed is pushed.
+ * Nothing of a save or release is pushed then; an anchoring keeps on the remote what it pushed before, its checkpoint
+ * and the proofs of the subjects it anchored earlier, which stay valid, and the next due check resumes with the subject
+ * still pending. The one exception that does not propagate is a {@code JGitInternalException} that {@link #sign}
+ * throws: {@code InCoreWriter} of {@code git-core} ends the write of the commit as the passed-on
+ * {@code GitOutcome#FAILED} naming its class ({@code CommitSigning}). Since the store
  * attaches no such exception to a log record and adds no detail to it, an implementation keeps key material, the key
  * reference and its credentials out of the message of an exception it throws (GDR-NFR-3).
  *

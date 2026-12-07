@@ -382,8 +382,10 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
      * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
-     * release pushed propagates unchanged as well: the release commit and its tag stay pushed, and the remaining
-     * indexes and listeners of the release are not called. An exception of the {@link SigningKeySource} propagates
+     * release pushed propagates unchanged as well, in place of the result: the references the release pushed stay
+     * pushed, and the remaining indexes and listeners of the release are not called. When {@code main} was pushed and
+     * the push of the tag failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE}, so only
+     * {@code main} is pushed; a later release of the same key pushes the missing tag. An exception of the {@link SigningKeySource} propagates
      * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
      * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
      * as suppressed.
@@ -440,7 +442,11 @@ public final class StoreWriter implements AutoCloseable {
      *         with a {@link Release} that names an earlier release commit whose missing tag this release completed, and
      *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
      *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
-     *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed
+     *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed;
+     *         an exception of an {@link IndexContributor} or a {@link CommitListener} replaces the result as in
+     *         {@link #release(Author, Attestation, DocumentKey)}: the references the release pushed stay pushed, after
+     *         an {@link StoreOutcome#INCOMPLETE} release {@code main} without the tag, which a later release of the same
+     *         key pushes
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,

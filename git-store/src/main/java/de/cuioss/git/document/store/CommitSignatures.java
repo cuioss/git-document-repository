@@ -41,7 +41,12 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The source reports a refusal or an unreachable store as a result. An exception of {@link SigningKeySource#publicKey}
  * or {@link SigningKeySource#sign} is not caught: it propagates unchanged to the caller of the save or release, or of
- * the due check that writes a checkpoint or a notes commit, before anything is pushed.
+ * the due check that writes a checkpoint or a notes commit, before the commit being signed is pushed. Nothing of a save
+ * or release is pushed then; a due check keeps on the remote what it pushed before, its checkpoint and the notes of the
+ * subjects it anchored earlier, and the next due check resumes with the subject still pending. The one exception
+ * {@code InCoreWriter} of {@code git-core} does not let pass is a {@code JGitInternalException} of the signer
+ * ({@code CommitSigning}): it ends the write as the passed-on {@link GitOutcome#FAILED} with the class name, which
+ * {@link #outcomeOf} does not map, since the signer captured no outcome, and which is not logged here.
  * <p>
  * Every non-success is logged as {@code GIT_STORE-110} with the alias, the class of the reference
  * ({@link #referenceClass}) and the outcome. No detail and no log record names the reference, the key reference, key

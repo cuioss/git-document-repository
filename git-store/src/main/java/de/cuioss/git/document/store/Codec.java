@@ -28,9 +28,13 @@ package de.cuioss.git.document.store;
  * A content the codec cannot read is the expected outcome {@link StoreOutcome#MALFORMED}, never an exception, and its
  * detail names what could not be read (for example a line number or a key) without repeating the content.
  * <p>
- * A codec throws nothing beyond the {@link NullPointerException} of a {@code null} argument. No caller in the store
- * catches around a codec call, so any exception an implementation throws, for example for a value it cannot encode,
- * propagates unchanged to the caller of the operation that called the codec.
+ * Beyond the {@link NullPointerException} of a {@code null} argument, an implementation documents what it throws, for
+ * example an {@link IllegalArgumentException} for a value it cannot encode, as the codecs of {@code git-forms} do
+ * ({@code CounterCodec.encode} for a negative value, {@code YamlDocumentCodec.encode} for a value outside the JSON data
+ * model or the bounds of its YAML). No caller in the store catches around a codec call, so such an exception
+ * propagates unchanged to the caller of the operation that called the codec. The one exception the store turns into a
+ * result is an {@link java.io.UncheckedIOException} that leaves a {@link SaveStep}, also one a codec called inside the
+ * step raised: it ends the save as the passed-on {@code GitOutcome#FAILED}.
  *
  * @param <V> the value type
  * @since 0.1
