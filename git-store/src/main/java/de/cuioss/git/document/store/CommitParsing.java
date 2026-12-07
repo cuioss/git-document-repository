@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 
+
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.lib.AnyObjectId;

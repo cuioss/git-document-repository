@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -811,8 +810,8 @@ class StoreIndexTest {
             contributors.put(layout.numbered(), recorder);
 
             try (var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
-                    configuration(Duration.ofMinutes(1)), List.of(), TestKeys.ed25519().source(),
-                    new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)))) {
+                         configuration(Duration.ofMinutes(1)), List.of(), TestKeys.ed25519().source(),
+                         new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)))) {
                 var failure = assertThrows(IllegalStateException.class, () -> StoreIndex.open(writer, contributors),
                         "the exception of the contributor leaves open");
                 recorder.reset();

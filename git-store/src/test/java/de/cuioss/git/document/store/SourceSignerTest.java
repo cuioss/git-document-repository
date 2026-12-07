@@ -260,7 +260,7 @@ class SourceSignerTest {
 
     @Test
     @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates through the write; nothing written or logged")
-    void throwingSource(@InMemory Repository repository) throws IOException {
+    void throwingSource(@InMemory Repository repository) throws Exception {
         String keyReference = keyReference();
         var source = new ThrowingSource(new IllegalStateException("no key at " + keyReference),
                 TestKeys.ed25519().publicKeyLine());
