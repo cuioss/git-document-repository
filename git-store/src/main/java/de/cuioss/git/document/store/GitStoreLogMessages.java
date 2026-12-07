@@ -228,7 +228,8 @@ public final class GitStoreLogMessages {
 
         /**
          * A save, release, checkpoint or anchor note was refused because its commit could not be signed, nothing of it
-         * on the remote, also when the signing key source threw: the repository alias, the class of the reference
+         * on the remote; a signing key source that throws is not logged here, its exception propagates: the repository
+         * alias, the class of the reference
          * ({@code main}, {@code branch}, {@code tag}, {@code checkpoint tag}, {@code notes reference}) and the outcome,
          * never the reference name, the key reference, key material, the detail of the signing key source or a
          * throwable.

@@ -123,9 +123,9 @@ name of the outcome, never a credential. The schedule goes on, and the next run 
 logged here: the exception reaches the caller's executor and ends the schedule.
 |GIT_STORE-110 |GIT_STORE |Did not sign the commit of repository %s for a %s: %s
 |Logged when a save, release, checkpoint or anchor note was refused because its commit could not be signed
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]): the signing key source refused, could not
-be reached or threw a `RuntimeException` for the public key or the signature, or handed out a key of another type than
-Ed25519. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]): the signing key source refused or could not
+be reached for the public key or the signature, or handed out a key of another type than Ed25519. A signing key source
+that throws is not logged here: its exception propagates to the caller of the operation before anything is pushed. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
 `checkpoint tag`, `notes reference` or `reference`) and the name of the outcome (`REFUSED` or `UNAVAILABLE`); never the
 reference name, which may carry a document id, the key reference, a key path, key material, the detail of the source
 or an attested value. No throwable is attached. Nothing of the save or release is on the remote.
