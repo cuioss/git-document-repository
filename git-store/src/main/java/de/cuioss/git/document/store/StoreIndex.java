@@ -69,7 +69,9 @@ import org.jspecify.annotations.Nullable;
  * A contributor is not isolated: an exception it throws ends the refresh, the previous index stays published and is
  * marked stale, and the exception propagates unchanged to the caller of the operation that refreshed the index, the
  * {@link #open(StoreWriter, Map)} of the index or the save, release or fetch of the writer, whose remaining observers
- * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. On a
+ * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. Every index of
+ * the writer is marked stale before an emission calls its first index, so another index the failed emission did not
+ * reach is refreshed by the next operation of the writer as well, also one that moves nothing. On a
  * periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}). An index whose opening ended by such an
  * exception is closed before the exception leaves {@code open}.
  * <p>
@@ -149,6 +151,22 @@ public final class StoreIndex<E> implements AutoCloseable {
                     return;
                 }
                 refreshQuietly();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /**
+         * Marks the index stale before an emission calls its first observer, under the lock of the index, so an index
+         * whose {@link #moved} the emission does not reach, because the contributor of an index registered before it
+         * threw, is refreshed by the next operation of the writer, also one that moves nothing; a refresh that
+         * succeeds clears the mark.
+         */
+        @Override
+        public void invalidate() {
+            lock.lock();
+            try {
+                stale = true;
             } finally {
                 lock.unlock();
             }

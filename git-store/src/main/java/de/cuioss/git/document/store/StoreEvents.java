@@ -41,8 +41,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
- * the events (GDR-STORE-10); the observers after it are not called. The references the operation moved stay moved,
- * since the emission runs after the operation completed.
+ * the events (GDR-STORE-10); the observers after it are not called. Since every registered observer is told that a move
+ * may outdate it before the first one is called ({@link Observer#invalidate}), an index the failed emission did not
+ * reach is marked stale and refreshed by the next operation of the writer, also one that moves nothing. The references
+ * the operation moved stay moved, since the emission runs after the operation completed.
  * <p>
  * The events of two operations may reach an observer in either order, since each is emitted by its own thread once its
  * locks are free: an observer derives its state from the Git state the event points at, never from the old id of an
@@ -116,6 +118,17 @@ final class StoreEvents {
          * @param updates the moved references, in the order the operation moved them, never empty
          */
         void moved(List<Update> updates);
+
+        /**
+         * Called on every registered observer once per operation that moved a reference, before the first observer is
+         * told of the move ({@link #moved}): an observer whose state the move may outdate marks it so, and clears the
+         * mark when {@link #moved} brought it up to date. An observer the emission did not reach, because an observer
+         * before it threw, keeps the mark, so the next operation, also one that moves nothing ({@link #unchanged}),
+         * brings it up to date. Does nothing by default.
+         */
+        default void invalidate() {
+            // no state the move outdates
+        }
 
         /**
          * Called once per operation that moved no reference, for example a fetch that found the clone current, after
@@ -197,9 +210,10 @@ final class StoreEvents {
     }
 
     /**
-     * Hands the updates of one operation to every observer; called after every lock of the store was released. An
-     * exception an observer or the listener dispatch throws propagates unchanged and the observers after it are not
-     * called.
+     * Hands the updates of one operation to every observer; called after every lock of the store was released. Every
+     * registered observer is first told that the move may outdate it ({@link Observer#invalidate}). An exception an
+     * observer or the listener dispatch throws propagates unchanged and the observers after it are not called; they keep
+     * the mark, so the next operation brings them up to date.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}) and the listener dispatch is not called
@@ -210,6 +224,9 @@ final class StoreEvents {
             return;
         }
         List<Update> moved = List.copyOf(updates);
+        // every observer is marked outdated first, so one that an exception of an earlier observer keeps from its
+        // call is brought up to date by the next operation of the writer
+        observers.forEach(Observer::invalidate);
         observers.forEach(observer -> observer.moved(moved));
         listeners.moved(moved);
     }

@@ -1694,6 +1694,47 @@ class StoreIndexTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-9: an index a failed emission skipped is refreshed by the next operation, also one that moves nothing")
+        void indexSkippedByFailedEmissionIsRefreshed(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners
+            });
+            var throwing = new Recorder();
+            var skipped = new Recorder();
+
+            try (var first = direct(repository, layout, throwing, events);
+                 var second = direct(repository, layout, skipped, events)) {
+                var before = tip(second, layout.workingBranch());
+                var text = content();
+                var path = path(layout.working(), ".json");
+                Map<String, String> files = new TreeMap<>(layout.workingTree());
+                files.put(path, text);
+                var moved = commit(repository, layout.workingBranch(), files, before);
+                throwing.poison = text;
+                List<StoreEvents.Update> update = List.of(
+                        new StoreEvents.Update(layout.workingBranch(), before.name(), moved.name()));
+
+                var failure = assertThrows(IllegalStateException.class, () -> events.emit(update),
+                        "the contributor of the first index throws");
+                var skippedTip = tip(second, layout.workingBranch());
+                throwing.poison = null;
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertEquals(text, failure.getMessage(), "the first exception propagates unchanged"),
+                        () -> assertEquals(before, skippedTip, "the emission did not reach the second index"),
+                        () -> assertEquals(moved, tip(second, layout.workingBranch()),
+                                "the next operation, which moved nothing, refreshed the skipped index"),
+                        () -> assertEquals(text, second.entries(layout.workingBranch(), layout.documents())
+                                .get(layout.working()), "the document as the clone holds it"),
+                        () -> assertEquals(moved, tip(first, layout.workingBranch()),
+                                "and retried the index whose contributor threw"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-NFR-3: the full re-read when the indexed commit is gone logs no document id")
         void fallbackLogsNoDocumentId(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();

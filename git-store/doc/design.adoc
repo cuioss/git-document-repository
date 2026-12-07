@@ -769,7 +769,10 @@ every working branch and collection branch. After a save only the changed docume
   unchanged to the caller of the operation that read: `open`, which closes the index it began, `snapshot`, or the
   save, release or fetch whose refresh called it, which keeps what it pushed or mirrored and calls none of the
   remaining observers and listeners of its emission. A refresh that ended so publishes nothing, keeps the previous
-  index and marks it stale, so the next operation of the writer retries it.
+  index and marks it stale, so the next operation of the writer retries it. Every index of the writer is marked stale
+  before an emission calls its first index (`StoreEvents.Observer.invalidate`), so another index the failed emission
+  did not reach keeps its mark and is refreshed by the next operation as well, also a fetch that moves nothing
+  (`StoreIndexTest.indexSkippedByFailedEmissionIsRefreshed`); a refresh that succeeds clears the mark.
 * *Contributor time.* A contributor runs on the thread of the refresh, under the lock of the index, and the save,
   release or fetch that triggered the refresh returns to its caller only after it: a contributor is expected to return
   within milliseconds per document, decoding the files it is given and calling no remote service. A contributor that
@@ -1502,7 +1505,9 @@ the sources of JGit 7.8.1.202611041320-r.
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (an exception of a contributor or a listener).
 | Not caught: the first observer that throws ends the emission and the exception propagates to the caller of the save,
-release, fetch or due check; the references stay moved. A save, a release and a due check emit through
+release, fetch or due check; the references stay moved. Every observer is marked outdated before the first one is
+called, so an index the emission did not reach is refreshed by the next operation, also one that moves nothing. A
+save, a release and a due check emit through
 `StoreEvents.Emission`, closed by a try-with-resources: the updates their fetch moved are emitted also when the
 operation ends by an exception of a step, a signing key source or an anchor provider, and an exception an observer
 throws then is added to the operation's as suppressed. The former rule `rethrowIfFatal` is gone.
