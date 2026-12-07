@@ -487,7 +487,7 @@ with `Rfc3161AnchorProvider.from` and passes it to `StoreProviders.select` direc
 The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or throwing `Throwable`, `Exception`,
 `RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type and returned as
 a result, every other exception propagates and is documented. The main code of `git-timestamp` catches none of these
-types. The one site that did, and what it does now:
+types. The one site at which it handles an exception of the platform, and how:
 
 [cols="2,3,4",options="header"]
 |===

@@ -1245,8 +1245,8 @@ One failure of JGit cannot be caught by type: JGit 7.8.1 `FileRepository.getConf
 configuration became invalid after the branch was updated: the commit and its branch are stored, and the caller sees
 the exception instead of `OK`.
 
-The other operations of `git-core` already caught by type and stay unchanged. `TreeOperation` documents that an
-exception of the caller's operation propagates, and `GitCoreLogMessages` held no record that only a broad catch used.
+The other operations of `git-core` catch by type. `TreeOperation` documents that an exception of the caller's
+operation propagates, and no record of `GitCoreLogMessages` belongs to a broad catch.
 
 [#tests]
 == Tests

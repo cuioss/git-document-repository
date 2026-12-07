@@ -72,18 +72,12 @@ The code of `git-forms` holds four `@SuppressWarnings`, three in its main code a
 `YamlReader.readMapping` returns the root of a document whose root must be a mapping typed as the reader builds it, so
 `FormSchema.parse` and `YamlDocumentCodec.decode` cast nothing, `KindConfiguration` copies each mapping of `kinds.yaml`
 with every key checked as a string, and the helper by which a test passes `null` returns a `@Nullable` type variable
-instead of casting. Five markers remain. Three are `cui-rewrite:disable CuiLoggerStandardsRecipe`, each on the
+instead of casting. The code holds three markers, each a `cui-rewrite:disable CuiLoggerStandardsRecipe` on the
 `System.out.printf` by which a measuring test of `DataNodeTest`, `DeadlinesTest` and `NestingDepthTest` prints what it
-measured. Two are `cui-rewrite:disable InvalidExceptionUsageRecipe`, both in a test helper, and each keeps the
-OpenRewrite recipe of the build from narrowing a broad catch:
+measured.
 
-* on the `catch (Throwable failure)` of `NestingDepthTest.onDefaultStack`, a test helper that hands whatever the thread
-  it starts throws, an assertion failure or a `StackOverflowError`, to the test;
-* on the `catch (Throwable thrown)` of `NestingDepthTest.thrownBy`, a test helper that returns what a probe of the
-  validator throws, a `StackOverflowError` included, as the measured outcome.
-
-The main code catches no `Throwable`, `Exception`, `RuntimeException` or `Error`; the four sites that did are listed,
-with what each catches now, in <<failure-analysis>>.
+The main code catches no `Throwable`, `Exception`, `RuntimeException` or `Error`; the sites at which it handles a
+failure of the code it calls, with what each catches and what it lets propagate, are listed in <<failure-analysis>>.
 
 The template engine is decided; the owner chose on 2026-11-23 that `git-forms` uses no third-party template engine but
 an own minimal template language, a strict subset of the Mustache syntax without lambdas and without partials loaded
@@ -1316,8 +1310,8 @@ reflection API.
 The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or throwing `Throwable`, `Exception`,
 `RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type and returned as
 a result, every other exception propagates and is documented. The main code of `git-forms` catches none of these types.
-The sites that did, and what each now does, are these; the exceptions of `dev.harrel:json-schema` named below were read
-in its sources of version 1.9.1.
+The sites at which it handles a failure of the code it calls, and how each handles it, are these; the exceptions of
+`dev.harrel:json-schema` named below were read in its sources of version 1.9.1.
 
 [cols="2,3,4",options="header"]
 |===
@@ -1327,8 +1321,7 @@ in its sources of version 1.9.1.
 | The verifier cannot decide (a result); it returns `null`; it throws.
 | `UNAVAILABLE` is the passed-on `UNAVAILABLE`, `null` the passed-on `FAILED` (`identity: verifier: no result`). An
 exception is not caught: it propagates unchanged to the caller of `perform`, `complete` or `reopen`, before anything is
-written (<<GDR-FORMS-7>>). The former `FAILED` with the detail `identity: verifier: <class name>` and the rethrow of a
-`VirtualMachineError` are gone.
+written (<<GDR-FORMS-7>>).
 
 | `TransitionSave.checkResumed`, the release-time checks on the tip of a resumed release
 | The clone cannot be read (`CloneReader.ReadFailure`, the specific wrapper of an `IOException`); a callback of the

@@ -507,7 +507,7 @@ text), as the documented failure of the called code. Every other exception propa
 |===
 
 `MainTip.content` throws an `IllegalArgumentException` for a path the tip does not hold; every caller passes a path
-the tip lists, so that throw is a programming error and propagates. `PersonSave` keeps its three throws of
-`UncheckedIOException`, a specific type: it catches the type itself where it reads the tip before a save, and inside a
+the tip lists, so that throw is a programming error and propagates. `PersonSave` throws `UncheckedIOException`, a
+specific type, at three sites: it catches the type itself where it reads the tip before a save, and inside a
 save step the store ends the save on it as the passed-on `FAILED`
 (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]).

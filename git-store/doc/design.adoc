@@ -1500,8 +1500,8 @@ chose on 2026-12-03 to record the limit. No test covers it.
 The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or throwing `Throwable`, `Exception`,
 `RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type and returned as
 a result, every other exception propagates and is documented. `git-store` catches no such type around a callback or a
-scheduled run. The sites that did, and what each now does, are these; every exception of JGit named below was read in
-the sources of JGit 7.8.1.202611041320-r.
+scheduled run. The sites at which it calls code that can fail, and how each handles the failure, are these; every
+exception of JGit named below was read in the sources of JGit 7.8.1.202611041320-r.
 
 [cols="2,3,4",options="header"]
 |===
@@ -1523,7 +1523,7 @@ throws then is added to the operation's as suppressed.
 counts every commit of the move the listener was handed as delivered, the throwing one included, so no commit is
 delivered twice, and a `finally` of `subscribe` closes a subscription whose listener threw there, so none stays
 registered. An `IOException` of the walk
-itself (a missing commit, a released repository) stays caught by type and delivers nothing. The walk parses fetched
+itself (a missing commit, a released repository) is caught by type and delivers nothing. The walk parses fetched
 commits, so a malformed one raises the three unchecked parse failures of `RevCommit.parseCanonical` (see
 `SignatureVerification.verify` below) from `RevWalk.parseCommit`, `RevWalk.next` and `RevWalk.isMergedInto`; every
 one of these calls goes through `CommitParsing` (`CommitParsing.next` for the walk), which turns them into a
@@ -1534,7 +1534,7 @@ dispatch reads neither a committer time nor a tree.
 | The contributor throws.
 | Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot`, or the operation whose refresh called
 it; a refresh that did not publish marks the index stale (`finally`), and `open` closes the index it began
-(`finally`). An `IOException` of a read of the clone stays caught by type per source (`GIT_STORE-113`). A source is
+(`finally`). An `IOException` of a read of the clone is caught by type per source (`GIT_STORE-113`). A source is
 fetched, so its commit or tree may be malformed: the commit is parsed through `CommitParsing`, and a tree that ends
 inside an entry, which raises `ArrayIndexOutOfBoundsException` from JGit 7.8.1 `CanonicalTreeParser` (see `AnchorNotes`
 below) in the walk of the files (`StoreIndex.files`) or in the changed paths `RepositoryReader.changes` of `git-core`
@@ -1570,7 +1570,7 @@ the caller of `select` or `load`.
 | `AnchorEngine.obtain`, the call of `AnchorProvider.obtain`
 | The provider throws.
 | Not caught (<<GDR-STORE-15>>): the due check ends with the subject pending and the exception propagates to the
-caller of `anchor()` or to the executor of the schedule. A refusal or an unreachable authority stays a result.
+caller of `anchor()` or to the executor of the schedule. A refusal or an unreachable authority is a result.
 
 | `AnchorEngine.safePrepare`, the first phase of a due check
 | A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
@@ -1639,7 +1639,7 @@ throw `CorruptObjectException`; the expiry ends as the passed-on `FAILED` (`refs
 drafts deleted before it in name order staying deleted and no garbage collected
 (`DraftExpiryTest.committerOutOfRangeIsFailed`), and the listing as the passed-on `FAILED`
 (`refs/drafts/<pseudonym>/: CorruptObjectException`, `StoreWriterDraftTest.committerOutOfRangeListingIsFailed`), each
-the result the method already returned for a read failure (<<GDR-STORE-2>>, <<GDR-STORE-7>>).
+the result the method returns for every other read failure (<<GDR-STORE-2>>, <<GDR-STORE-7>>).
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.
