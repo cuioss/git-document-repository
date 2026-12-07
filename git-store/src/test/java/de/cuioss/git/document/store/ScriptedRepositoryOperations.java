@@ -16,12 +16,14 @@
 package de.cuioss.git.document.store;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 
@@ -123,6 +125,25 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
         return List.copyOf(fetches);
     }
 
+    /**
+     * Waits until at least the given number of fetches were recorded, or the wait passed, on the monitor of this
+     * double, which every recorded fetch notifies.
+     *
+     * @param count the number of fetches to wait for
+     * @param wait  the longest wait
+     * @return whether at least that number of fetches was recorded
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
+    synchronized boolean awaitFetches(int count, Duration wait) throws InterruptedException {
+        long deadline = System.nanoTime() + wait.toNanos();
+        long remaining = wait.toNanos();
+        while (fetches.size() < count && remaining > 0) {
+            TimeUnit.NANOSECONDS.timedWait(this, remaining);
+            remaining = deadline - System.nanoTime();
+        }
+        return fetches.size() >= count;
+    }
+
     /** @return the inputs of every push, scripted ones included, in order */
     synchronized List<PushInput> pushes() {
         return List.copyOf(pushes);
@@ -166,6 +187,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
         synchronized (this) {
             fetches.add(input);
             scripted = fetchScript.poll();
+            notifyAll();
         }
         return scripted == null ? delegate.fetch(input) : GitResult.of(scripted, SCRIPTED);
     }

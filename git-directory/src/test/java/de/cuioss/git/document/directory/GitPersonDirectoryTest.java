@@ -336,8 +336,10 @@ class GitPersonDirectoryTest {
                 }));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
+            var writer = opened.writer();
+            var repository = opened.repository();
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> persons.attach(opened.writer(), opened.repository()), "the unchecked exception propagates");
+                    () -> persons.attach(writer, repository), "the unchecked exception propagates");
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
             var again = persons.attach(opened.writer(), opened.repository());

@@ -281,11 +281,14 @@ class StoreProvidersTest {
             var personsId = id();
             var thrown = new IllegalStateException("password=" + secret);
             var failing = new ThrowingIdSigningKeySource(thrown);
+            var configuration = configuration(signingId, personsId, null);
+            List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId), failing);
+            List<AnchorProvider> anchors = List.of();
+            List<PersonDirectory> persons = List.of(new TestPersonDirectory(personsId));
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> StoreProviders.select(configuration(signingId, personsId, null),
-                            List.of(new TestSigningKeySource(signingId), failing), List.of(),
-                            List.of(new TestPersonDirectory(personsId))), "the exception of id() is not caught");
+                    () -> StoreProviders.select(configuration, signing, anchors, persons),
+                    "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
             assertSecretAbsentFromLog(secret);
@@ -298,11 +301,14 @@ class StoreProvidersTest {
             var personsId = id();
             var thrown = new NoClassDefFoundError(secret());
             var failing = new ThrowingIdPersonDirectory(thrown);
+            var configuration = configuration(signingId, personsId, null);
+            List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
+            List<AnchorProvider> anchors = List.of();
+            List<PersonDirectory> persons = List.of(failing, new TestPersonDirectory(personsId));
 
             var failure = assertThrows(NoClassDefFoundError.class,
-                    () -> StoreProviders.select(configuration(signingId, personsId, null),
-                            List.of(new TestSigningKeySource(signingId)), List.of(),
-                            List.of(failing, new TestPersonDirectory(personsId))), "the error of id() is not caught");
+                    () -> StoreProviders.select(configuration, signing, anchors, persons),
+                    "the error of id() is not caught");
 
             assertSame(thrown, failure, "the same error");
         }
@@ -315,12 +321,14 @@ class StoreProvidersTest {
             var anchorId = id();
             var thrown = new IllegalArgumentException(secret());
             var failing = new ThrowingIdAnchorProvider(thrown);
+            var configuration = configuration(signingId, personsId, anchorId);
+            List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
+            List<AnchorProvider> anchors = List.of(new TestAnchorProvider(anchorId), failing);
+            List<PersonDirectory> persons = List.of(new TestPersonDirectory(personsId));
 
             var failure = assertThrows(IllegalArgumentException.class,
-                    () -> StoreProviders.select(configuration(signingId, personsId, anchorId),
-                            List.of(new TestSigningKeySource(signingId)),
-                            List.of(new TestAnchorProvider(anchorId), failing),
-                            List.of(new TestPersonDirectory(personsId))), "the exception of id() is not caught");
+                    () -> StoreProviders.select(configuration, signing, anchors, persons),
+                    "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
         }
@@ -459,13 +467,16 @@ class StoreProvidersTest {
         @DisplayName("a candidate anchor provider whose id() throws propagates under anchor.provider signed")
         void throwingCandidateUnderSigned() {
             var thrown = new IllegalStateException(secret());
+            var configuration = configuration(ANCHOR_SOURCE, anchorReference, null);
+            List<SigningKeySource> signing = List.of(
+                    new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference),
+                    new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference));
+            List<AnchorProvider> anchors = List.of(new ThrowingIdAnchorProvider(thrown));
+            List<PersonDirectory> persons = List.of(new TestPersonDirectory());
 
-            var failure = assertThrows(IllegalStateException.class, () -> StoreProviders.select(
-                    configuration(ANCHOR_SOURCE, anchorReference, null),
-                    List.of(new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference),
-                            new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference)),
-                    List.of(new ThrowingIdAnchorProvider(thrown)),
-                    List.of(new TestPersonDirectory())), "the exception of id() is not caught");
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> StoreProviders.select(configuration, signing, anchors, persons),
+                    "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
         }
@@ -500,9 +511,10 @@ class StoreProvidersTest {
             var commitSource = new OnceIdSource(new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference), 0);
             var anchorSource = new OnceIdSource(new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference),
                     1);
+            var configuration = configuration(ANCHOR_SOURCE, anchorReference, null);
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> select(configuration(ANCHOR_SOURCE, anchorReference, null), commitSource, anchorSource),
+                    () -> select(configuration, commitSource, anchorSource),
                     "the exception of id() is not caught");
 
             assertAll(

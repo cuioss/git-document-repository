@@ -260,7 +260,7 @@ class SourceSignerTest {
 
     @Test
     @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates through the write; nothing written or logged")
-    void throwingSource(@InMemory Repository repository) throws Exception {
+    void throwingSource(@InMemory Repository repository) {
         String keyReference = keyReference();
         var source = new ThrowingSource(new IllegalStateException("no key at " + keyReference),
                 TestKeys.ed25519().publicKeyLine());
@@ -283,9 +283,11 @@ class SourceSignerTest {
                 TestKeys.ed25519().publicKeyLine());
         var signer = new SourceSigner(source, keyReference, source.line);
         var config = new GpgConfig(repository.getConfig());
+        var committer = person();
+        byte[] payload = {1, 2, 3};
 
         var propagated = assertThrows(IllegalStateException.class,
-                () -> signer.sign(repository, config, new byte[]{1, 2, 3}, person(), keyReference, null));
+                () -> signer.sign(repository, config, payload, committer, keyReference, null));
 
         assertAll(() -> assertSame(source.thrown(), propagated, "the exception the source threw, unchanged"),
                 () -> assertTrue(signer.failure().isEmpty(), "no failure is captured as a result"));

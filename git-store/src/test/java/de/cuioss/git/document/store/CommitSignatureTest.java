@@ -642,8 +642,9 @@ class CommitSignatureTest {
                 var fromSave = assertThrows(IllegalStateException.class, () -> fixture.save(author, key),
                         "the exception of the source propagates out of the save");
                 // the release on the same writer also shows that the save released its locks on the way out
+                var writer = fixture.writer();
                 var fromRelease = assertThrows(IllegalStateException.class,
-                        () -> fixture.writer().release(author, ATTESTATION, key),
+                        () -> writer.release(author, ATTESTATION, key),
                         "the exception of the source propagates out of the release");
 
                 var logged = SourceSignerTest.logged();

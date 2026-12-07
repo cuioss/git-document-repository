@@ -1984,9 +1984,10 @@ class JGitWorktreeOperationsTest {
             var unexpected = new IllegalStateException(name());
             var failing = new JGitWorktreeOperations(new FailingCheckoutFS(path, () -> {
             }, unexpected));
+            var input = onNewBranch(main, path, branch);
 
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> failing.worktreeAdd(onNewBranch(main, path, branch)),
+                    () -> failing.worktreeAdd(input),
                     "the unexpected exception is no result");
 
             assertAll(
@@ -2408,10 +2409,11 @@ class JGitWorktreeOperationsTest {
             // RuntimeException, which no catch by type can tell from a programming error
             var committing = new JGitWorktreeOperations(new PostCommitActionFS(
                     () -> Files.writeString(config, original + "[" + name() + "\n")));
+            var input = commitInput(worktree.path());
 
             RuntimeException thrown;
             try {
-                thrown = assertThrows(RuntimeException.class, () -> committing.commit(commitInput(worktree.path())),
+                thrown = assertThrows(RuntimeException.class, () -> committing.commit(input),
                         "the plain RuntimeException of JGit is no result");
             } finally {
                 Files.writeString(config, original);

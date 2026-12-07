@@ -838,8 +838,11 @@ class StoreIndexTest {
             try (var fixture = open(remote, layout)) {
                 fixture.recorder().poison = text;
                 var entriesBefore = fixture.entries(layout.workingBranch(), layout.documents());
+                var writer = fixture.writer();
+                var key = layout.working();
+                var file = path(key, ".json");
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> save(fixture.writer(), author, layout.working(), path(layout.working(), ".json"), text),
+                        () -> save(writer, author, key, file, text),
                         "the exception of the contributor reaches the caller of the save");
                 var entriesAfterFailure = fixture.entries(layout.workingBranch(), layout.documents());
                 fixture.recorder().poison = null;
@@ -863,9 +866,11 @@ class StoreIndexTest {
             try (var fixture = open(remote, layout)) {
                 var sourcesBefore = fixture.index().sources();
                 fixture.recorder().poison = layout.main().get(path(layout.released(), ".json"));
+                var index = fixture.index();
+                var mainTip = layout.mainTip().name();
 
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> fixture.index().snapshot(layout.mainTip().name()), "the snapshot propagates");
+                        () -> index.snapshot(mainTip), "the snapshot propagates");
 
                 assertAll(
                         () -> assertEquals(fixture.recorder().poison, failure.getMessage(), "unchanged"),

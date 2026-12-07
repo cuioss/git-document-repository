@@ -761,16 +761,6 @@ class AnchorEngineTest {
             }
         }
 
-        /** Waits until the operations recorded at least the given number of fetches, or the deadline passed. */
-        private static boolean awaitFetches(ScriptedRepositoryOperations operations, int count)
-                throws InterruptedException {
-            long deadline = System.nanoTime() + WAIT.toNanos();
-            while (operations.fetches().size() < count && System.nanoTime() < deadline) {
-                TimeUnit.MILLISECONDS.sleep(5);
-            }
-            return operations.fetches().size() >= count;
-        }
-
         /**
          * A malformed commit in the clone ends phase one of a due check as {@code INCOMPLETE}. JGit's transport does
          * not send such a commit (its upload pack parses every commit it packs, and a clone of a remote that holds one
@@ -795,7 +785,7 @@ class AnchorEngineTest {
                 int fetches = fixture.operations().fetches().size();
                 var schedule = fixture.writer().anchorPeriodically(executor);
                 var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
-                boolean ranAgain = awaitFetches(fixture.operations(), fetches + 2);
+                boolean ranAgain = fixture.operations().awaitFetches(fetches + 2, WAIT);
                 boolean runningAfterIncomplete = !future.isDone();
                 RefUpdate delete = clone.updateRef(kept);
                 delete.setForceUpdate(true);

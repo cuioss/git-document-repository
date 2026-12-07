@@ -314,15 +314,20 @@ class DebugRecordReferencesTest {
             var writer = fixture.writer();
             var thrown = new IllegalStateException(word());
             int[] calls = new int[1];
+            var attestation = Attestation.empty();
+            Map<String, String> expectedBlobIds = Map.of();
+            var message = word();
+            SaveStep step = attempt -> {
+                calls[0]++;
+                if (calls[0] > 1) {
+                    throw thrown;
+                }
+                return new SaveStep.Edits(List.of());
+            };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, Attestation.empty(), key, Map.of(), word(), attempt -> {
-                        calls[0]++;
-                        if (calls[0] > 1) {
-                            throw thrown;
-                        }
-                        return new SaveStep.Edits(List.of());
-                    }), "the exception of the step is not caught");
+                    () -> writer.save(author, attestation, key, expectedBlobIds, message, step),
+                    "the exception of the step is not caught");
 
             assertAll(
                     () -> assertSame(thrown, failure, "the same exception"),

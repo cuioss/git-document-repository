@@ -1388,9 +1388,13 @@ class ExplicitSaveTest {
             try (var fixture = open(remote)) {
                 var draft = fixture.draft(author, key, puts(files(word() + "x")));
                 int fetches = fixture.operations().fetches().size();
+                var writer = fixture.writer();
+                var attestation = throwing(thrown);
+                Map<String, String> expectedBlobIds = Map.of();
+                var message = word();
 
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> fixture.writer().save(author, throwing(thrown), key, Map.of(), word()),
+                        () -> writer.save(author, attestation, key, expectedBlobIds, message),
                         "the exception of the attestation is not caught");
 
                 assertSame(thrown, failure, "the same exception");

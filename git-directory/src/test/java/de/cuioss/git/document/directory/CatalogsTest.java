@@ -682,8 +682,10 @@ class CatalogsTest {
         }));
 
         try (var opened = opened(remote, alias)) {
+            var writer = opened.writer();
+            var repository = opened.repository();
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> catalogs.attach(opened.writer(), opened.repository()), "the unchecked exception propagates");
+                    () -> catalogs.attach(writer, repository), "the unchecked exception propagates");
             var resolved = catalogs.resolve("role", "auditor");
             var entry = catalogs.entry("role:auditor");
             var again = catalogs.attach(opened.writer(), opened.repository());

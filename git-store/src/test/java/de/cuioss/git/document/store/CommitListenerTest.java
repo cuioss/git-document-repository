@@ -383,8 +383,11 @@ class CommitListenerTest {
         try (var writer = open(remote)) {
             var first = writer.subscribe(layout.working(), throwing);
             try (var second = writer.subscribe(layout.working(), after)) {
+                var key = layout.key();
+                var file = layout.file();
+                var text = content();
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> save(writer, author, layout.key(), layout.file(), content()),
+                        () -> save(writer, author, key, file, text),
                         "the exception of the listener reaches the caller of the save");
                 ObjectId pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
                         "the working branch").getObjectId();
@@ -422,8 +425,9 @@ class CommitListenerTest {
             var fetchFailure = assertThrows(IllegalStateException.class, writer::fetch, "the fetch propagates");
             onWorking.close();
             var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
+            var key = layout.key();
             var releaseFailure = assertThrows(IllegalStateException.class,
-                    () -> writer.release(author, ATTESTATION, layout.key()), "the release propagates");
+                    () -> writer.release(author, ATTESTATION, key), "the release propagates");
             onMain.close();
             var nothingMoved = value(writer.fetch());
 
@@ -449,11 +453,16 @@ class CommitListenerTest {
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
             var moved = commit(remote.repository(), layout.working(), tree, layout.workingTip());
+            var key = layout.key();
+            Map<String, String> expectedBlobIds = Map.of();
+            var message = word();
+            SaveStep step = attempt -> {
+                throw thrown;
+            };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
-                        throw thrown;
-                    }), "the exception of the step reaches the caller");
+                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    "the exception of the step reaches the caller");
             var nothingMoved = value(writer.fetch());
 
             assertAll(
@@ -482,11 +491,16 @@ class CommitListenerTest {
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
             commit(remote.repository(), layout.working(), tree, layout.workingTip());
+            var key = layout.key();
+            Map<String, String> expectedBlobIds = Map.of();
+            var message = word();
+            SaveStep step = attempt -> {
+                throw thrown;
+            };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
-                        throw thrown;
-                    }), "an exception reaches the caller");
+                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    "an exception reaches the caller");
 
             assertAll(
                     () -> assertSame(thrown, failure, "the exception of the step is the one that propagates"),
@@ -510,8 +524,9 @@ class CommitListenerTest {
             var moved = commit(remote.repository(), StoreReferences.MAIN, mainTree, layout.mainTip());
             source.fail();
             try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
+                var key = layout.key();
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> writer.release(author, ATTESTATION, layout.key()),
+                        () -> writer.release(author, ATTESTATION, key),
                         "the exception of the signing key source reaches the caller");
                 var nothingMoved = value(writer.fetch());
 
