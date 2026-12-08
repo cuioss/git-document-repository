@@ -42,7 +42,7 @@ checkpoint stays anchoring's technical term, and "tag" means the tags of this wo
 | PLAN-18-labels-concept | staged | documents only, after PLAN-01 |
 | PLAN-19-person-search-and-labels | staged | after PLAN-18 and PLAN-07 |
 | PLAN-20-document-search-and-labels | staged | after PLAN-19 and PLAN-16 |
-| PLAN-22-domain-terms | staged | after PLAN-18, before PLAN-03; release becomes finalize and version above `git-core` |
+| PLAN-22-domain-terms | staged | after PLAN-02, PLAN-05 and PLAN-18, alone, before PLAN-03 and PLAN-08; release becomes finalize and version above `git-core` |
 
 ## Sequencing and Surface Notes
 

@@ -56,9 +56,10 @@ Target layout (per-document kind, numbered kind alike):
 4. **Numbered entry as a directory.** `<collection>/<number>/` with the same inside as a per-document directory
    (`document.yaml`, `parts/`, `narrative/`, `files/`, `report.adoc`); the draft before the first save lives at
    `<collection>/<ulid>/` and is moved to `<collection>/<number>/` in the commit that allocates the number.
-   `DocumentPaths` of `git-store` already owns every file below `<collection>/<id>/`; the file form
-   `<collection>/<id>.<suffix>` goes if no other caller needs it (verify). Release of a numbered entry takes the
-   directory.
+   `DocumentPaths` of `git-store` already owns every file below `<collection>/<id>/`. The file form
+   `<collection>/<id>.<suffix>` stays: the person entries of `git-directory` are `persons/<pseudonym>.yaml` in the
+   `MAIN` collection `persons` (`PersonSave`), which `StoreIndex` reads through `DocumentPaths` (re-grounded at
+   `a6d44c3`, cleanup 2026-12-08). Release of a numbered entry takes the directory.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 5. **Decision and documentation.** Amend ADR-0008 (or supersede it with the next number) with the four changes and
@@ -104,7 +105,9 @@ Target layout (per-document kind, numbered kind alike):
 - OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
   rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
   GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-forms design GDR-FORMS-3 464, -5 630, -9 1216, <collection>/<ulid>.yaml 499; DocumentPaths in git-store design
 - HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
+  - verdict: contradicted | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: PersonSave stores persons/<pseudonym>.yaml in MAIN collection persons, read by StoreIndex via DocumentPaths; deliverable 4 keeps the file form
 
 ## Expected Surface
 

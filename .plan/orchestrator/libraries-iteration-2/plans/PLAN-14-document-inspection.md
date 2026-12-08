@@ -91,7 +91,9 @@ What someone inspecting by hand should get:
 
 - OBSERVED: no name field in the library, the kind only in `kinds.yaml`, `gdr-split` as annotation keyword and
   `VerifyOutput` as CI main class — `git-forms/doc/design.adoc` § GDR-FORMS-1, GDR-FORMS-3, GDR-FORMS-4 at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-forms design gdr-split 484-488, VerifyOutput present, kind in kinds.yaml (KindConfiguration.FILE)
 - HYPOTHESIS: PLAN-11 has landed the reserved block in the decided form `gdr: {state, completion}`.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-11's landing; guaranteed by Depends on PLAN-11
 
 ## Expected Surface
 

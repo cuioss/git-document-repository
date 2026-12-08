@@ -105,7 +105,9 @@ and the evidence in the commit; the application owns who holds a right and how a
   (`web-app/src/lib/api/types.ts:434`) in Audit-Notary at `f40fd89`; `Workflow`'s public API
   (`git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java`) and the caller-supplied commit message
   (`TransitionSave.java:76`) at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Audit-Notary f40fd89 types.ts 434 WORKFLOW_STATES, web-mock admin-category-test-note-active(-ated).json; TransitionSave message now line 81
 - HYPOTHESIS: PLAN-11 deliverable 3 placed `state` in the reserved `gdr:` block.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-11 deliverable 3; guaranteed by the chain PLAN-14 then PLAN-11
 
 ## Expected Surface
 

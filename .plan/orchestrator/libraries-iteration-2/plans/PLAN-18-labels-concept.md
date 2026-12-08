@@ -160,7 +160,9 @@ requirements. PLAN-19
 ## Claim Labels
 
 - OBSERVED: `Catalogs` offers `entry` and `resolve` only, no listing of a catalog (`Catalogs.java` 386, 409 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Catalogs.java public resolve 386, entry 409; no listing method
 - OBSERVED: `holders`, `unbound` and `unconfirmed` are called only inside `GitPersonDirectory` in main code (827, 884, 1407 at `a6d44c3`); Audit-Notary is the outside consumer.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: GitPersonDirectory.java 827, 884, 1407 are the only main-code callers
 
 ## Expected Surface
 

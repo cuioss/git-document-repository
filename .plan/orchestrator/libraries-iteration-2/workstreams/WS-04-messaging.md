@@ -18,9 +18,9 @@ Two new modules: `git-messaging` (message model, `send(body, types...)`, channel
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-08-messaging-concept | staged | documents and owner decisions first |
-| PLAN-09-messaging-module | staged | `git-messaging` |
-| PLAN-10-messaging-inbox | staged | `git-messaging-inbox` |
+| PLAN-08-messaging-concept | staged | documents only; after PLAN-01, PLAN-18 and PLAN-22 |
+| PLAN-09-messaging-module | staged | `git-messaging` (after PLAN-08, PLAN-07 and PLAN-03) |
+| PLAN-10-messaging-inbox | staged | `git-messaging-inbox` and the readable-key collection kind of `git-store` (after PLAN-09, PLAN-16 and PLAN-20) |
 
 ## Sequencing and Surface Notes
 

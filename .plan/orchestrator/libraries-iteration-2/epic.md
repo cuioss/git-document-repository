@@ -53,7 +53,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
   binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
 - **PLAN-08** — documents only (concept, ADR, requirements, module structure); after PLAN-18, whose read-access ADR it
-  cites (owner, 2026-12-08, second grilling); may run beside a container plan.
+  cites (owner, 2026-12-08, second grilling), and after PLAN-22 (same concepts; cleanup 2026-12-08); may run beside a
+  container plan.
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
 - **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
 - **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another

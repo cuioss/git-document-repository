@@ -117,9 +117,13 @@ verified in the plan, against the same version, and stated in the design.
 
 - OBSERVED: the JGit 7.8.1 signatures named in the Objective (`javap` over the jar in the local Maven repository,
   2026-12-08).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: pom.xml pins JGit 7.8.1.202611041320-r, the version javap read
 - OBSERVED: `TreeEdit.Put` carries `byte[] content` (`git-core`, `TreeEdit.java` 74 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TreeEdit.java 74 record Put(String path, byte[] content, Mode mode)
 - HYPOTHESIS: the draft-expiry garbage collection prunes unreferenced loose objects of the clone.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DraftExpiry.java 59-64 Javadoc: GarbageCollectCommand with gc.pruneExpire now prunes unreferenced loose objects
 - HYPOTHESIS: `openStream()` of a small object materialises it; to be verified.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: JGit internals; the plan verifies against the 7.8.1 source as stated
 
 ## Expected Surface
 

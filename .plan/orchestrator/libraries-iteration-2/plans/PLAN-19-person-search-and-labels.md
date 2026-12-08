@@ -114,7 +114,9 @@ without migration (owner, 2026-12-08, Q36).
 ## Claim Labels
 
 - OBSERVED: `holders`, `unbound` and `unconfirmed` are called only inside `GitPersonDirectory` in main code (827, 884, 1407 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: GitPersonDirectory.java 827, 884, 1407 are the only main-code callers
 - OBSERVED: `Catalogs` offers `entry` and `resolve` only (386, 409 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Catalogs.java public resolve 386, entry 409; no listing method
 
 ## Expected Surface
 

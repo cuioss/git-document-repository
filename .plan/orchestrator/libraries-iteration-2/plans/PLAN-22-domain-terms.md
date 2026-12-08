@@ -105,8 +105,11 @@ keys, outcomes and the reference layout are all free to change, without migratio
 ## Claim Labels
 
 - OBSERVED: `Release.tag()`, `StoreReferences.TAGS`, `releaseTags`, `releaseTag` and `StoreIndex.snapshot(tagOrCommit)` are public (`Release.java` 39, `StoreReferences.java` 69, 142, 156, `StoreIndex.java` 400 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Release.java 39, StoreReferences.java 69, 142, 156, StoreIndex.java 400 snapshot(tagOrCommit) Javadoc
 - OBSERVED: `Mechanism.RELEASE("release")` (`Mechanism.java` 36) and `FormsOutcome.SAVED_NOT_RELEASED` (55) at `a6d44c3`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Mechanism.java 36 RELEASE("release"), FormsOutcome.java 55 SAVED_NOT_RELEASED
 - OBSERVED: "release" in `git-core` means releasing a branch reservation only (`GitCoreLogMessages.java` 74, 135 at `a6d44c3`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: GitCoreLogMessages.java 74, 135 branch reservation released only
 
 ## Expected Surface
 

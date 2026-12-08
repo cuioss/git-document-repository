@@ -128,9 +128,12 @@ were answered together (owner, 2026-12-08).
 
 - OBSERVED: the line numbers and behaviour of deliverables 1 to 4 were re-read at `d3d2fff` by the orchestrator
   (`landings/PLAN-35.md` § Three-Layer Analysis of the first epic).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: no source file changed d3d2fff..a6d44c3
 - HYPOTHESIS: the readers named in deliverable 5 and the effects of L3-7 and L3-8 come from the read-only analysis and
   were not re-read by the orchestrator.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read-only analysis not re-read; the plan re-reads the readers it names
 - HYPOTHESIS: PLAN-01 to PLAN-06 of this epic move the cited lines before this plan runs.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim; cited lines move with PLAN-01 to PLAN-06
 
 ## Expected Surface
 

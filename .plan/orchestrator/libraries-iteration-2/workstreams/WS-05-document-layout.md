@@ -23,7 +23,7 @@ the identity (owner, 2026-12-08, after the adversarial review of name-based dire
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-11-layout-revision | staged | after PLAN-04 (same files of `git-forms`) |
+| PLAN-11-layout-revision | staged | after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21) |
 | PLAN-12-name-slugs-concept | retired | adversarial review kept in `plans/archive/`; ULID stays |
 | PLAN-13-name-slugs | retired | dropped with PLAN-12 |
 | PLAN-14-document-inspection | staged | after PLAN-11 |

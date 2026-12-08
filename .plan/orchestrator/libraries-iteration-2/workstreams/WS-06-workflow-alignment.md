@@ -27,7 +27,7 @@ application owns presentation and its domain** (lenses, grouping, redirects, dom
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-15-workflow-format-and-rights | staged | after PLAN-14 (same files of `git-forms`) |
+| PLAN-15-workflow-format-and-rights | staged | after PLAN-14 (same files of `git-forms`) and PLAN-18 (read-access convention) |
 | PLAN-16-workflow-integrity | staged | after PLAN-15 |
 
 ## Sequencing and Surface Notes

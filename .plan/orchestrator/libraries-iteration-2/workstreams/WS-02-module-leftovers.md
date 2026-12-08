@@ -18,11 +18,11 @@ Carry every open finding and owner decision of `libraries-initial-implementation
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-02-core-leftovers | staged | `git-core`, `git-testing` |
-| PLAN-03-store-leftovers | staged | `git-store` |
-| PLAN-04-forms-leftovers | staged | `git-forms` |
-| PLAN-05-timestamp-leftovers | staged | `git-timestamp` |
-| PLAN-06-directory-leftovers | staged | `git-directory`, the `PersonDirectory` interface of `git-store` |
+| PLAN-02-core-leftovers | staged | `git-core`, `git-testing` (after PLAN-01) |
+| PLAN-03-store-leftovers | staged | `git-store` (after PLAN-02 and PLAN-22) |
+| PLAN-04-forms-leftovers | staged | `git-forms` (after PLAN-03) |
+| PLAN-05-timestamp-leftovers | staged | `git-timestamp` (after PLAN-01) |
+| PLAN-06-directory-leftovers | staged | `git-directory`, the `PersonDirectory` interface of `git-store` (after PLAN-03) |
 | PLAN-17-callback-failure-policy | staged | `git-store`, `git-directory`, `git-forms` `CloneReader` (after PLAN-04, PLAN-06) |
 | PLAN-21-binary-content | staged | `git-core`, `git-store`: streamed binary content (after PLAN-17, before PLAN-07 and PLAN-11; owner, 2026-12-08) |
 

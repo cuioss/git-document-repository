@@ -21,6 +21,9 @@ Measured at `5a1ec57`:
   55 (`git-store/doc/design.adoc`), 51 (`git-directory/doc/design.adoc`), 49 (`doc/requirements/general.adoc`),
   42 (`git-timestamp/doc/design.adoc`). The "Current state" paragraph of `AGENTS.md` (line 37) is ~120 lines.
 - 13,667 lines of AsciiDoc; the three big design documents are 1,314 to 1,557 lines each.
+- Re-measured at `a6d44c3` (cleanup, 2026-12-08): "reactor" in 25 tracked documents (the top five unchanged),
+  14,281 lines of AsciiDoc, the three big design documents 1,365 to 1,785 lines; the longest paragraphs unchanged
+  within three lines. The plan measures its own baseline at its start.
 - Six diagrams exist, all under `doc/resources/diagrams/` and all in concept documents; no module README and no
   module guide has one.
 
@@ -160,9 +163,12 @@ Each item is quoted in the PR body of the deliverable it concerns.
 
 - OBSERVED: the counts in the Objective, measured at `5a1ec57` (`git grep -c -i reactor`, `wc -l`, an awk count of
   consecutive non-empty lines without a list item, heading or block marker).
+  - verdict: contradicted | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: at a6d44c3 reactor is in 25 documents, 14,281 AsciiDoc lines, design documents 1,365 to 1,785; Objective re-measured
 - OBSERVED: `DocumentLayout` (`git-forms`) defines `document.yaml`, `narrative/`, `.counter` and `report.adoc` and the
   `<collection>/<ulid>/` directory (its class Javadoc at `5a1ec57`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DocumentLayout.java 55-64 DOCUMENT_FILE, NARRATIVE_DIRECTORY, COUNTER_FILE, OUTPUT_FILE
 - HYPOTHESIS: the six existing diagrams still match the code (deliverable 2 checks them).
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: six diagrams under doc/resources/diagrams at a6d44c3; matching the code is deliverable 2's own check
 
 ## Expected Surface
 
