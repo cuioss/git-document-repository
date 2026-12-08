@@ -365,17 +365,21 @@ changed.
 |a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), an invalid pseudonym, an
 expected blob id that is no full object id, a release subject as the message |`MALFORMED` |none
 |a gitlink among the changed paths of the draft |`MALFORMED` |one
-|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED` |none
 |the step or the signing key source refuses |`REFUSED` |one
 |the signing key source cannot be reached |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
-|the step throws |passed-on `FAILED` |one
+|the step, or the view of the attempt it reads, throws an `UncheckedIOException` |passed-on `FAILED` |one
 |the lease is refused on every attempt |passed-on `REJECTED` |`save.max-attempts`
 |the remote refuses the push permanently |passed-on `REJECTED` |one
 |the remote cannot be reached, the credentials are invalid |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |one
 |the fetch or the push is refused by policy, such as a redirect outside the remote policy |passed-on
 `REFUSED_BY_POLICY` |one
 |===
+
+No row of the table is an exception. An exception of the attestation's `trailers()` propagates unchanged before
+anything is fetched, written or pushed, since `IdentityTrailers.read` converts nothing (<<GDR-STORE-13>>). Every
+exception of the step other than an `UncheckedIOException` propagates unchanged to the caller of the save before
+anything is pushed, and so does an exception of the signing key source (<<GDR-STORE-12>>).
 
 A draft whose added or modified paths include a gitlink (mode `160000`, a submodule entry a foreign tool wrote into
 the draft tree; for a draft without a merge base every entry of its tree is checked) ends the save, after the conflict check and before any blob of the draft is read, as `NotSaved` with
@@ -629,7 +633,6 @@ detail names a reference or a field, never a path, a content or a pseudonym, and
 |`main` accepted, the tag not pushed or held by the remote at another commit |`INCOMPLETE`
 |a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), content without release, an
 invalid pseudonym, a gitlink among the paths |`MALFORMED`
-|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED`
 |the signing key source refuses or cannot be reached |`REFUSED`, `UNAVAILABLE`
 |a missing working or collection branch |passed-on `NOT_FOUND`
 |a conflicting merge, or entry paths `main` changed since the previous release |passed-on `CONFLICT`
@@ -637,6 +640,10 @@ invalid pseudonym, a gitlink among the paths |`MALFORMED`
 permanently |passed-on `REJECTED`
 |any other failure of a fetch or of the push of `main` |the passed-on outcome
 |===
+
+No row of the table is an exception. An exception of the attestation's `trailers()` propagates unchanged before
+anything is fetched, written or pushed, since `IdentityTrailers.read` converts nothing (<<GDR-STORE-13>>), and an
+exception of the signing key source propagates with nothing pushed (<<GDR-STORE-12>>).
 
 [#GDR-STORE-7]
 == GDR-STORE-7: Draft Expiry

@@ -385,7 +385,9 @@ public final class StoreWriter implements AutoCloseable {
      * release pushed propagates unchanged as well, in place of the result: the references the release pushed stay
      * pushed, and the remaining indexes and listeners of the release are not called. When {@code main} was pushed and
      * the push of the tag failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE}, so only
-     * {@code main} is pushed; a later release of the same key pushes the missing tag. An exception of the {@link SigningKeySource} propagates
+     * {@code main} is pushed. While the remote lacks the tag, a later release of the same key pushes it on that release
+     * commit; when the remote holds the tag at another commit, the later release counts that tag and releases as the
+     * next version. An exception of the {@link SigningKeySource} propagates
      * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
      * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
      * as suppressed.
@@ -446,7 +448,8 @@ public final class StoreWriter implements AutoCloseable {
      *         an exception of an {@link IndexContributor} or a {@link CommitListener} replaces the result as in
      *         {@link #release(Author, Attestation, DocumentKey)}: the references the release pushed stay pushed, after
      *         an {@link StoreOutcome#INCOMPLETE} release {@code main} without the tag, which a later release of the same
-     *         key pushes
+     *         key pushes while the remote lacks it; when the remote holds the tag at another commit, the later release
+     *         counts that tag and takes the next version
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,

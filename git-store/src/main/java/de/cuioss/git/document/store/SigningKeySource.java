@@ -34,8 +34,11 @@ package de.cuioss.git.document.store;
  * Nothing of a save or release is pushed then; an anchoring keeps on the remote what it pushed before, its checkpoint
  * and the proofs of the subjects it anchored earlier, which stay valid, and the next due check resumes with the subject
  * still pending. The one exception that does not propagate is a {@code JGitInternalException} that {@link #sign}
- * throws: {@code InCoreWriter} of {@code git-core} ends the write of the commit as the passed-on
- * {@code GitOutcome#FAILED} naming its class ({@code CommitSigning}). Since the store
+ * throws while {@code InCoreWriter} of {@code git-core} signs a commit, a save or release commit or a checkpoint
+ * commit: {@code InCoreWriter} ends the write of that commit as the passed-on {@code GitOutcome#FAILED} naming its
+ * class ({@code CommitSigning}). The provider {@code signed} calls {@link #sign} directly for its anchor statement, so a
+ * {@code JGitInternalException} there propagates out of the anchoring like every other exception of the source. Since
+ * the store
  * attaches no such exception to a log record and adds no detail to it, an implementation keeps key material, the key
  * reference and its credentials out of the message of an exception it throws (GDR-NFR-3).
  *

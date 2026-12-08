@@ -91,9 +91,12 @@ An exception of `publicKey` or `sign` is not caught: it propagates unchanged to 
 of `anchor()` and the executor of a due check that writes a checkpoint or a notes commit, before the commit being
 signed is pushed. Nothing of a save or release is pushed then; a due check keeps
 on the remote what it pushed before, its checkpoint and the notes of the subjects it anchored earlier, which stay
-valid, and the next due check resumes with the subject still pending. One exception of `sign` does not propagate: a
-`JGitInternalException` ends the write of the commit as the passed-on `FAILED` naming its class, since `InCoreWriter`
-of `git-core` catches it (`CommitSigning`); do not throw it for a failure you expect. Report every expected failure as a result, and keep the key reference and key
+valid, and the next due check resumes with the subject still pending. One exception of `sign` does not propagate when
+`InCoreWriter` of `git-core` signs a commit, a save or release commit or a checkpoint commit: a
+`JGitInternalException` ends the write of that commit as the passed-on `FAILED` naming its class, since `InCoreWriter`
+catches it (`CommitSigning`). The provider `signed` calls `sign` directly for its anchor statement
+(`SignedAnchorProvider.obtain`), so a `JGitInternalException` there propagates out of `anchor()` like every other
+exception of the source. Do not throw it for a failure you expect. Report every expected failure as a result, and keep the key reference and key
 material out of the message of an exception, since the store does not wrap it. No detail names the key reference or key
 material.
 
