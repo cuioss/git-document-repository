@@ -15,6 +15,11 @@ plan implements them, each with a test that fails without the fix, and updates t
 ## Deliverables
 
 1. **Author from the person directory (HO-11 (3)).** Every save and release takes the author pseudonym from the selected `PersonDirectory` (`pseudonym(authority, subject)`), not from a caller-built `Author`; remove the `NOTE:` under GDR-STORE-19. Lands before PLAN-04's pseudonym check.
+   **Decided (owner, 2026-12-08):** (a) the bootstrap is explicit: the person directory's own writes (`login`,
+   `create`, `saveUnbound`, `save`, `confirm`, `erase` of `GitPersonDirectory`) are authored by the pseudonym the
+   directory has already assigned in memory, and only other writers resolve through `pseudonym()`, so a first login
+   never recurses into its own repository; (b) this plan adapts every caller of the changed save and release
+   signature in `git-forms` and `git-directory` in the same change, so the build never breaks.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Release version bound (HO-10).** `StoreReferences` 108, 169: refuse the release that would exceed `v999999999`, with a test.
@@ -81,6 +86,9 @@ plan implements them, each with a test that fails without the fix, and updates t
 - HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/`
 - HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/`
 - HYPOTHESIS: `git-store/pom.xml`
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/` (callers of save and release)
+- HYPOTHESIS: `git-directory/src/main/java/de/cuioss/git/document/directory/` (callers of save and release, the
+  bootstrap path)
 - HYPOTHESIS: `git-store/doc/`
 - HYPOTHESIS: `doc/requirements/git-store.adoc`
 - HYPOTHESIS: `AGENTS.md`

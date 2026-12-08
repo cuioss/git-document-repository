@@ -20,8 +20,10 @@ implementations. Every message carries the fully qualified link PLAN-08 decided.
    `DomainTermAbsenceTest`, the native-image decision (metadata or none, with the reason), `LogRecord` holder and its test.
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:junit-core
    - Persona: implementer
-2. **Model and API.** Message, body, recipients (pseudonyms), communication type, the document link; the `send` facade
-   with varargs types and its per-type, per-recipient result; outcomes as a closed list with a result type like the
+2. **Model and API.** Message, body, recipients (pseudonyms), communication type, the document link; the facade
+   `send(sender, attestation, body, types...)` (PLAN-08's decisions: `CommunicationType` ids with the constants
+   `INTERNAL` and `EMAIL`, the link from `messaging.link-template`) and its per-type, per-recipient result, with no
+   retry and no fallback; outcomes as a closed list with a result type like the
    other modules.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:junit-core
    - Persona: implementer
@@ -45,8 +47,9 @@ implementations. Every message carries the fully qualified link PLAN-08 decided.
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are asked, not taken:** every open question below is put to the owner through the question tool at
-  refine or outline; the answer is recorded in the design document.
+- **Owner decisions are applied, not re-asked:** the decisions of 2026-12-08 (in this spec and in
+  PLAN-08) are recorded in the design document; a question no spec settles goes to the owner through the
+  question tool.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`, `usage.adoc`,
   `extending.adoc`, `README.adoc` with a diagram (load `pm-documents:ref-svg-diagrams`), written to the rules of
   PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).

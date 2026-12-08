@@ -18,7 +18,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 ## Deliverables
 
 1. **Frozen final state.** A state may be marked `frozen: true`: once a document's released state is frozen, every
-   save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (the UI's
+   save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (name decided (owner, 2026-12-08); Audit-Notary maps it to its
    `DOCUMENT_RELEASED`), checked per attempt against the tip, so a concurrent writer cannot slip past.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
@@ -38,7 +38,8 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
    author of a save since the last release"): it is refused with a new outcome `SAME_PERSON` when the performer's
    pseudonym equals the `Actor` of the latest commit carrying one of those `Transition` trailers since the last
    release. A CI check beside `VerifySignatures` reports every release commit in the history that violates its
-   workflow's rule. Put to the owner: default off (proposal) or on for every `release`.
+   workflow's rule. Decided (owner, 2026-12-08): off by default; it applies only where a
+   transition declares `distinct-from`, and the CI check reports only on such workflows.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 5. **Deadline rules of the application.** Extend `Deadline` with an offset on a field (`field: aware-at`,
@@ -56,8 +57,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
-- **Owner decisions are asked, not taken:** the four-eyes default and any name the UI and the library spell
-  differently go to the owner through the question tool, with a recommendation.
+- **Owner decisions are applied, not re-asked:** the four-eyes default and the outcome names
+  (`DOCUMENT_FROZEN`, `CHANGED_SINCE_REVIEW`, `SAME_PERSON`) were decided on 2026-12-08; any other name the UI and
+  the library spell differently goes to the owner through the question tool, with a recommendation.
 - **Data protection (GDR-NFR-3):** outcomes and logs name no pseudonym, field value or document name.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.

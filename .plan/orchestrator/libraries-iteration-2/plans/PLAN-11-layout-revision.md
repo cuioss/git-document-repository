@@ -9,8 +9,8 @@ workstream: WS-05
 
 ## Objective
 
-The operator revisited the stored layout of a document (2026-12-08) and chose all four revisions below. 0.1.0 is not
-released, so no stored data is migrated: the layout changes in place. The ULID stays the directory name here; the
+The operator revisited the stored layout of a document (2026-12-08) and chose all four revisions below. Before 1.0 the
+stored format may break without migration (owner, 2026-12-08), so the layout changes in place. The ULID stays the directory name here; the
 directory name for good (owner, 2026-12-08); PLAN-14 builds on deliverable 3.
 
 Target layout (per-document kind, numbered kind alike):
@@ -28,8 +28,9 @@ Target layout (per-document kind, numbered kind alike):
 ## Deliverables
 
 1. **Attachment slot `files/`.** `DocumentLayout` gives `file(key, name)`; a name is one segment, no `/`, not starting
-   with `.`, bounded length, else `INVALID` naming the argument. A size limit per file (proposed: the store's
-   16 MiB blob limit, `ExplicitSave.BLOB_LIMIT`, or lower by kind configuration — put to the owner) is checked before
+   with `.`, bounded length, else `INVALID` naming the argument. A size limit per file, decided (owner, 2026-12-08): the store's 16 MiB blob limit
+   (`ExplicitSave.BLOB_LIMIT`) by default, which a kind may lower in `kinds.yaml` (`attachments.max-size`) but
+   never raise, is checked before
    the blob is written. Attachments are never merged by content: a concurrent change of the same file is a conflict.
    Erasure: a removed attachment stays in history; state it in
    `doc/concepts/data-protection.adoc`.
@@ -40,10 +41,9 @@ Target layout (per-document kind, numbered kind alike):
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 3. **Workflow keys out of the schema's namespace.** Today `state` (document) and `completion` (stage part) are written
-   into user data. Either (a) refuse, as `MALFORMED` at load, a schema whose top-level properties (of the document or a
-   split part) use a reserved key, or (b) move them under one reserved key (`gdr: {state, completion}`; PLAN-14 adds `kind`). Put to the
-   owner with recommendation (b) plus the refusal of `gdr` as a property name: one reserved name instead of a growing
-   list.
+   into user data. Decided (owner, 2026-12-08): they move under one reserved key,
+   `gdr: {state, completion}` (PLAN-14 adds `kind`), and a schema property named `gdr` (of the document or a split
+   part) is `MALFORMED` at load: one reserved name instead of a growing list.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Numbered entry as a directory.** `<collection>/<number>/` with the same inside as a per-document directory
@@ -64,8 +64,8 @@ Target layout (per-document kind, numbered kind alike):
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
-- **Owner decisions are asked, not taken:** the size limit (1), the form of (3) are put to the owner through the
-  question tool, each with the recommendation above; requirements change only on the owner's word.
+- **Owner decisions are applied, not re-asked:** the size limit (1) and the form of (3) were decided on
+  2026-12-08; requirements change only on the owner's word.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
 - **No test verifies a document** (owner, 2026-12-04). Design and guides follow the code in the same deliverable,
@@ -111,8 +111,10 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-04
-- Waits for the first epic's PLAN-35-exception-handling to land. PLAN-07 (profile image) and PLAN-14 wait for it.
+- Depends on: PLAN-17
+- The callback failure policy lands before the feature chain; PLAN-17 itself runs after PLAN-04 and PLAN-06
+  (decided (owner, 2026-12-08)).
+- PLAN-14 waits for it. PLAN-07 no longer does: its image is not a `files/` attachment.
 
 ## Hand-Off Command
 

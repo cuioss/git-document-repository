@@ -39,25 +39,32 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
-**Decisions to put to the owner (question tool, one at a time, each with a recommendation):**
-- **Communication types in the API:** open string ids from the catalog of PLAN-07 (`CommunicationType.of("email")`)
-  versus constants; the owner's sketch writes `COMMUNICATION.INTERNAL` — constants for the built-in types plus open ids?
-- **The link:** "fully qualified link to the document to edit" — built from a configured application URL template
-  (for example `messaging.link-template: https://app.example/{alias}/{kind}/{id}`) over the typed document link of
-  `git-forms` (`<alias>:<kind>/<id>`)? Who owns the template: the configuration map or the application at `send`?
-- **Where the local inbox lives:** in Git (a repository or collection per recipient, open and done as state, every
-  change a signed commit, consistent with the rest) versus behind an SPI the application stores itself.
-- **Delivery semantics:** per-channel result of `send` (one outcome per type and recipient), no retry in the library,
-  and whether a failed external channel falls back to `internal`.
-- **Tasks from workflows:** which `git-forms` events create inbox entries (entering a state with assignees, a due
-  deadline, a stage to complete) and who closes them (the transition, or the user marking done).
-- **Release requests by agents** (Audit-Notary UC-DOC-8, `doc/use-cases/02-documents.adoc:354-403`; its open point
-  where they live in Git): proposal — a task in the inbox of the holders of the release right, carrying the document
-  link and the requester's comment, closed by the release transition (WS-06 placement,
-  `.plan/orchestrator/libraries-iteration-2/handover-audit-notary.md`).
-- **Assignment of a document or task to a person or role** (absent in library and UI today): wanted at all? If yes,
-  proposal — a schema field holding a typed link (`role:<id>` or a pseudonym) plus an inbox task, so the library
-  computes "my tasks" from the index; no new store concept.
+**Decisions of the owner (2026-12-08), recorded by the ADR and cited by the requirements:**
+- **Communication types:** open ids from the catalog of PLAN-07 (`CommunicationType.of("teams")`) plus constants
+  for the types every application has, `INTERNAL` and `EMAIL`, so a call reads `send(..., INTERNAL, EMAIL)`.
+- **Sender:** `send(sender, attestation, body, types...)`. The sender is `(authority, subject)`, resolved to its
+  pseudonym through the `PersonDirectory` as every save is (PLAN-03); delivery to `internal` is a signed, attested
+  save; external channels receive the sender's pseudonym only.
+- **The link:** from the configuration map, `messaging.link-template` (for example
+  `https://app.example/{alias}/{kind}/{id}`), filled from the typed link `<alias>:<kind>/<id>`; a `send` without a
+  document link, or a template missing at open, is `MALFORMED`.
+- **Where the local inbox lives:** in Git, no storage SPI. An inbox repository; every message its own document keyed
+  by a ULID with the recipient's pseudonym as a field, so senders never contend on one reference; "my open items"
+  from the in-memory index; marking done is a signed, attested save.
+- **Retention and erasure:** a message marked done leaves the current record after `messaging.inbox.retention`
+  (default `P90D`), like draft expiry; erasing a person removes their messages from the current record; the history
+  keeps them, stated in `data-protection.adoc`.
+- **Delivery semantics:** one outcome per type and recipient; no retry in the library; no fallback from a failed
+  external channel to `internal` (the application decides from the result).
+- **Tasks from workflows:** computed, never stored, like `Deadlines`. A state may declare `notify: <team>/<role>`
+  (a key of PLAN-15's format); a document in such a state is a task of every holder of that role
+  (`PersonDirectory.holders`); leaving the state ends it, and no user marks it done. A due deadline sends a message,
+  not a task; a stage creates nothing.
+- **Release requests by agents** (Audit-Notary UC-DOC-8, `doc/use-cases/02-documents.adoc:354-403`): a message to
+  the holders of the role the workflow names (`notify: <team>/<role>`), with the document link and the requester's
+  comment. Rights stay opaque (PLAN-15): the library cannot list the holders of a right, only of a role.
+- **Assignment of a document or task to a person:** deferred. The concept records it as an open question with the
+  proposal (a typed-link field plus an inbox task); nothing is built.
 
 ## Standing Constraints
 
@@ -68,8 +75,9 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are asked, not taken:** every open question below is put to the owner through the question tool at
-  refine or outline; the answer is recorded in the design document.
+- **Owner decisions are applied, not re-asked:** the decisions of 2026-12-08 (in this spec and in
+  PLAN-08) are recorded in the design document; a question no spec settles goes to the owner through the
+  question tool.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`, `usage.adoc`,
   `extending.adoc`, `README.adoc` with a diagram (load `pm-documents:ref-svg-diagrams`), written to the rules of
   PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
@@ -87,7 +95,7 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 ## Done when
 
 - `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
-- Every decision above is answered by the owner and recorded in the ADR; the requirements cite it.
+- Every decision above is recorded in the ADR; the requirements cite it.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Expected Surface

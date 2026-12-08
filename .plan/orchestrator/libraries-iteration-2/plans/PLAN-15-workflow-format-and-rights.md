@@ -20,12 +20,17 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Deliverables
 
-1. **One workflow format.** Converge `Workflow.parse` with the application's file. Put to the owner, each with a
-   proposal: transition key `id` (UI) versus `name` (proposal: `id`, prefixed per kind as the UI does, e.g.
-   `test-note.submit`); explicit `initial` (proposal: accept it, default the first state); `step-up` versus
-   `verify-identity` (proposal: `step-up`, the UI's term); `mechanism` optional with a derived default (a transition
-   into a state marked `released: true` is `release`, every other `save`) so the UI file needs no store vocabulary;
-   unknown keys under `x-` kept for the application, every other unknown key still `MALFORMED`.
+1. **One workflow format.** Converge `Workflow.parse` with the application's file. Decided (owner, 2026-12-08):
+   - transitions are identified by `id`, unique within the workflow; the library does not enforce the UI's kind
+     prefix (`test-note.submit` is an id);
+   - an explicit `initial` is accepted, defaulting to the first state;
+   - `step-up` replaces `verify-identity`, on transitions and on the stage operations `complete` and `reopen`;
+     GDR-FORMS-7 follows the name;
+   - `mechanism` is optional: a transition into a state marked `released: true` is `release`, every other `save`,
+     so the UI file needs no store vocabulary;
+   - a state may declare `notify: <team>/<role>`, parsed and exposed as `Workflow.notify(state)`, never interpreted
+     (consumed by `git-messaging-inbox`, PLAN-10);
+   - keys starting with `x-` are kept for the application; every other unknown key is still `MALFORMED`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **Rights declared, decided by the application.** A transition and a stage operation (`complete`, `reopen`) may
@@ -60,8 +65,8 @@ and the evidence in the commit; the application owns who holds a right and how a
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. State on the callback
   what an implementation may throw.
 - **ADR-0009 holds:** the library records and calls; it never interprets a right or decides which proof is enough.
-- **Owner decisions are asked, not taken:** the names in deliverable 1 go to the owner through the question tool,
-  one at a time, with the proposal as recommendation.
+- **Owner decisions are applied, not re-asked:** the names in deliverable 1 were decided on 2026-12-08; a
+  question the spec does not settle goes to the owner through the question tool, with a recommendation.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
 - **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01.

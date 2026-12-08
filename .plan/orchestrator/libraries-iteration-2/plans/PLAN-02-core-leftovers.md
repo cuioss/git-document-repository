@@ -14,7 +14,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Deliverables
 
-1. **`GitIdentity` returns results (HO-11 (1)).** `abbreviate`, `lookup`, `resolution`, `candidates` return a `GitResult` instead of `throws IOException` (`GitIdentity.java` 150, 218, 260, 275 at `cb00a8b`); an API change before 0.1.0; remove the `NOTE:` under GDR-GEN-3 / GDR-CORE-11; adapt every caller in the other modules.
+1. **`GitIdentity` returns results (HO-11 (1)).** `abbreviate`, `lookup`, `resolution`, `candidates` return a `GitResult` instead of `throws IOException` (`GitIdentity.java` 150, 218, 260, 275 at `cb00a8b`); an API change, allowed before 1.0 (owner, 2026-12-08); remove the `NOTE:` under GDR-GEN-3 / GDR-CORE-11; adapt every caller in the other modules.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **PLAN-24's findings.** Entry "PLAN-24's layer-3, layer-2 and layer-1 findings" and `landings/PLAN-24.md`.

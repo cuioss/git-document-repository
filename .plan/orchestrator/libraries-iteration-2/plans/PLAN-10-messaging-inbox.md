@@ -19,13 +19,16 @@ document to edit, and the tasks that `git-forms` workflows produce.
    per PLAN-08), registered as the channel of type `internal`.
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:junit-core
    - Persona: implementer
-2. **Inbox store and life cycle.** Persistence as PLAN-08 decided (in Git: through `StoreWriter` with signed commits and
-   attestation; or the SPI), the state transitions, concurrency (two devices marking done), and the read side
-   (open items of a recipient, history).
+2. **Inbox store and life cycle.** Persistence in Git as PLAN-08 decided: an inbox repository, one document per message keyed
+   by a ULID, the recipient's pseudonym as a field, delivered and marked done through `StoreWriter` with signed,
+   attested commits; concurrency (two devices marking done); the read side (open items of a recipient, history)
+   from the in-memory index; retention of done messages (`messaging.inbox.retention`, default `P90D`) and their
+   removal from the current record on a person's erasure.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-3. **Workflow tasks.** The `git-forms` events PLAN-08 chose produce inbox entries with the document link; the closing
-   rule PLAN-08 chose.
+3. **Workflow tasks.** Computed, never stored (PLAN-08): a document in a state declaring `notify: <team>/<role>` is a
+   task of every holder of that role, with the document link; leaving the state ends it, and no user marks it done.
+   A due deadline sends a message through `send`, not a task.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Documentation.** `README.adoc` with the inbox life-cycle diagram (state type), design, usage, extending;
@@ -42,8 +45,9 @@ document to edit, and the tasks that `git-forms` workflows produce.
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are asked, not taken:** every open question below is put to the owner through the question tool at
-  refine or outline; the answer is recorded in the design document.
+- **Owner decisions are applied, not re-asked:** the decisions of 2026-12-08 (in this spec and in
+  PLAN-08) are recorded in the design document; a question no spec settles goes to the owner through the
+  question tool.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`, `usage.adoc`,
   `extending.adoc`, `README.adoc` with a diagram (load `pm-documents:ref-svg-diagrams`), written to the rules of
   PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
@@ -74,7 +78,8 @@ document to edit, and the tasks that `git-forms` workflows produce.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-09, PLAN-04
+- Depends on: PLAN-09, PLAN-16
+- It needs the workflow model of PLAN-15 and PLAN-16: `notify`, rights, deadlines (decided (owner, 2026-12-08)).
 
 ## Hand-Off Command
 

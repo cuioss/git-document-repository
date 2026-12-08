@@ -18,19 +18,20 @@ catch comes back — and changes what the libraries do **around** the propagatin
 unrelated work, never leaves stale data published as current, never ends a schedule unseen, and never costs the caller
 the outcome of a write that happened.
 
-The mechanism is open where the deliverables say so: each such point is put to the owner once, through the question
-tool, with the plan's proposal; the proposals below are the orchestrator's.
+The mechanisms of deliverables 1, 3 and 4 were decided by the owner on 2026-12-08. Two proposals of the first
+draft (attach the other listener exceptions as suppressed; wrap the outcome in an exception) needed a catch of an
+unknown type and were replaced by catch-free mechanisms: no new exemption from the rule.
 
 ## Deliverables
 
 1. **One document's contributor failure does not block the index (L3-1).** `StoreIndex.refresh` (463-490 at `d3d2fff`):
    an exception of an `IndexContributor` ends the whole refresh, nothing is published, and every later save, release
-   and fetch retries it and throws again. Owner question, proposal: the exception still propagates to the caller of the
-   operation that ran the refresh, but the refresh first publishes every other source and keeps the failing document's
-   previous entry (or leaves a new one out), marking the index stale — the per-source rule the refresh already applies to
-   an `IOException`. The next operation then does not re-throw for a source whose tip did not move. A test: a contributor
-   throwing for one document; the other documents are published, the exception reaches the caller once, a later save of
-   another document succeeds.
+   and fetch retries it and throws again. **Decided (owner, 2026-12-08), no catch:** a `finally` records the source being refreshed as failed at
+   its tip, publishes the sources refreshed so far and keeps the previous entries of the rest, marks the index
+   stale, and lets the exception propagate. The next refresh skips a source still failed at the same tip, so it
+   does not throw again, and completes the other sources; a new commit of that source retries it. A test: a
+   contributor throwing for one document; the other documents are published (by the next operation at the
+   latest), the exception reaches the caller once, a later save of another document succeeds.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **The directory fails closed (L3-2).** `GitPersonDirectory.refresh` (509-516) and `Catalogs.refresh` (282-289): an
@@ -42,23 +43,23 @@ tool, with the plan's proposal; the proposals below are the orchestrator's.
    - Persona: implementer
 3. **A schedule that ends is seen (L3-3, with L1-1 for GDR-STORE-9 and -15).** `CloneSchedules.periodicFetch` (152-158)
    and `scheduledDueCheck` (242-244) end silently on an exception: `scheduleWithFixedDelay` keeps it in the future, and
-   `FetchSchedule` and `AnchorSchedule` expose only `cancel()`. Owner question, proposal: the schedule logs its end once
-   (a `WARN`/`ERROR` with the exception's class, never a value) through a `finally` that sees the run did not complete,
-   and `FetchSchedule`/`AnchorSchedule` gain a read of whether the schedule ended and with which exception. The wording of
-   GDR-STORE-9 ("must fetch periodically") and GDR-STORE-15 (a failing provider must not fail a save) is put to the owner
-   with the proposed text matching the new behaviour — a requirement changes only on the owner's word.
+   `FetchSchedule` and `AnchorSchedule` expose only `cancel()`. **Decided (owner, 2026-12-08), no catch:** a `finally` that sees the run did not complete logs one `WARN`
+   that the fetch or anchoring schedule ended without completing (no exception class: a `finally` does not see
+   it); `FetchSchedule` and `AnchorSchedule` gain `failure()`, which reads the cause from the future's
+   `ExecutionException` (a specific type, so catching it is allowed). GDR-STORE-9 and GDR-STORE-15 are reworded
+   to match: a schedule may end, and its caller can see that it did (the owner's word, given with this decision).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **A write that happened reaches its caller (L3-4, L3-5).** `ExplicitSave` (396-398) with `StoreEvents.Emission`
    (271-275), the same in `DocumentRelease`: a listener or contributor exception thrown during the emission after a pushed
    save or release replaces the `SaveResult`/`Release`, so the caller loses the commit id (and a numbered entry's
    allocated key, `DocumentTransitions.Result.NotPerformed.allocatedKey()`). And `ListenerDispatch.moved` (166-175): the
-   first throwing listener ends the loop, so later subscriptions are starved until a later move of the branch. Owner
-   question, proposal: every listener of a commit is called; the first exception propagates afterwards with the others
-   suppressed onto it; and the exception carries the outcome of the completed write (a specific exception type of
-   `git-store` holding the `SaveResult`/`Release`, documented in `@throws`), so a caller can learn the commit id.
-   GDR-STORE-10's two bullets (127-130: "must call every registered listener" against "the remaining listeners are not
-   called", and the bullet without a "must") are made consistent, on the owner's word.
+   first throwing listener ends the loop, so later subscriptions are starved until a later move of the branch. **Decided (owner, 2026-12-08), no new exemption from the rule:** the save or release records its result
+   before the emission, and the caller reads it through `StoreWriter` (for example `lastCompleted(key)`: the
+   commit id, and a numbered entry's allocated key). The first throwing listener still ends the loop; every
+   subscription tracks the last commit delivered to it, so a listener skipped by a throwing one receives the
+   commit on the next dispatch and is never starved for good. GDR-STORE-10's two bullets are reworded to this
+   behaviour (the owner's word, given with this decision).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 5. **Malformed fetched commits are converted everywhere, with their cause (L3-7, L3-8).** `CommitParsing` (65) converts
@@ -80,15 +81,15 @@ tool, with the plan's proposal; the proposals below are the orchestrator's.
 
 Six deliverables sit at the split guard; kept unsplit because all six answer one design question (what the libraries
 do around a propagating callback exception) over the same files, and the owner's questions of deliverables 1, 3 and 4
-are best answered together.
+were answered together (owner, 2026-12-08).
 
 ## Standing Constraints
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code (`LocalRepositoryExtension` only); a specific type is fine. Nothing here brings a broad
   catch back: the stale marking and the logging use `finally` with a completion flag, never a catch.
-- **Owner questions** (deliverables 1, 3, 4) are asked once, at refine, through the question tool, with the proposals
-  above; the plan does not decide them.
+- **Owner decisions** (deliverables 1, 3, 4) were taken on 2026-12-08 and are applied, not re-asked; a
+  question the spec does not settle goes to the owner through the question tool.
 - **Re-verify every finding at the plan's own base** (PLAN-01 to PLAN-06 run first and move lines); one already fixed is
   reported as such in the PR body, not redone.
 - **Tests:** each deliverable has a test that fails without its change.
@@ -111,8 +112,8 @@ are best answered together.
   succeeds (test).
 - A throwing directory or catalog read leaves the reads `UNAVAILABLE` (test).
 - An ended fetch or anchoring schedule is logged once and readable from its schedule object (test).
-- A save or release whose emission throws lets the caller read the commit id, and every listener of the commit is
-  called (test).
+- A save or release whose emission throws lets the caller read the commit id through `StoreWriter`, and a listener
+  skipped by a throwing one receives the commit on the next dispatch (test).
 - Every reader of fetched commits named in deliverable 5 converts a malformed commit, the cause kept (test per reader).
 - A grep of the main sources for a broad catch or broad throw finds only `LocalRepositoryExtension`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
@@ -140,6 +141,7 @@ are best answered together.
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-04, PLAN-06
+- PLAN-11 and PLAN-07 wait for this plan (decided (owner, 2026-12-08)).
 - The `git-store`, `git-forms` and `git-directory` container plans touch the same files; this plan runs on their
   result.
 - Overlaps with: PLAN-03, PLAN-04, PLAN-06 on `git-store`, `git-forms` and `git-directory` sources; sequenced after them,

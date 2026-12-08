@@ -30,7 +30,7 @@ adds what the application needs next. Four strands:
    mapping from catalog types to channels) and `git-messaging-inbox` (the application-local channel: inbox, done,
    tasks of a workflow). Every message carries a fully qualified link to the document to edit.
 
-Done when all ten plans have landed and nothing the first epic left open is untracked.
+Done when every staged plan has landed and nothing the first epic left open is untracked.
 
 ## Queue annotations
 
@@ -41,20 +41,22 @@ Done when all ten plans have landed and nothing the first epic left open is untr
 - **PLAN-01** — lane is **Claude Code directly** (the operator, 2026-12-07: "implemented by claude code directly
   without plan-marshall, not runbook as well"). The row's `lane` field says `plan-marshall` only because the lane
   vocabulary has no other value; `next` must NOT emit a `/plan-marshall` command for it. The hand-off is the prompt in
-  the spec's `## Hand-Off Command`. It runs first and alone: it rewrites the documents every other plan edits.
+  the spec's `## Hand-Off Command`. It runs first and alone: it rewrites the documents every other plan edits. One PR per
+  deliverable, merged in order (owner, 2026-12-08); the other plans wait for all six. Re-emitted on 2026-12-08 with
+  the updated prompt.
 - **PLAN-02 to PLAN-06** — one container plan per module (the first epic's HO-5). Scope 2: two may run together when
   their modules differ; PLAN-06 waits for PLAN-03 (store accessor, `PersonDirectory` interface), PLAN-04's
   pseudonym check waits for PLAN-03's author lookup.
-- **PLAN-07** — after PLAN-06 (same files of `git-directory`).
+- **PLAN-07** — after PLAN-06 and PLAN-17 (same files of `git-directory`); may run beside PLAN-11 (its image does
+  not use the `files/` slot).
 - **PLAN-08** — documents only (concept, ADR, requirements, module structure); may run beside a container plan.
-- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-04.
-- **PLAN-11** — after PLAN-04 (same files of `git-forms`); PLAN-07 waits for it (attachment slot).
+- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
+- **PLAN-11** — after PLAN-17 (same files of `git-store` and `git-forms`).
 - **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
-- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 11, 14, 15,
-  16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
+- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 17, 11, 14, 15, 16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
   orchestrator; nothing is written there from this epic.
 - **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
-  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06.
+  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06. Before PLAN-11 and PLAN-07 (owner, 2026-12-08).
 
 ## Decisions
 
@@ -119,6 +121,24 @@ Done when all ten plans have landed and nothing the first epic left open is untr
   converted everywhere. The minors fold into PLAN-01 (1, 6), PLAN-02 (3), PLAN-03 (3, 5), PLAN-04 (4), PLAN-05 (1). The
   owner's open rows of the first epic (S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`, the 0.1.0 release) move to
   `owner-register.md` here (HO-24). The container plans' "waits for PLAN-35" condition is met.
+
+- 2026-12-08 — **Plans grilled with the owner; 37 decisions written into the specs** (the operator ran
+  `/grill-me` on the plans; every recommendation accepted except Q36). Sequencing: PLAN-17 runs after PLAN-04 and
+  PLAN-06 and before the feature chain (PLAN-11 depends on it); PLAN-07 depends on PLAN-06 and PLAN-17, may run beside
+  PLAN-11, and stores the image as `persons/<pseudonym>.<ext>` (a person is not a `git-forms` document directory);
+  PLAN-10 depends on PLAN-09 and PLAN-16. PLAN-01: one PR per deliverable in order, the document-directory diagram
+  left to PLAN-11, re-emitted with the new prompt; the other plans still wait for all of it. PLAN-03: the person
+  directory's own writes are authored by the pseudonym it assigned (no recursion at first login), and the save and
+  release callers in `git-forms` and `git-directory` are adapted in the same plan. The owner questions of PLAN-07, 08,
+  11, 14, 15, 16 and 17 are decided and recorded in each spec. Two proposals of PLAN-17 (suppress onto the first
+  listener exception; wrap the outcome in an exception) needed a catch of an unknown type and were replaced by
+  catch-free mechanisms: no new exemption from the no-broad-catch rule. Messaging: open type ids with `INTERNAL` and
+  `EMAIL` constants, `send(sender, attestation, body, types...)`, the link from `messaging.link-template`, the inbox in
+  Git with one document per message, retention `P90D`, workflow tasks computed from `notify: <team>/<role>` (a key of
+  PLAN-15's format) and never stored, release requests to a role's holders because rights stay opaque, assignment
+  deferred. PLAN-14's listing tool prints names only with `--names`. **Versioning (Q36):** breaking changes to the
+  API and the stored format are allowed until 1.0, without migration (owner: "breaking changes until 1.0"); 0.1.0
+  does not wait for this epic.
 
 ## Open Defects
 

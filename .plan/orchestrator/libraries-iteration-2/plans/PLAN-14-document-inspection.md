@@ -29,21 +29,21 @@ What someone inspecting by hand should get:
    `gdr-split`: `"gdr-title": true` on one top-level property of `"type": "string"` of the document part. More than one,
    one elsewhere, or a value that is not a boolean is `MALFORMED` at parse time (also in a schema only a reference
    selects). `FormSchema` exposes the property; the forms `IndexContributor` keeps the name of every document, so the
-   UI and tools read it from the index. A kind without the keyword has no name (owner question: optional or mandatory
-   per kind — proposal optional).
+   UI and tools read it from the index. A kind without the keyword has no name (the keyword is optional per kind, decided (owner, 2026-12-08)).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **The kind in the document.** Every save writes the kind id into the reserved block of PLAN-11 deliverable 3 (for
    example `gdr: {kind: assessment, state: in-review}`), so a `document.yaml` names its kind without `kinds.yaml`. A
-   read whose recorded kind differs from the kind of the collection is `MALFORMED`, naming no value. If the owner chose
-   the refusal form in PLAN-11 instead of the block, the kind goes under the reserved key that form defines.
+   read whose recorded kind differs from the kind of the collection is `MALFORMED`, naming no value. The block's form is decided (PLAN-11, owner 2026-12-08).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 3. **Listing tool.** A CI-style main class beside `VerifyOutput` (proposed `ListDocuments`), run against a repository
    with its `kinds.yaml`, printing one line per document or numbered entry: key, creation time in UTC (from the ULID's
    timestamp; a numbered entry prints its running number and the time of its first commit), kind, state and name
    (`-` without a name field). It writes nothing into the repository, keeps no index file and reads every blob bounded,
-   as the store does. The name is printed to standard output only, never logged (GDR-NFR-3).
+   as the store does. The name is printed to standard output only, never logged (GDR-NFR-3). Decided (owner, 2026-12-08): the name column is printed only with the explicit flag
+   `--names` (default off; the column then shows `-`), and the usage guide says not to use the flag in CI, whose
+   output is kept like a log.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **Decision and documentation.** ADR-0008 (or its PLAN-11 successor) records: the ULID stays the directory and the
@@ -60,8 +60,8 @@ What someone inspecting by hand should get:
   the creation time comes from the ULID in UTC.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
-- **Owner decisions are asked, not taken:** the question in deliverable 1 and any other the ledger does not settle go
-  to the owner through the question tool, with a recommendation.
+- **Owner decisions are asked, not taken:** the question of deliverable 1 is decided (2026-12-08); any other the ledger does
+  not settle goes to the owner through the question tool, with a recommendation.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
 - **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01
@@ -87,7 +87,7 @@ What someone inspecting by hand should get:
 
 - OBSERVED: no name field in the library, the kind only in `kinds.yaml`, `gdr-split` as annotation keyword and
   `VerifyOutput` as CI main class — `git-forms/doc/design.adoc` § GDR-FORMS-1, GDR-FORMS-3, GDR-FORMS-4 at `e7dfc32`.
-- HYPOTHESIS: the reserved block of PLAN-11 deliverable 3 exists in the form proposed there.
+- HYPOTHESIS: PLAN-11 has landed the reserved block in the decided form `gdr: {state, completion}`.
 
 ## Expected Surface
 
