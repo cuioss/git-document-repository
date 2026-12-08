@@ -192,7 +192,7 @@ EasyMock and write their test doubles by hand.
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
 and `git-directory` (every write path).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
-none of their own. This repository does not verify them in a native image.
+none of their own. Whether a module works in a native image is verified by the consumer that builds one.
 
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache

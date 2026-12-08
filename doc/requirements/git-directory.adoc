@@ -3,124 +3,123 @@
 :toclevels: 2
 :toc-title: Table of Contents
 
-`git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides the
-default person directory `git` of `git-store` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on
-`git-forms`; its third-party dependencies are listed in
-xref:../../git-directory/doc/design.adoc#GDR-GEN-1[`git-directory`, GDR-GEN-1]. Rationale:
-xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs]. Design and behaviour:
+Requirements of `git-directory` (module `de.cuioss.git.document.directory`, optional): the catalogs in Git and the
+default person directory `git` (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). It depends on `git-forms`;
+third-party dependencies: xref:../../git-directory/doc/design.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+xref:../concepts/directory-and-catalogs.adoc[Directory and Catalogs]. Design:
 xref:../../git-directory/doc/design.adoc[`git-directory` Design].
 
 [#GDR-DIR-1]
 == GDR-DIR-1: Catalogs
 
-* The module must keep the catalogs of roles (`role:`) and teams (`team:`) with stable ids; an application must be
-  able to add catalogs of its own by configuration (file, id prefix, schema).
+* The module must keep role (`role:`) and team (`team:`) catalogs with stable ids. Applications must be able
+  to add catalogs by configuration (file, id prefix, schema).
 * An entry must be retired (`retired: true`), never deleted.
-* Whoever assigns a catalog id must not choose a person's name or an e-mail address for it.
+* Whoever assigns a catalog id must not choose a person's name or e-mail address.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[`git-directory`, Catalogs].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
 
-* The module must provide the person directory `git`, the default provider.
-* A person entry must be the file `persons/<pseudonym>.yaml` in `directory.persons.repository` (a repository alias,
-  default the directory's repository).
-* A bound entry must hold the subject hash, the name, the memberships (pairs of team and role), the date `since` and
-  the date of the last confirmation `confirmed`, and no further field unless the operator extends the schema; an
-  unbound entry (<<GDR-DIR-7>>) holds the same without subject hash and `confirmed`.
-* The subject hash must be the SHA-256 over the UTF-8 bytes of the authority, a line feed and the subject, in
-  lowercase hex; the module must refuse an authority that contains a line feed, so that the first line feed
-  separates the two and distinct pairs never give the same input; the subject may contain one. The module must
-  likewise refuse an authority or a subject that contains an unpaired surrogate, which UTF-8 encoding would replace
-  with `?` and so give a different pair the same input; the refusal is `MALFORMED` and its detail names no value. The entry must hold
-  neither authority nor subject, and the subject must never be written to a repository. The key of a person is the pair
-  of authority and subject of
-  xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; what they are is the application's choice.
-* A new pseudonym must be `p-` followed by 26 characters of Crockford base32 (5 bits per character, digits and
-  letters without `I`, `L`, `O` and `U`; link:https://www.crockford.com/base32.html[Douglas Crockford, Base 32]) over
-  128 random bits from `SecureRandom`, never derived from authority or subject.
+* The module must provide the default person directory `git`.
+* A person entry must be the file `persons/<pseudonym>.yaml` in the repository aliased by
+  `directory.persons.repository`, by default the directory's.
+* A bound entry must hold the subject hash, name, memberships (team and role pairs), `since` and the last
+  confirmation date `confirmed`, and no other field unless the operator extends the schema. An unbound entry
+  (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
+* The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
+* An authority containing a line feed must be refused, so distinct pairs never give the same input; a subject may
+  contain one.
+* An authority or subject containing an unpaired surrogate, which UTF-8 encodes as `?`, must be refused as
+  `MALFORMED`, its detail naming no value.
+* The entry must hold neither authority nor subject; the subject must never reach a repository. The pair is
+  the person key of xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; the application defines its meaning.
+* A new pseudonym must be `p-` plus 26 characters of
+  link:https://www.crockford.com/base32.html[Crockford base32] over 128 random bits from `SecureRandom`, never
+  derived from authority or subject.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[`git-directory`, Person Directory in Git].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
 
-* The login of a user is the application's: the application calls the module when a user it authenticated acts.
-  `login(authority, subject)` must return `OK` with the pseudonym when a bound entry holds the subject hash of the
-  pair, and otherwise `ENTRY_REQUIRED` with a fixed detail. For a pair without a bound entry the module must create a
-  pseudonym and hold it in memory only, returned by `pseudonym(authority, subject)`; the application keeps its own
-  prefill of the entry (a name and memberships, as far as it knows them) and passes what the user entered when it saves.
-* For entered memberships the module must list the binding candidates, `unbound(memberships)`: the unbound entries
-  (<<GDR-DIR-7>>) that hold at least one of them.
-* Saving the first entry must take the caller's choice: *create*, a new entry under the pseudonym held in memory, or
-  *bind*, naming a binding candidate. Binding must write the subject hash, the entered name and memberships and
-  `confirmed` into that entry in one commit and keep its pseudonym; the pseudonym held in memory is dropped. A bind to
-  an entry that is bound or holds none of the entered memberships must be refused with the outcome not bindable.
-* Saving must be a save on `main` of the persons' repository, without review or release; the entry must take effect
-  with that save, so that the next resolution of the pseudonym returns it.
-* The commit of a created entry must name the pseudonym held in memory, the commit of a binding the pseudonym of the
-  bound entry, which that commit binds, both as author (xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8]) and in the
-  `Actor` trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
-* Every attempt of the save, the re-applications of
-  xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3] included, must check against the tip it commits on that no entry
-  holds the subject hash yet and, for a binding, that the chosen entry is still unbound and holds one of the entered
-  memberships; the push with lease makes the check atomic. When the subject hash is bound meanwhile, nothing is
-  written and the pseudonym resolves to that entry; when the chosen entry is bound meanwhile, the save must be
-  refused with the outcome not bindable.
+* The application authenticates users and calls the module when one acts.
+* `login(authority, subject)` must return `OK` with the pseudonym when a bound entry holds the pair's subject hash,
+  else `ENTRY_REQUIRED` with a fixed detail.
+* Without a bound entry, the module must create a pseudonym held in memory only, returned by
+  `pseudonym(authority, subject)`. The application keeps its own prefill (name, memberships, as known) and
+  passes the user's input on save.
+* `unbound(memberships)` must list the binding candidates: unbound entries (<<GDR-DIR-7>>) holding an entered
+  membership.
+* Saving the first entry must follow the caller's choice: *create* a new entry under the in-memory pseudonym, or
+  *bind* a named candidate. A bind must write the subject hash, entered name and memberships and `confirmed` into the
+  candidate in one commit, keeping its pseudonym; the in-memory one is dropped.
+* A bind to an entry that is bound or holds no entered membership must be refused as not bindable.
+* The save must be on `main` of the persons' repository, without review or release, and take effect at once: the
+  pseudonym's next resolution returns it.
+* The commit's author (xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8]) and `Actor` trailer
+  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]) must name the in-memory pseudonym for a create, the bound entry's
+  for a bind.
+* Every save attempt, re-applications of xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3] included, must check on its
+  tip that no entry holds the subject hash and, for a bind, that the chosen entry is still unbound and holds an
+  entered membership. The push with lease makes the check atomic.
+* If, meanwhile, the subject hash got bound, nothing is written and the pseudonym resolves to that entry; if the
+  chosen entry got bound, the save must be refused as not bindable.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[`git-directory`, First Login].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
 
 [#GDR-DIR-4]
 == GDR-DIR-4: Reference Resolution
 
-* The module must resolve `<catalog>:<id>` references of every configured catalog to their entries, retired ones
-  included, and a role in a team to the pseudonyms holding it.
-* A pseudonym must resolve to its entry from the active person directory, or to a former-member marker with the
-  memberships recorded at the erasure (<<GDR-DIR-6>>) when it was erased.
+* The module must resolve every configured catalog's `<catalog>:<id>` references to their entries, retired ones
+  included, and a role in a team to its holders' pseudonyms.
+* A pseudonym must resolve to its entry from the active person directory or, if erased, to a former-member marker
+  with the memberships recorded at erasure (<<GDR-DIR-6>>).
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[`git-directory`, Reference Resolution].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 
 [#GDR-DIR-5]
 == GDR-DIR-5: Periodic Confirmation
 
-* A confirmation interval (`directory.confirmation-interval`, ISO 8601 period; absent disables it) must be
-  configurable.
-* The module must list the bound person entries whose `confirmed` (or `since`) date is older than the interval;
+* The interval `directory.confirmation-interval`, an ISO 8601 period, must be configurable; absent disables it.
+* The module must list bound entries whose `confirmed` date, else `since`, is older than the interval;
   confirming sets `confirmed` to today.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[`git-directory`, Periodic Confirmation].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 
 [#GDR-DIR-6]
 == GDR-DIR-6: Erasure
 
-* Erasure must delete the person's entry in one commit on `main` that also appends an item with the fields
-  `pseudonym`, `date` (ISO 8601 calendar date) and `memberships` (the pairs of team and role the entry held, empty
-  when it held none) to the list in `erasures.yaml` of the same repository, and names the erased person only by
-  pseudonym; the pseudonym must then resolve to a former member with those memberships.
-* Erasure must never rewrite the history.
+* Erasure must delete the entry in one commit on `main` that names the person only by pseudonym and appends an item
+  to `erasures.yaml` of the same repository:
+** `pseudonym`;
+** `date`: ISO 8601 calendar date;
+** `memberships`: the entry's team and role pairs, empty when none.
+* The pseudonym must then resolve to a former member with those memberships.
+* Erasure must never rewrite history.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[`git-directory`, Erasure].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[GDR-DIR-6].
 
 [#GDR-DIR-7]
 == GDR-DIR-7: Prefilled Entries
 
-* The module must save an unbound entry: a person entry without subject hash and without `confirmed`, under a new
-  pseudonym (<<GDR-DIR-2>>), as a save on `main` of the persons' repository by an administrator.
-* An unbound entry must hold at least one membership, so that a first login can find it (<<GDR-DIR-3>>); an
-  administrator may change its name and memberships until it is bound.
-* An unbound entry must resolve like a bound one (<<GDR-DIR-4>>) and may be referenced by documents; its pseudonym
-  must author no save before the commit that binds it.
-* An unbound entry must become bound only by a first login that binds it (<<GDR-DIR-3>>).
+* The module must save an unbound entry, without subject hash and `confirmed`, under a new pseudonym
+  (<<GDR-DIR-2>>), as an administrator's save on `main` of the persons' repository.
+* It must hold at least one membership, so a first login finds it (<<GDR-DIR-3>>). An administrator may change
+  its name and memberships until binding.
+* It must resolve like a bound entry (<<GDR-DIR-4>>) and may be referenced by documents. Its pseudonym must author
+  no save before its binding commit.
+* It must become bound only by a first login (<<GDR-DIR-3>>).
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-7[`git-directory`, Prefilled Entries].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-7[GDR-DIR-7].
 
 [#GDR-DIR-8]
 == GDR-DIR-8: Wiring
 
-* The writer of the persons' repository must be opened with the collection `persons` of kind `MAIN` declared
-  (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]), under which every write of the provider saves the file
+* The persons' repository writer must be opened with the collection `persons` of kind `MAIN` declared
+  (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]); under it every provider write saves
   `persons/<pseudonym>.yaml` onto `main`.
 * The Git server must also refuse deleting `main` for everyone but the technical user.
 
-Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-8[`git-directory`, Wiring].
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-8[GDR-DIR-8].

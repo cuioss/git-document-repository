@@ -3,138 +3,129 @@
 :toclevels: 2
 :toc-title: Table of Contents
 
-`git-forms` (module `de.cuioss.git.document.forms`) is the layer of schema-driven documents on top of `git-store`, on
-which alone it depends: the kinds of documents as configuration, schema validation, the data layout, the generated
-output with its check, the workflow with its transitions and its stages within a document, the deadlines per state
-with the one condition language, the identity verification per transition, the typed links and the running numbers.
-Its third-party dependencies are listed in xref:../../git-forms/doc/design.adoc#GDR-GEN-1[`git-forms`, GDR-GEN-1].
-Rationale:
-xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Design and behaviour:
+Requirements of `git-forms` (module `de.cuioss.git.document.forms`), the schema-driven documents over `git-store`, its
+only module dependency. Third-party dependencies: xref:../../git-forms/doc/design.adoc#GDR-GEN-1[GDR-GEN-1].
+Rationale: xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Design:
 xref:../../git-forms/doc/design.adoc[`git-forms` Design].
 
 [#GDR-FORMS-1]
 == GDR-FORMS-1: Kinds of Documents as Configuration
 
-* A kind of document must be defined by configuration only: a JSON Schema, a template (required for a per-document
-  kind, optional for a numbered kind), a workflow and a repository alias.
-* Adding a kind of document must require no code change in any module.
+* A kind must be defined by configuration only: a JSON Schema, a template (required for per-document
+  kinds, optional for numbered kinds), a workflow and a repository alias.
+* Adding a kind must require no code change in any module.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[`git-forms`, Kinds of Documents as Configuration].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
 
 [#GDR-FORMS-2]
 == GDR-FORMS-2: Schema Validation
 
-* Data must be validated against the JSON Schema of its kind before every save, the keyword `required` excepted, so
-  that a document with mandatory fields missing can be saved.
-* A validation failure must be reported per field path (JSON Pointer,
-  link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901], and message) and must prevent the save.
-* A transition that leaves the workflow's first state, and every transition with the mechanism `release`, must also
-  check `required` and be refused with the outcome mandatory fields missing, naming the JSON Pointers of the missing
-  fields.
-* For a workflow that declares stages (<<GDR-FORMS-5>>), that check must cover the document part, the parts of the
-  applicable stages and every split part that belongs to no stage, leaving out only the parts of the stages that do not
-  apply, and such a transition must be refused with the outcome stages open, naming the open applicable stages, while
-  an applicable stage is open.
-* The schema file must be plain JSON Schema, usable unchanged by a validator outside the library that supports its
-  dialect; link targets (<<GDR-FORMS-8>>) only the library checks.
+* Data must be validated against its kind's JSON Schema before every save, except `required`, so a
+  document missing mandatory fields can be saved.
+* A validation failure must prevent the save and be reported per field: JSON Pointer
+  (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) and message.
+* A transition leaving the workflow's first state, and every `release` transition, must also check `required`. It must
+  be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
+* For a workflow with stages (<<GDR-FORMS-5>>), that check must cover the document part, the applicable stages' parts
+  and every split part of no stage. While an applicable stage is open, such a transition must be refused with the
+  outcome stages open, naming them.
+* The schema file must be plain JSON Schema, usable unchanged by an outside validator for its dialect; only the
+  library checks link targets (<<GDR-FORMS-8>>).
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[`git-forms`, Schema Validation].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 
 [#GDR-FORMS-3]
 == GDR-FORMS-3: Data Layout and Serialisation
 
-* Structured data must be stored as YAML; free text as AsciiDoc fragments in separate files.
-* YAML must be written with the key order of the schema and stable formatting
+* Structured data must be stored as YAML, free text as AsciiDoc fragments in separate files.
+* YAML must be written in the schema's key order with stable formatting
   (xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]).
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
 
 [#GDR-FORMS-4]
 == GDR-FORMS-4: Generated Output
 
 * The template must join data and fragments into one AsciiDoc output file; equal input must produce byte-identical
   output.
-* The output must be committed in the same commit as the data it was generated from. A save must regenerate the
-  output from the data of the commit it creates (after re-applying the draft onto the remote tip,
-  xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]); the output file itself is never merged.
-* A check operation must report whether a committed output matches its data, and must run from CI without the
-  application.
-* A kind without a template must generate no output; generation and its check must be skipped.
+* The output must be committed with its source data. A save must regenerate it from its own commit's
+  data, after re-applying the draft onto the remote tip (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). The output
+  file is never merged.
+* A check must report whether a committed output matches its data and run from CI without the application.
+* A kind without a template must skip generation and its check.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[`git-forms`, Generated Output].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 
 [#GDR-FORMS-5]
 == GDR-FORMS-5: Workflow
 
-* A workflow must declare its states and the allowed transitions; the names of the states are the workflow's own.
-* Every transition must map onto a mechanism of the store: `intermediate-save`
-  (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]), `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `release`
-  (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
-* A transition the workflow does not allow must be refused with the outcome transition refused.
+* A workflow must declare its states, under its own names, and the allowed transitions.
+* Every transition must map onto a store mechanism: `intermediate-save` (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]),
+  `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `release` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
+* A disallowed transition must be refused with the outcome transition refused.
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
-  predecessors, an applicability condition and narrative fragments; the status of a stage (not applicable, open,
-  completed) must be derived from the data and be available in the index.
-* The operations complete and reopen of a stage must run as saves; completion must be refused while a predecessor
-  stage is open, with the outcome stages open, or while a mandatory field of its part is missing; a completed part
-  must be read-only until it is reopened.
+  predecessors, an applicability condition and narrative fragments. A stage's status (not applicable, open,
+  completed) must be derived from the data and available in the index.
+* The stage operations complete and reopen must run as saves. Completion must be refused while a predecessor stage is
+  open (outcome stages open) or a mandatory field of its part is missing. A completed part must be read-only until
+  reopened.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[`git-forms`, Workflow].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
 [#GDR-FORMS-6]
 == GDR-FORMS-6: Deadlines
 
-* A workflow must declare deadlines per state: `within` (due after entering the state), `review-interval` (due
-  periodically while in the state) or `field` (due at the date of a data field).
-* The library must list the documents whose deadline is due at or before a given instant, computed from the index and
-  the history of the state of each document.
+* A workflow must declare deadlines per state:
+** `within`: due after entering the state;
+** `review-interval`: due periodically while in the state;
+** `field`: due at a data field's date.
+* The library must list documents with a deadline due at or before an instant, computed from the index and each
+  document's state history.
 * Deadlines must not be stored as separate data.
-* A deadline may carry a condition on the data (`when`); a deadline whose condition does not hold for a document gives
-  no deadline for it.
-* One condition language must serve the deadline `when` and the stage `when` (<<GDR-FORMS-5>>); a condition must be
-  bounded in size and depth, refused as a result when it is malformed, and its evaluation must never throw for data of
-  the data model.
+* A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none.
+* One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded
+  in size and depth and refused as a result when malformed; its evaluation must never throw for data of the data
+  model.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, Deadlines].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 
 [#GDR-FORMS-7]
 == GDR-FORMS-7: Identity Verification per Transition
 
-* A transition may declare whether it requires identity verification with the boolean `verify-identity`. Without the
-  declaration a transition with the mechanism `release` (every approval is one) must require it and every other
-  transition must not.
-* A transition with the mechanism `intermediate-save` must not require identity verification; a workflow that declares
-  it for one must be refused when the workflow is loaded.
-* A transition that requires identity verification must call the verifier of the application once per perform, before
-  anything is written, and must run only when the verifier confirms the identity; a refusal must end it with the
-  outcome identity not verified, and a verifier that cannot decide must never count as a refusal.
-* `git-forms` must never decide itself which proof of identity is enough.
-* Every save and release commit of a verified transition must carry the evidence that a verification ran.
-* A workflow with a transition that requires identity verification must not be usable without a verifier.
-* The operations complete and reopen of a stage (<<GDR-FORMS-5>>) may each declare that they require identity
-  verification; without the declaration they must not, and one that requires it must be verified as a transition is.
+* A transition may declare with the boolean `verify-identity` whether it requires identity verification. Without it,
+  a `release` transition (every approval is one) must require it; every other must not.
+* An `intermediate-save` transition must not require it; a workflow declaring it for one must be refused on loading.
+* A transition requiring it must call the application's verifier once per perform, before any write, and run only
+  on its confirmation. A refusal must end it with the outcome identity not verified; an
+  undecided verifier must never count as a refusal.
+* `git-forms` must never decide which proof of identity is enough.
+* Every save and release commit of a verified transition must carry evidence that a verification ran.
+* A workflow with a transition requiring verification must not be usable without a verifier.
+* The stage operations complete and reopen (<<GDR-FORMS-5>>) may each declare that they require it; otherwise
+  they must not. One requiring it must be verified like a transition.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-7[`git-forms`, Identity Verification per Transition].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-7[GDR-FORMS-7].
 
 [#GDR-FORMS-8]
 == GDR-FORMS-8: Typed Links
 
-* A link must have the form `<alias>:<kind>/<id>` (for example `register:risk/R-042`) or `<catalog>:<id>` (for
-  example `team:payments`). A document link may end in `#<fragment>`, naming a part of the target document; the
-  library does not interpret the fragment.
-* On save the library must check that every link target exists, for a link with a fragment the document without
-  the fragment; a missing target must prevent the save with the outcome invalid.
+* A link must have the form `<alias>:<kind>/<id>`, such as `register:risk/R-042`, or `<catalog>:<id>`, such as
+  `team:payments`. A document link may end in `#<fragment>`, a part of the target the library does not
+  interpret.
+* On save the library must check that every link target exists, ignoring a fragment. A missing target must prevent
+  the save with the outcome invalid.
 * A retired target (a catalog entry with `retired: true`) must still resolve.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[`git-forms`, Typed Links].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
 
 [#GDR-FORMS-9]
 == GDR-FORMS-9: Running Numbers
 
-* A new document of a per-document kind must be stored under a ULID, which names its working branch, its tags and its
-  data directory.
+* A new document of a per-document kind must be stored under a ULID, which names its working branch, tags and data
+  directory.
 * An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
-  save, from the counter file of the collection branch changed in the same commit; the number names the entry file,
-  the tags and the link target.
-* Two documents created concurrently must never receive the same running number.
+  save, from the collection branch's counter file changed in the same commit. It names the entry file, tags and link
+  target.
+* Concurrently created documents must never receive the same running number.
 
-Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-9[`git-forms`, Running Numbers].
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-9[GDR-FORMS-9].
