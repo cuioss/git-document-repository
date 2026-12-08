@@ -239,7 +239,7 @@ final class DraftStaging {
      * The applied-draft reference of a draft reference: the same name below {@link StoreReferences#APPLIED} instead of
      * {@link StoreReferences#DRAFTS}.
      */
-    static String appliedRef(String draftRef) {
+    private static String appliedRef(String draftRef) {
         return StoreReferences.APPLIED + draftRef.substring(StoreReferences.DRAFTS.length());
     }
 
