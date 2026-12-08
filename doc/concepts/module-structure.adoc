@@ -130,8 +130,8 @@ and every other Git client.
 * *`git-testing`*: the generators, among them `DistinctTextGenerator`, the repository fixtures and
   `@HermeticGitConfiguration` (xref:../requirements/git-testing.adoc[requirements]).
 
-Every module except `git-testing` is to run in a GraalVM native image and ships its metadata
-(xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]).
+Every module except `git-testing` ships the native-image metadata it needs; whether it works in a native image is
+verified by the consumer that builds one (xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]).
 
 A shared foundation couples life cycles: a contract change a client wants is a release here first. The foundation
 therefore ships real versions to Maven Central, stays small and stable, and carries no client's domain term. Its code

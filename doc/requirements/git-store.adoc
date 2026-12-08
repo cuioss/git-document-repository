@@ -95,8 +95,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-7[GDR-STORE-7].
 == GDR-STORE-8: Author, Committer and Credentials
 
 * Every save commit must carry the caller's pseudonym as author and the technical user as committer.
-* Both e-mail fields must be empty unless `commit.email` is `true`; then each holds the application-supplied address,
-  or stays empty without one.
+* Both e-mail fields must be empty unless `commit.email` is `true`. Then the author field holds the address the
+  application supplies for the author, the committer field the one it supplies for the technical user; a field
+  without a supplied address stays empty.
 * Every fetch and push must use the repository's technical-user credential; the store must offer no other.
 * Commits written without a user's save (checkpoints, notes) must not be combined with save commits.
 
@@ -183,7 +184,9 @@ With an active provider the store must:
 * anchor every release tag's commit once the tag exists, unless `anchor.releases` is `false`;
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since; checkpoint tags and anchor notes, which the anchoring moves, must not make a checkpoint due;
-* tag a checkpoint `refs/tags/checkpoints/<n>`, `n` from 1, never moving or deleting an existing checkpoint tag.
+* tag a checkpoint `refs/tags/checkpoints/<n>`, `n` from 1.
+
+An existing checkpoint tag must never be moved or deleted, whether or not a provider is active.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
 

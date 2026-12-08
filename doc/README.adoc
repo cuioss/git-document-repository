@@ -176,7 +176,7 @@ clients
 
 The general requirements and one document per module, each requirement with its "must" statements. The design that
 realises them is in the module's design document (see <<_modules>>). Every requirement is implemented; the State column
-names the exceptions and limits, each explained in a note under its requirement.
+names the open defects and limits, each explained in a note under its requirement.
 
 [cols="2,4,4"]
 |===
@@ -184,7 +184,9 @@ names the exceptions and limits, each explained in a note under its requirement.
 
 |xref:requirements/general.adoc[General]
 |Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
-a|* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
+a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: two open defects. No `git-forms` code checks a person field
+for a known pseudonym; `GitIdentity` declares `throws IOException` instead of returning `FAILED`.
+* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
 * xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; the other four modules declare no
 EasyMock and write their test doubles by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
