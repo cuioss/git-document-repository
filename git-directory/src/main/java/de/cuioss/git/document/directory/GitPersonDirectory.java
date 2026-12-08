@@ -454,14 +454,6 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
     }
 
-    /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
-    private synchronized void release() {
-        clone = null;
-        writer = null;
-        awaited = null;
-        state.set(null);
-    }
-
     /**
      * The rollback of one {@link #attach(StoreWriter, Repository, Function)}, the resource of its try-with-resources
      * statement: on success the subscription passes to the caller and {@link #close()} does nothing; otherwise it
@@ -492,6 +484,16 @@ public final class GitPersonDirectory implements PersonDirectory {
                 release();
             } else if (!attached) {
                 made.close();
+            }
+        }
+
+        /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
+        private void release() {
+            synchronized (GitPersonDirectory.this) {
+                clone = null;
+                writer = null;
+                awaited = null;
+                state.set(null);
             }
         }
     }

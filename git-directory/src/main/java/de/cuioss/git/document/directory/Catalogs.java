@@ -229,12 +229,6 @@ public final class Catalogs implements CatalogResolver {
         }
     }
 
-    /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
-    private synchronized void release() {
-        clone = null;
-        state.set(null);
-    }
-
     /**
      * The rollback of one {@link #attach(StoreWriter, Repository, Function)}, the resource of its try-with-resources
      * statement: on success the subscription passes to the caller and {@link #close()} does nothing; otherwise it
@@ -265,6 +259,14 @@ public final class Catalogs implements CatalogResolver {
                 release();
             } else if (!attached) {
                 made.close();
+            }
+        }
+
+        /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
+        private void release() {
+            synchronized (Catalogs.this) {
+                clone = null;
+                state.set(null);
             }
         }
     }
