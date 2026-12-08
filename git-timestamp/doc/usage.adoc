@@ -268,6 +268,15 @@ check replaces a stored proof.
 |As `SIGNATURE_INVALID`: a `PROOF_REJECTED` finding with this outcome.
 |===
 
+An exception is no outcome. OpenJDK 21 and 25 throw a `RuntimeException` ("IPAddress cannot be parsed") from
+`X509Certificate.getSubjectAlternativeNames()` for a signer certificate with an `iPAddress` of 32 octets whose mask is
+not contiguous; `verify` and `obtain` read the alternative names with the module's own DER reader first, so such a
+certificate names nothing and a token whose `tsa` is not a distinguished name is `SIGNATURE_INVALID`, and
+`AnchorVerification.verifyAnchors` goes on with the remaining proofs. An unchecked exception of the platform that is
+not known is not caught and propagates to the caller of the store, of `AnchorVerification.verifyAnchors` or of the due
+check, as the store passes on every exception of an anchor provider
+(xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
+
 `CHAIN_BROKEN` is never returned: `rfc3161` forms no chain and ignores the previous proof. No detail or log message
 carries the URL of the authority, the bearer token, the body of a reply or the content of a certificate file; the
 `toString` of the provider names the host of the authority only. The log messages are listed in

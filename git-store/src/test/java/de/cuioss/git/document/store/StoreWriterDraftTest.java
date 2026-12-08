@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -554,6 +555,37 @@ class StoreWriterDraftTest {
                         () -> assertEquals(commitId,
                                 Objects.requireNonNull(repository.exactRef(draftRef)).getObjectId().name(),
                                 "the draft points at the commit"));
+            }
+        }
+
+        /**
+         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
+         * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
+         * ({@code DateTimeException}), which {@code CommitParsing.committer} converts into a
+         * {@code CorruptObjectException}, so the listing is the passed-on {@code FAILED}, no exception.
+         */
+        @Test
+        @DisplayName("GDR-STORE-2: a draft whose committer time lies beyond Instant.MAX makes the listing FAILED")
+        void committerOutOfRangeListingIsFailed() throws Exception {
+            var gitDir = bareRepository();
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key(Kind.PER_DOCUMENT)));
+
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                ObjectId tree;
+                try (ObjectInserter inserter = repository.newObjectInserter()) {
+                    tree = inserter.insert(new TreeFormatter());
+                    inserter.flush();
+                }
+                MalformedObjects.committerOutOfRangeCommit(repository, draftRef, tree);
+                var drafts = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC));
+
+                var result = assertDoesNotThrow(() -> drafts.list(author.pseudonym()), "the listing throws nothing");
+
+                assertEquals(new StoreResult<List<Draft>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                                StoreReferences.drafts(author.pseudonym()) + ": CorruptObjectException"), result,
+                        "the malformed draft ends the listing as a read failure");
             }
         }
 

@@ -51,7 +51,9 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Pointer and a message composed from keyword and constraint, a document with mandatory fields missing passing
  * {@link SchemaValidator#validate(FormSchema, Map)}, {@link SchemaValidator#required(FormSchema, Map)} returning exactly
  * the pointers of the missing fields, nested ones included; and reading a schema: the declaration order, the split
- * parts and every refusal as {@link StoreOutcome#MALFORMED} naming the schema file.
+ * parts and every refusal as {@link StoreOutcome#MALFORMED} naming the schema file, a refusal of the library at the
+ * preparation, by its {@code JsonSchemaException} or by an {@link IllegalArgumentException}, included, while every
+ * other exception of the preparation propagates.
  * <p>
  * The schema is a literal, being the contract; the strings of the data are generated, the numbers that violate a
  * constraint follow from the constraint.
@@ -420,6 +422,50 @@ class SchemaValidatorTest {
                             "trailing zeros are integral"),
                     () -> assertEquals(SimpleType.NUMBER, DataNode.root(new BigDecimal("1.50")).getNodeType(),
                             "a fraction is a number"));
+        }
+    }
+
+    @Nested
+    @DisplayName("preparation")
+    class Preparation {
+
+        /** The detail of a schema the library refuses at its preparation. */
+        private static final String REFUSED = PATH + ": not a JSON Schema the validator accepts";
+
+        @Test
+        @DisplayName("GDR-FORMS-2: a schema the library refuses by a JsonSchemaException is MALFORMED")
+        void refusedByJsonSchemaException() {
+            // "type": 5 fails the meta-schema of Draft 2020-12, which the library reports by its
+            // InvalidSchemaException, a JsonSchemaException
+            var result = FormSchema.parse(PATH, "{ \"type\": 5 }".getBytes(StandardCharsets.UTF_8));
+
+            assertAll(
+                    () -> assertEquals(MALFORMED, result.outcome(), "the schema is refused"),
+                    () -> assertEquals(REFUSED, result.detail(), "the detail quotes nothing of the schema"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-2: a schema the library refuses by an IllegalArgumentException is not prepared")
+        void refusedByIllegalArgumentException() {
+            // JsonParser.getIdUri of dev.harrel:json-schema 1.9.1 reads the $id through URI.create, which throws an
+            // IllegalArgumentException for "a b"; no schema object is listed, so no resource is consulted
+            Map<String, @Nullable Object> withoutRequired = new LinkedHashMap<>(Map.of("$id", "a b"));
+            SchemaResources noResources = nullValue();
+
+            assertEquals(Optional.empty(), SchemaValidator.prepare(withoutRequired, noResources, List.of()),
+                    "the refusal of the library is no preparation, never a throw");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-2: an exception that is no refusal of the library propagates out of the preparation")
+        void otherExceptionPropagates() {
+            Map<String, @Nullable Object> withoutRequired = new LinkedHashMap<>(Map.of("type", "object"));
+            SchemaResources noResources = nullValue();
+            List<Map<?, ?>> oneSchemaObject = List.of(withoutRequired);
+
+            assertThrows(NullPointerException.class,
+                    () -> SchemaValidator.prepare(withoutRequired, noResources, oneSchemaObject),
+                    "a NullPointerException is neither a JsonSchemaException nor an IllegalArgumentException");
         }
     }
 

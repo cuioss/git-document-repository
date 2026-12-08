@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Objects;
 
@@ -87,16 +88,17 @@ final class TransitionOutcomes {
     }
 
     /**
-     * The result of a {@link RuntimeException} thrown by the checks of a step that ran outside the store's step
-     * isolation, the verification of an unchanged save: the passed-on {@link GitOutcome#FAILED}, its detail naming the
+     * The result of an {@link UncheckedIOException} thrown by the checks of a step that ran outside a save of the store,
+     * the verification of an unchanged save or of the tip of a resumed release, for example by a
+     * {@link CatalogResolver} for its own I/O failure: the passed-on {@link GitOutcome#FAILED}, its detail naming the
      * target branch and the class of the exception by {@link Class#getName()} only, as the store names a step that
-     * throws; never its message.
+     * throws one; never its message.
      *
      * @param key       the document
      * @param exception the exception
      * @return the result
      */
-    static Result stepFailed(DocumentKey key, RuntimeException exception) {
+    static Result stepFailed(DocumentKey key, UncheckedIOException exception) {
         return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
                 StoreReferences.target(key) + ": step: " + exception.getClass().getName());
     }
@@ -121,19 +123,6 @@ final class TransitionOutcomes {
     static Result verifierUnavailable() {
         return new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE),
                 DocumentTransitions.VERIFIER_UNAVAILABLE_DETAIL);
-    }
-
-    /**
-     * The result of a verifier that threw a {@link RuntimeException} or an {@link Error} other than a
-     * {@link VirtualMachineError} (GDR-FORMS-7): the passed-on {@link GitOutcome#FAILED}, its detail naming the class of
-     * the throwable by {@link Class#getName()} only, never its message.
-     *
-     * @param failure the throwable of the verifier
-     * @return the result
-     */
-    static Result verifierFailed(Throwable failure) {
-        return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                DocumentTransitions.VERIFIER_FAILED_DETAIL + failure.getClass().getName());
     }
 
     /**

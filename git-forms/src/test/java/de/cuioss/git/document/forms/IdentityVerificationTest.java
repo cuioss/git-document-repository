@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,8 +77,9 @@ import org.junit.jupiter.api.io.TempDir;
  * not; only
  * {@link VerificationResult#VERIFIED} lets the transition run, {@link VerificationResult#NOT_VERIFIED} is
  * {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, {@link VerificationResult#UNAVAILABLE} the passed-on
- * {@link StoreOutcome#UNAVAILABLE}, and a verifier that throws or returns {@code null} the passed-on
- * {@link GitOutcome#FAILED} naming the class only; a {@link VirtualMachineError} propagates; a workflow that requires
+ * {@link StoreOutcome#UNAVAILABLE}, and a verifier that returns {@code null} the passed-on {@link GitOutcome#FAILED};
+ * an exception of the verifier, a {@link RuntimeException}, an {@link Error} or a {@link VirtualMachineError}, propagates
+ * unchanged with nothing written; a workflow that requires
  * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
  * four-eyes rule; and the save and release commits of a verified transition carry the trailer
  * {@code Identity-Verification: performed}, those of an unverified one do not.
@@ -333,46 +335,51 @@ class IdentityVerificationTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: a verifier that throws ends FAILED naming the class, on a changed and an unchanged save")
-    void throwingVerifierIsFailed(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-FORMS-7: a verifier's exception propagates unchanged, on a changed and an unchanged save, "
+            + "nothing written")
+    void throwingVerifierPropagates(@Remote LocalRemote remote) throws Exception {
         var key = document();
         var selfLoop = document();
         var working = inReview(remote, key);
-        commit(remote.repository(), StoreReferences.target(selfLoop),
+        var selfLoopTip = commit(remote.repository(), StoreReferences.target(selfLoop),
                 Map.of(directory(selfLoop) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")),
                 Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)));
         var secret = "verifier-message-" + key.id();
+        var runtimeFailure = new IllegalStateException(secret);
+        var errorFailure = new AssertionError(secret);
         IdentityVerifier runtime = request -> {
-            throw new IllegalStateException(secret);
+            throw runtimeFailure;
         };
         IdentityVerifier error = request -> {
-            throw new AssertionError(secret);
+            throw errorFailure;
         };
-        var failed = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED));
-        DocumentTransitions.Result changed;
-        DocumentTransitions.Result unchanged;
+        IllegalStateException changed;
+        AssertionError unchanged;
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
                      runtime)) {
             value(fixture.writer().fetch());
-            changed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            changed = assertThrows(IllegalStateException.class,
+                    () -> fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()), "a RuntimeException");
+            assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))),
+                    "no draft written before the verifier");
         }
         Path second = Files.createDirectories(temp.resolve("second"));
         try (var fixture = DocumentTransitionsTest.open(second, remote,
                      perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
                      error)) {
             value(fixture.writer().fetch());
-            unchanged = fixture.perform(AUTHOR, ATTESTATION, selfLoop, "republish", List.of());
+            unchanged = assertThrows(AssertionError.class,
+                    () -> fixture.perform(AUTHOR, ATTESTATION, selfLoop, "republish", List.of()), "an Error");
         }
 
         assertAll(
-                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
-                                "identity: verifier: " + IllegalStateException.class.getName()), changed,
-                        "a RuntimeException on the changed save"),
-                () -> assertEquals(new DocumentTransitions.Result.NotPerformed(failed,
-                                "identity: verifier: " + AssertionError.class.getName()), unchanged,
-                        "an Error on the unchanged save"),
+                () -> assertSame(runtimeFailure, changed, "the verifier's RuntimeException, not a wrapper"),
+                () -> assertSame(errorFailure, unchanged, "the verifier's Error, not a wrapper"),
                 () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "nothing released"),
+                () -> assertEquals(selfLoopTip, tip(remote.repository(), StoreReferences.target(selfLoop)),
+                        "the unchanged save wrote nothing"),
                 () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(selfLoop, 1)),
                         "nothing released"));
     }

@@ -696,6 +696,43 @@ class DraftExpiryTest {
             }
         }
 
+        /**
+         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
+         * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
+         * ({@code DateTimeException}), which {@code CommitParsing.committer} converts into a
+         * {@code CorruptObjectException}, so the expiry is the passed-on {@code FAILED}, no exception, and the
+         * malformed draft is kept.
+         */
+        @Test
+        @DisplayName("GDR-STORE-7: a draft whose committer time lies beyond Instant.MAX ends the expiry as FAILED")
+        void committerOutOfRangeIsFailed() throws Exception {
+            var gitDir = bareRepository();
+            var draftRef = value(StoreReferences.draft(pseudonym(), key(Kind.PER_DOCUMENT)));
+            ObjectId malformed;
+            try (Repository writer = openRepository(gitDir)) {
+                ObjectId tree;
+                try (ObjectInserter inserter = writer.newObjectInserter()) {
+                    tree = inserter.insert(new TreeFormatter());
+                    inserter.flush();
+                }
+                malformed = MalformedObjects.committerOutOfRangeCommit(writer, draftRef, tree);
+            }
+
+            try (Repository repository = openRepository(gitDir)) {
+                var expiryRun = new DraftExpiry(word(), repository, new RepositoryGuard(),
+                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS);
+
+                var result = assertDoesNotThrow(() -> expiryRun.expire(time()), "the expiry throws nothing");
+
+                assertAll(
+                        () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                        null, StoreReferences.DRAFTS + ": CorruptObjectException"), result,
+                                "the malformed draft ends the expiry as a read failure"),
+                        () -> assertEquals(malformed, Objects.requireNonNull(repository.exactRef(draftRef))
+                                .getObjectId(), "the malformed draft is kept"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-7: a garbage collection skipped for a held gc.pid is a retryable CONFLICT, no success")
         void skippedGarbageCollectionIsNoSuccess() throws Exception {

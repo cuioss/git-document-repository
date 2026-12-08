@@ -21,10 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,7 +57,9 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -75,6 +79,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchor verification {@link AnchorVerification#verifyAnchors} against a {@code git-testing} local remote
@@ -83,7 +89,8 @@ import org.junit.jupiter.api.io.TempDir;
  * the anchor allowed signers: a clean chain; a missing checkpoint number and a gap; an unreachable, a deleted and a
  * retargeted listed reference; a subject without a proof; and, with notes written directly onto the notes reference,
  * an imprint mismatch, an invalid signature, a key the allowed signers do not list, a sequence gap, a wrong predecessor
- * hash, a decreasing time and a note that is no base64. The checkpoint and notes commits the engine writes verify under
+ * hash, a decreasing time and a note that is no base64; a commit JGit cannot parse in the notes chain is the passed-on
+ * {@code FAILED}, never an exception. The checkpoint and notes commits the engine writes verify under
  * {@link SignatureVerification} with no unverified commit (GDR-STORE-14).
  * <p>
  * Keys, names, ids and contents are generated; the reference layout, the namespace and the outcomes are the specified
@@ -274,31 +281,25 @@ class AnchorVerificationTest {
     class FailingProvider {
 
         @Test
-        @DisplayName("GDR-STORE-17: an Error of the provider's verify rejects each proof and never escapes")
-        void errorOfVerifyRejectsTheProof(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: an Error of the provider's verify propagates unchanged")
+        void errorOfVerifyPropagates(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 2);
             }
-            var provider = failing(SignedAnchorProvider.verifier(anchorSigners()), new AssertionError(word()), false);
+            var error = new AssertionError(word());
+            var provider = failing(SignedAnchorProvider.verifier(anchorSigners()), error, false);
 
-            var report = value(AnchorVerification.verifyAnchors(repository, provider));
+            var thrown = assertThrows(AssertionError.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "the error is not caught");
 
-            assertAll(
-                    () -> assertEquals(2, report.proofs(), "both proofs were verified"),
-                    () -> assertEquals(2, report.findings().size(), "each rejected"),
-                    () -> assertTrue(report.findings().stream().allMatch(finding ->
-                                    finding.kind() == AnchorVerification.Kind.PROOF_REJECTED
-                                            && finding.outcome() == StoreOutcome.SIGNATURE_INVALID),
-                            "as an invalid signature"),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                            AssertionError.class.getName()));
+            assertSame(error, thrown, "the same error");
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: an Error of the provider's id ends the verification FAILED; a VM error propagates")
-        void errorOfIdFailsAndVirtualMachineErrorPropagates(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: an Error of the provider's id propagates, as does a VirtualMachineError of verify")
+        void errorOfIdPropagates(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
@@ -308,14 +309,45 @@ class AnchorVerificationTest {
             var unnamed = failing(verifier, new AssertionError(word()), true);
             var exhausted = failing(verifier, new StackOverflowError(), false);
 
-            var failed = AnchorVerification.verifyAnchors(repository, unnamed);
-
             assertAll(
-                    () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            "anchors: " + AssertionError.class.getSimpleName()), failed, "a result, not an Error"),
+                    () -> assertThrows(AssertionError.class,
+                            () -> AnchorVerification.verifyAnchors(repository, unnamed), "the id's error propagates"),
                     () -> assertThrows(StackOverflowError.class,
                             () -> AnchorVerification.verifyAnchors(repository, exhausted),
-                            "a VirtualMachineError is not isolated"));
+                            "a VirtualMachineError propagates"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: an UncheckedIOException of the provider's id propagates unchanged, never FAILED")
+        void uncheckedIoOfIdPropagates(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var failure = new UncheckedIOException(new IOException(word()));
+            var verifier = SignedAnchorProvider.verifier(anchorSigners());
+            var provider = new AnchorProvider() {
+
+                @Override
+                public String id() {
+                    throw failure;
+                }
+
+                @Override
+                public StoreResult<byte[]> obtain(String repositoryName, ObjectId subject, Instant commitTime,
+                        byte[] previous) {
+                    return verifier.obtain(repositoryName, subject, commitTime, previous);
+                }
+
+                @Override
+                public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+                    return verifier.verify(subject, proof, previous);
+                }
+            };
+
+            var thrown = assertThrows(UncheckedIOException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider),
+                    "the id's exception is not turned into FAILED");
+
+            assertSame(failure, thrown, "the same exception");
         }
     }
 
@@ -605,6 +637,32 @@ class AnchorVerificationTest {
                             == Kind.CHECKPOINT_UNREADABLE), () -> "every checkpoint has its shape: " + findings));
         }
 
+        /**
+         * A checkpoint whose tree ends inside its one entry {@code refs}: JGit 7.8.1
+         * {@code CanonicalTreeParser.parseEntry} reads past its end ({@code ArrayIndexOutOfBoundsException}), which the
+         * verification converts into a {@code CorruptObjectException} and reports as an unreadable checkpoint, by its
+         * tag and by its file, instead of throwing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-16: a checkpoint tree that ends inside its entry is unreadable, no exception")
+        void truncatedCheckpointTree(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var engine = threeCheckpoints(remote);
+            var truncated = MalformedObjects.truncatedTreeCommit(repository, StoreReferences.checkpoint(4),
+                    Checkpoints.REFS_FILE, Checkpoints.MESSAGE + 4, shape, engine.get(2));
+
+            var findings = verify(remote).findings();
+
+            assertAll(
+                    () -> assertTrue(findings.contains(chain(truncated, 4, Kind.CHECKPOINT_UNREADABLE)),
+                            () -> "the checkpoint by its tag: " + findings),
+                    () -> assertTrue(findings.contains(new Finding(Kind.CHECKPOINT_UNREADABLE, truncated.name(),
+                            Checkpoints.REFS_FILE, null)), () -> "the checkpoint by its file: " + findings),
+                    () -> assertFalse(findings.contains(chain(truncated, 4, Kind.CHECKPOINT_CHAIN_BROKEN)),
+                            () -> "it follows checkpoint 3: " + findings));
+        }
+
         @Test
         @DisplayName("GDR-STORE-16: a checkpoint tag on a blob, a tree without the refs file and a malformed line are unreadable")
         void unreadableCheckpoints(@Remote LocalRemote remote) throws Exception {
@@ -807,10 +865,135 @@ class AnchorVerificationTest {
                     "unreadable");
         }
 
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line",
+                "parent line that names its own tree"})
+        @DisplayName("GDR-STORE-17: a commit JGit cannot parse in the notes chain is the passed-on FAILED, no exception")
+        void malformedCommitInChain(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            start(repository);
+            // JGit 7.8.1 RevCommit.parseCanonical reads a tree line that is no object id as InvalidObjectIdException,
+            // reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException), and casts
+            // the tree it pooled for the tree line to a commit for a parent line naming the same id (ClassCastException)
+            String raw = malformedCommit(shape);
+            ObjectId malformed;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(US_ASCII));
+                inserter.flush();
+            }
+            // a reference update parses its new target, so the malformed commit is reached as the first parent of the
+            // notes tip, which the walk of the chain parses
+            commit(repository, notesRef, Instant.ofEpochSecond(120_000), malformed);
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    "anchors: CorruptObjectException"), result, "the corrupt commit as a read failure");
+        }
+
+        /** The raw text of a commit JGit 7.8.1 cannot parse, in the shape the parameter names. */
+        private static String malformedCommit(String shape) {
+            String tree = ObjectId.zeroId().name();
+            if (shape.startsWith("tree id")) {
+                return "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n";
+            }
+            if (shape.startsWith("parent line")) {
+                return "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
+            }
+            return "tree " + tree + "\n";
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-17: a truncated notes tree in the chain is the passed-on FAILED, no exception")
+        void truncatedNotesTreeInChain(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var started = start(repository);
+            // JGit 7.8.1 CanonicalTreeParser reads past the end of a tree that ends inside an entry
+            // (ArrayIndexOutOfBoundsException); AnchorNotes.notes converts it into a CorruptObjectException
+            var truncated = MalformedObjects.truncatedTreeCommit(repository, "refs/heads/" + word(), started.second(),
+                    shape);
+            commit(repository, notesRef, Instant.ofEpochSecond(120_000), truncated);
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    "anchors: CorruptObjectException"), result, "the corrupt notes tree as a read failure");
+        }
+
+        /** A provider whose verify fails with what {@link #fail()} throws; it obtains nothing. */
+        private abstract static class FailingVerify implements AnchorProvider {
+
+            @Override
+            public String id() {
+                return SignedAnchorProvider.PROVIDER_ID;
+            }
+
+            @Override
+            public StoreResult<byte[]> obtain(String repository, ObjectId subject, Instant commitTime,
+                    byte[] previous) {
+                return StoreResult.of(StoreOutcome.REFUSED, "verify only");
+            }
+
+            @Override
+            public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+                fail();
+                return StoreResult.of(StoreOutcome.REFUSED, "fail() throws");
+            }
+
+            /** Throws the exception of the test. */
+            abstract void fail();
+        }
+
         @Test
-        @DisplayName("GDR-STORE-18: a provider that throws rejects the proof and the verification goes on")
+        // an UncheckedIOException is a read failure when the repository raises it (reachesQuietly); the provider is
+        // called outside that handler, so its own one propagates
+        @DisplayName("GDR-STORE-18: an UncheckedIOException of a provider's verify propagates unchanged, not as FAILED")
+        void providerUncheckedIOExceptionPropagates(@Remote LocalRemote remote) throws Exception {
+            start(remote.repository());
+            var thrown = new UncheckedIOException(new IOException(word()));
+            var provider = new FailingVerify() {
+
+                @Override
+                void fail() {
+                    throw thrown;
+                }
+            };
+            var repository = remote.repository();
+
+            var failure = assertThrows(UncheckedIOException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "not turned into FAILED");
+
+            assertSame(thrown, failure, "the same exception");
+        }
+
+        @Test
+        // a LargeObjectException is a read failure when JGit raises it for an object too large to load; the provider
+        // is called outside that handler, so its own one propagates
+        @DisplayName("GDR-STORE-18: a LargeObjectException of a provider's verify propagates unchanged, not as FAILED")
+        void providerLargeObjectExceptionPropagates(@Remote LocalRemote remote) throws Exception {
+            start(remote.repository());
+            var thrown = new LargeObjectException();
+            var provider = new FailingVerify() {
+
+                @Override
+                void fail() {
+                    throw thrown;
+                }
+            };
+            var repository = remote.repository();
+
+            var failure = assertThrows(LargeObjectException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, provider), "not turned into FAILED");
+
+            assertSame(thrown, failure, "the same exception");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-18: the exception of a provider's verify propagates to the caller of the verification")
         void throwingProvider(@Remote LocalRemote remote) throws Exception {
-            var started = start(remote.repository());
+            start(remote.repository());
+            var thrown = new IllegalStateException(word());
             var throwing = new AnchorProvider() {
 
                 @Override
@@ -826,19 +1009,20 @@ class AnchorVerificationTest {
 
                 @Override
                 public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
-                    throw new IllegalStateException(word());
+                    throw thrown;
                 }
             };
+            var repository = remote.repository();
 
-            var report = value(AnchorVerification.verifyAnchors(remote.repository(), throwing));
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, throwing), "not turned into a finding");
 
-            assertEquals(List.of(rejected(started.first(), StoreOutcome.SIGNATURE_INVALID)), report.findings(),
-                    "rejected, not thrown");
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a failure that ends the verification is a passed-on failure, never an exception")
-        void failureIsPassedOn(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-17: the exception of a provider's id propagates, its message in no log record")
+        void throwingIdPropagates(@Remote LocalRemote remote) {
             var repository = remote.repository();
             String secret = word();
             var failing = new AnchorProvider() {
@@ -860,12 +1044,14 @@ class AnchorVerificationTest {
                 }
             };
 
-            var result = AnchorVerification.verifyAnchors(repository, failing);
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> AnchorVerification.verifyAnchors(repository, failing), "the id's exception propagates");
 
             assertAll(
-                    () -> assertFalse(result.isOk(), "a non-success"),
-                    () -> assertEquals("anchors: IllegalStateException", result.detail(),
-                            "the simple class name only, never the message"));
+                    () -> assertEquals(secret, failure.getMessage(), "the provider's own exception"),
+                    () -> assertTrue(TestLoggerFactory.getTestHandler().getRecords().stream()
+                                    .noneMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(secret)),
+                            "no log record carries the message"));
         }
     }
 }

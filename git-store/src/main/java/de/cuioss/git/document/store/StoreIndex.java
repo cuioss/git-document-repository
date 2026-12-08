@@ -31,10 +31,12 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
@@ -63,17 +65,26 @@ import org.jspecify.annotations.Nullable;
  * source whose tip did not move; for a source whose tip moved, it re-reads only the documents with a path changed
  * between the indexed commit and the new tip ({@link RepositoryReader#changes}); a new source is read in full, and a
  * source whose branch is gone is dropped. Only when the changed paths cannot be read, for example because the indexed
- * commit is no longer in the clone, the source is read in full. A document whose contributor returns {@code null} or
- * fails is left out; a contributor failure isolated by the observer rule of {@link StoreEvents} (a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}) is logged
- * ({@code GIT_STORE-108}) with the class name of the throwable only, and the refresh goes on.
+ * commit is no longer in the clone, the source is read in full. A document whose contributor returns {@code null} is
+ * left out.
+ * <p>
+ * A contributor is not isolated: an exception it throws ends the refresh, the previous index stays published and is
+ * marked stale, and the exception propagates unchanged to the caller of the operation that refreshed the index, the
+ * {@link #open(StoreWriter, Map)} of the index or the save, release or fetch of the writer, whose remaining observers
+ * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. Every index of
+ * the writer is marked stale before an emission calls its first index, so another index the failed emission did not
+ * reach is refreshed by the next operation of the writer as well, also one that moves nothing. On a
+ * periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}). An index whose opening ended by such an
+ * exception is closed before the exception leaves {@code open}.
  * <p>
  * Each source is read in isolation: a source that cannot be read, for example because a blob of its tip is missing
  * from the clone, keeps the entries it was indexed with before (a new source stays out of the index), is logged
  * ({@code GIT_STORE-113}) with the alias and the class of the source ({@code main}, {@code working branch} or
  * {@code collection branch}), never its reference name, and the other sources are published fresh. Every blob handed to
  * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}, so a document with a larger blob makes its source
- * unreadable in that sense, and makes a snapshot the passed-on {@link GitOutcome#FAILED}.
+ * unreadable in that sense, and makes a snapshot the passed-on {@link GitOutcome#FAILED}. A source commit JGit cannot
+ * parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
+ * 7.8.1.202611041320-r) and makes its source unreadable the same way.
  * <p>
  * Refreshes are serialised by the lock of the index, the one lock of the writer's {@link StoreEvents} shared by every
  * index of that writer, and always rebuild from the tips read under that lock, so a refresh
@@ -150,6 +161,22 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
 
         /**
+         * Marks the index stale before an emission calls its first observer, under the lock of the index, so an index
+         * whose {@link #moved} the emission does not reach, because the contributor of an index registered before it
+         * threw, is refreshed by the next operation of the writer, also one that moves nothing; a refresh that
+         * succeeds clears the mark.
+         */
+        @Override
+        public void invalidate() {
+            lock.lock();
+            try {
+                stale = true;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /**
          * Retries a failed refresh, or one overtaken by a nested move. The stale flag is read under the lock of the index, the one lock of the writer's
          * indexes, which a running refresh holds, so a refresh that is about to mark the index stale is waited for
          * rather than read as current; the lock is reentrant, so the refresh taken under it cannot deadlock. A retry
@@ -174,7 +201,9 @@ public final class StoreIndex<E> implements AutoCloseable {
         /**
          * Refreshes after an operation of the writer; a failure keeps the previous index and marks it stale, so the
          * next operation retries the refresh even when it moves no reference. The failure is marked under the lock of
-         * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark.
+         * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
+         * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
+         * after the mark.
          */
         private void refreshQuietly() {
             lock.lock();
@@ -221,7 +250,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      *         {@code collection <name>: declared twice} for two collections of one name; the passed-on
      *         {@link GitOutcome#FAILED} naming the class of the exception when the clone could not be read; or
      *         {@link StoreOutcome#REFUSED}, without waiting, when the calling thread holds a lock of the clone, inside a
-     *         save step or an anchor provider call of the writer
+     *         save step or an anchor provider call of the writer. An exception a contributor throws while the index is
+     *         built propagates unchanged, the index being closed first
      * @throws NullPointerException if an argument, a collection or a contributor is {@code null}
      */
     public static <E> StoreResult<StoreIndex<E>> open(StoreWriter writer,
@@ -261,13 +291,19 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
         var index = new StoreIndex<>(alias, repository, events, copy);
         index.events.register(index.observer);
+        boolean built = false;
         try {
             index.refresh();
+            built = true;
         } catch (IOException e) {
-            index.close();
             String type = e.getClass().getSimpleName();
             LOGGER.debug("The index of %s was not built: %s", index.alias, type);
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, "index: " + type);
+        } finally {
+            if (!built) {
+                // also when a contributor threw: the index that is not returned stops observing the writer
+                index.close();
+            }
         }
         return StoreResult.ok(index);
     }
@@ -366,7 +402,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      *         commit the clone does not hold, {@link GitOutcome#AMBIGUOUS}, or {@link GitOutcome#FAILED} naming the
      *         class of the exception; the detail names the field {@code revision}, never the revision itself; or
      *         {@link StoreOutcome#REFUSED}, without waiting, when the calling thread holds a lock of the clone, inside a
-     *         save step or an anchor provider call of the writer
+     *         save step or an anchor provider call of the writer. An exception a contributor throws propagates
+     *         unchanged and the current index stays as it is
      * @throws NullPointerException if {@code tagOrCommit} is {@code null}
      */
     public StoreResult<Snapshot<E>> snapshot(String tagOrCommit) {
@@ -425,6 +462,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private void refresh() throws IOException {
         lock.lock();
+        boolean published = false;
         try {
             // reset before the references are read: a move nested from here on overtakes this refresh
             movedDuringRefresh = false;
@@ -440,7 +478,13 @@ public final class StoreIndex<E> implements AutoCloseable {
             }
             current.set(Map.copyOf(next));
             stale = unread || movedDuringRefresh;
+            published = true;
         } finally {
+            if (!published) {
+                // an IOException of the references or an exception of a contributor: the previous index stays
+                // published, and the next operation of the writer retries
+                stale = true;
+            }
             lock.unlock();
         }
     }
@@ -511,10 +555,18 @@ public final class StoreIndex<E> implements AutoCloseable {
             throws IOException {
         RevCommit commit;
         try (RevWalk walk = new RevWalk(repository)) {
-            commit = walk.parseCommit(tip);
+            // a malformed fetched commit is a CorruptObjectException (CommitParsing), so its source is unread
+            commit = CommitParsing.parseCommit(walk, tip);
         }
         if (indexed != null) {
-            var changes = reader.changes(repository, indexed.commit().name(), commit.name());
+            GitResult<List<PathChange>> changes;
+            try {
+                changes = reader.changes(repository, indexed.commit().name(), commit.name());
+            } catch (ArrayIndexOutOfBoundsException e) {
+                // RepositoryReader of git-core walks both trees with the CanonicalTreeParser of JGit 7.8.1, which raises
+                // this for a tree that ends inside an entry, as in files below
+                throw new CorruptObjectException(commit, "tree");
+            }
             if (changes.isOk()) {
                 List<String> paths = Objects.requireNonNull(changes.value()).stream().map(PathChange::path).toList();
                 return new Source<>(commit.copy(), reread(source, scope, indexed, commit.getTree(), paths));
@@ -585,8 +637,8 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Calls the contributor of one document with its files. A failure the observer rule of {@link StoreEvents} isolates
-     * leaves the document out and is logged with the class name of the throwable only, no throwable attached.
+     * Calls the contributor of one document with its files. An exception of the contributor is not caught: it ends
+     * the refresh or snapshot that called it and propagates.
      */
     private @Nullable E contribute(DocumentKey key, String source, Map<String, ObjectId> blobs) throws IOException {
         Map<String, byte[]> contents = new LinkedHashMap<>();
@@ -594,22 +646,20 @@ public final class StoreIndex<E> implements AutoCloseable {
             contents.put(blob.getKey(), ExplicitSave.readBlob(repository, blob.getValue()));
         }
         IndexContributor<? extends E> contributor = Objects.requireNonNull(contributors.get(key.collection()));
-        try {
-            return contributor.contribute(new IndexContributor.Document(key, source, contents));
-        }
-        // a failing contributor leaves its document out and never fails the refresh (GDR-STORE-9); the observer rule
-        // of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP3tAtdQWIZKzKJv: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            LOGGER.warn(GitStoreLogMessages.WARN.CONTRIBUTOR_FAILED, alias, key.collection().name(),
-                    e.getClass().getName());
-            return null;
-        }
+        return contributor.contribute(new IndexContributor.Document(key, source, contents));
     }
 
-    /** The regular and executable files of a tree below the directories of the collections, by path. */
+    /**
+     * The regular and executable files of a tree below the directories of the collections, by path.
+     * <p>
+     * A tree of a source branch is fetched, so it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is
+     * corrupt and is converted into the {@link CorruptObjectException} it is, as {@code AnchorNotes.notes} does for a
+     * notes tree; the source is then unread ({@code GIT_STORE-113}).
+     *
+     * @throws CorruptObjectException if a tree is malformed, named by the walked tree
+     * @throws IOException            if a tree cannot be read
+     */
     private Map<String, ObjectId> files(RevTree tree, List<DocumentCollection> scope) throws IOException {
         Map<String, ObjectId> files = new LinkedHashMap<>();
         if (scope.isEmpty()) {
@@ -628,6 +678,8 @@ public final class StoreIndex<E> implements AutoCloseable {
                     files.put(walk.getPathString(), walk.getObjectId(0));
                 }
             }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(tree, "tree");
         }
         return files;
     }

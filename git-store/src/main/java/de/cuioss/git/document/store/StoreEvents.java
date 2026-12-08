@@ -23,7 +23,6 @@ import java.util.function.BooleanSupplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 
@@ -38,15 +37,17 @@ import org.jspecify.annotations.Nullable;
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered
  * observers so ({@link Observer#unchanged}), and the listener dispatch is not called. The registered observers, the
  * indexes ({@link StoreIndex}), are called first, in the order of their registration, and the listener dispatch
- * ({@link ListenerDispatch}, GDR-STORE-10) last, so a listener finds the index refreshed. A failure of one observer
- * is isolated by the observer rule of {@link #rethrowIfFatal(Throwable)}: logged by its class only, it never fails the
- * operation or keeps the next observer from its call.
+ * ({@link ListenerDispatch}, GDR-STORE-10) last, so a listener finds the index refreshed.
  * <p>
- * The observer rule is the one isolation rule of the store's callbacks (GDR-STORE-10): an observer, a
- * {@link CommitListener}, an {@link IndexContributor}, a {@link SaveStep} and an {@link AnchorProvider} call isolate a
- * {@link RuntimeException} and every {@link Error} except a {@link VirtualMachineError}, which leaves the JVM in no
- * state to go on and propagates. The two scheduled runners of a writer, the periodic fetch and the due check of the
- * anchoring off the caller's thread, isolate every {@link Throwable}, so a schedule never ends.
+ * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
+ * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
+ * the events (GDR-STORE-10); the observers after it are not called. The one exception is an emission run by an
+ * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is
+ * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
+ * propagates. Since every registered observer is told that a move
+ * may outdate it before the first one is called ({@link Observer#invalidate}), an index the failed emission did not
+ * reach is marked stale and refreshed by the next operation of the writer, also one that moves nothing. The references
+ * the operation moved stay moved, since the emission runs after the operation completed.
  * <p>
  * The events of two operations may reach an observer in either order, since each is emitted by its own thread once its
  * locks are free: an observer derives its state from the Git state the event points at, never from the old id of an
@@ -58,8 +59,6 @@ import org.jspecify.annotations.Nullable;
  * An update names a reference and object ids only, never a path, a content or a pseudonym (GDR-NFR-3).
  */
 final class StoreEvents {
-
-    private static final CuiLogger LOGGER = new CuiLogger(StoreEvents.class);
 
     private final List<Observer> observers = new CopyOnWriteArrayList<>();
     private final Observer listeners;
@@ -122,6 +121,17 @@ final class StoreEvents {
          * @param updates the moved references, in the order the operation moved them, never empty
          */
         void moved(List<Update> updates);
+
+        /**
+         * Called on every registered observer once per operation that moved a reference, before the first observer is
+         * told of the move ({@link #moved}): an observer whose state the move may outdate marks it so, and clears the
+         * mark when {@link #moved} brought it up to date. An observer the emission did not reach, because an observer
+         * before it threw, keeps the mark, so the next operation, also one that moves nothing ({@link #unchanged}),
+         * brings it up to date. Does nothing by default.
+         */
+        default void invalidate() {
+            // no state the move outdates
+        }
 
         /**
          * Called once per operation that moved no reference, for example a fetch that found the clone current, after
@@ -203,45 +213,65 @@ final class StoreEvents {
     }
 
     /**
-     * Hands the updates of one operation to every observer; called after every lock of the store was released.
+     * Hands the updates of one operation to every observer; called after every lock of the store was released. Every
+     * registered observer is first told that the move may outdate it ({@link Observer#invalidate}). An exception an
+     * observer or the listener dispatch throws propagates unchanged and the observers after it are not called; they keep
+     * the mark, so the next operation brings them up to date.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}) and the listener dispatch is not called
      */
     void emit(List<Update> updates) {
         if (updates.isEmpty()) {
-            observers.forEach(observer -> call(observer::unchanged));
+            observers.forEach(Observer::unchanged);
             return;
         }
         List<Update> moved = List.copyOf(updates);
-        observers.forEach(observer -> call(() -> observer.moved(moved)));
-        call(() -> listeners.moved(moved));
+        // every observer is marked outdated first, so one that an exception of an earlier observer keeps from its
+        // call is brought up to date by the next operation of the writer
+        observers.forEach(Observer::invalidate);
+        observers.forEach(observer -> observer.moved(moved));
+        listeners.moved(moved);
     }
 
     /**
-     * The observer rule of the store's callbacks: a call site catches {@link RuntimeException} and {@link Error} and
-     * calls this first, which rethrows a {@link VirtualMachineError}, so the site isolates exactly a
-     * {@link RuntimeException} and every other {@link Error}.
+     * Opens the emission of one operation, to be closed by a try-with-resources around the operation once every lock
+     * of the store was released.
      *
-     * @param failure the throwable a callback threw
-     * @throws VirtualMachineError the failure itself, when it is one
+     * @param updates the list the operation collects its updates into; read when the emission is closed
+     * @return the emission, which hands {@code updates} to {@link #emit} when it is closed
      */
-    static void rethrowIfFatal(Throwable failure) {
-        if (failure instanceof VirtualMachineError fatal) {
-            throw fatal;
-        }
+    Emission emission(List<Update> updates) {
+        return new Emission(updates);
     }
 
-    private static void call(Runnable call) {
-        try {
-            call.run();
+    /**
+     * The emission of one operation's updates, run when it is closed, so a try-with-resources around the operation
+     * hands the updates a fetch already moved to the observers however the operation ended: by a result or by an
+     * exception. When the operation throws and the emission throws as well, the emission's exception is added to the
+     * operation's as suppressed, by the semantics of try-with-resources, so neither is lost; when only the emission
+     * throws, its exception propagates.
+     */
+    final class Emission implements AutoCloseable {
+
+        private final List<Update> updates;
+        private boolean skipped;
+
+        private Emission(List<Update> updates) {
+            this.updates = Objects.requireNonNull(updates, "updates");
         }
-        // a failing observer never fails the operation that emitted the events (GDR-STORE-9, GDR-STORE-10)
-        // operator-selected: AaIOFP2yAtdQWIZKzKJf: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            rethrowIfFatal(e);
-            LOGGER.debug("An observer of the store events threw %s", e.getClass().getName());
+
+        /** Skips the emission, for an operation that reaches no observer; called on the thread that closes it. */
+        void skip() {
+            skipped = true;
+        }
+
+        /** Hands the updates to {@link #emit}, unless {@link #skip} was called. */
+        @Override
+        public void close() {
+            if (!skipped) {
+                emit(updates);
+            }
         }
     }
 }

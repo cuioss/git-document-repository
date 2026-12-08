@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -246,17 +248,17 @@ class IdentityTrailersTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: trailers() throwing is REFUSED naming the class of the throwable only")
+        @DisplayName("GDR-STORE-13: trailers() throwing propagates unchanged")
         void throwingTrailers() {
-            var secret = word();
+            var thrown = new IllegalStateException(word());
             Attestation attestation = () -> {
-                throw new IllegalStateException(secret);
+                throw thrown;
             };
 
-            var result = IdentityTrailers.read(attestation, List.of());
+            var failure = assertThrows(IllegalStateException.class, () -> IdentityTrailers.read(attestation, List.of()),
+                    "the exception of the attestation is not caught");
 
-            assertEquals(StoreResult.of(StoreOutcome.REFUSED, "attestation: java.lang.IllegalStateException"), result,
-                    "the class, never the message");
+            assertSame(thrown, failure, "the same exception");
         }
 
         @Test

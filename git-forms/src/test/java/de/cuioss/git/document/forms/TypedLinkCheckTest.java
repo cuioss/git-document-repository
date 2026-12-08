@@ -26,8 +26,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
 
@@ -54,6 +59,7 @@ import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,9 +72,10 @@ import org.junit.jupiter.api.io.TempDir;
  * exists and is refused when it does not; a retired catalog entry, which the catalog answers as retired, resolves and a
  * missing one is refused; a link field declared under {@code $ref} and under {@code allOf}, in a satisfied branch of
  * {@code anyOf} and {@code oneOf}, in {@code items}, under {@code $dynamicRef} and in a split part is checked like a plain
- * one, each refused by its own pointer when its target is missing; a catalog resolver that throws, on a
- * changed save as on an unchanged one, ends the transition as the passed-on {@code FAILED} naming the class only; and no
- * link text appears in a detail of a result or in a log record.
+ * one, each refused by its own pointer when its target is missing; an exception a catalog resolver throws, on a
+ * changed save, an unchanged one and a resumed release, propagates unchanged with nothing saved, while an
+ * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed release ends the transition as the
+ * passed-on {@code FAILED} naming the class only; and no link text appears in a detail of a result or in a log record.
  * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
  * ULIDs, unique enough to appear in no text by chance.
@@ -410,16 +417,19 @@ class TypedLinkCheckTest {
               - { name: approve, from: review, to: approved, mechanism: release }
             """;
 
-    @Test
-    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on an unchanged save ends it FAILED, naming the class only")
-    void throwingResolverOnUnchangedSave(@Remote LocalRemote remote) {
-        DocumentTransitionsTest.seedMain(remote);
-        var key = document();
-        var secret = "resolver-" + Ulid.next();
+    /**
+     * Submits a document linking {@code team:payments} with a resolver that answers from {@link #CATALOGS} until
+     * {@code throwing} is set and then throws {@code failure}, then performs the self-loop {@code keep}, whose save of
+     * the unchanged state runs no step, so {@code UnchangedSave} runs the link check itself: {@code check} is handed
+     * the tip of the target branch after the submit and the call of {@code keep}, which it makes itself, inside the
+     * open fixture.
+     */
+    private void keepWithResolverFailing(LocalRemote remote, DocumentKey key, RuntimeException failure,
+            UnchangedKeep check) {
         AtomicBoolean throwing = new AtomicBoolean();
         CatalogResolver resolver = (catalog, id) -> {
             if (throwing.get()) {
-                throw new IllegalStateException(secret);
+                throw failure;
             }
             return CATALOGS.resolve(catalog, id);
         };
@@ -436,33 +446,163 @@ class TypedLinkCheckTest {
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
+            check.run(savedTip, () -> transitions.perform(Author.of("p-author"), ATTESTATION, key, "keep",
+                    DocumentTransitions.Change.of(List.of(), "Keep")));
+        }
+    }
 
-            var result = transitions.perform(Author.of("p-author"), ATTESTATION, key, "keep",
-                    DocumentTransitions.Change.of(List.of(), "Keep"));
+    /**
+     * The checks of a test on a transition whose link check runs outside a step of the store, given the tip of the
+     * target branch before it and the call of the transition.
+     */
+    @FunctionalInterface
+    private interface UnchangedKeep {
+
+        void run(@Nullable ObjectId savedTip, Supplier<DocumentTransitions.Result> transition);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on an unchanged save propagates out of it, nothing written")
+    void throwingResolverOnUnchangedSave(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var secret = "resolver-" + Ulid.next();
+        var failure = new IllegalStateException(secret);
+
+        keepWithResolverFailing(remote, key, failure, (savedTip, keep) -> {
+            var propagated = assertThrows(IllegalStateException.class, keep::get,
+                    "the resolver's exception propagates out of the transition");
+
+            assertAll(
+                    () -> assertSame(failure, propagated, "the exception the resolver threw, not a wrapper"),
+                    () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
+                            "no log record carries the message of the exception"),
+                    () -> assertEquals(savedTip, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch stays at the submitted save"));
+        });
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a catalog resolver failing on its I/O on an unchanged save ends it FAILED, class only")
+    void uncheckedIoResolverOnUnchangedSave(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var secret = "resolver-" + Ulid.next();
+
+        keepWithResolverFailing(remote, key, new UncheckedIOException(new IOException(secret)), (savedTip, keep) -> {
+            var result = keep.get();
 
             var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
                     () -> "not performed: " + result.outcome() + " " + result.detail());
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                            notPerformed.outcome(), "the passed-on FAILED, as for a changed save"),
+                            notPerformed.outcome(), "the passed-on FAILED, as the store gives a step failing on its I/O"),
                     () -> assertEquals(Optional.of(StoreReferences.target(key) + ": step: "
-                                    + IllegalStateException.class.getName()), result.detail(),
+                                    + UncheckedIOException.class.getName()), result.detail(),
                             "the detail names the class of the exception only"),
                     () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                             "no log record carries the message of the exception"),
                     () -> assertEquals(savedTip, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch stays at the submitted save"));
+        });
+    }
+
+    /**
+     * Commits a document linking {@code team:payments} straight onto the remote, in {@code review} and then
+     * {@code approved} with no release, so performing {@code approve} again resumes its release; {@code check} is handed
+     * the tip of the working branch and the call of {@code approve}, made with a resolver that throws {@code failure},
+     * so {@code TransitionSave} runs the release-time link check on the tip itself.
+     */
+    private void resumedApproveWithResolverFailing(LocalRemote remote, DocumentKey key, RuntimeException failure,
+            UnchangedKeep check) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var codec = new YamlDocumentCodec(schema());
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var target = StoreReferences.target(key);
+        var inReview = DocumentTransitionsTest.commit(remote.repository(), target,
+                Map.of(path, codec.encode(linkingData("review"))), main);
+        var approved = DocumentTransitionsTest.commit(remote.repository(), target,
+                Map.of(path, codec.encode(linkingData("approved"))), inReview);
+        CatalogResolver resolver = (catalog, id) -> {
+            throw failure;
+        };
+        var definition = definition();
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
+            var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
+                    DocumentTransitionsTest.VERIFY_EVERY);
+            check.run(approved, () -> transitions.perform(Author.of("p-author"), ATTESTATION, key, "approve",
+                    DocumentTransitions.Change.of(List.of(), "Approve")));
         }
     }
 
+    /** The data of a complete item in {@code state} whose field {@code related} links the catalog entry {@code payments}. */
+    private static Map<String, @Nullable Object> linkingData(String state) {
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "Linking");
+        data.put("owner", "owner");
+        data.put("state", state);
+        data.put("related", "team:payments");
+        return data;
+    }
+
     @Test
-    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a changed save ends it FAILED, naming the class only")
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a resumed release propagates out of it, nothing released")
+    void throwingResolverOnResumedRelease(@Remote LocalRemote remote) {
+        var key = document();
+        var secret = "resolver-" + Ulid.next();
+        var failure = new IllegalStateException(secret);
+
+        resumedApproveWithResolverFailing(remote, key, failure, (approvedTip, approve) -> {
+            var propagated = assertThrows(IllegalStateException.class, approve::get,
+                    "the resolver's exception propagates out of the resumed release");
+
+            assertAll(
+                    () -> assertSame(failure, propagated, "the exception the resolver threw, not a wrapper"),
+                    () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
+                            "no log record carries the message of the exception"),
+                    () -> assertEquals(approvedTip, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                            "nothing released"));
+        });
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a catalog resolver failing on its I/O on a resumed release ends it FAILED, class only")
+    void uncheckedIoResolverOnResumedRelease(@Remote LocalRemote remote) {
+        var key = document();
+        var secret = "resolver-" + Ulid.next();
+
+        resumedApproveWithResolverFailing(remote, key, new UncheckedIOException(new IOException(secret)),
+                (approvedTip, approve) -> {
+                    var result = approve.get();
+
+                    var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
+                            () -> "not performed: " + result.outcome() + " " + result.detail());
+                    assertAll(
+                            () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                                    notPerformed.outcome(), "the passed-on FAILED"),
+                            () -> assertEquals(Optional.of(StoreReferences.target(key) + ": step: "
+                                            + UncheckedIOException.class.getName()), result.detail(),
+                                    "the detail names the class of the exception only"),
+                            () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
+                                    "no log record carries the message of the exception"),
+                            () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                                    "nothing released"));
+                });
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a changed save propagates out of it with nothing saved")
     void throwingResolverOnChangedSave(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var key = document();
         var secret = "resolver-" + Ulid.next();
+        var thrown = new IllegalStateException(secret);
         CatalogResolver resolver = (catalog, id) -> {
-            throw new IllegalStateException(secret);
+            throw thrown;
         };
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -470,17 +610,13 @@ class TypedLinkCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
                     definition, links, DocumentTransitionsTest.VERIFY_EVERY));
+            var link = Map.of("related", "team:payments");
 
-            var result = linking.submit(key, Map.of("related", "team:payments"));
+            var propagated = assertThrows(IllegalStateException.class, () -> linking.submit(key, link),
+                    "the resolver's exception propagates out of the save");
 
-            var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
-                    () -> "not performed: " + result.outcome() + " " + result.detail());
             assertAll(
-                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                            notPerformed.outcome(), "the passed-on FAILED of the step isolation"),
-                    () -> assertEquals(Optional.of(StoreReferences.target(key) + ": step: "
-                                    + IllegalStateException.class.getName()), result.detail(),
-                            "the detail names the class of the exception only"),
+                    () -> assertSame(thrown, propagated, "the exception the resolver threw, not a wrapper"),
                     () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                             "no log record carries the message of the exception"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));

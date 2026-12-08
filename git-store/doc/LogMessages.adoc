@@ -118,39 +118,29 @@ merge, a refused push of `main` or a lease refused on every attempt: the reposit
 branch of the document or entry and the name of the outcome, never a path or a credential.
 |GIT_STORE-107 |GIT_STORE |The periodic fetch of repository %s failed: %s
 |Logged when a fetch started by `StoreWriter.fetchPeriodically` failed
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): the repository alias and the name of the
-outcome, or the class name (`Class.getName()`) of any throwable the run threw, never its message or a credential. The
-schedule goes on, and the next run fetches again.
-|GIT_STORE-108 |GIT_STORE |Left a document of repository %s, collection %s out of the index: the contributor threw %s
-|Logged when an index contributor threw a `RuntimeException` or an `Error` other than a `VirtualMachineError` while
-the index read a document
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): the repository alias, the name of the
-collection and the class name (`Class.getName()`) of the throwable, never its message, the id, a path or a content. The
-document is left out of the index, and the refresh goes on with the next document.
-|GIT_STORE-109 |GIT_STORE |A commit listener of repository %s, branch %s threw %s
-|Logged when a commit listener threw a `RuntimeException` or an `Error` other than a `VirtualMachineError` while it was
-called with a new commit of its branch
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]): the repository alias, the full name of the
-branch and the class name (`Class.getName()`) of the throwable, never its message; no throwable is attached. The save,
-release or fetch that triggered the call is unaffected, the next listener is still called, and the commit counts as
-delivered.
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]) with a non-success: the repository alias and the
+name of the outcome, never a credential. The schedule goes on, and the next run fetches again. A run that throws is not
+logged here: the exception reaches the caller's executor and ends the schedule.
 |GIT_STORE-110 |GIT_STORE |Did not sign the commit of repository %s for a %s: %s
 |Logged when a save, release, checkpoint or anchor note was refused because its commit could not be signed
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]): the signing key source refused, could not
-be reached or threw a `RuntimeException` for the public key or the signature, or handed out a key of another type than
-Ed25519. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]): the signing key source refused or could not
+be reached for the public key or the signature, or handed out a key of another type than Ed25519. A signing key source
+that throws is not logged here: its exception propagates to the caller of the operation before the commit being signed
+is pushed; what the same operation pushed before, such as the checkpoint tag or the note of an earlier subject of a
+due check, stays on the remote. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
 `checkpoint tag`, `notes reference` or `reference`) and the name of the outcome (`REFUSED` or `UNAVAILABLE`); never the
 reference name, which may carry a document id, the key reference, a key path, key material, the detail of the source
-or an attested value. No throwable is attached. Nothing of the save or release is on the remote.
+or an attested value. No throwable is attached. The commit that could not be signed is not on the remote, nor is
+anything of a save or release; a due check keeps on the remote what it pushed before, a checkpoint or an earlier note.
 |GIT_STORE-111 |GIT_STORE |Left anchor subjects of repository %s pending: %s
 |Logged when a due check of the anchoring ended with subjects still pending
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): the fetch failed, the anchor provider refused,
-returned an empty proof or could not be reached, the notes tip moved, or the due check failed unchecked. A failed push
+returned an empty proof or could not be reached, the notes tip moved, or a read of the clone failed. A failed push
 of a checkpoint tag or a note is logged once, as `GIT_STORE-112`, and not here again. It names the repository alias and
-the name of the
-outcome, or the class name (`Class.getName()`) of any throwable a due check off the caller's thread threw, never a
-reference name, a proof or the detail of the provider; no throwable is attached. The save, release or fetch that
-triggered the due check is unaffected, the schedule goes on, and the next due check retries.
+the name of the outcome, never a reference name, a proof or the detail of the provider. The save, release or fetch
+that triggered the due check is unaffected, the schedule goes on, and the next due check retries. A due check that
+throws, for example through an exception of the provider, is not logged here: the exception propagates out of
+`anchor()` or reaches the caller's executor and ends the periodic anchoring.
 |GIT_STORE-112 |GIT_STORE |Did not push an anchoring reference of repository %s, kept for the next due check: %s
 |Logged when the push of a checkpoint tag or of the notes reference of an anchor proof failed
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],

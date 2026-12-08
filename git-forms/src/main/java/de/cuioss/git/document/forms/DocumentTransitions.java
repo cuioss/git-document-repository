@@ -47,9 +47,10 @@ import org.jspecify.annotations.Nullable;
  * outside every lock of the store (GDR-FORMS-7, ADR-0009); {@code git-forms} never checks an identity itself. Only
  * {@link VerificationResult#VERIFIED} lets the transition run; {@link VerificationResult#NOT_VERIFIED} is
  * {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, {@link VerificationResult#UNAVAILABLE} the passed-on
- * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE}, and a verifier that throws or returns {@code null} the
+ * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE}, and a verifier that returns {@code null} the
  * passed-on {@link GitOutcome#FAILED}, each leaving the draft, the working or collection branch and {@code main}
- * unchanged. The verifier is never called for a transition that does not require verification. Every save and release
+ * unchanged. An exception of the verifier is not caught: it propagates unchanged to the caller of the transition, and
+ * nothing has been written. The verifier is never called for a transition that does not require verification. Every save and release
  * commit of a verified transition carries, after the caller's attestation, the trailer
  * {@code Identity-Verification: performed} ({@link Attestation#verified(Attestation)}).
  * Then the mechanism runs:
@@ -141,9 +142,6 @@ public final class DocumentTransitions {
     /** The detail of a transition whose verifier could not decide. */
     static final String VERIFIER_UNAVAILABLE_DETAIL = "identity: the verifier could not decide";
 
-    /** The start of the detail of a transition whose verifier failed, followed by the class name of the failure. */
-    static final String VERIFIER_FAILED_DETAIL = "identity: verifier: ";
-
     /** The detail of a transition whose verifier returned no result. */
     static final String VERIFIER_NO_RESULT_DETAIL = "identity: verifier: no result";
 
@@ -196,6 +194,11 @@ public final class DocumentTransitions {
 
     /**
      * Performs a transition of the workflow on a document or entry.
+     * <p>
+     * An exception of the {@link IdentityVerifier} propagates unchanged, before anything is written. Of the
+     * {@link CatalogResolver} of the {@link LinkTargets}, an {@link java.io.UncheckedIOException} ends the transition
+     * with the passed-on {@link GitOutcome#FAILED}, as the store ends a save whose step throws one, and every other
+     * exception propagates unchanged out of the save that checks the link, nothing being pushed.
      *
      * @param author      the author: the owner of the draft and the author of the commits
      * @param attestation what the caller attests about the author: passed to the {@link IdentityVerifier} of a
@@ -216,8 +219,8 @@ public final class DocumentTransitions {
      *         that only completed an earlier release of an older state, the saved state staying on the branch until the
      *         transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
-     *         {@link GitOutcome#FAILED} when it threw or returned no result, the detail naming the class of the
-     *         throwable only, {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
+     *         {@link GitOutcome#FAILED} when it returned no result,
+     *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
      *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a release whose save
      *         allocated a running number and that failed, or that released no saved state, carries the key of that

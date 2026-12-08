@@ -38,6 +38,12 @@ import org.jspecify.annotations.Nullable;
  * application. Transport operations contact only remotes the {@link RemotePolicy} admits (GDR-CORE-2).
  * Credentials are passed per call as a JGit {@link CredentialsProvider} and are never stored, logged or put into a
  * result detail (GDR-CORE-7, GDR-NFR-3).
+ * <p>
+ * An implementation reports every expected failure as a {@link GitResult} with its {@link GitOutcome}: an I/O or
+ * transport failure, a refusal of the policy, an invalid input or configuration value, each caught by its specific
+ * type. Any other exception, an unexpected unchecked one of JGit or a programming error, is not turned into an outcome:
+ * it propagates unchanged to the caller of the operation, and {@code git-core} catches none on the caller's behalf.
+ * {@link JGitRepositoryOperations} behaves this way, checked against JGit 7.8.1.
  *
  * @since 0.1
  */

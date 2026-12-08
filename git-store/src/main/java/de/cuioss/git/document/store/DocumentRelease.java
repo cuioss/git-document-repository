@@ -137,7 +137,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * After the release released every lock, the references its fetches moved in the clone, the release commit its push
  * placed on {@code main} and its pushed tag are emitted to the {@link StoreEvents} of the writer, so the index
- * refreshes (GDR-STORE-9).
+ * refreshes (GDR-STORE-9). An exception of an {@link IndexContributor} or a {@link CommitListener} called by that
+ * emission propagates unchanged to the caller of the release, whose result is then not returned; what the release
+ * pushed stays pushed, and the remaining indexes and listeners are not called (GDR-STORE-10).
  * <p>
  * Every blob the release copies from the fetched working or collection branch is read bounded by
  * {@link ExplicitSave#BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the passed-on
@@ -230,7 +232,8 @@ final class DocumentRelease {
      *         commit, or a numbered entry whose paths {@code main} changed since the previous release,
      *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease or when
      *         the pause after a lost lease was interrupted, or
-     *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}
+     *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}. An exception of
+     *         an index contributor or a commit listener called after the locks were released propagates unchanged
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
     StoreResult<Release> release(Author author, IdentityTrailers.Checked identity, DocumentKey key,
@@ -251,9 +254,10 @@ final class DocumentRelease {
         @Nullable ObjectId pinned = expectedCommitId == null ? null : ObjectId.fromString(expectedCommitId);
         var request = new Request(author, identity, key, source, pinned, new ArrayList<>());
         RepositoryGuard guard = clone.guard();
-        StoreResult<Release> result = report(source, guard.shared(() -> attempts(request)));
-        events.emit(request.updates());
-        return result;
+        // the moves the fetch of an attempt made reach the observers also when the signing key source throws
+        try (var emission = events.emission(request.updates())) {
+            return report(source, guard.shared(() -> attempts(request)));
+        }
     }
 
     /**

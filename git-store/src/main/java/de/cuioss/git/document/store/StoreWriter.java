@@ -55,9 +55,9 @@ import de.cuioss.git.document.core.TreeEdit;
  * {@code Identity-Verification: performed} (GDR-STORE-13). The store reads the trailers of the attestation once per
  * save or release, before anything is read from or written to the clone, and never interprets them: a malformed
  * attestation, or one that lacks a key {@code commit.required-trailers} names, ends the call with
- * {@link StoreOutcome#MALFORMED} and a detail naming the position and the rule, never a key or a value, and an
- * attestation whose {@link Attestation#trailers()} throws ends it with {@link StoreOutcome#REFUSED} and the detail
- * {@code attestation: <class name>}, nothing written in either case. The public key is fetched at most once per save
+ * {@link StoreOutcome#MALFORMED} and a detail naming the position and the rule, never a key or a value, and the
+ * exception an {@link Attestation#trailers()} throws propagates unchanged to the caller, nothing written in either
+ * case. The public key is fetched at most once per save
  * or release, by the first attempt that writes a commit. A source that refuses or cannot be reached ends the save or
  * release with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, nothing pushed. Draft commits stay
  * unsigned and carry no trailers.
@@ -79,8 +79,16 @@ import de.cuioss.git.document.core.TreeEdit;
  * {@link #anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, release and fetch on
  * the caller's executor. A due check pushes checkpoint tags {@code refs/tags/checkpoints/<n>} and notes under
  * {@code refs/notes/anchors/<provider>} in their own pushes, separately from save commits, under the transport lock;
- * the checkpoint and notes commits are signed like save commits and carry no identity trailers. A failing or
- * unreachable provider never blocks or fails a save, a release or a fetch.
+ * the checkpoint and notes commits are signed like save commits and carry no identity trailers. A refusing or
+ * unreachable provider never blocks or fails a save, a release or a fetch, which hand their due check to the executor
+ * of the registered schedule.
+ * <p>
+ * The writer isolates none of the code it calls back: an exception of an {@link Attestation}, a {@link SaveStep}, an
+ * {@link IndexContributor}, a {@link CommitListener} or an {@link AnchorProvider} propagates unchanged to the caller of
+ * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
+ * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
+ * a contributor or listener throws; the remaining observers and listeners of that operation are not called. On the
+ * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it.
  *
  * @since 0.1
  */
@@ -260,7 +268,14 @@ public final class StoreWriter implements AutoCloseable {
      * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
      * still have updated the clone, a moved remote target included, and those references are emitted to the index and
-     * the listeners as after any fetch.
+     * the listeners as after any fetch. A source that throws ends the save the same way, its exception propagating
+     * after those references were emitted; an exception an {@link IndexContributor} or a {@link CommitListener} throws
+     * there is added to it as suppressed.
+     * <p>
+     * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is read or
+     * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
+     * commit propagates unchanged as well: the commit stays pushed and the draft deleted, and the remaining indexes and
+     * listeners of the save are not called.
      *
      * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
@@ -277,8 +292,7 @@ public final class StoreWriter implements AutoCloseable {
      *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a release
      *         subject as the message or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
-     *         kept), {@link StoreOutcome#REFUSED} for an attestation whose trailers could not be read
-     *         (detail {@code attestation: <class name of the throwable>}), for a
+     *         kept), {@link StoreOutcome#REFUSED} for a
      *         signing key source that refuses or a key of another type than Ed25519,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
@@ -305,6 +319,12 @@ public final class StoreWriter implements AutoCloseable {
      * changed replacing the draft's edit. A draft without changes writes no commit and calls no step. The step runs
      * under the locks of the save, so every other operation of the clone waits for it: it is expected to return within
      * milliseconds, and one that calls {@link #expireDrafts} gets {@link StoreOutcome#REFUSED} instead of a deadlock.
+     * <p>
+     * An exception of the step other than an {@link java.io.UncheckedIOException} is not caught: it propagates
+     * unchanged to the caller with nothing pushed, the draft and the remote target branch unchanged and the locks of the
+     * save released. The references the fetch of that attempt moved in the clone still reach the indexes and the
+     * listeners before it propagates; an exception an {@link IndexContributor} or a {@link CommitListener} throws there
+     * is added to it as suppressed.
      *
      * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
@@ -318,8 +338,8 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link SaveResult.NotSaved} with
      *         {@link StoreOutcome#REFUSED} and the detail {@code <target>: step: refused} for a {@link SaveStep.Refusal},
      *         or with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} and the detail
-     *         {@code <target>: step: <class name of the throwable>} ({@link Class#getName()}) for a step that threw a
-     *         {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}, without a further
+     *         {@code <target>: step: java.io.UncheckedIOException} for a step, or a read of its
+     *         {@link SaveStep.Attempt}, that threw an {@link java.io.UncheckedIOException}, without a further
      *         attempt; in both cases nothing is pushed, the draft stays unchanged and so does the target branch on the
      *         remote, while the fetch that attempt ran before the step may still have moved the local mirror of the
      *         target in the clone, emitted to the index and the listeners as after any fetch
@@ -359,6 +379,18 @@ public final class StoreWriter implements AutoCloseable {
      * save that moves the branch between a caller's save and this release is released with it. A caller that releases
      * what it saved uses {@link #release(Author, Attestation, DocumentKey, String)}, pinned to the commit of that
      * save.
+     * <p>
+     * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
+     * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
+     * release pushed propagates unchanged as well, in place of the result: the references the release pushed stay
+     * pushed, and the remaining indexes and listeners of the release are not called. When {@code main} was pushed and
+     * the push of the tag failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE}, so only
+     * {@code main} is pushed. While the remote lacks the tag, a later release of the same key pushes it on that release
+     * commit; when the remote holds the tag at another commit, the later release counts that tag and releases as the
+     * next version. An exception of the {@link SigningKeySource} propagates
+     * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
+     * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
+     * as suppressed.
      *
      * @param author      the user who releases, author of the release commit and its trailer {@code Actor}
      * @param attestation what the application attests about that user, written after {@code Actor}
@@ -369,9 +401,7 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), content without release, a pseudonym outside
      *         {@code [A-Za-z0-9-]+} or a gitlink among the paths the release would write (detail
-     *         {@code entry: a gitlink path cannot be released}); {@link StoreOutcome#REFUSED} with the detail
-     *         {@code attestation: <class name of the throwable>} for an attestation whose trailers could not be read,
-     *         nothing written; {@link StoreOutcome#REFUSED} or
+     *         {@code entry: a gitlink path cannot be released}); {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -414,7 +444,12 @@ public final class StoreWriter implements AutoCloseable {
      *         with a {@link Release} that names an earlier release commit whose missing tag this release completed, and
      *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
      *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
-     *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed
+     *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed;
+     *         an exception of an {@link IndexContributor} or a {@link CommitListener} replaces the result as in
+     *         {@link #release(Author, Attestation, DocumentKey)}: the references the release pushed stay pushed, after
+     *         an {@link StoreOutcome#INCOMPLETE} release {@code main} without the tag, which a later release of the same
+     *         key pushes while the remote lacks it; when the remote holds the tag at another commit, the later release
+     *         counts that tag and takes the next version
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
@@ -457,7 +492,9 @@ public final class StoreWriter implements AutoCloseable {
      * applied-draft references are never pruned. The fetch runs under the shared side of the clone's maintenance lock
      * and under its transport lock; after both were released, the moved references are handed to every
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
-     * whose last refresh failed retry it; the listeners are called only for moved references.
+     * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
+     * {@link IndexContributor} or a {@link CommitListener} propagates unchanged to the caller; the clone keeps what the
+     * fetch mirrored, and the remaining indexes and listeners of the fetch are not called.
      *
      * @return {@link StoreOutcome#OK} with the full names of the references the fetch moved, created or deleted, sorted,
      *         possibly none; or the passed-on Git outcome of the fetch, for example
@@ -471,9 +508,12 @@ public final class StoreWriter implements AutoCloseable {
     /**
      * Schedules {@link #fetch()} on the caller's executor at {@code fetch.interval} of the configuration, the first
      * run one interval from now and every next one an interval after the previous one ended (GDR-STORE-9). The writer
-     * starts no thread of its own. A failed fetch is logged ({@code GIT_STORE-107}) with the alias and the outcome, or
-     * the class of an exception, and never ends the schedule; the schedule ends when the caller cancels the returned
-     * {@link FetchSchedule} or shuts the executor down, which the caller does before it closes the writer.
+     * starts no thread of its own. A fetch that returns a non-success is logged ({@code GIT_STORE-107}) with the alias
+     * and the outcome, and the schedule goes on. An exception of a run, one of an {@link IndexContributor} or a
+     * {@link CommitListener} included, is not caught: it reaches the executor, and a {@link ScheduledExecutorService}
+     * runs no further run of a schedule whose run threw, so the schedule ends. Otherwise the schedule ends when the
+     * caller cancels the returned {@link FetchSchedule} or shuts the executor down, which the caller does before it
+     * closes the writer.
      *
      * @param executor the executor of the caller
      * @return the schedule, to cancel it
@@ -493,9 +533,12 @@ public final class StoreWriter implements AutoCloseable {
      * the provider for a proof of every pending subject, the commit of each release tag (unless
      * {@code anchor.releases} is {@code false}) and each checkpoint without a note in
      * {@code refs/notes/anchors/<provider>}, oldest first; each proof is written as a base64 note and pushed with lease
-     * right after. A failure of the provider or of a push leaves the subject pending and is logged once
-     * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. The references the fetch of the due
-     * check moved reach the indexes and the listeners also when the due check ends early.
+     * right after. A refusal of the provider or a failed push leaves the subject pending and is logged once
+     * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. An exception of the provider is not
+     * caught: it ends the due check with the subject pending and propagates unchanged to the caller. The references the
+     * fetch of the due check moved reach the indexes and the listeners also when the due check ends early or by an
+     * exception, and an exception of an {@link IndexContributor} or a {@link CommitListener} called there propagates
+     * as well.
      * <p>
      * A call inside a callback whose thread holds a lock of the clone, a {@link SaveStep} (under the shared maintenance
      * lock and the transport lock of its save), an {@link IndexContributor} under the locks of its operation or an
@@ -506,7 +549,8 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} with the anchored and the pending subjects; or the non-success that ended the
      *         due check before any subject was asked for, for example the passed-on outcome of its fetch,
      *         {@link StoreOutcome#INCOMPLETE} with the detail {@code anchor: <class name of the exception>} for an
-     *         unchecked failure while it fetched, repaired or planned, {@link StoreOutcome#REFUSED} with the detail
+     *         {@link java.io.IOException} or a JGit {@code LargeObjectException} of the clone while it repaired or
+     *         planned, {@link StoreOutcome#REFUSED} with the detail
      *         {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED} with the
      *         detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a thread
      *         that holds a lock of the clone
@@ -519,9 +563,12 @@ public final class StoreWriter implements AutoCloseable {
      * Schedules the due check of {@link #anchor()} on the caller's executor at {@code anchor.retry-interval}, the
      * first run one interval from now, and registers the executor for the due checks that follow every save, release
      * and fetch of this writer: those are handed to the executor once the operation released every lock, coalesced
-     * while one is waiting, so a slow or failing provider never delays or fails the operation. The writer starts no
-     * thread of its own; a failed due check is logged and never ends the schedule. The caller cancels the returned
-     * {@link AnchorSchedule} or shuts the executor down before it closes the writer.
+     * while one is waiting, so a slow, refusing or throwing provider never delays or fails the operation. The writer
+     * starts no thread of its own; a due check that returns a non-success is logged and the schedule goes on. An
+     * exception of a due check, one of the {@link AnchorProvider} included, is not caught: it reaches the executor, and
+     * a {@link ScheduledExecutorService} runs no further run of a schedule whose run threw, so the schedule ends; a due
+     * check handed over after an operation hands its exception to the executor that ran it. The caller cancels the
+     * returned {@link AnchorSchedule} or shuts the executor down before it closes the writer.
      *
      * @param executor the executor of the caller
      * @return the schedule, to cancel it
@@ -565,10 +612,16 @@ public final class StoreWriter implements AutoCloseable {
      * the branch and not from that start is delivered once, whatever order the events of concurrent operations arrive
      * in. The subscription is registered before its start is read, so a commit an operation moved the branch to while
      * the listener subscribes is never missed. What the subscription delivered is kept in memory only, so nothing older
-     * than the subscription is delivered, also not by a new writer over the same clone. A listener that throws a
-     * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} is logged
-     * ({@code GIT_STORE-109}) with the alias, the branch and the class name of the throwable, never fails the save,
-     * release or fetch and never keeps the next listener from its call.
+     * than the subscription is delivered, also not by a new writer over the same clone. A listener is not isolated
+     * (GDR-STORE-10): an exception it throws propagates unchanged to the caller of the save, release or fetch that
+     * triggered it, or of this method when the subscription delivers a move queued while it started; the commit stays
+     * pushed and the remaining listeners of that commit are not called. Every commit of the move the listener was
+     * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
+     * move stay queued and are delivered, oldest first, by the next delivery of the subscription, after the next save,
+     * release or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
+     * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
+     * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
+     * ({@link #fetchPeriodically}).
      *
      * @param branch   the branch, by its full name ({@code refs/heads/main}) or its name below {@code refs/heads/}
      * @param listener the listener

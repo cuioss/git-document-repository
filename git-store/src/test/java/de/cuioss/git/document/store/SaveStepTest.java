@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -684,14 +685,14 @@ class SaveStepTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-3: a step throwing an anonymous exception class is named by its full class name")
+    @DisplayName("GDR-STORE-3: a step throwing an anonymous UncheckedIOException class is named by its full class name")
     void anonymousExceptionIsNamed(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         commit(remote.repository(), target, Map.of(word(), content()));
         var author = Author.of(pseudonym());
         var secret = content();
-        RuntimeException anonymous = new IllegalStateException(secret) {
+        UncheckedIOException anonymous = new UncheckedIOException(secret, new IOException(secret)) {
         };
 
         try (var fixture = open(remote)) {
@@ -710,31 +711,29 @@ class SaveStepTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-3: an Error of a step ends the save FAILED; a VirtualMachineError propagates")
-    void errorOfStepIsIsolated(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-3: an Error of a step propagates unchanged, nothing pushed, the locks released")
+    void errorOfStepPropagates(@Remote LocalRemote remote) throws Exception {
         var key = key();
         var target = StoreReferences.target(key);
         var tipId = commit(remote.repository(), target, Map.of(word(), content()));
         var author = Author.of(pseudonym());
-        var secret = content();
+        var thrown = new AssertionError(content());
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word(), content())));
 
-            var result = fixture.save(author, key, attempt -> {
-                throw new AssertionError(secret);
-            });
-            SaveStep exhausted = attempt -> {
-                throw new StackOverflowError();
-            };
+            var failure = assertThrows(AssertionError.class, () -> fixture.save(author, key, attempt -> {
+                throw thrown;
+            }), "the error of the step is not caught");
+            var tipAfterFailure = tip(remote.repository(), target);
+            List<?> pushes = List.copyOf(fixture.operations().pushes());
+            var again = fixture.save(author, key, attempt -> new SaveStep.Edits(List.of()));
 
             assertAll(
-                    () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
-                            target + ": step: " + AssertionError.class.getName()), result, "isolated, FAILED"),
-                    () -> assertThrows(StackOverflowError.class, () -> fixture.save(author, key, exhausted),
-                            "a VirtualMachineError is not isolated"),
-                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
-                    () -> assertNothingLeaks(String.valueOf(result), List.of(secret)));
+                    () -> assertSame(thrown, failure, "the same error"),
+                    () -> assertEquals(List.of(), pushes, "nothing is pushed"),
+                    () -> assertEquals(tipId, tipAfterFailure, "the remote is unchanged"),
+                    () -> assertInstanceOf(SaveResult.Saved.class, again, "a second save of the writer succeeds"));
         }
     }
 
@@ -799,7 +798,40 @@ class SaveStepTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-3: a throwing step ends FAILED after one attempt, naming the class only, without throwable")
+    @DisplayName("GDR-STORE-3: an unexpected exception of a step propagates after one attempt, nothing pushed")
+    void unexpectedExceptionOfStepPropagates(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var tipId = commit(remote.repository(), target, Map.of(word(), content()));
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        int[] calls = new int[1];
+
+        try (var fixture = open(remote)) {
+            var draft = fixture.draft(author, key, puts(Map.of(word(), content())));
+
+            var failure = assertThrows(IllegalStateException.class, () -> fixture.save(author, key, attempt -> {
+                calls[0]++;
+                throw thrown;
+            }), "the exception of the step is not caught");
+            List<?> pushes = List.copyOf(fixture.operations().pushes());
+            var draftAfterFailure = fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key)));
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "the same exception"),
+                    () -> assertEquals(1, calls[0], "the step ran once"),
+                    () -> assertEquals(1, fixture.operations().fetches().size(), "exactly one attempt"),
+                    () -> assertEquals(List.of(), pushes, "nothing is pushed"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
+                    () -> assertEquals(ObjectId.fromString(draft), draftAfterFailure, "the draft is unchanged"),
+                    () -> assertInstanceOf(SaveResult.Saved.class,
+                            fixture.save(author, key, attempt -> new SaveStep.Edits(List.of())),
+                            "the locks of the save were released: a second save succeeds"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: an UncheckedIOException of a step ends FAILED after one attempt, naming the class only")
     void throwingStepFailsAfterOneAttempt(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
@@ -847,13 +879,16 @@ class SaveStepTest {
         assertThrows(NullPointerException.class, () -> new SaveStep.Edits(edits));
     }
 
-    /** The exception of a step that breaks, whose message carries a path, a content and a pseudonym. */
-    private static final class StepBrokeException extends IllegalStateException {
+    /**
+     * The I/O failure of a step that breaks, whose message carries a path, a content and a pseudonym: the one exception
+     * of a step the save turns into a result.
+     */
+    private static final class StepBrokeException extends UncheckedIOException {
 
         private static final long serialVersionUID = 1L;
 
         StepBrokeException(String message) {
-            super(message);
+            super(message, new IOException(message));
         }
     }
 }

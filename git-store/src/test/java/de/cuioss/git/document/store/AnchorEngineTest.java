@@ -43,9 +43,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -75,6 +77,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.Note;
 import org.eclipse.jgit.notes.NoteMap;
@@ -86,14 +89,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchoring engine through {@link StoreWriter} against a {@code git-testing} local remote (GDR-STORE-15,
  * GDR-STORE-16): without an active provider nothing is anchored; the commit of every release tag is a subject unless
  * {@code anchor.releases} is {@code false}; a checkpoint is due only once {@code anchor.checkpoint-interval} has passed
- * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, throwing,
- * refusing or blocking provider leaves every save, release and fetch successful; and a due check runs after a save, a
- * release and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
+ * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, refusing or
+ * blocking provider leaves every save, release and fetch successful; the exception of a throwing provider propagates to
+ * the caller of {@link StoreWriter#anchor()}, leaves the subject pending and ends a periodic schedule; and a due check
+ * runs after a save, a release and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
  * <p>
  * {@link ScriptedAnchorProvider} records every request; {@link ScriptedRepositoryOperations} records every fetch and
  * push. Names, ids, pseudonyms, paths and contents are generated; the reference layout, the configuration keys and the
@@ -630,52 +636,249 @@ class AnchorEngineTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: a throwing or refusing provider leaves the subject pending for the next due check")
-        void throwingOrRefusingProviderLeavesSubjectPending(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: a throwing provider propagates, a refusing one leaves the subject pending")
+        void throwingProviderPropagatesRefusingLeavesPending(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
                 fixture.anchors().throwNext().fail(StoreOutcome.REFUSED);
+                var writer = fixture.writer();
 
-                var thrown = fixture.anchor();
+                var thrown = assertThrows(IllegalStateException.class, writer::anchor,
+                        "the exception of the provider reaches the caller of anchor()");
+                var notesAfterThrow = remote.repository().exactRef(StoreReferences.anchorNotes(fixture.anchors().id()));
                 var refused = fixture.anchor();
                 var anchored = fixture.anchor();
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), thrown,
-                                "a throwing provider leaves it pending"),
+                        () -> assertNotNull(thrown, "the provider's exception"),
+                        () -> assertNull(notesAfterThrow, "the throwing due check published no note"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), refused,
-                                "a refusing provider leaves it pending"),
+                                "the subject stayed pending; a refusing provider leaves it pending"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
-                                "the third due check anchors it"),
+                                "the third due check, under the released anchoring lock, anchors it"),
                         () -> assertEquals(3, fixture.anchors().calls().size(), "asked three times"));
             }
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: an Error of the provider leaves the subject pending; a VirtualMachineError propagates")
-        void errorOfProviderIsIsolated(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: an Error of the provider propagates unchanged; the next due check anchors")
+        void errorOfProviderPropagates(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
-                fixture.anchors().errorNext(new AssertionError(word())).errorNext(new StackOverflowError());
-
-                var failed = fixture.anchor();
+                var error = new AssertionError(word());
+                fixture.anchors().errorNext(error).errorNext(new StackOverflowError());
                 var writer = fixture.writer();
-                var exhausted = assertThrows(StackOverflowError.class, writer::anchor,
-                        "a VirtualMachineError is not isolated");
+
+                var failed = assertThrows(AssertionError.class, writer::anchor, "the error is not caught");
+                var exhausted = assertThrows(StackOverflowError.class, writer::anchor, "neither is a JVM error");
                 var anchored = fixture.anchor();
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), failed,
-                                "an AssertionError of the provider leaves the subject pending"),
+                        () -> assertEquals(error, failed, "the same error"),
                         () -> assertInstanceOf(VirtualMachineError.class, exhausted, "a JVM error"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
-                                "the next due check anchors it"),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                                AssertionError.class.getName()));
+                                "the subject stayed pending and the next due check anchors it"));
+            }
+        }
+
+        /** An executor that runs every fixed-delay schedule at once and every few milliseconds. */
+        private static final class FastExecutor extends ScheduledThreadPoolExecutor {
+
+            private final AtomicReference<@Nullable ScheduledFuture<?>> scheduled = new AtomicReference<>();
+
+            FastExecutor() {
+                super(1);
+            }
+
+            @Override
+            public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initial, long between,
+                    TimeUnit timeUnit) {
+                var future = super.scheduleWithFixedDelay(task, 0, 5, TimeUnit.MILLISECONDS);
+                scheduled.set(future);
+                return future;
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-15: a periodic due check whose provider throws ends its schedule")
+        void throwingProviderEndsThePeriodicAnchoring(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+            var executor = new FastExecutor();
+
+            try (var fixture = open(remote)) {
+                fixture.anchors().throwNext();
+
+                var schedule = fixture.writer().anchorPeriodically(executor);
+                var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
+                var failure = assertThrows(ExecutionException.class,
+                        () -> future.get(WAIT.toSeconds(), TimeUnit.SECONDS), "the run threw");
+
+                assertAll(
+                        () -> assertInstanceOf(IllegalStateException.class, failure.getCause(),
+                                "the exception of the provider reached the executor"),
+                        () -> assertTrue(schedule.isDone(), "the schedule ended"),
+                        () -> assertFalse(future.isCancelled(), "ended by the exception, not cancelled"),
+                        () -> assertEquals(1, fixture.anchors().calls().size(), "no further due check ran"));
+            } finally {
+                stop(executor);
+            }
+        }
+
+        /**
+         * Writes a commit JGit 7.8.1 cannot parse into a repository and points a reference at it through an annotated
+         * tag: a tree line that is no object id ({@code InvalidObjectIdException} of {@code RevCommit.parseCanonical}),
+         * a commit that ends after its tree line ({@code ArrayIndexOutOfBoundsException}), or a parent line naming the
+         * id of the tree line, which the walk pooled as a tree ({@code ClassCastException}). A reference update parses
+         * its new target, so the malformed commit is reached through a tag object, which the update parses alone.
+         */
+        private static void malformedBehind(Repository repository, String reference, String shape)
+                throws IOException {
+            String tree = ObjectId.zeroId().name();
+            String raw;
+            if (shape.startsWith("tree id")) {
+                raw = "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n";
+            } else if (shape.startsWith("parent line")) {
+                raw = "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
+            } else {
+                raw = "tree " + tree + "\n";
+            }
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
+                var annotated = new TagBuilder();
+                annotated.setObjectId(malformed, Constants.OBJ_COMMIT);
+                annotated.setTag(word());
+                annotated.setTagger(new PersonIdent(pseudonym(), ""));
+                annotated.setMessage(word());
+                var tagObject = inserter.insert(annotated);
+                inserter.flush();
+                RefUpdate update = repository.updateRef(reference);
+                update.setNewObjectId(tagObject);
+                assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture reference is written");
+            }
+        }
+
+        /**
+         * A malformed commit in the clone ends phase one of a due check as {@code INCOMPLETE}. JGit's transport does
+         * not send such a commit (its upload pack parses every commit it packs, and a clone of a remote that holds one
+         * fails as {@code transport failed}), so the commit is placed in the clone itself, behind the local-only
+         * reference of a kept checkpoint, which phase one parses ({@code Checkpoints.repair}) as it parses every
+         * fetched checkpoint, release and notes commit.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line",
+                "parent line that names its own tree"})
+        @DisplayName("GDR-STORE-15: a malformed commit ends the due check INCOMPLETE; the periodic anchoring goes on")
+        void malformedCommitEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+            var executor = new FastExecutor();
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                String kept = StoreReferences.retainedCheckpoints() + 1;
+                malformedBehind(clone, kept, shape);
+
+                var incomplete = fixture.writer().anchor();
+                int fetches = fixture.operations().fetches().size();
+                var schedule = fixture.writer().anchorPeriodically(executor);
+                var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
+                boolean ranAgain = fixture.operations().awaitFetches(fetches + 2, WAIT);
+                boolean runningAfterIncomplete = !future.isDone();
+                RefUpdate delete = clone.updateRef(kept);
+                delete.setForceUpdate(true);
+                assertEquals(RefUpdate.Result.FORCED, delete.delete(), "the fixture reference is deleted");
+                boolean anchoredLater = fixture.anchors().awaitCalls(1, WAIT);
+                schedule.cancel();
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"),
+                                incomplete, "the corrupt commit ends the due check as a result, no exception"),
+                        () -> assertTrue(ranAgain, "the periodic anchoring ran further due checks"),
+                        () -> assertTrue(runningAfterIncomplete, "no incomplete due check ended the schedule"),
+                        () -> assertTrue(anchoredLater,
+                                "once the commit is out of reach, a later periodic due check asks the provider"));
+            } finally {
+                stop(executor);
+            }
+        }
+
+        /**
+         * A notes tree that ends inside an entry ends phase one of a due check as {@code INCOMPLETE}: JGit 7.8.1
+         * {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
+         * {@code AnchorNotes.notes} converts into a {@code CorruptObjectException}. JGit's transport walks every tree it
+         * packs, so the notes commit is written into the clone itself, and the fetch of the due check is scripted to
+         * leave the clone unchanged, as a fetch that found the remote unchanged does.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-15: a truncated notes tree ends the due check INCOMPLETE, no exception")
+        void truncatedNotesTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            var main = commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.anchorNotes(fixture.anchors().id()), main,
+                        shape);
+                fixture.operations().unchangedFetches(1);
+
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the truncated notes tree ends the due check as a result, no exception");
+            }
+        }
+
+        /**
+         * A newest checkpoint whose tree ends inside its one entry {@code refs} ends phase one of a due check as
+         * {@code INCOMPLETE}: JGit 7.8.1 {@code CanonicalTreeParser} reads past its end
+         * ({@code ArrayIndexOutOfBoundsException}), which {@code Checkpoints.refsFileBlob} converts into a
+         * {@code CorruptObjectException}. JGit's transport walks every tree it packs, so the checkpoint is written into
+         * the clone itself, and the fetch of the due check is scripted to leave the clone unchanged.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-16: a truncated checkpoint tree ends the due check INCOMPLETE, no exception")
+        void truncatedCheckpointTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().storeClone().repository();
+                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.checkpoint(1), Checkpoints.REFS_FILE,
+                        Checkpoints.MESSAGE + 1, shape);
+                fixture.operations().unchangedFetches(1);
+                // past the interval after the commit time of the checkpoint, so the due check reads its tree
+                fixture.clock().advance(Duration.ofDays(36_500));
+
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the truncated checkpoint tree ends the due check as a result, no exception");
+            }
+        }
+
+        /**
+         * A release commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
+         * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
+         * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code CommitParsing.committer} converts
+         * into a {@code CorruptObjectException}. JGit's transport does not read the committer line, so the commit
+         * reaches the clone through the fetch.
+         */
+        @Test
+        @DisplayName("GDR-STORE-15: a subject whose committer time lies beyond Instant.MAX ends the due check INCOMPLETE")
+        void committerOutOfRangeEndsIncomplete(@Remote LocalRemote remote) throws Exception {
+            var main = commit(remote.repository(), StoreReferences.MAIN);
+            var tree = remote.repository().parseCommit(main).getTree().copy();
+            MalformedObjects.committerOutOfRangeCommit(remote.repository(), StoreReferences.releaseTag(document(), 1),
+                    tree);
+
+            try (var fixture = open(remote)) {
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"), incomplete,
+                        "the committer time out of range ends the due check as a result, no exception");
             }
         }
 
@@ -780,7 +983,7 @@ class AnchorEngineTest {
     class Outcomes {
 
         @Test
-        @DisplayName("GDR-STORE-15: the updates a due check fetched reach the listeners after an unchecked failure")
+        @DisplayName("GDR-STORE-15: the updates a due check fetched reach the listeners before an exception propagates")
         void fetchedUpdatesEmittedAfterRuntimeException(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var main = commit(repository, StoreReferences.MAIN);
@@ -791,16 +994,17 @@ class AnchorEngineTest {
                 try (var subscription = fixture.writer().subscribe(StoreReferences.MAIN,
                              (branch, commitId) -> received.add(commitId))) {
                     var moved = commit(repository, StoreReferences.MAIN, main);
+                    var thrown = new IllegalStateException(word());
                     fixture.operations().beforeNextPush(() -> {
-                        throw new IllegalStateException(word());
+                        throw thrown;
                     });
+                    var writer = fixture.writer();
 
-                    var anchoring = fixture.writer().anchor();
+                    var failure = assertThrows(IllegalStateException.class, writer::anchor,
+                            "an unexpected exception of the due check propagates");
 
                     assertAll(
-                            () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE,
-                                            "anchor: " + IllegalStateException.class.getName()), anchoring,
-                                    "the unchecked failure is a result naming its class"),
+                            () -> assertEquals(thrown, failure, "the same exception"),
                             () -> assertEquals(List.of(moved.name()), received,
                                     "the commit the due check fetched is delivered all the same"),
                             () -> assertEquals(1, observer.moved().size(), "the observer is told once"),

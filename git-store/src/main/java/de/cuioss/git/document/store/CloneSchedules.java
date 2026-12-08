@@ -40,10 +40,13 @@ import org.jspecify.annotations.Nullable;
  * the coalescing trigger that hands one due check to the registered schedule after a save, a release or a fetch. The
  * locks and their order are those {@link StoreWriter} documents; this class adds none.
  * <p>
- * The two scheduled runners, the periodic fetch and the due check of the anchoring off the caller's thread, isolate
- * every {@link Throwable} and log it by its class name only, so a schedule never ends (the rule of the scheduled
- * runners, {@link StoreEvents}). A handed-over due check of a closed clone does not run, and every due check reads the
- * closed flag of the clone under the anchoring lock that {@link StoreClone#close()} takes ({@link AnchorEngine#dueCheck}).
+ * The two scheduled runners, the periodic fetch and the due check of the anchoring off the caller's thread, catch
+ * nothing: the fetch and the due check report every expected failure as a result, which the runner logs and after
+ * which the schedule goes on. An exception, one of a {@link CommitListener}, an {@link IndexContributor} or an
+ * {@link AnchorProvider} included, propagates to the caller's executor, and a {@link ScheduledExecutorService} ends a
+ * schedule whose run threw; a due check handed over after a save, a release or a fetch hands its exception to the
+ * executor that ran it. A handed-over due check of a closed clone does not run, and every due check reads the closed
+ * flag of the clone under the anchoring lock that {@link StoreClone#close()} takes ({@link AnchorEngine#dueCheck}).
  */
 final class CloneSchedules {
 
@@ -142,22 +145,15 @@ final class CloneSchedules {
     }
 
     /**
-     * One run of the periodic fetch: a failure is logged and the schedule goes on, also for a {@link Throwable} of any
-     * kind (the rule of the scheduled runners, {@link StoreEvents}), logged by its class name only.
+     * One run of the periodic fetch. A fetch that failed is a result, logged with its outcome, and the schedule goes
+     * on; an exception, one of a {@link CommitListener} or an {@link IndexContributor} included, propagates to the
+     * executor, which ends the schedule.
      */
     private void periodicFetch() {
-        try {
-            var fetched = fetch();
-            if (!fetched.isOk()) {
-                LOGGER.warn(GitStoreLogMessages.WARN.PERIODIC_FETCH_FAILED, clone.alias(),
-                        StoreResult.name(fetched.outcome()));
-            }
-        }
-        // a failure of one fetch must not end the schedule (GDR-STORE-9); a scheduled runner isolates every Throwable
-        // operator-selected: AaIOFP3iAtdQWIZKzKJq: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") Throwable e) {
-            LOGGER.warn(GitStoreLogMessages.WARN.PERIODIC_FETCH_FAILED, clone.alias(), e.getClass().getName());
+        var fetched = fetch();
+        if (!fetched.isOk()) {
+            LOGGER.warn(GitStoreLogMessages.WARN.PERIODIC_FETCH_FAILED, clone.alias(),
+                    StoreResult.name(fetched.outcome()));
         }
     }
 
@@ -175,7 +171,7 @@ final class CloneSchedules {
     AnchorSchedule anchorPeriodically(ScheduledExecutorService executor) {
         var registration = new Registration(executor);
         long interval = nanos(transport.retryInterval());
-        ScheduledFuture<?> future = executor.scheduleWithFixedDelay(this::safeDueCheck, interval, interval,
+        ScheduledFuture<?> future = executor.scheduleWithFixedDelay(this::scheduledDueCheck, interval, interval,
                 TimeUnit.NANOSECONDS);
         anchorRegistration.set(registration);
         return new AnchorSchedule(future, () -> end(registration));
@@ -207,7 +203,7 @@ final class CloneSchedules {
             registration.executor.execute(() -> {
                 registration.queued.set(false);
                 if (!registration.ended && !closed.get()) {
-                    safeDueCheck();
+                    scheduledDueCheck();
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -239,21 +235,12 @@ final class CloneSchedules {
     }
 
     /**
-     * One due check off the caller's thread: every failure, a {@link Throwable} of any kind (the rule of the scheduled
-     * runners, {@link StoreEvents}), is logged by its class name only and never escapes to the executor, so the
-     * schedule never ends.
+     * One due check off the caller's thread. An expected failure is a result of the due check ({@link AnchorEngine}
+     * logs it); an exception, one of an {@link AnchorProvider} included, propagates to the executor, which ends the
+     * schedule that ran it.
      */
-    private void safeDueCheck() {
-        try {
-            anchors.dueCheck(closed::get);
-        }
-        // a due check must never end the schedule nor fail the executor's thread (GDR-STORE-15); a scheduled runner
-        // isolates every Throwable
-        // operator-selected: AaIOFP3iAtdQWIZKzKJr: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") Throwable e) {
-            LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_PENDING, clone.alias(), e.getClass().getName());
-        }
+    private void scheduledDueCheck() {
+        anchors.dueCheck(closed::get);
     }
 
     private static long nanos(Duration duration) {

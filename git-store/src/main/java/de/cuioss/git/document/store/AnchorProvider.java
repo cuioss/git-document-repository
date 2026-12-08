@@ -27,10 +27,16 @@ import org.eclipse.jgit.lib.ObjectId;
  * At most one provider is active, named by {@code anchor.provider}; without one the store anchors nothing. A provider
  * only obtains and verifies proofs: which subjects are anchored is decided by the store (GDR-STORE-16). A proof is
  * bytes the store does not interpret; the store keeps it as a note under {@code refs/notes/anchors/<id>}
- * (GDR-STORE-17). A failing or unreachable provider never blocks or fails a save, a release or a fetch.
+ * (GDR-STORE-17). A refusing, unreachable or throwing provider never blocks or fails a save, a release or a fetch: the
+ * due checks those operations hand on run on the caller's executor ({@link StoreWriter#anchorPeriodically}).
  * <p>
  * Every provider uses the outcomes of {@link StoreOutcome} identically, always in a {@link StoreResult}, never as an
- * exception.
+ * exception: a refusal is {@link StoreOutcome#REFUSED} and an authority that cannot be reached
+ * {@link StoreOutcome#UNAVAILABLE}. The store catches nothing around a call of the provider. An exception of
+ * {@link #obtain} ends the due check with its subject pending and propagates unchanged to the caller of
+ * {@link StoreWriter#anchor()}, or to the caller's executor, where it ends the periodic anchoring; an exception of
+ * {@link #id()} or {@link #verify} ends the verification of {@link AnchorVerification} and propagates unchanged to its
+ * caller.
  *
  * @since 0.1
  */

@@ -26,6 +26,21 @@ package de.cuioss.git.document.store;
  * An expected non-success is a {@link StoreResult}, never an exception: {@link StoreOutcome#UNAVAILABLE} when the
  * source cannot be reached, {@link StoreOutcome#REFUSED} when it refuses to sign or to hand out a public key. A detail
  * never carries key material, a key reference or a credential of the source (GDR-NFR-3).
+ * <p>
+ * An implementation reports every failure it expects, an unreachable key store, a missing or unreadable key, a refusal,
+ * as such a result. The store catches no exception of a source: one that {@link #publicKey} or {@link #sign} throws
+ * (a {@link RuntimeException} of the implementation, or an {@link Error}) propagates unchanged to the caller of the
+ * save or release, or of the anchoring that writes a checkpoint or a proof, before the commit being signed is pushed.
+ * Nothing of a save or release is pushed then; an anchoring keeps on the remote what it pushed before, its checkpoint
+ * and the proofs of the subjects it anchored earlier, which stay valid, and the next due check resumes with the subject
+ * still pending. The one exception that does not propagate is a {@code JGitInternalException} that {@link #sign}
+ * throws while {@code InCoreWriter} of {@code git-core} signs a commit, a save or release commit or a checkpoint
+ * commit: {@code InCoreWriter} ends the write of that commit as the passed-on {@code GitOutcome#FAILED} naming its
+ * class ({@code CommitSigning}). The provider {@code signed} calls {@link #sign} directly for its anchor statement, so a
+ * {@code JGitInternalException} there propagates out of the anchoring like every other exception of the source. Since
+ * the store
+ * attaches no such exception to a log record and adds no detail to it, an implementation keeps key material, the key
+ * reference and its credentials out of the message of an exception it throws (GDR-NFR-3).
  *
  * @since 0.1
  */

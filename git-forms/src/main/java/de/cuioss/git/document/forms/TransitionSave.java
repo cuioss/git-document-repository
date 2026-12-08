@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,7 +41,11 @@ import org.jspecify.annotations.Nullable;
  * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
  * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
  * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
- * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}).
+ * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
+ * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
+ * the call wrote, as when a listener or an index contributor throws after the push
+ * ({@link DraftStaging#restoreUnapplied}); an exception of the restore is added to the propagating one as suppressed,
+ * never in its place.
  * Every save and release passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
@@ -104,9 +109,14 @@ final class TransitionSave {
         if (ended != null) {
             return ended;
         }
-        var step = context.step(call, Objects.requireNonNull(base.value()));
-        SaveResult saved = writer.save(call.author(), call.commitAttestation(), call.key(),
-                call.change().expectedBlobIds(), call.change().message(), step);
+        TransitionStep step;
+        SaveResult saved;
+        try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
+            step = context.step(call, Objects.requireNonNull(base.value()));
+            saved = writer.save(call.author(), call.commitAttestation(), call.key(),
+                    call.change().expectedBlobIds(), call.change().message(), step);
+            restoreGuard.returned();
+        }
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
@@ -122,6 +132,42 @@ final class TransitionSave {
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
         staging.restore(call, drafted);
         return result;
+    }
+
+    /**
+     * Restores the author's draft when the step or the save of a stage operation throws, unless the save applied the
+     * draft the call wrote ({@link DraftStaging#restoreUnapplied}). A step, a signing key source or an attestation that
+     * throws ends the save before anything is pushed, and the draft is restored as after a save that saved nothing
+     * ({@link #notSaved}); a {@link de.cuioss.git.document.store.CommitListener} or an
+     * {@link de.cuioss.git.document.store.IndexContributor} that throws does so after the remote accepted the push and
+     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does.
+     * The Git state decides which case it is, not the exception, and the exception propagates unchanged either way.
+     * The restore runs in {@link #close()} of a try-with-resources statement, so an exception the restore itself
+     * throws is added to the propagating exception as suppressed and never replaces it (JLS 21, 14.20.3.1), with no
+     * catch of the propagating exception. A save that returned a result restores nothing here: its result decides.
+     */
+    private final class DraftRestoreGuard implements AutoCloseable {
+
+        private final TransitionCall call;
+        private final DraftStaging.Drafted drafted;
+        private boolean returned;
+
+        DraftRestoreGuard(TransitionCall call, DraftStaging.Drafted drafted) {
+            this.call = call;
+            this.drafted = drafted;
+        }
+
+        /** Marks that the save returned a result. */
+        void returned() {
+            returned = true;
+        }
+
+        @Override
+        public void close() {
+            if (!returned) {
+                staging.restoreUnapplied(call, drafted);
+            }
+        }
     }
 
     /**
@@ -170,9 +216,11 @@ final class TransitionSave {
     }
 
     /**
-     * Applies the release-time checks to the saved tip of a resumed release, outside the store's step isolation, so a
-     * {@link RuntimeException} of the checks, for example from a {@link CatalogResolver}, ends the transition as the
-     * store ends a save whose step throws.
+     * Applies the release-time checks to the saved tip of a resumed release, outside a save of the store, with the
+     * failures a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved
+     * commit, and an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own
+     * I/O failure, end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every
+     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written.
      *
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
@@ -184,9 +232,7 @@ final class TransitionSave {
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
+        } catch (UncheckedIOException e) {
             return TransitionOutcomes.stepFailed(call.key(), e);
         }
         return TransitionOutcomes.fromCapture(check);

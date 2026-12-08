@@ -160,6 +160,39 @@ nothing: the constructor fixtures of `PerClassLifecycleTest` are created in the 
 first test method, and so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
 `GitWorktreeListCompatibilityTest` starts reads the configuration of the host itself.
 
+[#failure-analysis]
+== Failure Analysis
+
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_): a catch or throw of `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code is a bug. `LocalRepositoryExtension` is framework code by the
+owner's decision of 2026-12-07: it is JUnit Jupiter infrastructure whose cleanup runs after an `IOException` or an
+unchecked exception of JGit, so for those a temporary directory is not left behind and the first failure is not
+replaced. It holds three catches of `RuntimeException`, each carrying a comment naming that decision. The guarantee
+covers no more than those catches take: an `Error` of `Repository.close` skips the deletion in `rollBack` and in
+`TemporaryRepository.close`, so the directory is left behind, and an unchecked exception of the deletion itself
+(`TemporaryDirectories.delete`, whose handlers take an `IOException` only) propagates in place of the failure being
+propagated, the closing failure of `TemporaryRepository.close` or the `ParameterResolutionException` of
+`createBareRepository`:
+
+[cols="2,3,3"]
+|===
+|Site |What can go wrong |Handling
+
+|`createBareRepository`, building and creating the bare repository
+|`FileRepositoryBuilder.build` and `Repository.create` raise an `IOException` or an unchecked exception of JGit
+|Wrapped in a `ParameterResolutionException` naming the annotation and the directory; the repository is closed and the
+directory deleted before it is thrown
+|`rollBack`, closing the repository created before a failure
+|`Repository.close` declares no exception and may raise an unchecked one
+|Added as suppressed to the failure being propagated, so the directory is still deleted
+|`TemporaryRepository.close`, closing the repository after the test
+|As above
+|Kept as the first failure; the directory is still deleted, a failure of the deletion added as suppressed, then the
+closing failure is thrown
+|===
+
+Every other catch of `git-testing` names a specific type.
+
 == Module Descriptor and Module Path
 
 The module descriptor `git-testing/src/main/java/module-info.java` requires the third-party modules transitively, so

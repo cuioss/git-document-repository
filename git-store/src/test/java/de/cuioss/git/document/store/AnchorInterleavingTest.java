@@ -16,11 +16,12 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +33,6 @@ import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,9 +40,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -75,6 +77,7 @@ import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -299,24 +302,15 @@ class AnchorInterleavingTest {
         return executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS) ? Stopped.CANCELLED : Stopped.STUCK;
     }
 
-    /** A save on its own thread; its result or failure is kept for the test. */
+    /** A save on its own thread; its result or failure is kept by its {@link FutureTask} for the test. */
     private static final class SaveThread {
 
-        private final AtomicReference<@Nullable SaveResult> result = new AtomicReference<>();
-        private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
+        private final FutureTask<SaveResult> save;
         private final Thread thread;
 
         SaveThread(StoreWriter writer, Author author, DocumentKey key) {
-            thread = new Thread(() -> {
-                try {
-                    result.set(writer.save(author, ATTESTATION, key, Map.of(), word()));
-                }
-                // the failure of the save is kept for the test to assert, whatever its type
-                // cui-rewrite:disable InvalidExceptionUsageRecipe
-                catch (RuntimeException | AssertionError e) {
-                    failure.set(e);
-                }
-            });
+            save = new FutureTask<>(() -> writer.save(author, ATTESTATION, key, Map.of(), word()));
+            thread = new Thread(save);
             // a save stuck on a lock of the clone must not keep the JVM alive
             thread.setDaemon(true);
         }
@@ -339,8 +333,11 @@ class AnchorInterleavingTest {
         SaveResult join(Deadline deadline) throws InterruptedException {
             TimeUnit.NANOSECONDS.timedJoin(thread, deadline.remainingNanos());
             assertFalse(thread.isAlive(), "the save ends within the deadline");
-            assertNull(failure.get(), "the save threw nothing");
-            return Objects.requireNonNull(result.get(), "the save returned");
+            try {
+                return save.get();
+            } catch (ExecutionException e) {
+                return fail("the save threw nothing", e.getCause());
+            }
         }
 
         /** Interrupts a save still running when the test ends and waits for it, so no thread outlives the test. */
@@ -555,7 +552,6 @@ class AnchorInterleavingTest {
         // so the fixture is closed only when the pool terminated
         boolean terminated = false;
         try {
-            List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
             var deadline = Deadline.in(TIMEOUT_SECONDS);
             ExecutorService executor = Executors.newFixedThreadPool(keys.size() + 1, runnable -> {
                 var worker = new Thread(runnable, "interleaving-worker");
@@ -566,32 +562,20 @@ class AnchorInterleavingTest {
             Stopped stopped;
             try {
                 for (DocumentKey key : keys) {
+                    // the failure of a writer is kept by its future for the test to assert
                     tasks.add(executor.submit(() -> {
-                        try {
-                            for (int i = 0; i < savesPerWriter; i++) {
-                                var author = draft(fixture.writer(), key);
-                                assertInstanceOf(SaveResult.Saved.class,
-                                        fixture.writer().save(author, ATTESTATION, key, Map.of(), word()), "saved");
-                            }
-                        }
-                        // the failure of a writer is kept for the test to assert, whatever its type
-                        // cui-rewrite:disable InvalidExceptionUsageRecipe
-                        catch (RuntimeException | AssertionError e) {
-                            failures.add(e);
+                        for (int i = 0; i < savesPerWriter; i++) {
+                            var author = draft(fixture.writer(), key);
+                            assertInstanceOf(SaveResult.Saved.class,
+                                    fixture.writer().save(author, ATTESTATION, key, Map.of(), word()), "saved");
                         }
                     }));
                 }
+                // the failure of a due check is kept by its future for the test to assert
                 tasks.add(executor.submit(() -> {
-                    try {
-                        for (int i = 0; i < dueChecks; i++) {
-                            fixture.clock().advance(INTERVAL);
-                            value(fixture.writer().anchor());
-                        }
-                    }
-                    // the failure of a due check is kept for the test to assert, whatever its type
-                    // cui-rewrite:disable InvalidExceptionUsageRecipe
-                    catch (RuntimeException | AssertionError e) {
-                        failures.add(e);
+                    for (int i = 0; i < dueChecks; i++) {
+                        fixture.clock().advance(INTERVAL);
+                        value(fixture.writer().anchor());
                     }
                 }));
             } finally {
@@ -601,10 +585,9 @@ class AnchorInterleavingTest {
             assertTrue(terminated, "a worker did not end even once cancelled; the writer is left open, since its "
                     + "close would wait for the lock the worker holds");
             assertEquals(Stopped.ENDED, stopped, "every save and due check ended within the one deadline");
-            assertEquals(List.of(), failures, "no save and no due check failed");
             for (Future<?> task : tasks) {
-                // a throwable the catch clauses of a task do not take is stored in its future
-                task.get();
+                Executable completed = task::get;
+                assertDoesNotThrow(completed, "no save and no due check failed");
             }
             fixture.clock().advance(INTERVAL);
             value(fixture.writer().anchor());

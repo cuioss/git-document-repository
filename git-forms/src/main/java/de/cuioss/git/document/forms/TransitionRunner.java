@@ -297,28 +297,19 @@ final class TransitionRunner {
 
     /**
      * Calls the verifier once for a transition that requires identity verification, before anything is written and
-     * outside every lock of the store.
+     * outside every lock of the store. An exception of the verifier is not caught: it propagates unchanged to the
+     * caller of the transition, and nothing has been written.
      *
      * @param request the transition to verify
      * @return {@code null} when the verifier returned {@link VerificationResult#VERIFIED}; otherwise the result that
      *         ends the transition: {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, the passed-on
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE}, or the passed-on {@link GitOutcome#FAILED}
-     *         for a verifier that threw or returned no result
+     *         for a verifier that returned no result
      */
     private @Nullable Result verify(VerificationRequest request) {
         // the constructor of DocumentTransitions refuses a workflow that requires verification without a verifier
         IdentityVerifier identityVerifier = Objects.requireNonNull(verifier, "verifier");
-        VerificationResult decision;
-        try {
-            decision = identityVerifier.verifyIdentity(request);
-        } catch (VirtualMachineError e) {
-            throw e;
-        }
-        // the verifier is the application's callback; its failure ends the transition as a result, never as a throw
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            return TransitionOutcomes.verifierFailed(e);
-        }
+        VerificationResult decision = identityVerifier.verifyIdentity(request);
         if (decision == null) { // NOSONAR java:S2583 - an application verifier may return null against its contract
             return TransitionOutcomes.verifierNoResult();
         }

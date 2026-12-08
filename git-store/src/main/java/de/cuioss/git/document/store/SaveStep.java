@@ -32,10 +32,13 @@ import org.jspecify.annotations.Nullable;
  * {@link Attempt}: the tip the attempt commits on and the tree the draft's changes produce on it. It returns
  * {@link Edits}, which are written into the same single save commit, or a {@link Refusal}, which ends the save with
  * {@link StoreOutcome#REFUSED}: nothing is pushed, and the draft and the target branch on the remote stay unchanged;
- * the fetch of the attempt, which ran before the step, may have moved the local mirror of the target. A step that throws a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} ends the save with the
- * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, whose detail names the target and the class of the
- * throwable ({@link Class#getName()}) only, and is not retried; a {@link VirtualMachineError} propagates. A draft
+ * the fetch of the attempt, which ran before the step, may have moved the local mirror of the target. An
+ * {@link java.io.UncheckedIOException}, thrown by the store's own {@link Attempt} view when a blob of the attempt cannot
+ * be read or by the step for an I/O failure of its own, ends the save with the passed-on
+ * {@link de.cuioss.git.document.core.GitOutcome#FAILED}, whose detail names the target and the class of the exception
+ * ({@link Class#getName()}) only, and is not retried. Every other exception of the step, a {@code null} returned
+ * included, is not caught: it propagates unchanged to the caller of {@link StoreWriter#save}, with nothing pushed, the
+ * draft and the target branch on the remote unchanged and the locks of the save released (GDR-STORE-3). A draft
  * without changes writes no commit, so its save calls no step.
  * <p>
  * The step runs under the locks of the save: the shared side of the clone's maintenance lock, the lock of the draft and

@@ -849,8 +849,9 @@ The log messages of the working-tree operations are records of `GitCoreLogMessag
 
 Every operation returns a `GitResult` with one constant of `GitOutcome`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). A refused capability (a present hook, a filter driver that would start a
-process) is `REFUSED_BY_POLICY` with the capability as detail; every other unexpected failure is `FAILED` with the
-failure class only. No operation starts a process through the repository's `RefusingFS`; that the library starts no
+process) is `REFUSED_BY_POLICY` with the capability as detail; every other expected failure, the exceptions listed in
+<<failure-analysis>>, is `FAILED` with the failure class only, and any other exception propagates unchanged to the
+caller. No operation starts a process through the repository's `RefusingFS`; that the library starts no
 process at all holds under the condition of <<GDR-CORE-1>>: JGit reads the configuration through its process-wide
 `SystemReader`, which the operations do not replace, and the default reader runs `git` once per JVM, so no process
 starts only where the application installed `RefusingFS.systemReader(SystemReader)` before any JGit use. No detail and
@@ -932,9 +933,10 @@ Concurrent additions on one repository do not interfere:
   failure or a rejection the branch is read again: an absent branch was deleted, a branch at another commit was
   advanced by another writer and is kept, and a branch still at the start commit is left behind and reported as an
   incomplete rollback, logged as `GIT_CORE-104`, never silently. Every step of the rollback runs, also after an
-  earlier step failed with an unchecked exception; the first failure is reported with the later ones suppressed, and the
-  branch is deleted before the reservation is released. An unchecked exception during an addition is rolled back in the
-  same way and ends as a result, `FAILED` with the failure class.
+  earlier step failed with an `IOException` or an `UncheckedIOException`; the first failure is reported with the later
+  ones suppressed, and the branch is deleted before the reservation is released. An expected exception during an
+  addition (<<failure-analysis>>) is rolled back in the same way and ends as a result, `FAILED` with the failure class;
+  any other exception is rolled back as well and then propagates unchanged.
 
 An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
 reads `core.autocrlf` and the other keys of `WorkingTreeOptions` with `Config.getEnum`, which throws
@@ -945,7 +947,14 @@ wherever a `FileTreeIterator` or a checkout is built: in `commit`, in `worktreeS
 
 `worktreeList` skips an administration directory whose `gitdir` or `HEAD` is not present, one being initialized or
 removed, so it does not fail the list or the removal of another working tree; a locked working tree with complete files
-is listed. A relative `gitdir` is resolved against the administration directory.
+is listed. A relative `gitdir` is resolved against the administration directory. The administration area is read
+through a `DirectoryStream`, whose iterator reports an I/O error during the iteration as the unchecked
+`DirectoryIteratorException`
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/DirectoryStream.html[JDK 21 `DirectoryStream`]);
+`LinkedWorktrees.list` throws the `IOException` it wraps, so a failed listing ends `worktreeList`, `worktreeAdd` (rolled
+back like every other failure of an addition) and `worktreeRemove` as `FAILED` and no such exception escapes.
+`LinkedWorktreesTest.failedIterationIsIOException` forces the iteration failure through a file system of the test, and
+`JGitWorktreeOperationsTest.unlistableWorktreesFail` the results of a listing denied by the permissions.
 
 [cols="1,3"]
 |===
@@ -982,9 +991,10 @@ it.
 `JGitWorktreeOperationsTest` covers every outcome of the three operations, the guards (`invalidBranchNameRefused`,
 `linkedRootRefused`, `targetInsideAdministrationRefused`), the reservation of new and existing branches
 (`reservedBranchCheckedOut`, `concurrentAdditions`), the comparison by real paths (`removeThroughSymlink`,
-`replacedRepositoryAndReusedPath`) and the result contract (`bareRepositoryFails`, `uncheckedFailureRolledBack`,
-`branchDeletionResultRead`, `reservationOutlivesRollback`, `heldRefLockReported`, `uncheckedRollbackStepContinues`,
-`failedReservationReleaseKeepsWorktree`, `invalidAutoCrlfFails`). `GitWorktreeListCompatibilityTest`
+`replacedRepositoryAndReusedPath`) and the result contract (`bareRepositoryFails`, `expectedFailureRolledBack`,
+`unexpectedFailurePropagatesRolledBack`, `branchDeletionResultRead`, `reservationOutlivesRollback`,
+`heldRefLockReported`, `uncheckedRollbackStepContinues`, `unexpectedRollbackStepPropagates`, `rollBackRunsEveryStep`,
+`failedReservationReleaseKeepsWorktree`, `unexpectedReservationReleaseFailurePropagates`, `invalidAutoCrlfFails`). `GitWorktreeListCompatibilityTest`
 asserts that `git worktree list --porcelain` of an installed Git lists the added working trees with path, branch and
 `HEAD`, a locked one `locked` and one whose directory is gone `prunable`, and that `git worktree remove` removes a
 working tree the library added. It is skipped through a JUnit assumption when no `git` binary is found; only this test
@@ -1020,13 +1030,15 @@ as `core.autocrlf` (<<GDR-CORE-12>>), before anything is committed.
   `HEAD` entry to `logs/HEAD` of the linked working tree's own git directory and its branch entry to the branch's log
   in the common directory: `HEAD` is a ref of each working tree, the branches are shared
   (link:https://git-scm.com/docs/git-worktree[git-worktree(1)], REFS). The commit and its branch are stored before
-  these entries are appended, so no failure of an entry, an unchecked one included, fails the created commit: the
-  result stays `OK` with the commit, and the omission is logged as `GIT_CORE-103` with the commit id only. An invalid
-  `core.logAllRefUpdates` value is such a case: JGit 7.8.1 `Config.getEnum` throws `IllegalArgumentException` for a
-  value that names no constant of `CoreConfig.LogRefUpdates`.
+  these entries are appended, so the expected failures of an entry do not fail the created commit: an `IOException` of
+  a log file, and the `IllegalArgumentException` JGit 7.8.1 `Config.getEnum` throws for a `core.logAllRefUpdates`
+  value that names no constant of `CoreConfig.LogRefUpdates`. The result stays `OK` with the commit, and the omission
+  is logged as `GIT_CORE-103` with the commit id only. Any other exception propagates (<<failure-analysis>>), after the
+  commit and its branch were stored, so the commit exists while the caller gets no result; the Javadoc of
+  `WorktreeOperations.commit` states this and limits its `OK` to the expected failures.
 
 The commit tests of `JGitWorktreeOperationsTest` cover each outcome, `reflogFailureKeepsCommit`,
-`invalidLogAllRefUpdatesKeepsCommit` and `uncheckedReflogFailureKeepsCommit` the reflog choice, and its secrets test asserts with a JUL log capture and on the
+`invalidLogAllRefUpdatesKeepsCommit` and `unexpectedReflogFailurePropagates` the reflog choice, and its secrets test asserts with a JUL log capture and on the
 result details that no author or committer name, e-mail address or message reaches a log message or a detail, and no
 raw working-tree path an INFO message.
 
@@ -1165,6 +1177,76 @@ their top-level shape (an array of objects in `reflect-config.json`, an object i
 the expected entries, and that every listed class loads and every listed bundle resolves, so a malformed file, a
 removed entry and a JGit upgrade that moves or renames an entry fail this build instead of the native image of a
 consumer.
+
+[#failure-analysis]
+== Failure Analysis
+
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_): a catch or throw of `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code is a bug; what can go wrong is analysed and the corresponding
+exception documented. `git-core` holds no such catch or throw. Every operation catches the exceptions its called code
+is known to raise, by type, and returns them as its `GitResult`; every other exception, a programming error among them,
+propagates unchanged to the caller. The unchecked exceptions below were read from the JGit 7.8.1 sources (tag
+`v7.8.1.202611041320-r`):
+
+* `JGitInternalException`, also `CapabilityRefusedException` of `RefusingFS` (<<GDR-CORE-1>>), which a command raises
+  for an internal failure.
+* `IllegalArgumentException` of `Config.getEnum` for a configuration value that names no constant
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Config.java[JGit
+  7.8.1 `Config`]), and its subclass `RevisionSyntaxException` of `Repository.resolve`.
+* `NoWorkTreeException`, an `IllegalStateException`, of `Repository.getWorkTree` for a repository without a working
+  tree.
+* `LargeObjectException` of `RevWalk.parseCommit`, which caches a commit up to 5 MiB
+  (`RevWalk.getCachedBytes`,
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevWalk.java[JGit
+  7.8.1 `RevWalk`]).
+* `UncheckedIOException` of the JDK stream `Files.list` for an I/O failure while the directory is read.
+
+The checked exceptions are `IOException`, with JGit's `CheckoutConflictException` (thrown by
+`DirCacheCheckout.checkout`, which also wraps a cancellation in an `IOException`), `MissingObjectException` and
+`IncorrectObjectTypeException`, and `GitAPIException` of a command.
+
+Five sites of `JGitWorktreeOperations` handle a failure that must not skip the work after it; each catches the
+exceptions named here:
+
+[cols="2,3,3"]
+|===
+|Site |What can go wrong |Handling
+
+|`worktreeAdd`, the attempt of an addition
+|The guards, the claim, the reservation, the branch creation and the checkout raise an `IOException` (a
+`CheckoutConflictException` included), an `UncheckedIOException` of a directory stream, a `JGitInternalException`, an
+`IllegalArgumentException` of an invalid configuration value or a revision string, a `NoWorkTreeException` and the
+`LargeObjectException` of the start commit
+|Rolled back, then `FAILED` with the failure class (`REFUSED_BY_POLICY` for a `CapabilityRefusedException`). Any other
+exception leaves the attempt through a `finally` that rolls it back as well, a failure of that rollback logged at
+DEBUG with its class only, and propagates unchanged
+|`worktreeAdd`, the rollback after a failed attempt (`rollBackAfterExpected`)
+|The rollback steps delete files and a reference: an `IOException` or an `UncheckedIOException`
+|Added to the failure being reported as suppressed; any other exception propagates
+(`ioFailureOfRollbackAfterExpectedSuppressed`, `unexpectedFailureOfRollbackAfterExpectedPropagates`)
+|`attempt`, one rollback step
+|As above
+|Returned as the first failure or added to it as suppressed, so the next step runs; any other exception propagates
+and ends the rollback
+|`releaseCompletedReservation`, after a complete addition
+|`Files.deleteIfExists` of the reservation file: an `IOException` only
+|Logged as `GIT_CORE-105`; the addition stays `OK` (<<GDR-CORE-12>>)
+|`writeLinkedReflogs`, after a commit in a linked working tree
+|An `IOException` of a log file or of reading `HEAD`, and the `IllegalArgumentException` of an invalid
+`core.logAllRefUpdates`
+|Logged as `GIT_CORE-103`; the commit stays `OK` (<<GDR-CORE-13>>); any other exception propagates to the caller of
+`commit`, the commit and its branch being stored already
+|===
+
+One failure of JGit cannot be caught by type: JGit 7.8.1 `FileRepository.getConfig` wraps an `IOException` or a
+`ConfigInvalidException` of reloading a changed repository configuration in a plain `RuntimeException`
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
+7.8.1 `FileRepository`]). It propagates from every operation that reads the configuration, also from `commit` when the
+configuration became invalid after the branch was updated: the commit and its branch are stored, and the caller sees
+the exception instead of `OK`.
+
+The other operations of `git-core` catch by type. `TreeOperation` documents that an exception of the caller's
+operation propagates, and no record of `GitCoreLogMessages` belongs to a broad catch.
 
 [#tests]
 == Tests

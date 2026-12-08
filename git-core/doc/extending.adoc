@@ -91,8 +91,13 @@ never an expected non-success as an exception.
 *Registration.* None; the consumer passes its implementation where its own code expects the interface. Nothing in
 `git-core` looks an implementation up.
 
-*Failure behaviour.* Defined by the implementation; the guarantees of the design (remote policy, refusing file system,
-read limit) hold for the JGit implementations only.
+*Failure behaviour.* An implementation reports an expected failure as a `GitResult` with its `GitOutcome`, caught by
+its specific type; an unexpected unchecked exception is not turned into an outcome and propagates unchanged to the
+caller of the operation, since `git-core` catches none on the caller's behalf. The JGit implementations behave this
+way: `JGitWorktreeOperations` returns as `FAILED` only the exceptions named in
+xref:design.adoc#failure-analysis[Design, Failure Analysis] and rolls back an interrupted `worktreeAdd` before any
+other exception propagates. The other guarantees of the design (remote policy, refusing file system, read limit) hold
+for the JGit implementations only.
 
 == What is not an extension point
 

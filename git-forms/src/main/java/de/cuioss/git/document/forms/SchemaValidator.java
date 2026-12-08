@@ -30,6 +30,7 @@ import java.util.Optional;
 
 import dev.harrel.jsonschema.Annotation;
 import dev.harrel.jsonschema.Error;
+import dev.harrel.jsonschema.JsonSchemaException;
 import dev.harrel.jsonschema.MessageProvider;
 import dev.harrel.jsonschema.Validator;
 import dev.harrel.jsonschema.ValidatorFactory;
@@ -206,10 +207,12 @@ public final class SchemaValidator {
             }
             validator.registerSchema(APPLIED, DataNode.root(Map.of("$defs", definitions)));
             return Optional.of(new Prepared(validator, uri, Collections.unmodifiableMap(applied)));
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
-            // the library signals a schema it refuses by an exception whose message may quote the schema
+        } catch (JsonSchemaException | IllegalArgumentException e) {
+            // dev.harrel:json-schema 1.9.1 (checked against its source) refuses a schema by a JsonSchemaException:
+            // InvalidSchemaException against the meta-schema, MetaSchemaResolvingException, SchemaNotFoundException,
+            // VocabularyException; and by an IllegalArgumentException for an $id JsonParser rejects or a $id, $schema
+            // or $ref text URI.create cannot parse. The message may quote the schema, so it is dropped; every other
+            // exception propagates.
             return Optional.empty();
         }
     }

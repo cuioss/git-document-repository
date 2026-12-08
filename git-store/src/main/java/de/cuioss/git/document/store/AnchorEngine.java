@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 
@@ -34,6 +33,7 @@ import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
@@ -67,14 +67,22 @@ import org.jspecify.annotations.Nullable;
  * </ol>
  * The order of the locks is the anchoring lock, the shared side of the maintenance lock, the transport lock; a save, a
  * release and a fetch take no anchoring lock, so no cycle arises, and a slow provider holds no lock a save needs. A
- * failure of the provider or of a push leaves the subject pending, ends the due check, is logged once with the alias
- * and the outcome only, a failed push as {@code GIT_STORE-112} by the part that pushed and every other failure as
- * {@code GIT_STORE-111}, and is retried by the next due check; it never reaches the caller of a save, a release or a
- * fetch, which hand the due check to an executor. A provider that returns an empty proof is refused like one that
- * returns none, and so is one whose proof is larger than {@link #PROOF_LIMIT}, before it is kept or published, since
- * its note would exceed the read bound of every note. The reference updates of the fetch of a due check are handed to the events of the clone
- * ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the due check ended
- * early or by an exception.
+ * refusal of the provider or a failed push leaves the subject pending, ends the due check, is logged once with the
+ * alias and the outcome only, a failed push as {@code GIT_STORE-112} by the part that pushed and every other failure
+ * as {@code GIT_STORE-111}, and is retried by the next due check. A provider that returns an empty proof is refused
+ * like one that returns none, and so is one whose proof is larger than {@link #PROOF_LIMIT}, before it is kept or
+ * published, since its note would exceed the read bound of every note.
+ * <p>
+ * An exception of the provider is not caught: it ends the due check with the subject pending and propagates to the
+ * caller of {@link StoreWriter#anchor()}, or to the executor of the periodic anchoring, which ends that schedule. It
+ * never reaches the caller of a save, a release or a fetch, which hand their due check to the executor of the
+ * registered schedule. In phase one an {@link IOException} of the clone, a malformed fetched commit included (a commit
+ * JGit cannot parse, or whose committer line it cannot read, read as a {@code CorruptObjectException} through
+ * {@link CommitParsing}), and a {@code LargeObjectException} of JGit for an object too large to load, end the due check
+ * as {@link StoreOutcome#INCOMPLETE} naming the class of the exception, so a periodic anchoring goes on; every other
+ * exception propagates. The reference updates of the fetch of a due check are handed to the
+ * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
+ * due check ended early or by an exception.
  */
 final class AnchorEngine {
 
@@ -193,8 +201,11 @@ final class AnchorEngine {
      *         {@link StoreOutcome#REFUSED} with {@value #CLOSED} for a closed clone, with or without a provider; or the
      *         non-success that ended the due check before any subject
      *         was asked for, for example the passed-on outcome of the fetch or {@link StoreOutcome#INCOMPLETE} naming
-     *         the class of an unchecked failure; a failure of the provider or a push is reported through the pending
-     *         subjects, not as a non-success
+     *         the class of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit, or a
+     *         {@code LargeObjectException} of the clone; a refusal of the
+     *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
+     *         of the provider propagates unchanged, after the updates of the fetch were emitted; an exception an
+     *         observer throws during that emission is added to it as suppressed
      */
     StoreResult<StoreWriter.Anchoring> dueCheck(BooleanSupplier closed) {
         Objects.requireNonNull(closed, "closed");
@@ -207,12 +218,14 @@ final class AnchorEngine {
         AnchorProvider active = provider;
         AnchorNotes proofs = notes;
         List<StoreEvents.Update> updates = new ArrayList<>();
-        // set under the anchoring lock that reads the closed flag, so the decision to emit follows that same read
-        AtomicBoolean refused = new AtomicBoolean();
-        try {
+        // the updates the fetch collected reach the index and the listeners however a due check that ran ended, an
+        // exception of an observer suppressed into one of the provider; a due check refused for a closed clone reaches
+        // no observer, which would read the released repository
+        try (var emission = events.emission(updates)) {
             return guard.anchoring(() -> {
                 if (closed.getAsBoolean()) {
-                    refused.set(true);
+                    // skipped under the anchoring lock that reads the closed flag, so the decision follows that read
+                    emission.skip();
                     return StoreResult.of(StoreOutcome.REFUSED, CLOSED);
                 }
                 if (active == null || proofs == null) {
@@ -220,12 +233,6 @@ final class AnchorEngine {
                 }
                 return run(active, proofs, guard, updates);
             });
-        } finally {
-            // the updates the fetch collected reach the index and the listeners however a due check that ran ended;
-            // a due check refused for a closed clone reaches no observer, which would read the released repository
-            if (!refused.get()) {
-                events.emit(updates);
-            }
         }
     }
 
@@ -288,51 +295,40 @@ final class AnchorEngine {
     }
 
     /**
-     * Asks the provider for one proof; a failure of the provider the observer rule of {@link StoreEvents} isolates (a
-     * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}) leaves the subject pending
-     * like a refusal, logged by its class name only.
+     * Asks the provider for one proof. A refusal of the provider, or an empty or oversized proof, leaves the subject
+     * pending; an exception of the provider is not caught and propagates to the caller of the due check.
      */
     private StoreResult<byte[]> obtain(AnchorProvider active, Subject subject, byte[] previous) {
-        try {
-            var obtained = active.obtain(clone.alias(), subject.id(), subject.time(), previous.clone());
-            byte[] proof = obtained.value();
-            if (obtained.isOk() && (proof == null || proof.length == 0)) {
-                // an empty proof proves nothing and would read as the start of a chain to the next proof
-                return StoreResult.of(StoreOutcome.REFUSED, "anchor: provider returned no proof");
-            }
-            if (obtained.isOk() && proof != null && proof.length > PROOF_LIMIT) {
-                // a note above the read bound of every note would block the anchoring and its verification for good
-                return StoreResult.of(StoreOutcome.REFUSED, PROOF_TOO_LARGE);
-            }
-            return obtained;
+        var obtained = active.obtain(clone.alias(), subject.id(), subject.time(), previous.clone());
+        byte[] proof = obtained.value();
+        if (obtained.isOk() && (proof == null || proof.length == 0)) {
+            // an empty proof proves nothing and would read as the start of a chain to the next proof
+            return StoreResult.of(StoreOutcome.REFUSED, "anchor: provider returned no proof");
         }
-        // a provider is pluggable code; its failure must never end the due check of the store (GDR-STORE-15); the
-        // observer rule of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP3eAtdQWIZKzKJp: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            LOGGER.debug("The anchor provider threw %s", e.getClass().getName());
-            return StoreResult.of(StoreOutcome.REFUSED, "anchor: provider failed");
+        if (obtained.isOk() && proof != null && proof.length > PROOF_LIMIT) {
+            // a note above the read bound of every note would block the anchoring and its verification for good
+            return StoreResult.of(StoreOutcome.REFUSED, PROOF_TOO_LARGE);
         }
+        return obtained;
     }
 
     /**
-     * Phase one, with an unchecked failure of the store's own code, for example of JGit, mapped to
-     * {@link StoreOutcome#INCOMPLETE} naming the class of the exception only, so the due check ends with a result and
-     * the updates its fetch collected are still emitted.
+     * Phase one, with the one unchecked exception of JGit 7.8.1 that its reads of the clone raise for an expected
+     * condition mapped to {@link StoreOutcome#INCOMPLETE} naming its class: a {@link LargeObjectException} (and its
+     * subclasses) of {@code ObjectLoader.getCachedBytes}, which {@code RevWalk.parseCommit} and the tree walk of the
+     * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The other
+     * unchecked failures of those reads, the parse failures of a malformed fetched commit, never reach this method:
+     * every parse of phase one goes through {@link CommitParsing}, which turns them into the
+     * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE}. The due check then
+     * ends with a result and the updates its fetch collected are still emitted. Every other exception propagates.
      */
     private StoreResult<Plan> safePrepare(AnchorNotes proofs, List<String> anchored,
             List<StoreEvents.Update> updates) {
         try {
             return prepare(proofs, anchored, updates);
-        }
-        // an unchecked failure, for example of JGit, must end the due check as a result, never as an exception, so the
-        // fetched updates are emitted and the caller of anchor() gets an outcome (GDR-STORE-15)
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
+        } catch (LargeObjectException e) {
             String type = e.getClass().getName();
-            LOGGER.debug("Unchecked failure of the due check: %s", type);
+            LOGGER.debug("An object of the clone is too large for the due check: %s", type);
             return StoreResult.of(StoreOutcome.INCOMPLETE, DETAIL + type);
         }
     }
@@ -476,17 +472,25 @@ final class AnchorEngine {
                         || configuration.releases() && StoreReferences.isReleaseTag(ref.getName());
                 @Nullable ObjectId target = ref.getObjectId();
                 if (subject && target != null) {
-                    commit(walk, target).ifPresent(commit -> subjects.put(commit.copy(),
-                            commit.getCommitterIdent().getWhenAsInstant()));
+                    Optional<RevCommit> commit = commit(walk, target);
+                    if (commit.isPresent()) {
+                        subjects.put(commit.get().copy(),
+                                CommitParsing.committer(commit.get()).getWhenAsInstant());
+                    }
                 }
             }
         }
         return subjects;
     }
 
+    /**
+     * The commit a tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
+     *
+     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link CommitParsing})
+     */
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
-            return Optional.of(walk.parseCommit(target));
+            return Optional.of(CommitParsing.parseCommit(walk, target));
         } catch (IncorrectObjectTypeException e) {
             return Optional.empty();
         }

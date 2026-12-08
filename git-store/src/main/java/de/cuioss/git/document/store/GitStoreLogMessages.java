@@ -218,8 +218,7 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
-         * A periodic fetch failed, the schedule goes on: the repository alias and the outcome, or the class of the
-         * exception, never its message.
+         * A periodic fetch returned a non-success, the schedule goes on: the repository alias and the outcome.
          */
         public static final LogRecord PERIODIC_FETCH_FAILED = LogRecordModel.builder()
                 .template("The periodic fetch of repository %s failed: %s")
@@ -228,28 +227,9 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
-         * An index contributor threw, the document is left out of the index: the repository alias, the collection and
-         * the class of the exception, never its message.
-         */
-        public static final LogRecord CONTRIBUTOR_FAILED = LogRecordModel.builder()
-                .template("Left a document of repository %s, collection %s out of the index: the contributor threw %s")
-                .prefix(PREFIX)
-                .identifier(108)
-                .build();
-
-        /**
-         * A commit listener threw, the save, release or fetch that triggered it is unaffected: the repository alias, the
-         * branch and the class of the exception, never its message.
-         */
-        public static final LogRecord LISTENER_FAILED = LogRecordModel.builder()
-                .template("A commit listener of repository %s, branch %s threw %s")
-                .prefix(PREFIX)
-                .identifier(109)
-                .build();
-
-        /**
          * A save, release, checkpoint or anchor note was refused because its commit could not be signed, nothing of it
-         * on the remote, also when the signing key source threw: the repository alias, the class of the reference
+         * on the remote; a signing key source that throws is not logged here, its exception propagates: the repository
+         * alias, the class of the reference
          * ({@code main}, {@code branch}, {@code tag}, {@code checkpoint tag}, {@code notes reference}) and the outcome,
          * never the reference name, the key reference, key material, the detail of the signing key source or a
          * throwable.

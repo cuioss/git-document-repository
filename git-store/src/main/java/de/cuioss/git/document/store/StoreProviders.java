@@ -89,9 +89,10 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
      * candidates are instantiated only when {@code anchor.provider} names an id other than
      * {@value SignedAnchorProvider#PROVIDER_ID} (GDR-STORE-15): a start that anchors nothing, or that anchors with the
      * built-in provider, never instantiates one, so a broken anchor provider on the class path cannot stop it. A
-     * {@link ServiceConfigurationError} or a {@link LinkageError} while loading a provider is
-     * {@link StoreOutcome#MALFORMED} naming the service interface and is logged as {@code GIT_STORE-100}; otherwise
-     * the selection is that of {@link #select(StoreConfiguration, Iterable, Iterable, Iterable)}.
+     * {@link ServiceConfigurationError} while loading a provider, the error {@link ServiceLoader} documents for a
+     * provider that cannot be found, loaded or instantiated, is {@link StoreOutcome#MALFORMED} naming the service
+     * interface and is logged as {@code GIT_STORE-100}; every other exception propagates. Otherwise the selection is
+     * that of {@link #select(StoreConfiguration, Iterable, Iterable, Iterable)}.
      *
      * @param configuration the configuration of the store
      * @return {@link StoreOutcome#MALFORMED} for a provider that cannot be loaded, otherwise the result of
@@ -136,10 +137,11 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
      * <p>
      * The id of every candidate the selection consults is read once per call and guarded: one snapshot of the ids,
      * keyed by the candidate instance, serves every selection of the call, so a signing candidate consulted for both
-     * {@code signing.key-source} and {@code anchor.signed.key-source} is asked once. A candidate whose {@code id()} throws
-     * a {@link RuntimeException} or a {@link LinkageError}, or returns {@code null}, ends the selection as
-     * {@link StoreOutcome#MALFORMED} with {@code <Interface>: a provider id cannot be read}, and only the class of the
-     * candidate and of the throwable are logged, never its message (GDR-GEN-3, GDR-NFR-3).
+     * {@code signing.key-source} and {@code anchor.signed.key-source} is asked once. A candidate whose {@code id()}
+     * returns {@code null} ends the selection as {@link StoreOutcome#MALFORMED} with
+     * {@code <Interface>: a provider id cannot be read}, and only the class of the candidate is logged (GDR-GEN-3,
+     * GDR-NFR-3). An exception a candidate throws, from {@code id()} or while its public key is read, is not caught
+     * and propagates unchanged to the caller.
      *
      * @param configuration the configuration of the store
      * @param signing       the candidate signing key sources
@@ -274,31 +276,22 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
         }
 
         /**
-         * Reads the id of a candidate, guarded against a provider that fails while answering it.
-         * <p>
-         * Only the class of the candidate and of the throwable are logged: the message of a failing provider may name a
-         * credential (GDR-NFR-3). A {@link LinkageError} is handled like a {@link RuntimeException}, since a provider
-         * whose classes cannot be linked fails first when one of its methods is called.
+         * Reads the id of a candidate. An exception its {@code id()} throws is not caught and propagates unchanged to
+         * the caller of the selection.
          *
          * @param service   the service interface, named in the log
          * @param candidate the candidate
          * @param idOf      the id of a candidate
          * @param <S>       the service type
-         * @return the id, or {@code null} when {@code id()} throws or returns {@code null}
+         * @return the id, or {@code null} when {@code id()} returns {@code null}
          */
         private static <S> @Nullable String readId(Class<S> service, S candidate,
                 Function<S, @Nullable String> idOf) {
-            try {
-                return idOf.apply(candidate);
+            @Nullable String id = idOf.apply(candidate);
+            if (id == null) {
+                LOGGER.debug("The provider %s of %s has no id", candidate.getClass().getName(), service.getName());
             }
-            // a provider that fails while naming itself ends the selection as a result, never as an exception
-            // (GDR-GEN-3)
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (RuntimeException | LinkageError e) {
-                LOGGER.debug("Reading the id of the provider %s of %s failed with %s", candidate.getClass().getName(),
-                        service.getName(), e.getClass().getName());
-                return null;
-            }
+            return id;
         }
     }
 
@@ -308,8 +301,8 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
      * @param service the service interface
      * @param <S>     the service type
      * @return {@link StoreOutcome#OK} with the providers, possibly empty, or {@link StoreOutcome#MALFORMED} naming the
-     * service interface when a provider cannot be loaded, a {@link ServiceConfigurationError} or a
-     * {@link LinkageError} alike
+     * service interface when a provider cannot be loaded: the {@link ServiceConfigurationError} that the iterator of
+     * {@link ServiceLoader} documents for a provider that cannot be found, loaded or instantiated
      */
     private static <S> StoreResult<List<S>> loadAll(Class<S> service) {
         List<S> providers = new ArrayList<>();
@@ -317,7 +310,7 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
             for (S provider : ServiceLoader.load(service)) {
                 providers.add(provider);
             }
-        } catch (ServiceConfigurationError | LinkageError e) {
+        } catch (ServiceConfigurationError e) {
             // neither the error nor its message is logged: a failing provider may name a credential in either
             LOGGER.debug("Loading a provider of %s failed with %s", service.getName(), e.getClass().getName());
             return StoreResult.of(StoreOutcome.MALFORMED, service.getSimpleName() + ": a provider cannot be loaded");

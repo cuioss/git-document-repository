@@ -744,18 +744,20 @@ final class CatalogSnapshot {
             return fields;
         }
 
-        /** Validates an application entry against the schema of its catalog, {@code required} included. */
+        /**
+         * Validates an application entry against the schema of its catalog, {@code required} included. The one
+         * exception {@link SchemaValidator#validate(FormSchema, Map)} and {@link SchemaValidator#required(FormSchema,
+         * Map)} declare, an {@link IllegalArgumentException} for data outside the JSON data model or nested deeper than
+         * 128 levels, refuses only this catalog; {@link DirectoryYaml} already refuses such data, so it is kept as the
+         * documented failure of the called code. Every other exception propagates.
+         */
         private static void validate(EntryValidation validation, FormSchema schema,
                 Map<String, @Nullable Object> entry, String at) {
             boolean valid;
             try {
                 valid = validation.valid(schema, entry);
-            }
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (RuntimeException e) {
-                // Defence in depth. A failure of the validator refuses only this catalog, be it an illegal argument
-                // for a value outside its data model or an arithmetic failure for a number it cannot compute with.
-                // The exception is not carried, because its text could hold a value.
+            } catch (IllegalArgumentException e) {
+                // the exception is not carried, because its text could hold a value
                 throw new Refused(at + ": outside the data model of the schema validation");
             }
             if (!valid) {

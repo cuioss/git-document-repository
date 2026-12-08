@@ -65,10 +65,12 @@ requires verification: by default every transition on `release`, otherwise where
 a transition or on `complete` or `reopen` of a stage. An application that wants no verification declares
 `verify-identity: false` everywhere or passes a verifier that returns `VERIFIED`.
 
-*Failure behaviour.* A verifier that throws a `RuntimeException` or an `Error` other than a `VirtualMachineError`, or
-that returns `null`, ends the call with the passed-on `FAILED`, the detail naming the class of the throwable only
-(`identity: verifier: <class>`, `identity: verifier: no result`); a `VirtualMachineError` propagates. Every result
-but `VERIFIED` leaves the draft, the branch and `main` unchanged. After `VERIFIED`, every save and release commit of the
+*Failure behaviour.* A verifier reports a failure it expects, an unreachable identity service for example, as
+`UNAVAILABLE`. One that returns `null` ends the call with the passed-on `FAILED` and the detail
+`identity: verifier: no result`. `git-forms` catches no exception of the verifier: one it throws propagates unchanged
+to the caller of `perform`, `complete` or `reopen`, before anything is written, so a verifier keeps attested values
+and secrets out of the message of an exception it throws. Every result but `VERIFIED`, and every exception, leaves the
+draft, the branch and `main` unchanged. After `VERIFIED`, every save and release commit of the
 call carries the trailer `Identity-Verification: performed` after the attestation.
 
 === `CatalogResolver`
@@ -97,10 +99,13 @@ Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalo
 *Registration.* Pass it as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, and the `LinkTargets` to
 `DocumentTransitions`.
 
-*Failure behaviour.* A `RuntimeException` it throws is caught by the step isolation of the store, which ends the save
-with the passed-on `FAILED`, naming the class only; the save is not retried. The verification of a save that ran no
-step and the release-time checks of a resumed release run outside that isolation and catch it the same way, with the
-same result.
+*Failure behaviour.* A resolver reports a catalog it cannot read as a non-`OK` result, never by an exception. An
+`UncheckedIOException` it throws ends the save with the passed-on `FAILED` and the detail
+`<target>: step: java.io.UncheckedIOException`, naming the class only, as the store ends a save whose step fails on its
+I/O; the save is not retried. The verification of a save that ran no step and the release-time checks of a resumed
+release, which run outside a step of the store, catch it the same way, with the same result. Every other exception
+propagates to the caller of the `DocumentTransitions` operation with nothing pushed
+(xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
 
 === `IndexContributor` of `Stages` and `Deadlines`
 
@@ -127,8 +132,8 @@ an index whose value type is `Deadlines.Entry`, so an application that also keep
 index on the same writer, as `DeadlinesTest.OverTheIndex#withinOverTheIndex` does next to the index of its fixture.
 
 *Failure behaviour.* Neither contributor throws for data it cannot read; `Deadlines.due` ends the listing with the
-passed-on `MALFORMED` naming the key of an unreadable document, never a value. The isolation of a contributor that
-throws is that of the store.
+passed-on `MALFORMED` naming the key of an unreadable document, never a value. The store isolates no contributor, so
+an exception of a contributor propagates as the store states it.
 
 === `Codec` of `YamlDocumentCodec` and `CounterCodec`
 

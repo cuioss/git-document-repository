@@ -35,15 +35,15 @@ import java.util.TreeMap;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.notes.Note;
-import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -70,7 +70,9 @@ import org.jspecify.annotations.Nullable;
  * before it ({@link Kind#CHECKPOINT_CHAIN_BROKEN}), so a moved checkpoint tag or a history rewritten between two
  * checkpoints is reported; a checkpoint tag on the commit of a lower one ({@link Kind#CHECKPOINT_DUPLICATE}); and a
  * checkpoint that cannot be read as one, by its tag, its message, its tree or a line of its file
- * ({@link Kind#CHECKPOINT_UNREADABLE}).</li>
+ * ({@link Kind#CHECKPOINT_UNREADABLE}); a checkpoint tree that ends inside an entry, which JGit 7.8.1 reads with an
+ * unchecked {@link ArrayIndexOutOfBoundsException} converted into a {@link CorruptObjectException}, is such a tree, once
+ * by its tag and once by its file {@value Checkpoints#REFS_FILE}.</li>
  * </ul>
  * A repository with a shallow boundary (JGit 7.8.0 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
@@ -85,11 +87,13 @@ import org.jspecify.annotations.Nullable;
  * {@link Kind#NO_PROOF} for each release, which the caller of a CI run that knows the setting filters; the
  * verification reads no configuration.
  * <p>
- * The provider is pluggable code and its calls follow the observer rule of the store's callbacks: a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError} of its {@code verify} rejects
- * that proof ({@link Kind#PROOF_REJECTED}) and the verification goes on; one of its {@code id} ends the verification
- * with the passed-on {@link GitOutcome#FAILED}; either is logged by its class name only, and a
- * {@link VirtualMachineError} propagates.
+ * The provider is not isolated: an exception of its {@code id} or {@code verify} ends the verification and propagates
+ * unchanged to its caller. A repository that cannot be read, an {@link IOException}, also one wrapped as an
+ * {@link UncheckedIOException} by the reachability check, a commit JGit cannot parse (in the notes chain, the
+ * checkpoint chain, behind a release tag or in the history a reachability check walks), which is read as a
+ * {@code CorruptObjectException} as {@link SignatureVerification} reads it, or a {@code LargeObjectException} of JGit
+ * for an object too large to load, ends it with the passed-on {@link GitOutcome#FAILED} naming the class of the
+ * exception only; every other exception propagates.
  *
  * @since 0.1
  */
@@ -209,64 +213,142 @@ public final class AnchorVerification {
      * @return {@link StoreOutcome#OK} with the report; {@link StoreOutcome#INCOMPLETE} with {@value #SHALLOW} for a
      *         repository with a shallow boundary; the passed-on {@link GitOutcome#FAILED} with
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint or
-     *         release tag included that points at a missing object, or a note or checkpoint file above
-     *         {@link ExplicitSave#BLOB_LIMIT}
+     *         release tag included that points at a missing object, a commit or notes tree JGit cannot parse
+     *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
+     *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository and
+     *         {@link AnchorProvider#verify} is called only after every read of the repository
      * @throws NullPointerException if an argument is {@code null}
+     * @throws RuntimeException     any exception of {@link AnchorProvider#id} or {@link AnchorProvider#verify}, an
+     *                              {@link UncheckedIOException} or a {@link LargeObjectException} included, propagates
+     *                              unchanged
      */
     public static StoreResult<Report> verifyAnchors(Repository repository, AnchorProvider provider) {
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(provider, "provider");
+        // read outside the handler below, so an exception of the provider's id propagates unchanged
+        String providerId = provider.id();
+        Reading reading;
         try {
             if (!repository.getObjectDatabase().getShallowCommits().isEmpty()) {
                 return StoreResult.of(StoreOutcome.INCOMPLETE, SHALLOW);
             }
-            List<Finding> findings = new ArrayList<>();
-            Map<Integer, ObjectId> checkpoints = new TreeMap<>();
-            Set<ObjectId> subjects = new LinkedHashSet<>();
-            try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-                List<ObjectId> releases = new ArrayList<>();
-                for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.TAGS)) {
-                    OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
-                    if (number.isPresent()) {
-                        checkpoints.put(number.getAsInt(), ref.getObjectId());
-                    } else if (StoreReferences.isReleaseTag(ref.getName())) {
-                        releases.add(ref.getObjectId());
-                    }
-                }
-                missingCheckpoints(checkpoints, findings);
-                Map<Integer, RevCommit> checkpointCommits = new TreeMap<>();
-                for (Map.Entry<Integer, ObjectId> checkpoint : checkpoints.entrySet()) {
-                    @Nullable RevCommit commit = checkpointCommit(walk, checkpoint.getKey(), checkpoint.getValue(),
-                            findings);
-                    if (commit != null) {
-                        checkpointCommits.put(checkpoint.getKey(), commit);
-                        subjects.add(commit.copy());
-                    }
-                }
-                checkpointChain(repository, checkpointCommits, findings);
-                for (ObjectId target : releases) {
-                    releaseCommit(walk, target).ifPresent(commit -> subjects.add(commit.copy()));
-                }
-                String notesRef = StoreReferences.anchorNotes(provider.id());
-                int proofs = verifyChain(repository, reader, walk, notesRef, provider, subjects, findings);
-                Map<String, Boolean> reached = new HashMap<>();
-                for (RevCommit checkpoint : checkpointCommits.values()) {
-                    listedReferences(repository, walk, checkpoint, reached, findings);
-                }
-                LOGGER.info(GitStoreLogMessages.INFO.ANCHORS_VERIFIED, provider.id(), checkpoints.size(),
-                        subjects.size(), proofs, findings.size());
-                return StoreResult.ok(new Report(checkpoints.size(), subjects.size(), proofs, findings));
-            }
+            reading = read(repository, providerId);
         }
-        // an unexpected failure reading the repository, or of the provider naming itself, ends the verification as a
-        // result, never as an exception, naming the class of the failure only (GDR-STORE-17, GDR-NFR-3); the observer
-        // rule of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP33AtdQWIZKzKJz: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") IOException | RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
+        // a repository that cannot be read ends the verification as a result, naming the class of the failure only
+        // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed commit or notes tree included (CommitParsing and
+        // AnchorNotes.notes convert JGit's unchecked parse failures into a CorruptObjectException), the
+        // UncheckedIOException of the cached reachability check (reachesQuietly), or the LargeObjectException of JGit
+        // 7.8.1 ObjectLoader.getCachedBytes for a commit or tree too large to load (RevWalk.parseCommit, TreeWalk); the
+        // provider is called only outside this handler, its id before the reads and verify after them, so an
+        // exception of the provider, one of these types included, propagates unchanged
+        catch (IOException | UncheckedIOException | LargeObjectException e) {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                     "anchors: " + e.getClass().getSimpleName());
+        }
+        List<Finding> findings = new ArrayList<>(reading.checkpointFindings());
+        for (StoredProof stored : reading.proofs()) {
+            byte @Nullable [] proof = stored.proof();
+            StoreOutcome outcome = proof == null ? StoreOutcome.SIGNATURE_INVALID
+                    : verify(provider, stored.subject(), proof, stored.previous());
+            if (outcome != StoreOutcome.OK) {
+                findings.add(new Finding(Kind.PROOF_REJECTED, stored.subject().name(), null, outcome));
+            }
+        }
+        findings.addAll(reading.laterFindings());
+        LOGGER.info(GitStoreLogMessages.INFO.ANCHORS_VERIFIED, providerId, reading.checkpoints(),
+                reading.subjects(), reading.proofs().size(), findings.size());
+        return StoreResult.ok(new Report(reading.checkpoints(), reading.subjects(), reading.proofs().size(), findings));
+    }
+
+    /**
+     * Reads everything the verification needs from the repository, without calling the provider: the checkpoints and
+     * their findings, the stored proofs in chain order, the subjects without a proof and the listed references.
+     *
+     * @throws IOException if the repository cannot be read
+     */
+    private static Reading read(Repository repository, String providerId) throws IOException {
+        List<Finding> checkpointFindings = new ArrayList<>();
+        Map<Integer, ObjectId> checkpoints = new TreeMap<>();
+        Set<ObjectId> subjects = new LinkedHashSet<>();
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+            List<ObjectId> releases = new ArrayList<>();
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.TAGS)) {
+                OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
+                if (number.isPresent()) {
+                    checkpoints.put(number.getAsInt(), ref.getObjectId());
+                } else if (StoreReferences.isReleaseTag(ref.getName())) {
+                    releases.add(ref.getObjectId());
+                }
+            }
+            missingCheckpoints(checkpoints, checkpointFindings);
+            Map<Integer, RevCommit> checkpointCommits = new TreeMap<>();
+            for (Map.Entry<Integer, ObjectId> checkpoint : checkpoints.entrySet()) {
+                @Nullable RevCommit commit = checkpointCommit(walk, checkpoint.getKey(), checkpoint.getValue(),
+                        checkpointFindings);
+                if (commit != null) {
+                    checkpointCommits.put(checkpoint.getKey(), commit);
+                    subjects.add(commit.copy());
+                }
+            }
+            checkpointChain(repository, checkpointCommits, checkpointFindings);
+            for (ObjectId target : releases) {
+                releaseCommit(walk, target).ifPresent(commit -> subjects.add(commit.copy()));
+            }
+            List<Finding> laterFindings = new ArrayList<>();
+            List<StoredProof> proofs = storedProofs(repository, reader, walk, StoreReferences.anchorNotes(providerId),
+                    subjects, laterFindings);
+            Map<String, Boolean> reached = new HashMap<>();
+            for (RevCommit checkpoint : checkpointCommits.values()) {
+                listedReferences(repository, walk, checkpoint, reached, laterFindings);
+            }
+            return new Reading(checkpoints.size(), subjects.size(), checkpointFindings, proofs, laterFindings);
+        }
+    }
+
+    /**
+     * What the verification read from the repository before it calls the provider.
+     *
+     * @param checkpoints        the number of checkpoint tags
+     * @param subjects           the number of subjects
+     * @param checkpointFindings the findings of the checkpoints, reported before those of the proofs
+     * @param proofs             the stored proofs in chain order
+     * @param laterFindings      the subjects without a proof and the findings of the listed references, reported after
+     *                           those of the proofs
+     */
+    private record Reading(int checkpoints, int subjects, List<Finding> checkpointFindings, List<StoredProof> proofs,
+    List<Finding> laterFindings) {
+    }
+
+    /** One stored proof to verify; a class, not a record, since it holds arrays and is never compared. */
+    // it holds byte[] fields and is never compared; a record would raise S6218 for its array components
+    @SuppressWarnings("java:S6206")
+    private static final class StoredProof {
+
+        /** The anchored commit. */
+        private final ObjectId subject;
+
+        /** The decoded proof, or {@code null} for a note that is no base64. */
+        private final byte @Nullable [] proof;
+
+        /** The proof before it in chain order, or the raw note of a previous note that is no base64. */
+        private final byte[] previous;
+
+        StoredProof(ObjectId subject, byte @Nullable [] proof, byte[] previous) {
+            this.subject = subject;
+            this.proof = proof;
+            this.previous = previous;
+        }
+
+        ObjectId subject() {
+            return subject;
+        }
+
+        byte @Nullable [] proof() {
+            return proof;
+        }
+
+        byte[] previous() {
+            return previous;
         }
     }
 
@@ -283,29 +365,32 @@ public final class AnchorVerification {
     }
 
     /**
-     * Verifies every proof of the notes reference in chain order and reports every subject without a note.
+     * Reads every proof of the notes reference in chain order, each with the proof before it, and reports every subject
+     * without a note.
      *
-     * @return the number of proofs verified
+     * @return the stored proofs in chain order
      */
-    private static int verifyChain(Repository repository, ObjectReader reader, RevWalk walk, String notesRef,
-            AnchorProvider provider, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
+    private static List<StoredProof> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
+            String notesRef, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
         Ref ref = repository.exactRef(notesRef);
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
-        @Nullable RevCommit tip = tipId == null ? null : walk.parseCommit(tipId);
+        @Nullable RevCommit tip = tipId == null ? null : CommitParsing.parseCommit(walk, tipId);
         byte[] previous = new byte[0];
-        NoteMap before = NoteMap.newEmptyMap();
-        int proofs = 0;
+        Map<ObjectId, ObjectId> before = Map.of();
+        List<StoredProof> proofs = new ArrayList<>();
         for (RevCommit notesCommit : firstParents(walk, tip)) {
-            NoteMap after = NoteMap.read(reader, notesCommit);
-            for (Note note : added(before, after)) {
-                previous = verifyProof(reader, provider, note, previous, findings);
-                proofs++;
+            Map<ObjectId, ObjectId> after = AnchorNotes.notes(reader, notesCommit);
+            for (ObjectId subject : added(before, after)) {
+                byte[] raw = ExplicitSave.readBlob(reader, Objects.requireNonNull(after.get(subject)));
+                byte @Nullable [] proof = AnchorNotes.decode(raw);
+                proofs.add(new StoredProof(subject, proof, previous));
+                previous = proof == null ? raw : proof;
             }
             before = after;
         }
-        NoteMap current = tip == null ? NoteMap.newEmptyMap() : NoteMap.read(reader, tip);
+        Map<ObjectId, ObjectId> current = tip == null ? Map.of() : AnchorNotes.notes(reader, tip);
         for (ObjectId subject : subjects) {
-            if (!current.contains(subject)) {
+            if (!current.containsKey(subject)) {
                 findings.add(new Finding(Kind.NO_PROOF, subject.name(), null, null));
             }
         }
@@ -316,62 +401,32 @@ public final class AnchorVerification {
     private static List<RevCommit> firstParents(RevWalk walk, @Nullable RevCommit tip) throws IOException {
         List<RevCommit> commits = new ArrayList<>();
         for (RevCommit commit = tip; commit != null;
-             commit = commit.getParentCount() == 0 ? null : walk.parseCommit(commit.getParent(0))) {
+             commit = commit.getParentCount() == 0 ? null : CommitParsing.parseCommit(walk, commit.getParent(0))) {
             commits.add(commit);
         }
         Collections.reverse(commits);
         return commits;
     }
 
-    /** The notes a notes commit added or changed against its first parent, by subject id. */
-    private static List<Note> added(NoteMap before, NoteMap after) throws IOException {
-        List<Note> added = new ArrayList<>();
-        for (Note note : after) {
-            if (!note.getData().equals(before.get(note))) {
-                added.add(note);
+    /** The subjects whose note a notes commit added or changed against its first parent, by subject id. */
+    private static List<ObjectId> added(Map<ObjectId, ObjectId> before, Map<ObjectId, ObjectId> after) {
+        List<ObjectId> added = new ArrayList<>();
+        after.forEach((subject, note) -> {
+            if (!note.equals(before.get(subject))) {
+                added.add(subject);
             }
-        }
+        });
         added.sort(Comparator.comparing(ObjectId::name));
         return added;
     }
 
     /**
-     * Verifies one stored proof with the proof before it and reports a rejection; a note that is no base64 is
-     * rejected as {@link StoreOutcome#SIGNATURE_INVALID}.
-     *
-     * @return the {@code previous} of the next proof: this proof, or the raw note when it is no base64
-     */
-    private static byte[] verifyProof(ObjectReader reader, AnchorProvider provider, Note note, byte[] previous,
-            List<Finding> findings) throws IOException {
-        byte[] raw = ExplicitSave.readBlob(reader, note.getData());
-        byte[] proof = AnchorNotes.decode(raw);
-        StoreOutcome outcome = proof == null ? StoreOutcome.SIGNATURE_INVALID
-                : verify(provider, note.copy(), proof, previous);
-        if (outcome != StoreOutcome.OK) {
-            findings.add(new Finding(Kind.PROOF_REJECTED, note.name(), null, outcome));
-        }
-        return proof == null ? raw : proof;
-    }
-
-    /**
-     * The outcome of the provider for one proof; a failure of the provider the observer rule of {@link StoreEvents}
-     * isolates (a {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}) rejects the
-     * proof, logged by its class name only.
+     * The outcome of the provider for one proof; an outcome that is no {@link StoreOutcome} rejects the proof as
+     * {@link StoreOutcome#SIGNATURE_INVALID}. An exception of the provider is not caught and ends the verification.
      */
     private static StoreOutcome verify(AnchorProvider provider, ObjectId subject, byte[] proof, byte[] previous) {
-        try {
-            var verified = provider.verify(subject, proof.clone(), previous.clone());
-            return verified.outcome() instanceof StoreOutcome outcome ? outcome : StoreOutcome.SIGNATURE_INVALID;
-        }
-        // a provider is pluggable code; its failure rejects the proof and never ends the verification; the observer
-        // rule of StoreEvents isolates every Error but a VirtualMachineError
-        // operator-selected: AaIOFP33AtdQWIZKzKJ0: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-            StoreEvents.rethrowIfFatal(e);
-            LOGGER.debug("The anchor provider threw %s", e.getClass().getName());
-            return StoreOutcome.SIGNATURE_INVALID;
-        }
+        var verified = provider.verify(subject, proof.clone(), previous.clone());
+        return verified.outcome() instanceof StoreOutcome outcome ? outcome : StoreOutcome.SIGNATURE_INVALID;
     }
 
     /**
@@ -387,7 +442,7 @@ public final class AnchorVerification {
             return null;
         }
         try {
-            return walk.parseCommit(target);
+            return CommitParsing.parseCommit(walk, target);
         } catch (IncorrectObjectTypeException e) {
             findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, tag, tag, null));
             return null;
@@ -431,7 +486,15 @@ public final class AnchorVerification {
         }
     }
 
-    /** Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else. */
+    /**
+     * Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else; a
+     * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}. A checkpoint tree is fetched, so
+     * it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} raises
+     * {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is corrupt, as a
+     * {@link CorruptObjectException} does.
+     *
+     * @throws IOException if the tree cannot be read
+     */
     private static boolean refsFileOnly(Repository repository, RevCommit commit) throws IOException {
         try (TreeWalk walk = new TreeWalk(repository)) {
             walk.addTree(commit.getTree());
@@ -440,6 +503,9 @@ public final class AnchorVerification {
                 return false;
             }
             return !walk.next();
+        } catch (CorruptObjectException | ArrayIndexOutOfBoundsException e) {
+            LOGGER.debug("The tree of a checkpoint is malformed: %s", e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -459,14 +525,23 @@ public final class AnchorVerification {
     /**
      * Reports every reference a checkpoint lists that no longer reaches, or for a tag points at, the listed id, and a
      * line of the file {@value Checkpoints#REFS_FILE} that is not of the form {@code <object id> SP <reference name>}
-     * as {@link Kind#CHECKPOINT_UNREADABLE}. The reachability of a listed object id from a reference is decided once
+     * as {@link Kind#CHECKPOINT_UNREADABLE}, as well as a malformed checkpoint tree, whose file cannot be read
+     * ({@link Checkpoints#refsFileBlob}). The reachability of a listed object id from a reference is decided once
      * per verification for each tip the reference is observed at, keyed by the listed id, the reference name and that
      * tip, so a reference that moves during the run is decided again at its new tip, and one that stays unchanged is
      * decided once however many checkpoints list it. Package-private for the test of that cache.
      */
     static void listedReferences(Repository repository, RevWalk walk, RevCommit checkpoint,
             Map<String, Boolean> reached, List<Finding> findings) throws IOException {
-        String content = new String(Checkpoints.content(repository, checkpoint), UTF_8);
+        @Nullable ObjectId blob;
+        try {
+            blob = Checkpoints.refsFileBlob(repository, checkpoint);
+        } catch (CorruptObjectException e) {
+            // a malformed checkpoint tree: no line of its file can be read
+            findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, checkpoint.name(), Checkpoints.REFS_FILE, null));
+            return;
+        }
+        String content = blob == null ? "" : new String(ExplicitSave.readBlob(repository, blob), UTF_8);
         boolean unreadable = false;
         for (String line : content.split("\n")) {
             if (!line.isEmpty() && !listedReference(repository, walk, checkpoint, line, reached, findings)) {
@@ -522,7 +597,8 @@ public final class AnchorVerification {
         }
         try {
             walk.reset();
-            return walk.isMergedInto(walk.parseCommit(listed), walk.parseCommit(tip));
+            return CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, listed),
+                    CommitParsing.parseCommit(walk, tip));
         } catch (MissingObjectException | IncorrectObjectTypeException e) {
             return false;
         }
@@ -538,7 +614,8 @@ public final class AnchorVerification {
             throw new MissingObjectException(ObjectId.zeroId(), "tag target");
         }
         // JGit 7.8.0 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
-        // tree, MissingObjectException for an absent object
-        return walk.parseCommit(target);
+        // tree, MissingObjectException for an absent object; CommitParsing adds CorruptObjectException for a
+        // malformed commit
+        return CommitParsing.parseCommit(walk, target);
     }
 }

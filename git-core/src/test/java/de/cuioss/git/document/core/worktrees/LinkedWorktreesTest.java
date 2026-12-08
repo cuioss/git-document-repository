@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -289,6 +290,18 @@ class LinkedWorktreesTest {
                 () -> assertFalse(Files.exists(worktree), "the worktree is deleted"),
                 () -> assertFalse(Files.exists(admin), "the administration directory is deleted"),
                 () -> assertEquals(List.of(), LinkedWorktrees.list(commonDir(repository)), "no worktree is listed"));
+    }
+
+    @Test
+    @DisplayName("an I/O error while the administration directories are iterated is thrown as its IOException")
+    void failedIterationIsIOException() {
+        var iterationFailure = new IOException(content());
+        var commonDir = new FailingIterationFileSystem(iterationFailure).directory();
+
+        var thrown = assertThrows(IOException.class, () -> LinkedWorktrees.list(commonDir),
+                "the DirectoryIteratorException of the iteration is no unchecked exception of the listing");
+
+        assertSame(iterationFailure, thrown, "the IOException the iteration reported, unchanged");
     }
 
     @Test

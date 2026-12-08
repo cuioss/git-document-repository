@@ -25,12 +25,12 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -49,10 +49,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreConfiguration;
@@ -66,6 +68,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -317,35 +320,35 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    // the unchecked failure of the first read is forced through the package-private seam from(tree, newPseudonym,
-    // afterSubscribe), which runs between the subscription and the first read
-    @DisplayName("GDR-DIR-2: an unchecked failure of the first read of attach is a failed result, rolled back, never thrown")
-    void shouldRollBackAfterUncheckedFailureOfFirstRead(@Remote LocalRemote remote) throws Exception {
+    // no data the reader accepts makes the first read throw an unchecked exception, so it is forced through the
+    // package-private seam from(tree, newPseudonym, afterSubscribe), which runs inside the rollback of attach before the
+    // first read
+    @DisplayName("GDR-DIR-2: an unchecked exception of the first read of attach propagates unchanged after the rollback")
+    void shouldPropagateUncheckedExceptionOfFirstReadAfterRollBack(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
         String subject = word();
         commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
         var alias = word();
-        var planted = word();
+        var planted = new IllegalStateException(word());
         AtomicBoolean fail = new AtomicBoolean(true);
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
                 new Pseudonyms()::next, () -> {
                     if (fail.getAndSet(false)) {
-                        throw new IllegalStateException(planted);
+                        throw planted;
                     }
                 }));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            var failed = assertDoesNotThrow(() -> persons.attach(opened.writer(), opened.repository()),
-                    "the unchecked failure does not escape");
+            var writer = opened.writer();
+            var repository = opened.repository();
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> persons.attach(writer, repository), "the unchecked exception propagates");
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
             var again = persons.attach(opened.writer(), opened.repository());
 
             assertAll(
-                    () -> assertFalse(failed.isOk(), "the attach fails"),
-                    () -> assertTrue(String.valueOf(failed.detail()).contains("IllegalStateException"),
-                            () -> "the class name of the failure: " + failed.detail()),
-                    () -> assertFalse(String.valueOf(failed.detail()).contains(planted), "never its text"),
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym as unattached"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "entry as unattached"),
                     () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
@@ -669,6 +672,91 @@ class GitPersonDirectoryTest {
                                     + " the person directory, marking the directory stale"),
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
                             "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    // no data the reader accepts makes a read throw an unchecked exception, so it is planted inside the read itself,
+    // into the reference read of the clone the provider is attached to; a broad catch around the read would turn it
+    // into a failed result and a stale mark, which this test refutes (shouldBeStaleAfterFailedRefresh is the control
+    // of a failed result); the refresh is called through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
+    void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        var alias = word();
+        var planted = new IllegalStateException(word());
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+
+        try (var opened = opened(remote, alias, directory(alias), persons);
+             var clone = new ThrowingClone(opened.repository())) {
+            value(persons.attach(opened.writer(), clone));
+            clone.plant(planted);
+
+            var thrown = assertThrows(IllegalStateException.class, persons::refresh,
+                    "the unchecked exception propagates");
+            clone.heal();
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+
+            assertAll(
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
+                    () -> assertEquals(bound, value(pseudonym), "the published index is served, not marked stale"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+        }
+    }
+
+    @Test
+    // the store delivers a commit of main queued while a subscription starts before subscribe returns, closing the
+    // subscription when the listener throws; no test of this module can queue a commit in that window, so the
+    // package-private seam attach(writer, clone, subscribe) subscribes and then delivers two commits as the store does,
+    // the first read publishing an index and the second throwing inside the read of the clone
+    @DisplayName("GDR-DIR-2: an attach whose subscription throws leaves no reservation and no index, and may be repeated")
+    void shouldReleaseAttachWhoseSubscriptionThrows(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        var alias = word();
+        var planted = new IllegalStateException(word());
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+        AtomicReference<@Nullable StoreResult<String>> publishedMeanwhile = new AtomicReference<>();
+
+        try (var opened = opened(remote, alias, directory(alias), persons);
+             var clone = new ThrowingClone(opened.repository())) {
+            var writer = opened.writer();
+            var tip = Objects.requireNonNull(opened.repository().resolve(MainTip.MAIN)).name();
+            Function<CommitListener, CommitListener.Subscription> deliveringQueuedCommits = listener -> {
+                var subscription = writer.subscribe(MainTip.MAIN, listener);
+                boolean delivered = false;
+                try {
+                    listener.committed(MainTip.MAIN, tip);
+                    publishedMeanwhile.set(persons.pseudonym(AUTHORITY, subject));
+                    clone.plant(planted);
+                    listener.committed(MainTip.MAIN, tip);
+                    delivered = true;
+                } finally {
+                    if (!delivered) {
+                        subscription.close();
+                    }
+                }
+                return subscription;
+            };
+
+            var thrown = assertThrows(IllegalStateException.class,
+                    () -> persons.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
+            clone.heal();
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var again = persons.attach(writer, clone);
+
+            assertAll(
+                    () -> assertEquals(bound, value(Objects.requireNonNull(publishedMeanwhile.get())),
+                            "the first delivered commit published an index"),
+                    () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(), "pseudonym as unattached"),
+                    () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, pseudonym.detail(),
+                            "no index stays published"),
+                    () -> assertTrue(again.isOk(), () -> "a later attach succeeds: " + again.detail()),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)), "and reads the entries"));
         }
     }
 

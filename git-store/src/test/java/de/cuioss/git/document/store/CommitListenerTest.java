@@ -16,10 +16,12 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -51,7 +54,6 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -74,7 +76,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Per-branch post-commit listeners against a {@code git-testing} local remote (GDR-STORE-10): the calls after a pushed
  * save and a release, the oldest-first delivery of a fetch that moved a branch by several commits, an unsubscribed
- * branch, a throwing listener that leaves its trigger unchanged, a listener that saves from within its call, a closed
+ * branch, a throwing listener whose exception reaches the caller of its trigger, delivers no commit twice and, thrown
+ * inside {@code subscribe}, leaves no subscription registered, a listener that saves from within its call, a closed
  * subscription, and no progress kept across writers. With every log record captured down to trace, no path, content
  * or pseudonym reaches a log record (GDR-NFR-3).
  * <p>
@@ -210,6 +213,40 @@ class CommitListenerTest {
         }
     }
 
+    /** A signing key source that signs with a test key until {@link #fail} is called, and then throws. */
+    private static final class FailingOnDemand implements SigningKeySource {
+
+        private final SigningKeySource delegate = TestKeys.ed25519().source();
+        private final IllegalStateException failure;
+        private volatile boolean failing;
+
+        FailingOnDemand(IllegalStateException failure) {
+            this.failure = failure;
+        }
+
+        void fail() {
+            failing = true;
+        }
+
+        @Override
+        public String id() {
+            return delegate.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            if (failing) {
+                throw failure;
+            }
+            return delegate.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return delegate.publicKey(keyReference);
+        }
+    }
+
     /** The remote of every test: {@code main} with one file, and a working branch of one document forked from it. */
     private record Layout(DocumentKey key, ObjectId mainTip, ObjectId workingTip, Map<String, String> workingTree) {
 
@@ -234,11 +271,15 @@ class CommitListenerTest {
     }
 
     private StoreWriter open(LocalRemote remote, Path gitDir) {
+        return open(remote, gitDir, TestKeys.ed25519().source());
+    }
+
+    private StoreWriter open(LocalRemote remote, Path gitDir, SigningKeySource source) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        return value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-                TestKeys.ed25519().source(), new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)));
+        return value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(), source,
+                new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)));
     }
 
     private StoreWriter open(LocalRemote remote) {
@@ -310,6 +351,48 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: the later commits of a move whose listener threw are delivered by the next delivery, also after a forced move")
+    void laterCommitsOfAThrowingMoveStayQueued(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var thrown = new IllegalStateException(content());
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+
+        try (var writer = open(remote)) {
+            Map<String, String> first = new TreeMap<>(layout.workingTree());
+            first.put(layout.file(), content());
+            var throwingOn = commit(remote.repository(), layout.working(), first, layout.workingTip());
+            CommitListener listener = (branch, commitId) -> {
+                calls.add(commitId);
+                if (commitId.equals(throwingOn.name())) {
+                    throw thrown;
+                }
+            };
+            try (var subscription = writer.subscribe(layout.working(), listener)) {
+                Map<String, String> second = new TreeMap<>(first);
+                second.put(layout.file(), content());
+                var unhanded = commit(remote.repository(), layout.working(), second, throwingOn);
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the listener reaches the caller of the fetch");
+                List<String> afterFailure = List.copyOf(calls);
+                Map<String, String> forced = new TreeMap<>(first);
+                forced.put(word() + ".txt", content());
+                var replacing = commit(remote.repository(), layout.working(), forced, throwingOn);
+
+                var moved = value(writer.fetch());
+
+                assertAll(
+                        () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                        () -> assertEquals(List.of(throwingOn.name()), afterFailure,
+                                "the commit after the one that threw was not handed with the failing move"),
+                        () -> assertEquals(List.of(layout.working()), moved, "the second fetch forced the branch"),
+                        () -> assertEquals(List.of(throwingOn.name(), unhanded.name(), replacing.name()),
+                                List.copyOf(calls),
+                                "the queued commit, no longer on the branch, then the new one; none handed twice"));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: an unsubscribed branch and a closed subscription are not called")
     void unsubscribedAndClosedAreNotCalled(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());
@@ -329,42 +412,173 @@ class CommitListenerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-10: a throwing listener leaves the save, release and fetch unchanged, logged by class only")
-    void throwingListenerNeverFailsItsTrigger(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-10: a throwing listener's exception reaches the caller of the save; the commit stays pushed")
+    void throwingListenerPropagatesToTheSave(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var secret = content();
+        var thrown = new IllegalStateException(secret);
         var after = new Recording();
         CommitListener throwing = (branch, commitId) -> {
-            throw new IllegalStateException(secret);
+            throw thrown;
         };
 
-        try (var writer = open(remote); var first = writer.subscribe(layout.working(), throwing);
-             var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
-             var second = writer.subscribe(layout.working(), after)) {
-            var saveResult = save(writer, author, layout.key(), layout.file(), content());
-            var release = writer.release(author, ATTESTATION, layout.key());
+        try (var writer = open(remote)) {
+            var first = writer.subscribe(layout.working(), throwing);
+            try (var second = writer.subscribe(layout.working(), after)) {
+                var key = layout.key();
+                var file = layout.file();
+                var text = content();
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> save(writer, author, key, file, text),
+                        "the exception of the listener reaches the caller of the save");
+                ObjectId pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
+                        "the working branch").getObjectId();
+                List<String> beforeNext = after.commits();
+                first.close();
+                var next = saved(save(writer, author, layout.key(), layout.file(), content()));
+
+                assertAll(
+                        () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                        () -> assertNotEquals(layout.workingTip(), pushed, "the save commit is on the remote"),
+                        () -> assertEquals(List.of(), beforeNext, "the next listener of that commit was not called"),
+                        () -> assertEquals(List.of(pushed.name(), next), after.commits(),
+                                "a second save of the writer succeeds and delivers both commits, oldest first"),
+                        () -> assertNothingLeaks(List.of(secret, author.pseudonym(), layout.file())));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a throwing listener's exception reaches the caller of the fetch and the release")
+    void throwingListenerPropagatesToTheFetchAndTheRelease(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        CommitListener throwing = (branch, commitId) -> {
+            throw thrown;
+        };
+
+        try (var writer = open(remote)) {
+            var commit = saved(save(writer, author, layout.key(), layout.file(), content()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(layout.file(), content());
-            var outside = commit(remote.repository(), layout.working(), tree,
-                    ObjectId.fromString(saved(saveResult)));
-            var fetched = writer.fetch();
-            String identifier = GitStoreLogMessages.WARN.LISTENER_FAILED.resolveIdentifierString();
-            List<LogRecord> failures = TestLoggerFactory.getTestHandler().getRecords().stream()
-                    .filter(logRecord -> String.valueOf(logRecord.getMessage()).contains(identifier)).toList();
+            commit(remote.repository(), layout.working(), tree, ObjectId.fromString(commit));
+            var onWorking = writer.subscribe(layout.working(), throwing);
+            var fetchFailure = assertThrows(IllegalStateException.class, writer::fetch, "the fetch propagates");
+            onWorking.close();
+            var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
+            var key = layout.key();
+            var releaseFailure = assertThrows(IllegalStateException.class,
+                    () -> writer.release(author, ATTESTATION, key), "the release propagates");
+            onMain.close();
+            var nothingMoved = value(writer.fetch());
 
             assertAll(
-                    () -> assertInstanceOf(SaveResult.Saved.class, saveResult, "the save is saved"),
-                    () -> assertTrue(release.isOk(), "the release is released"),
-                    () -> assertTrue(fetched.isOk(), "the fetch fetched"),
-                    () -> assertEquals(List.of(saved(saveResult), outside.name()), after.commits(),
-                            "the next listener of the branch is still called"),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, identifier),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            IllegalStateException.class.getSimpleName()),
-                    () -> assertFalse(failures.isEmpty(), "every failure is logged"),
-                    () -> failures.forEach(logRecord -> assertNull(logRecord.getThrown(), "no throwable attached")),
-                    () -> assertNothingLeaks(List.of(secret, author.pseudonym(), layout.file())));
+                    () -> assertSame(thrown, fetchFailure, "the fetch passes the exception unchanged"),
+                    () -> assertSame(thrown, releaseFailure, "the release passes the exception unchanged"),
+                    () -> assertEquals(List.of(), nothingMoved,
+                            "the clone kept what the fetch and the release moved, and the locks were released"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a save ended by an exception of its step still delivers what the fetch of its attempt moved")
+    void throwingStepStillDeliversWhatItsFetchMoved(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var onWorking = new Recording();
+
+        try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), onWorking)) {
+            value(writer.draft(author, layout.key(),
+                    List.of(new TreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
+            Map<String, String> tree = new TreeMap<>(layout.workingTree());
+            tree.put(word() + ".txt", content());
+            var moved = commit(remote.repository(), layout.working(), tree, layout.workingTip());
+            var key = layout.key();
+            Map<String, String> expectedBlobIds = Map.of();
+            var message = word();
+            SaveStep step = attempt -> {
+                throw thrown;
+            };
+
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    "the exception of the step reaches the caller");
+            var nothingMoved = value(writer.fetch());
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(0, failure.getSuppressed().length, "no observer threw"),
+                    () -> assertEquals(List.of(moved.name()), onWorking.commits(),
+                            "the commit the fetch of the attempt moved reached the listener"),
+                    () -> assertEquals(List.of(), nothingMoved, "the clone kept what that fetch moved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener throwing on the moves of a save whose step threw is suppressed into the step's exception")
+    void throwingListenerOnThrowingStepIsSuppressed(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var listenerFailure = new IllegalStateException(content());
+        CommitListener throwing = (branch, commitId) -> {
+            throw listenerFailure;
+        };
+
+        try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), throwing)) {
+            value(writer.draft(author, layout.key(),
+                    List.of(new TreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
+            Map<String, String> tree = new TreeMap<>(layout.workingTree());
+            tree.put(word() + ".txt", content());
+            commit(remote.repository(), layout.working(), tree, layout.workingTip());
+            var key = layout.key();
+            Map<String, String> expectedBlobIds = Map.of();
+            var message = word();
+            SaveStep step = attempt -> {
+                throw thrown;
+            };
+
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    "an exception reaches the caller");
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception of the step is the one that propagates"),
+                    () -> assertEquals(List.of(listenerFailure), List.of(failure.getSuppressed()),
+                            "the exception of the listener is kept as suppressed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a release ended by an exception of the signing key source still delivers what its fetch moved")
+    void throwingSourceOnReleaseStillDeliversWhatItsFetchMoved(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var source = new FailingOnDemand(thrown);
+        var onMain = new Recording();
+
+        try (var writer = open(remote, temp.resolve(word() + ".git"), source)) {
+            saved(save(writer, author, layout.key(), layout.file(), content()));
+            Map<String, String> mainTree = new TreeMap<>(Map.of(word() + ".txt", content()));
+            var moved = commit(remote.repository(), StoreReferences.MAIN, mainTree, layout.mainTip());
+            source.fail();
+            try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
+                var key = layout.key();
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> writer.release(author, ATTESTATION, key),
+                        "the exception of the signing key source reaches the caller");
+                var nothingMoved = value(writer.fetch());
+
+                assertAll(
+                        () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                        () -> assertEquals(List.of(moved.name()), onMain.commits(),
+                                "the commit of main the fetch of the release moved reached the listener"),
+                        () -> assertEquals(List.of(), nothingMoved, "the clone kept what that fetch moved"));
+            }
         }
     }
 
@@ -424,6 +638,31 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * A move onto a commit whose tree line is no object id: JGit 7.8.1 parses it with an unchecked exception, which
+     * {@code CommitParsing} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of the
+     * exception reaching the caller of the operation.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a move onto a malformed commit delivers nothing and throws nothing")
+    void malformedCommitDeliversNothing(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var first = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var listener = new Recording();
+        var malformed = MalformedObjects.invalidTreeIdCommit(repository);
+
+        try (var subscription = dispatch.subscribe(branch, listener)) {
+            var updates = List.of(new StoreEvents.Update(branch, first.name(), malformed.name()));
+
+            assertDoesNotThrow(() -> dispatch.moved(updates), "the walk throws nothing");
+
+            assertEquals(List.of(), listener.commits(), "nothing is delivered");
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-10: a new branch merged into main before its event still delivers its commit")
     void newBranchMergedBeforeItsEventDelivers(@Remote LocalRemote remote) {
@@ -479,30 +718,120 @@ class CommitListenerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-10: an Error of a listener is isolated and the next listener still runs")
-    void errorOfListenerIsIsolated(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-10: a throwing listener ends the dispatch; its commit counts as delivered, the rest follow")
+    void throwingListenerEndsTheDispatch(@Remote LocalRemote remote) {
         var repository = remote.repository();
         var branch = branch();
         var tip = commit(repository, branch, files());
         var dispatch = new ListenerDispatch(word(), repository);
+        var calls = new Recording();
         var after = new Recording();
         var secret = content();
-        CommitListener failing = (name, commitId) -> {
-            throw new AssertionError(secret);
+        var thrown = new IllegalStateException(secret);
+        boolean[] threw = new boolean[1];
+        CommitListener failingOnce = (name, commitId) -> {
+            calls.committed(name, commitId);
+            if (!threw[0]) {
+                threw[0] = true;
+                throw thrown;
+            }
         };
 
-        try (var first = dispatch.subscribe(branch, failing); var second = dispatch.subscribe(branch, after)) {
-            var next = commit(repository, branch, files(), tip);
+        try (var first = dispatch.subscribe(branch, failingOnce); var second = dispatch.subscribe(branch, after)) {
+            var one = commit(repository, branch, files(), tip);
+            var two = commit(repository, branch, files(), one);
+            var firstMove = List.of(new StoreEvents.Update(branch, tip.name(), two.name()));
 
-            dispatch.moved(List.of(new StoreEvents.Update(branch, tip.name(), next.name())));
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(firstMove),
+                    "the exception of the listener leaves the dispatch");
+            List<String> callsAfterFailure = calls.commits();
+            List<String> afterAfterFailure = after.commits();
+            var three = commit(repository, branch, files(), two);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, two.name(), three.name())));
 
             assertAll(
-                    () -> assertEquals(List.of(next.name()), after.commits(), "the next listener still runs"),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            GitStoreLogMessages.WARN.LISTENER_FAILED.resolveIdentifierString()),
-                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            AssertionError.class.getName()),
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertEquals(List.of(one.name()), callsAfterFailure, "the move ended at the throwing call"),
+                    () -> assertEquals(List.of(), afterAfterFailure, "the next listener was not called"),
+                    () -> assertEquals(List.of(one.name(), two.name(), three.name()), calls.commits(),
+                            "the commit it threw on counts as delivered, the later ones follow with the next move"),
+                    () -> assertEquals(List.of(one.name(), two.name(), three.name()), after.commits(),
+                            "the next listener gets every commit with the next move"),
                     () -> assertNothingLeaks(List.of(secret)));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws on a move queued while it subscribes leaves no subscription")
+    void throwingListenerInSubscribeLeavesNoSubscription(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var dispatch = new ListenerDispatch(word(), repository);
+        var calls = new Recording();
+        var thrown = new IllegalStateException(content());
+        CommitListener throwing = (name, commitId) -> {
+            calls.committed(name, commitId);
+            throw thrown;
+        };
+        ObjectId[] moved = new ObjectId[1];
+        // the event is emitted on the subscribing thread, which holds the lock: the move is queued and subscribe
+        // drains it once the start is fixed
+        Runnable moveWhileSubscribing = () -> {
+            moved[0] = commit(repository, branch, files(), tip);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, tip.name(), moved[0].name())));
+        };
+
+        var failure = assertThrows(IllegalStateException.class,
+                () -> dispatch.subscribe(branch, throwing, moveWhileSubscribing),
+                "the exception of the listener leaves subscribe");
+        List<String> callsInSubscribe = calls.commits();
+        var later = commit(repository, branch, files(), moved[0]);
+        dispatch.moved(List.of(new StoreEvents.Update(branch, moved[0].name(), later.name())));
+
+        assertAll(
+                () -> assertSame(thrown, failure, "unchanged"),
+                () -> assertEquals(List.of(moved[0].name()), callsInSubscribe,
+                        "the queued move reached the listener inside subscribe"),
+                () -> assertEquals(List.of(moved[0].name()), calls.commits(),
+                        "no subscription stays registered: a later move calls the listener no more"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws mid-move gets no commit of that move again with the next move")
+    void throwingListenerMidMoveDeliversNothingTwice(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var left = commit(repository, SCRATCH, files(), tip);
+        var right = commit(repository, SCRATCH, files(), tip);
+        var merge = commit(repository, SCRATCH, files(), left, right);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var calls = new Recording();
+        var thrown = new IllegalStateException(content());
+        CommitListener failingOnSecond = (name, commitId) -> {
+            calls.committed(name, commitId);
+            if (calls.commits().size() == 2) {
+                throw thrown;
+            }
+        };
+
+        try (var subscription = dispatch.subscribe(branch, failingOnSecond)) {
+            var mergeMove = List.of(new StoreEvents.Update(branch, tip.name(), merge.name()));
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(mergeMove),
+                    "the exception of the listener leaves the dispatch");
+            List<String> callsAfterFailure = calls.commits();
+            var next = commit(repository, branch, files(), merge);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, merge.name(), next.name())));
+            List<String> all = calls.commits();
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertEquals(Set.of(left.name(), right.name()), Set.copyOf(callsAfterFailure),
+                            "the two parents of the merge, the second one threw"),
+                    () -> assertEquals(4, all.size(), () -> "every commit once: " + all),
+                    () -> assertEquals(List.of(merge.name(), next.name()), all.subList(2, all.size()),
+                            "the next move delivers the merge and the new commit only, no parent again"));
         }
     }
 

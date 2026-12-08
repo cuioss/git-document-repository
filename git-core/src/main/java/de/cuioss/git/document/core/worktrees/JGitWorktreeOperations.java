@@ -20,6 +20,7 @@ import static de.cuioss.git.document.core.GitCoreLogMessages.WARN;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -54,6 +55,7 @@ import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheCheckout;
 import org.eclipse.jgit.dircache.DirCacheEditor;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoWorkTreeException;
 import org.eclipse.jgit.errors.RepositoryNotFoundException;
@@ -102,10 +104,20 @@ import org.jspecify.annotations.Nullable;
  * since its root is the git directory. Only then is the start point classified and the target claimed.
  * <p>
  * An invalid configuration value an operation reads ends {@link GitOutcome#FAILED} with the failure class only: JGit
- * 7.8.0 reads {@code core.autocrlf} and the other {@code WorkingTreeOptions} keys with {@code Config.getEnum}, which
+ * 7.8.1 reads {@code core.autocrlf} and the other {@code WorkingTreeOptions} keys with {@code Config.getEnum}, which
  * throws {@link IllegalArgumentException} for a value that names no constant, wherever a {@code FileTreeIterator} or a
  * checkout is built, that is in {@link #commit}, {@link #worktreeStatus}, the status check of {@link #worktreeRemove}
  * and the checkout of {@link #worktreeAdd}.
+ * <p>
+ * Only the failures the called code is known to raise end as a result (checked against the JGit 7.8.1 sources): an
+ * {@link IOException}, JGit's {@code CheckoutConflictException}, {@code MissingObjectException} and
+ * {@code IncorrectObjectTypeException} included; a {@link GitAPIException} of a command; a
+ * {@link JGitInternalException}, {@link CapabilityRefusedException} included; the {@link IllegalArgumentException} of an
+ * invalid configuration value or of {@code RevisionSyntaxException}; the {@link NoWorkTreeException} of a repository
+ * without a working tree; in {@link #worktreeAdd}, the
+ * {@link LargeObjectException} {@code RevWalk.parseCommit} raises for a commit above its 5 MiB cache limit and the
+ * {@link UncheckedIOException} of a directory stream. Every other exception, a programming error among them, propagates
+ * unchanged to the caller of the operation; an addition it interrupts is rolled back first.
  * <p>
  * Details name the input field, a path, a reference of the repository or a commit id, and log messages a commit id,
  * never an author or committer name, an e-mail address, a commit message or the message of a failure (GDR-NFR-3).
@@ -206,25 +218,56 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return refused.get();
         }
         var attempt = new AddAttempt(main, commonDir, input, target);
+        boolean settled = false;
         try {
             GitResult<Worktree> result = attempt.run(startLookup);
+            settled = true;
             if (!result.isOk()) {
                 attempt.rollBack();
             }
             return result;
-        }
-        // every failure of the attempt, an unchecked one of JGit included, is rolled back and ends as a result
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (IOException | RuntimeException e) {
-            try {
-                attempt.rollBack();
-            }
-            // an unchecked failure of the rollback must not replace the failure it is rolling back
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (IOException | RuntimeException cleanup) {
-                e.addSuppressed(cleanup);
-            }
+        } catch (IOException | UncheckedIOException | JGitInternalException | IllegalArgumentException
+                | NoWorkTreeException | LargeObjectException e) {
+            settled = true;
+            rollBackAfterExpected(attempt, e);
             return failure(e);
+        } finally {
+            if (!settled) {
+                rollBackBeforeUnexpected(attempt);
+            }
+        }
+    }
+
+    /**
+     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. An I/O failure of
+     * the rollback ({@link IOException}, {@link UncheckedIOException}) is added to the expected failure as suppressed;
+     * {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is not caught: it
+     * propagates unchanged, as {@link AddAttempt#rollBack()} lets it pass, and the expected failure is dropped.
+     *
+     * @param attempt the attempt to roll back
+     * @param failure the expected failure that ended it
+     */
+    static void rollBackAfterExpected(AddAttempt attempt, Exception failure) {
+        try {
+            attempt.rollBack();
+        } catch (IOException | UncheckedIOException cleanup) {
+            failure.addSuppressed(cleanup);
+        }
+    }
+
+    /**
+     * Rolls back an attempt that an unexpected exception is leaving, so the exception propagates without the claimed
+     * target, the created branch or the reservation left behind. Only an I/O failure of the rollback
+     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged, so it does not replace the exception
+     * being rolled back; {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is
+     * not caught: it propagates and replaces the exception being rolled back.
+     */
+    private static void rollBackBeforeUnexpected(AddAttempt attempt) {
+        try {
+            attempt.rollBack();
+        } catch (IOException | UncheckedIOException cleanup) {
+            LOGGER.debug("Rollback of an addition left by an unexpected exception failed: %s",
+                    cleanup.getClass().getSimpleName());
         }
     }
 
@@ -233,7 +276,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * exactly what it did: the target it claimed, the branch reservation it holds, the branch it created and the
      * administration directory it wrote, never anything another addition owns. Package-private and not final, with
      * package-private rollback steps, for the test of the wiring of {@link #rollBack()}: no file-system condition makes
-     * a step of a real rollback fail unchecked.
+     * a step of a real rollback fail with an {@link UncheckedIOException} or an unexpected exception.
      */
     class AddAttempt {
 
@@ -393,10 +436,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         private void releaseCompletedReservation() {
             try {
                 releaseReservation();
-            }
-            // the working tree is complete, so no failure of the release may reach the rollback that would delete it
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (IOException | RuntimeException e) {
+            } catch (IOException e) {
+                // the working tree is complete: Files.deleteIfExists of the reservation file fails with an
+                // IOException only, which must not reach the rollback that would delete the working tree
                 LOGGER.warn(WARN.RESERVATION_NOT_RELEASED);
             }
         }
@@ -459,10 +501,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
 
         /**
-         * Undoes the attempt in reverse order; every step runs, also after a step failed with an unchecked failure,
-         * and the first failure, checked or unchecked, is thrown with the later ones suppressed. The created branch
-         * is deleted before the reservation is released, so no other addition registers the branch while this attempt
-         * may still delete it. An incomplete rollback is logged without an argument.
+         * Undoes the attempt in reverse order; every step runs, also after a step failed with an
+         * {@link IOException} or an {@link UncheckedIOException} (the stream of {@link Files#list} in
+         * {@link #releaseTarget()}), and the first such failure is thrown with the later ones suppressed. Any other
+         * exception of a step propagates at once. The created branch is deleted before the reservation is released, so
+         * no other addition registers the branch while this attempt may still delete it. An incomplete rollback is
+         * logged without an argument.
+         *
+         * @throws IOException          if a step failed with an I/O failure, the first one
+         * @throws UncheckedIOException if the first failed step failed with an unchecked I/O failure
          */
         void rollBack() throws IOException {
             Exception failure = null;
@@ -479,7 +526,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 if (failure instanceof IOException checked) {
                     throw checked;
                 }
-                throw (RuntimeException) failure;
+                throw (UncheckedIOException) failure;
             }
         }
     }
@@ -492,9 +539,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Runs one rollback step: its failure, an I/O failure or an unchecked one, is returned as the first failure or
-     * added to it as suppressed, so the next step still runs. Package-private for its test: no file-system condition
-     * makes a step of a real rollback fail unchecked.
+     * Runs one rollback step: its I/O failure, an {@link IOException} of a file or reference operation or the
+     * {@link UncheckedIOException} of a directory stream, is returned as the first failure or added to it as
+     * suppressed, so the next step still runs. Any other exception of the step propagates. Package-private for its
+     * test: no file-system condition makes a step of a real rollback fail with an {@link UncheckedIOException}.
      *
      * @param failure the first failure of the earlier steps, {@code null} if none failed
      * @param step    the step to run
@@ -504,10 +552,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         try {
             step.run();
             return failure;
-        }
-        // an unchecked failure of one step must not skip the steps after it
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (IOException | RuntimeException e) {
+        } catch (IOException | UncheckedIOException e) {
             if (failure == null) {
                 return e;
             }
@@ -820,19 +865,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /**
      * Writes the reflog entries of a created commit in a linked working tree. The commit and its branch are already
-     * stored, so no failure of a reflog entry fails the commit, an unchecked one included: it is logged with the commit
-     * id only, never the path or the message of the failure (GDR-NFR-3), and the result stays {@link GitOutcome#OK}.
-     * An invalid {@code core.logAllRefUpdates} value is such a case: JGit 7.8.0 {@code Config.getEnum} throws
-     * {@link IllegalArgumentException} for a value that names no constant.
+     * stored, so the expected failures of a reflog entry do not fail the commit: an {@link IOException} of a log file or
+     * of reading {@code HEAD}, and the {@link IllegalArgumentException} JGit 7.8.1 {@code Config.getEnum} throws for a
+     * {@code core.logAllRefUpdates} value that names no constant. Such a failure is logged with the commit id only,
+     * never the path or the message of the failure (GDR-NFR-3), and the result stays {@link GitOutcome#OK}. Any other
+     * exception propagates to the caller of {@link #commit}.
      */
     private static void writeLinkedReflogs(Repository linked, Path commonDir, @Nullable ObjectId previous,
             RevCommit commit) {
         try {
             appendLinkedReflogs(linked, commonDir, previous, commit);
-        }
-        // the commit is stored, so no failure of its reflog may report it as not created
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (IOException | RuntimeException e) {
+        } catch (IOException | IllegalArgumentException e) {
             LOGGER.warn(WARN.REFLOG_NOT_WRITTEN, commit.name());
         }
     }

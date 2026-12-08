@@ -48,8 +48,8 @@ application decides; they enforce _that_ a verification ran, never _what_ was ve
   `IdentityVerifier` exactly once per `perform`, with a `VerificationRequest` of the attestation, the author's
   pseudonym, the key of the document and the transition, before anything is written and outside every lock of the
   store. Its `VerificationResult` decides: `VERIFIED` performs the transition, `NOT_VERIFIED` ends it as
-  `IDENTITY_NOT_VERIFIED`, `UNAVAILABLE` passes the store's unavailable outcome on, and a verifier that throws ends it
-  as failed, naming only the class. A verifier that could not decide is never read as not verified. `DocumentTransitions`
+  `IDENTITY_NOT_VERIFIED`, `UNAVAILABLE` passes the store's unavailable outcome on, and a verifier that throws
+  propagates its exception unchanged, before anything is written. A verifier that could not decide is never read as not verified. `DocumentTransitions`
   refuses to be constructed without a verifier when its workflow declares a transition that requires one, so "no
   verification" is only ever a verifier the application wrote. By default only a `release` requires it.
 * *The evidence of a verification is a trailer.* Every save and release commit of a verified transition carries
@@ -81,6 +81,11 @@ each describes the two seams in neutral terms.
 NOTE: Corrected on 2026-12-04: this paragraph said that this ADR is the one document naming the protocol terms. That
 was not true while the Decisions of ADR-0005 and ADR-0006 still prescribed them; both were corrected on the same day,
 and their correction notes name the terms they replaced.
+
+NOTE: Corrected on 2026-12-07: the Decision said that a verifier that throws ends the transition as failed, naming
+only the class. By the owner's decision of 2026-12-07 the libraries catch no `RuntimeException` of the application's
+code: a verifier that throws propagates its exception unchanged to the caller of the transition, before anything is
+written.
 
 See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
 

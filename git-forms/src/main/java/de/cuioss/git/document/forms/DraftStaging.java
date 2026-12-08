@@ -28,6 +28,7 @@ import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
@@ -146,9 +147,12 @@ final class DraftStaging {
      * <p>
      * Draft writes take no lock against a running save, so the author may have written the draft again meanwhile, an
      * autosave for example. The restore does not overwrite a write it sees: when the tip of the draft is still the
-     * commit the call wrote, every path is restored; otherwise a path is restored only when the draft still holds
-     * exactly what the call staged there, the same content with the same mode, and a path a later write changed, its
-     * content or its mode, is left as that write left it. A draft that no longer exists is not written again. The
+     * commit the call wrote, every path is restored; when the tip is a later draft commit that has the call's commit in
+     * its history, a path is restored only when the draft still holds exactly what the call staged there, the same
+     * content with the same mode, and a path a later write changed, its content or its mode, is left as that write left
+     * it. Only the call's draft line is restored: a draft whose tip does not have the call's commit in its history, one
+     * written again after a save deleted the draft, started from another commit, a pushed one that carries what the
+     * call staged for example, and is left as it is. A draft that no longer exists is not written again. The
      * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
      * result of the operation is reported either way; what happened is returned, never thrown. The check and the
      * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
@@ -171,6 +175,9 @@ final class DraftStaging {
                 return Restoration.SKIPPED;
             }
             boolean untouched = tip.get().equals(restoring.commitId());
+            if (!untouched && !clone.contains(tip.get(), restoring.commitId())) {
+                return Restoration.SKIPPED;
+            }
             for (PathRestore path : restoring.paths()) {
                 if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
                     edits.add(path.restore());
@@ -186,6 +193,63 @@ final class DraftStaging {
             return Restoration.FAILED;
         }
         return edits.size() == restoring.paths().size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
+    }
+
+    /**
+     * Restores the author's draft after the step or the save of a stage operation threw, as {@link #restore} does,
+     * unless the save applied the draft the call wrote. The exception alone does not tell whether anything was
+     * pushed: an exception of a {@link de.cuioss.git.document.store.CommitListener} or an
+     * {@link de.cuioss.git.document.store.IndexContributor} leaves the save after the remote accepted the push and the
+     * store settled the draft. So the Git state decides: a draft the save deleted is not written again (as in
+     * {@link #restore}), and a draft the save kept because the author wrote it again meanwhile has its applied-draft
+     * reference ({@code refs/applied/<pseudonym>/<collection>/<id>}, the draft commit the save applied) at the commit
+     * the call wrote or at a later draft commit of the author that has it in its history; that draft is left as it is,
+     * since the pushed commit carries what the call staged. A draft whose applied-draft reference is absent or names
+     * an earlier commit was not applied by this save and is restored, as far as {@link #restore} restores it: a draft
+     * the save deleted and the author wrote again from the pushed commit, while a listener or contributor ran, has no
+     * applied-draft reference but does not have the call's commit in its history, so it is left as that write left it,
+     * the pushed commit and the draft carrying what the call staged. Best effort as {@link #restore}: a failed read of
+     * the clone restores nothing, and what happened is returned, never thrown. The store writes the applied-draft
+     * reference best effort as well, so a save whose write of that reference failed is not recognised and its draft is
+     * restored.
+     *
+     * @param call    the stage operation whose step or save threw
+     * @param drafted the draft its call wrote
+     * @return what the restore did; {@link Restoration#SKIPPED} for a draft the save applied
+     */
+    Restoration restoreUnapplied(TransitionCall call, Drafted drafted) {
+        @Nullable Restoring restoring = drafted.restoring();
+        if (restoring == null || restoring.paths().isEmpty()) {
+            return Restoration.NOTHING;
+        }
+        try {
+            if (applied(restoring)) {
+                return Restoration.SKIPPED;
+            }
+        } catch (ReadFailure e) {
+            return Restoration.FAILED;
+        }
+        return restore(call, drafted);
+    }
+
+    /**
+     * Whether a save applied the draft commit the call wrote: the applied-draft reference of the draft names that
+     * commit or a later draft commit that has it in its history.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private boolean applied(Restoring restoring) {
+        CloneReader clone = context.reader();
+        Optional<String> applied = clone.tip(appliedRef(restoring.draftRef()));
+        return applied.isPresent() && clone.contains(applied.get(), restoring.commitId());
+    }
+
+    /**
+     * The applied-draft reference of a draft reference: the same name below {@link StoreReferences#APPLIED} instead of
+     * {@link StoreReferences#DRAFTS}.
+     */
+    private static String appliedRef(String draftRef) {
+        return StoreReferences.APPLIED + draftRef.substring(StoreReferences.DRAFTS.length());
     }
 
     /**
@@ -348,7 +412,11 @@ final class DraftStaging {
         RESTORED,
         /** Only the paths no later draft write changed were put back. */
         PARTLY_RESTORED,
-        /** Nothing was put back: a later draft write changed every path, or the draft no longer exists. */
+        /**
+         * Nothing was put back: a later draft write changed every path, the draft no longer exists, its tip does not
+         * have the call's draft commit in its history, or a save whose step or save threw applied it
+         * ({@link #restoreUnapplied}).
+         */
         SKIPPED,
         /** Nothing was put back: the clone could not be read or the draft write failed. */
         FAILED

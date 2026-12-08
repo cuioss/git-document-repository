@@ -38,6 +38,7 @@ import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
@@ -45,10 +46,9 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.notes.Note;
-import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -73,7 +73,9 @@ import org.jspecify.annotations.Nullable;
  * which the caller holds ({@link RepositoryGuard}).
  * <p>
  * Every note and every kept proof is read bounded by {@link ExplicitSave#BLOB_LIMIT}, since a fetched notes reference
- * controls it; a larger one ends the due check like an unreadable object.
+ * controls it; a larger one ends the due check like an unreadable object. Every notes commit is parsed through
+ * {@link CommitParsing}, and every notes tree is walked by {@link #notes}, so a malformed one fetched from the remote is a
+ * {@code CorruptObjectException}, an {@link IOException} that ends the due check like an unreadable object as well.
  * <p>
  * The notes reference, the kept references and the notes commits name commit ids only; no log record names more than
  * the alias and an outcome (GDR-NFR-3).
@@ -249,14 +251,15 @@ final class AnchorNotes {
         }
         Repository repository = clone.repository();
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            @Nullable RevCommit step = walk.parseCommit(commit);
+            @Nullable RevCommit step = CommitParsing.parseCommit(walk, commit);
             while (step != null) {
-                @Nullable RevCommit parent = step.getParentCount() == 0 ? null : walk.parseCommit(step.getParent(0));
-                NoteMap before = parent == null ? NoteMap.newEmptyMap() : NoteMap.read(reader, parent);
-                List<Note> added = new ArrayList<>();
-                for (Note note : NoteMap.read(reader, step)) {
-                    if (!note.getData().equals(before.get(note))) {
-                        added.add(note);
+                @Nullable RevCommit parent = step.getParentCount() == 0 ? null
+                        : CommitParsing.parseCommit(walk, step.getParent(0));
+                Map<ObjectId, ObjectId> before = parent == null ? Map.of() : notes(reader, parent);
+                List<ObjectId> added = new ArrayList<>();
+                for (Map.Entry<ObjectId, ObjectId> note : notes(reader, step).entrySet()) {
+                    if (!note.getValue().equals(before.get(note.getKey()))) {
+                        added.add(note.getValue());
                     }
                 }
                 if (added.size() > 1) {
@@ -264,7 +267,7 @@ final class AnchorNotes {
                     return Optional.empty();
                 }
                 if (added.size() == 1) {
-                    return Optional.ofNullable(decode(ExplicitSave.readBlob(reader, added.getFirst().getData())))
+                    return Optional.ofNullable(decode(ExplicitSave.readBlob(reader, added.getFirst())))
                             .map(proof -> new Tip(commit, proof));
                 }
                 step = parent;
@@ -287,11 +290,58 @@ final class AnchorNotes {
             return annotated;
         }
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            for (Note note : NoteMap.read(reader, walk.parseCommit(tip))) {
-                annotated.add(note.copy());
-            }
+            annotated.addAll(notes(reader, CommitParsing.parseCommit(walk, tip)).keySet());
         }
         return annotated;
+    }
+
+    /**
+     * Reads the notes of a notes commit by a recursive walk of its tree: every blob whose path, without the fan-out
+     * directories of two hex digits each, is a full object id is the note on that object. JGit 7.8.1 {@code NoteMap}
+     * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
+     * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
+     * the {@link IOException} it is.
+     * <p>
+     * A notes tree is fetched from the remote, so it may be malformed. JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * reads the mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name
+     * without checking that the object id is there, so a tree that ends inside an entry raises
+     * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
+     * and is converted into the {@link CorruptObjectException} it is, as {@link CommitParsing} does for a commit.
+     *
+     * @param reader the reader of the clone
+     * @param commit the parsed notes commit
+     * @return the id of the note's blob by the annotated object, in the order of the tree
+     * @throws CorruptObjectException if a tree of the notes is malformed, named by the notes commit
+     * @throws IOException            if a tree of the notes cannot be read
+     */
+    static Map<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
+        Map<ObjectId, ObjectId> notes = new LinkedHashMap<>();
+        try (TreeWalk walk = new TreeWalk(reader)) {
+            walk.addTree(commit.getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                String path = walk.getPathString();
+                int name = path.lastIndexOf('/') + 1;
+                String id = path.replace("/", "");
+                if (walk.getFileMode(0).getObjectType() == Constants.OBJ_BLOB && ObjectId.isId(id)
+                        && fanOut(path.substring(0, name))) {
+                    notes.put(ObjectId.fromString(id), walk.getObjectId(0));
+                }
+            }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(commit, "notes tree");
+        }
+        return notes;
+    }
+
+    /** Whether a directory part of a path, with its trailing slash, consists of fan-out directories only. */
+    private static boolean fanOut(String directories) {
+        for (int start = 0; start < directories.length(); start += 3) {
+            if (directories.length() < start + 3 || directories.charAt(start + 2) != '/') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -476,7 +526,7 @@ final class AnchorNotes {
     /** Whether a notes commit has the given tip as its only parent, or no parent when there was no tip. */
     private boolean follows(ObjectId commit, @Nullable ObjectId basis) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit parsed = walk.parseCommit(commit);
+            RevCommit parsed = CommitParsing.parseCommit(walk, commit);
             if (basis == null) {
                 return parsed.getParentCount() == 0;
             }
@@ -487,7 +537,7 @@ final class AnchorNotes {
     /** The first parent of a notes commit; {@code null} for none. */
     private @Nullable ObjectId parent(ObjectId commit) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit parsed = walk.parseCommit(commit);
+            RevCommit parsed = CommitParsing.parseCommit(walk, commit);
             return parsed.getParentCount() == 0 ? null : parsed.getParent(0).copy();
         }
     }

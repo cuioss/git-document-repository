@@ -61,12 +61,21 @@ import org.jspecify.annotations.Nullable;
  * by the thread that holds it, which drains the queue before it lets go of it. Two listeners that save onto each other's
  * branch on two threads therefore never deadlock. {@link CommitListener.Subscription#close} takes the lock, so it waits
  * for a delivery in progress and no call starts after it returned; called from within a listener of another
- * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started. A failure of
- * a listener isolated by the observer rule of {@link StoreEvents} (a {@link RuntimeException} or an {@link Error} other
- * than a {@link VirtualMachineError}) is caught, logged as {@code GIT_STORE-109} with the alias, the branch and the
- * class name of the throwable ({@link Class#getName()}), no throwable attached, and never fails the trigger nor keeps
- * the next listener from its call; the commit counts as delivered. A walk that fails to read the clone delivers
- * nothing and keeps the delivered tips.
+ * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started.
+ * <p>
+ * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
+ * caller of the save, release or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
+ * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
+ * called, and the moves still queued wait for the next trigger. Every commit of the move the listener was handed, the
+ * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move stay
+ * queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription, whatever the
+ * next move of the branch is, also one that no longer reaches them. A subscription whose listener throws inside
+ * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
+ * for no later move, and the commits still queued are never delivered. A walk
+ * that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the walk is parsed through
+ * {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a
+ * failure ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
+ * committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -112,7 +121,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Subscribes a listener like {@link #subscribe(String, CommitListener)}, with a pause point after the start was
      * read and before {@code subscribe} returns, through which a test moves the branch and emits its event in the
-     * window where a subscription that registered only after reading its start would miss the commit.
+     * window where a subscription that registered only after reading its start would miss the commit. An exception the
+     * listener throws on a move queued meanwhile propagates unchanged, after the subscription was closed, since no
+     * handle reaches the caller.
      *
      * @param branch   the full name of the branch
      * @param listener the listener
@@ -139,7 +150,17 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             subscription.lock.unlock();
         }
-        subscription.drainWhileFree();
+        boolean drained = false;
+        try {
+            subscription.drainWhileFree();
+            drained = true;
+        } finally {
+            if (!drained) {
+                // a listener threw on a move queued while it subscribed: no handle reaches the caller, who could never
+                // close the subscription, so it is closed before the exception propagates
+                subscription.close();
+            }
+        }
         return subscription;
     }
 
@@ -206,7 +227,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /** Marks a commit uninteresting; one the clone no longer holds marks nothing. */
     private static void uninteresting(RevWalk walk, ObjectId commit) throws IOException {
         try {
-            walk.markUninteresting(walk.parseCommit(commit));
+            walk.markUninteresting(CommitParsing.parseCommit(walk, commit));
         } catch (MissingObjectException e) {
             LOGGER.debug("A boundary commit is no longer in the clone");
         }
@@ -290,11 +311,29 @@ final class ListenerDispatch implements StoreEvents.Observer {
                         e.getClass().getName());
                 return;
             }
-            for (ObjectId commit : commits) {
+            for (int index = 0; index < commits.size(); index++) {
                 if (closed) {
                     return;
                 }
-                call(commit);
+                boolean returned = false;
+                try {
+                    call(commits.get(index));
+                    returned = true;
+                } finally {
+                    if (!returned) {
+                        // the listener threw: every commit of this move it was handed, the one that threw included,
+                        // counts as delivered, also one that is no ancestor of the one that threw (a parent of a merge
+                        // on another line); the later ones of this move stay queued, their new id put back for the
+                        // next delivery of the subscription, which walks it against the advanced delivered tips. The
+                        // exception ends this drain, so the id put back is not walked again by it
+                        for (ObjectId handed : commits.subList(0, index + 1)) {
+                            delivered = advanced(handed);
+                        }
+                        if (index < commits.size() - 1) {
+                            pending.add(newId);
+                        }
+                    }
+                }
             }
             if (!commits.isEmpty()) {
                 delivered = advanced(newId);
@@ -305,14 +344,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
             enterCallback();
             try {
                 listener.committed(branch, commit.name());
-            }
-            // a failing listener never fails the save, release or fetch that triggered it (GDR-STORE-10); the observer
-            // rule of StoreEvents isolates every Error but a VirtualMachineError
-            // operator-selected: AaIOFP3GAtdQWIZKzKJi: isolation rule of StoreEvents.rethrowIfFatal decided by the operator
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (@SuppressWarnings("java:S1181") RuntimeException | Error e) {
-                StoreEvents.rethrowIfFatal(e);
-                LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_FAILED, alias, branch, e.getClass().getName());
             } finally {
                 leaveCallback();
             }
@@ -324,14 +355,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
             try (RevWalk walk = new RevWalk(repository)) {
                 walk.sort(RevSort.TOPO, true);
                 walk.sort(RevSort.REVERSE, true);
-                walk.markStart(walk.parseCommit(newId));
+                walk.markStart(CommitParsing.parseCommit(walk, newId));
                 for (ObjectId known : start) {
                     uninteresting(walk, known);
                 }
                 for (ObjectId known : delivered) {
                     uninteresting(walk, known);
                 }
-                for (RevCommit commit = walk.next(); commit != null; commit = walk.next()) {
+                for (RevCommit commit = CommitParsing.next(walk, newId); commit != null;
+                     commit = CommitParsing.next(walk, newId)) {
                     commits.add(commit.copy());
                 }
             }
@@ -344,7 +376,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
             next.add(newId);
             try (RevWalk walk = new RevWalk(repository)) {
                 for (ObjectId known : delivered) {
-                    if (!walk.isMergedInto(walk.parseCommit(known), walk.parseCommit(newId))) {
+                    if (!CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, known),
+                            CommitParsing.parseCommit(walk, newId))) {
                         next.add(known);
                     }
                 }

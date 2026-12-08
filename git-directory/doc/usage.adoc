@@ -242,13 +242,22 @@ missing entry; the detail names the rule, never a person's name, a subject or a 
 |any other passed-on store outcome |The save of a write ended with it, for example `CONFLICT` or `UNREACHABLE`.
 |===
 
+A failed read of `main`, the tip or a blob of it unreadable (a passed-on `FAILED` naming the exception class), is a
+result. Any other exception of a read is no expected outcome and propagates unchanged: out of `attach`, also from
+the read of a commit of `main` the subscription delivers before it returns, which leaves nothing subscribed and nothing
+published, so the instance may be attached again, and out of the read after a new commit of `main`, which marks nothing
+stale, to the caller of the `save`, `release` or `fetch` of `git-store` that delivered the commit, a write of
+`GitPersonDirectory` included. The exceptions each read can raise and why are listed in
+xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis].
+
 == Limits
 
 * At most 10000 entry files are read per catalog directory and from `persons/`, and at most 10000 pseudonyms are held
   in memory.
-* A failed read after a new commit of `main` marks the instance stale and logs `GIT_DIRECTORY-102`: every read then
-  answers `UNAVAILABLE` with `directory: stale, the last read of main failed`, until a later commit of `main` is read
-  successfully. A rewind or deletion of `main` delivers no commit and leaves the last published state.
+* A failed read after a new commit of `main`, a read that returns a failed result, marks the instance stale and logs
+  `GIT_DIRECTORY-102`: every read then answers `UNAVAILABLE` with `directory: stale, the last read of main failed`,
+  until a later commit of `main` is read successfully. An exception of the read propagates instead and marks nothing
+  stale (see Outcomes). A rewind or deletion of `main` delivers no commit and leaves the last published state.
 
 What the application owes:
 

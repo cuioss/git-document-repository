@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -29,6 +30,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -44,7 +46,10 @@ import org.jspecify.annotations.Nullable;
  * A read that fails marks the catalogs stale and is logged ({@code GIT_DIRECTORY-102}): while stale every read answers
  * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} and no data of the previous snapshot is served; the
  * previous snapshot is kept only for the reuse by the next read, and the next successful read of {@code main} clears
- * the mark. Closing the subscription {@code attach} returns detaches the catalogs, so they can be attached again.
+ * the mark. A read fails as a result when the tip or a blob of it cannot be read; any other exception of a read
+ * propagates unchanged, out of {@code attach} after its rollback and out of the {@link CommitListener} to the caller of
+ * the fetch, save or release that delivered the commit, and marks nothing stale. Closing the subscription
+ * {@code attach} returns detaches the catalogs, so they can be attached again.
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be
  * called inside the save step of the store, as {@link CatalogResolver} requires. Before {@code attach} every read is
@@ -163,14 +168,37 @@ public final class Catalogs implements CatalogResolver {
      *         {@link StoreOutcome#MALFORMED} with the detail {@code directory.repository: another repository} for a
      *         writer of another alias; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@code directory: already attached} for a second call; or the passed-on outcome of the first read, for
-     *         example {@link GitOutcome#FAILED} naming the exception class, an unchecked failure of the first read
-     *         included; nothing is subscribed then, no snapshot stays published, every read is
-     *         {@link StoreOutcome#UNAVAILABLE} again and a later attach is possible
+     *         example {@link GitOutcome#FAILED} naming the exception class of a blob that cannot be read; nothing is
+     *         subscribed then, no snapshot stays published, every read is {@link StoreOutcome#UNAVAILABLE} again and a
+     *         later attach is possible
      * @throws NullPointerException if an argument is {@code null}
+     * @throws RuntimeException     any other unchecked exception of the first read, for example of the schema
+     *                              validation of an application entry, or of a read the subscription runs before it
+     *                              returns, when it delivers a commit of {@code main} queued while it started,
+     *                              propagates unchanged after the same rollback: nothing stays subscribed or published
+     *                              and a later attach is possible; an exception of the rollback itself is added to it
+     *                              as suppressed, never in its place
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
+        return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
+    }
+
+    /**
+     * Attaches the catalogs like {@link #attach(StoreWriter, Repository)}, subscribing through the given function; the
+     * seam of a test whose subscription delivers a commit of {@code main} before it returns, as the store does with a
+     * commit queued while the subscription started, which no test of this module can queue in that window.
+     *
+     * @param writer    the writer of the repository {@code directory.repository} names
+     * @param clone     the JGit repository of the writer's bare clone
+     * @param subscribe subscribes the listener to {@code main} of the writer and returns the subscription
+     * @return as {@link #attach(StoreWriter, Repository)}
+     */
+    DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone,
+            Function<CommitListener, CommitListener.Subscription> subscribe) {
+        Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(clone, "clone");
+        Objects.requireNonNull(subscribe, "subscribe");
         if (!configuration.repository().equals(writer.alias())) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     DirectoryConfiguration.KEY_REPOSITORY + ": another repository"));
@@ -181,55 +209,78 @@ public final class Catalogs implements CatalogResolver {
             }
             this.clone = clone;
         }
-        var subscription = new Attachment(writer.subscribe(MainTip.MAIN, (branch, commitId) -> refresh()));
-        synchronized (this) {
-            this.attachment = subscription;
-        }
-        StoreResult<CatalogSnapshot> first = firstRead();
-        if (!first.isOk()) {
-            // a commit of main between the subscription and the failed first read may have published a snapshot: a
-            // failed attachment leaves no published state, and a read answers as an unattached instance does
-            subscription.close();
-            return DirectoryResult.passOn(first);
-        }
-        return DirectoryResult.ok(subscription);
-    }
-
-    /**
-     * Runs what a test put between the subscription and the first read, then the first read; an unchecked failure is
-     * the failed result of the read, so that {@link #attach(StoreWriter, Repository)} rolls back and never throws.
-     */
-    private StoreResult<CatalogSnapshot> firstRead() {
-        try {
+        // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
+        // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
+        // propagating exception alike, leaves nothing reserved and no published state, and a read answers as an
+        // unattached instance does
+        try (var rollback = new AttachRollback()) {
+            var subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            rollback.subscribed(subscription);
+            synchronized (this) {
+                this.attachment = subscription;
+            }
             afterSubscribe.run();
-            return load();
+            StoreResult<CatalogSnapshot> first = load();
+            if (!first.isOk()) {
+                return DirectoryResult.passOn(first);
+            }
+            rollback.attached();
+            return DirectoryResult.ok(subscription);
         }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
-            return unexpected(e);
-        }
-    }
-
-    /** The failed result of an unchecked failure of a read: the class name of the failure, never its text. */
-    private static StoreResult<CatalogSnapshot> unexpected(RuntimeException failure) {
-        return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + failure.getClass().getSimpleName()));
     }
 
     /**
-     * Reads the catalogs again after a commit of {@code main}; a failure, an unchecked one included, marks the catalogs
-     * stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so no other
-     * read publishes between them and a failed read never marks a newer snapshot stale. Package-private as the seam of a
-     * test that reads a tip of the clone no fetch delivers.
+     * The rollback of one {@link #attach(StoreWriter, Repository, Function)}, the resource of its try-with-resources
+     * statement: on success the subscription passes to the caller and {@link #close()} does nothing; otherwise it
+     * closes the subscription once made, which detaches the catalogs, or releases the reservation when no subscription
+     * was made. Since it runs as the close of a resource, an exception of the rollback itself is added as suppressed to
+     * an exception that propagates from the attach and never replaces it (JLS 21, 14.20.3.1); the propagating exception
+     * is not caught.
+     */
+    private final class AttachRollback implements AutoCloseable {
+
+        private @Nullable Attachment subscription;
+        private boolean attached;
+
+        /** Records the subscription the attach made, closed by the rollback unless the attach succeeds. */
+        void subscribed(Attachment made) {
+            subscription = made;
+        }
+
+        /** Marks that the attach succeeded: the subscription now belongs to the caller. */
+        void attached() {
+            attached = true;
+        }
+
+        @Override
+        public void close() {
+            @Nullable Attachment made = subscription;
+            if (made == null) {
+                release();
+            } else if (!attached) {
+                made.close();
+            }
+        }
+
+        /** Releases the reservation of an attach whose subscription failed: no attachment holds the clone yet. */
+        private void release() {
+            synchronized (Catalogs.this) {
+                clone = null;
+                state.set(null);
+            }
+        }
+    }
+
+    /**
+     * Reads the catalogs again after a commit of {@code main}; a failed read, a result of {@link #load()}, marks the
+     * catalogs stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so
+     * no other read publishes between them and a failed read never marks a newer snapshot stale. Every unchecked
+     * exception of the read propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates
+     * no listener, to the caller of the fetch, save or release that delivered the commit; the published state is left as
+     * it was. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
      */
     synchronized void refresh() {
-        StoreResult<CatalogSnapshot> read;
-        try {
-            read = load();
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
-            read = unexpected(e);
-        }
+        StoreResult<CatalogSnapshot> read = load();
         if (read.isOk()) {
             return;
         }
@@ -258,6 +309,15 @@ public final class Catalogs implements CatalogResolver {
     /**
      * Reads the tip of {@code main} and publishes the catalogs when the tip differs from the published one or the
      * catalogs are stale; the reads of one instance never overlap.
+     * <p>
+     * The failures of reading the tip are results: {@link MainTip#read(Repository)} returns those of the reference and
+     * the snapshot, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
+     * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
+     * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
+     * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
+     * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into a refusal of its catalog.
+     *
+     * @throws RuntimeException any other unchecked exception, which propagates unchanged
      */
     private synchronized StoreResult<CatalogSnapshot> load() {
         Repository repository = clone;
@@ -277,7 +337,7 @@ public final class Catalogs implements CatalogResolver {
         CatalogSnapshot loaded;
         try {
             loaded = CatalogSnapshot.read(read, configuration, configuration.repository(), previous);
-        } catch (IOException e) {
+        } catch (IOException | LargeObjectException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
         state.set(new Published(loaded, false));

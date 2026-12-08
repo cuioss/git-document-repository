@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,8 +65,9 @@ import org.junit.jupiter.params.provider.EnumSource;
  * {@code git-core} on the in-memory fixture of {@code git-testing}: the written commit carries a {@code gpgsig} header
  * that {@link SshSignatures#verify} accepts for the commit without that header; a refusing and an unavailable source end
  * the write as {@link GitOutcome#FAILED} with {@link SourceSigner#failure()} naming {@link StoreOutcome#REFUSED} resp.
- * {@link StoreOutcome#UNAVAILABLE}; and neither the exception, the result detail nor the rendering carries the key
- * reference or the source's detail (GDR-NFR-3).
+ * {@link StoreOutcome#UNAVAILABLE}; a source that throws propagates its exception unchanged out of the write, nothing
+ * written; and neither the exception, the result detail nor the rendering carries the key reference or the source's
+ * detail (GDR-NFR-3).
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
@@ -257,24 +259,38 @@ class SourceSignerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws is isolated as REFUSED; no log record names the key")
+    @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates through the write; nothing written or logged")
     void throwingSource(@InMemory Repository repository) {
         String keyReference = keyReference();
-        var source = new ThrowingSource(keyReference, TestKeys.ed25519().publicKeyLine());
+        var source = new ThrowingSource(new IllegalStateException("no key at " + keyReference),
+                TestKeys.ed25519().publicKeyLine());
+        var signer = new SourceSigner(source, keyReference, source.line);
+
+        var propagated = assertThrows(IllegalStateException.class, () -> write(repository, signer),
+                "the exception of the source passes InCoreWriter and the signer");
+
+        assertAll(() -> assertSame(source.thrown(), propagated, "the exception the source threw, unchanged"),
+                () -> assertTrue(signer.failure().isEmpty(), "no failure is captured as a result"),
+                () -> assertEquals(0, repository.getRefDatabase().getRefs().size(), "no reference moved"),
+                () -> assertFalse(logged().contains(keyReference), "no log record names the key reference"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-12: a source that throws on sign propagates out of sign itself, not as an IOException")
+    void throwingSourceOnSign(@InMemory Repository repository) {
+        String keyReference = keyReference();
+        var source = new ThrowingSource(new IllegalStateException("no key at " + keyReference),
+                TestKeys.ed25519().publicKeyLine());
         var signer = new SourceSigner(source, keyReference, source.line);
         var config = new GpgConfig(repository.getConfig());
+        var committer = person();
+        byte[] payload = {1, 2, 3};
 
-        var result = write(repository, signer);
-        var thrown = assertThrows(IOException.class,
-                () -> signer.sign(repository, config, new byte[]{1, 2, 3}, person(), keyReference, null));
+        var propagated = assertThrows(IllegalStateException.class,
+                () -> signer.sign(repository, config, payload, committer, keyReference, null));
 
-        var failure = signer.failure().orElseThrow();
-        assertAll(() -> assertEquals(GitOutcome.FAILED, result.outcome(), "the write failed, nothing escaped"),
-                () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, CommitSignatures.SOURCE_REFUSED), failure,
-                        "the isolated failure"),
-                () -> assertEquals(SourceSigner.FAILURE_MESSAGE, thrown.getMessage(), "the fixed message"),
-                () -> assertNull(thrown.getCause(), "the throwable of the source is not attached"),
-                () -> assertFalse(logged().contains(keyReference), "no log record names the key reference"));
+        assertAll(() -> assertSame(source.thrown(), propagated, "the exception the source threw, unchanged"),
+                () -> assertTrue(signer.failure().isEmpty(), "no failure is captured as a result"));
     }
 
     /** The messages and parameters of every captured log record. */
@@ -294,8 +310,8 @@ class SourceSignerTest {
         return text.toString();
     }
 
-    /** A signing key source that throws on signing, with the key reference in the message. */
-    private record ThrowingSource(String keyReference, String line) implements SigningKeySource {
+    /** A signing key source that throws the given exception on signing, the key reference in its message. */
+    private record ThrowingSource(IllegalStateException thrown, String line) implements SigningKeySource {
 
         @Override
         public String id() {
@@ -304,7 +320,7 @@ class SourceSignerTest {
 
         @Override
         public StoreResult<byte[]> sign(String reference, byte[] data) {
-            throw new IllegalStateException("no key at " + keyReference);
+            throw thrown;
         }
 
         @Override

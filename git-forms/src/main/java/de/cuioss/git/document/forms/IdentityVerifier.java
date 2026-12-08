@@ -28,10 +28,13 @@ package de.cuioss.git.document.forms;
  * <p>
  * The interface names no protocol: how the application establishes the identity, from the attestation it passed, a
  * session or a renewed sign-in, is its own decision. A verifier that cannot decide returns
- * {@link VerificationResult#UNAVAILABLE}, which is never read as not verified. A verifier that throws a
- * {@link RuntimeException} or an {@link Error} other than a {@link VirtualMachineError}, or that returns {@code null},
- * ends the transition with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, whose detail names the
- * class of the throwable only; a {@link VirtualMachineError} propagates.
+ * {@link VerificationResult#UNAVAILABLE}, which is never read as not verified; a verifier reports every expected
+ * failure, an unreachable identity provider included, that way, never by an exception. {@code git-forms} catches
+ * nothing around the call: an exception a verifier throws, of whatever type, propagates unchanged to the caller of
+ * {@link DocumentTransitions#perform}, {@link DocumentTransitions#complete} or {@link DocumentTransitions#reopen}, and
+ * nothing has been written, the draft, the working or collection branch and {@code main} staying unchanged. A verifier
+ * that returns {@code null} against its contract ends the transition with the passed-on
+ * {@link de.cuioss.git.document.core.GitOutcome#FAILED}.
  *
  * @since 0.1
  */

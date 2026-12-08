@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -182,37 +184,40 @@ class NestingDepthTest {
         return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    /** Runs an executable on a new thread with the default stack size, failing on whatever it throws. */
-    static void onDefaultStack(Executable executable) throws Throwable {
-        AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
-        Thread thread = new Thread(() -> {
-            try {
-                executable.execute();
-            }
-            // cui-rewrite:disable InvalidExceptionUsageRecipe
-            catch (Throwable failure) {
-                // an assertion failure or a StackOverflowError of the thread is handed to the test
-                thrown.set(failure);
-            }
-        });
+    /**
+     * Runs an executable on a new thread with the default stack size, failing on whatever it throws: JUnit's
+     * {@code assertDoesNotThrow} turns a failure of the executable, an assertion failure or a {@link StackOverflowError}
+     * included, into an assertion failure, which ends the thread and is handed to the test by its uncaught-exception
+     * handler. An interrupt of the waiting test thread fails the test, its interrupt status restored, so no test method
+     * declares a checked exception.
+     */
+    static void onDefaultStack(Executable executable) {
+        AtomicReference<@Nullable Throwable> failed = new AtomicReference<>();
+        Thread thread = new Thread(() -> assertDoesNotThrow(executable, "the run on the default stack"));
+        thread.setUncaughtExceptionHandler((ended, failure) -> failed.set(failure));
         thread.start();
-        thread.join();
-        Throwable failure = thrown.get();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("interrupted while waiting for the run on the default stack", e);
+        }
+        var failure = failed.get();
         if (failure != null) {
-            throw failure;
+            fail("the run on a thread with the default stack failed", failure);
         }
     }
 
-    /** What an executable throws, a {@link StackOverflowError} included, or {@code null} when it returns. */
-    private static @Nullable Throwable thrownBy(Executable executable) {
+    /**
+     * Whether a run overflows the stack; the overflow of the library is the measured outcome, so a
+     * {@link StackOverflowError} is caught and reported, and every other exception propagates.
+     */
+    private static boolean overflows(Runnable run) {
         try {
-            executable.execute();
-            return null;
-        }
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (Throwable thrown) {
-            // the overflow of the library is the measured outcome, so it is caught and returned
-            return thrown;
+            run.run();
+            return false;
+        } catch (StackOverflowError overflow) {
+            return true;
         }
     }
 
@@ -228,7 +233,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-3: data nested 128 levels decodes and encodes back to the same text")
-        void decodesAndEncodes() throws Throwable {
+        void decodesAndEncodes() {
             var key = KEYS.next();
             var yaml = sequenceChainYaml(key, LIMIT);
 
@@ -245,7 +250,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels in sequences validates under a recursive schema")
-        void sequencesValidate() throws Throwable {
+        void sequencesValidate() {
             var key = KEYS.next();
             var schema = recursiveSchema(key);
             var data = sequenceChain(key, LIMIT);
@@ -257,7 +262,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels in mappings validates and required names the deepest field")
-        void mappingsValidate() throws Throwable {
+        void mappingsValidate() {
             var key = KEYS.next();
             var schema = recursiveSchema(key);
             var data = mappingChain(key, LIMIT);
@@ -271,7 +276,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a schema file nested 128 levels is accepted")
-        void schemaFileAccepted() throws Throwable {
+        void schemaFileAccepted() {
             onDefaultStack(() -> {
                 var result = FormSchema.parse(PATH, nestedSchemaFile(LIMIT));
                 assertTrue(result.isOk(), () -> "accepted: " + result.detail());
@@ -280,7 +285,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-3: data nested 128 levels in block style decodes and encodes back to the same value")
-        void blockStyleDecodes() throws Throwable {
+        void blockStyleDecodes() {
             var key = KEYS.next();
             var yaml = mappingChainBlockYaml(key, LIMIT);
 
@@ -296,7 +301,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a schema of real sub-schemas nested 128 levels parses, validates, orders and checks")
-        void realSubSchemasAccepted() throws Throwable {
+        void realSubSchemasAccepted() {
             var key = KEYS.next();
             int schemaLevels = (LIMIT - 2) / 2;
 
@@ -318,7 +323,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: data nested 128 levels under a chain of 128 schemas at each level ends in a result")
-        void depthTimesChain() throws Throwable {
+        void depthTimesChain() {
             var key = KEYS.next();
             // the reference to the root under properties starts the longest chain, so the root starts one of 127
             var parsed = FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1));
@@ -342,16 +347,16 @@ class NestingDepthTest {
          */
         @Test
         @DisplayName("GDR-FORMS-2: validate at 128 levels under a chain of 127 at each level overflows the default stack")
-        void validateDepthTimesChainOverflows() throws Throwable {
+        void validateDepthTimesChainOverflows() {
             var key = KEYS.next();
             var data = mappingChain(key, LIMIT);
             var overflowing = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1))
                     .value(), "the chain of 127 is accepted");
-            AtomicReference<@Nullable Throwable> atTheBound = new AtomicReference<>();
+            var atTheBound = new AtomicBoolean();
             AtomicReference<Optional<Probe>> longestValid = new AtomicReference<>(Optional.empty());
 
             onDefaultStack(() -> {
-                atTheBound.set(thrownBy(() -> validator.validate(overflowing, data)));
+                atTheBound.set(overflows(() -> validator.validate(overflowing, data)));
                 longestValid.set(longestChainThatValidates(key, data));
             });
 
@@ -361,7 +366,7 @@ class NestingDepthTest {
             System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
                     + "chain that validates is %d%n", LIMIT, LIMIT - 1, probe.chain());
             assertAll(
-                    () -> assertInstanceOf(StackOverflowError.class, atTheBound.get(),
+                    () -> assertTrue(atTheBound.get(),
                             "the overflow inside the library, reported with the decision it needs"),
                     () -> assertInstanceOf(ValidationResult.Valid.class, probe.result(),
                             "the probe of the returned chain validated the data"),
@@ -391,16 +396,11 @@ class NestingDepthTest {
                 var schema = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, middle))
                         .value(), "a chain within the bound is accepted");
                 AtomicReference<@Nullable ValidationResult> result = new AtomicReference<>();
-                @Nullable Throwable thrown = thrownBy(() -> result.set(validator.validate(schema, data)));
-                if (thrown == null) {
+                if (overflows(() -> result.set(validator.validate(schema, data)))) {
+                    overflowing = middle;
+                } else {
                     returned = middle;
                     valid = new Probe(middle, Objects.requireNonNull(result.get(), "a returned validation"));
-                } else {
-                    int chain = middle;
-                    assertInstanceOf(StackOverflowError.class, thrown,
-                            () -> "only a stack overflow lowers the probe, the chain of " + chain + " schemas threw "
-                                    + thrown);
-                    overflowing = middle;
                 }
             }
             return Optional.ofNullable(valid);
@@ -408,7 +408,7 @@ class NestingDepthTest {
 
         @Test
         @DisplayName("GDR-FORMS-2: a chain of 128 schemas applied to the same value parses, validates and is checked")
-        void chainAccepted() throws Throwable {
+        void chainAccepted() {
             onDefaultStack(() -> {
                 var parsed = FormSchema.parse(PATH, chainSchemaFile(LIMIT));
                 assertTrue(parsed.isOk(), () -> "accepted: " + parsed.detail());

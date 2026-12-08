@@ -113,16 +113,15 @@ with that id; without `anchor.provider` no anchor provider is selected. A config
 that two candidates carry, is `MALFORMED` with the detail `<interface>: no provider with the id of <key>` or
 `<interface>: more than one provider with the id of <key>`, where `<key>` is the configuration key the id is read from;
 the detail never carries the configured id, a configured value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Two candidates
-with an id nobody configured do not stop the start. A `ServiceConfigurationError` or a `LinkageError` while loading is
+with an id nobody configured do not stop the start. A `ServiceConfigurationError` while loading, the error the
+`ServiceLoader` Javadoc of Java SE 21 documents for a provider that cannot be located, loaded or instantiated, is
 `MALFORMED` naming the interface; only the interface and the class name of the error are logged (DEBUG), never the
 message of the error or of its cause, which a failing provider may fill with a credential. The id of every candidate
-the selection consults is read once per call of `select` and guarded, from one snapshot keyed by the candidate
-instance, also when the commit-signing and the anchor key source are both selected among the signing candidates: a candidate whose `id()` throws a `RuntimeException` or a
-`LinkageError`, or returns `null`, ends the selection as `MALFORMED` with the detail `<interface>: a provider id cannot
-be read`, and only the class of the candidate and of the throwable are logged (DEBUG). Under
-xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] a provider that fails while naming itself is an expected non-success of the
-start, not an exception; a `LinkageError` is handled like a `RuntimeException` because a provider whose classes cannot
-be linked fails first when one of its methods is called. A selection is logged as `GIT_STORE-1` with the three ids the
+the selection consults is read once per call of `select`, from one snapshot keyed by the candidate instance, also when
+the commit-signing and the anchor key source are both selected among the signing candidates: a candidate whose `id()`
+returns `null` ends the selection as `MALFORMED` with the detail `<interface>: a provider id cannot be read`, and only
+the class of the candidate is logged (DEBUG). A candidate whose `id()` throws is not caught: the exception propagates
+unchanged to the caller of `select` or `load` (see <<failure-analysis>>). A selection is logged as `GIT_STORE-1` with the three ids the
 providers were matched by, a refusal as `GIT_STORE-100` with its detail; both are catalogued in
 `git-store/doc/LogMessages.adoc` (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]).
 
@@ -366,17 +365,21 @@ changed.
 |a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), an invalid pseudonym, an
 expected blob id that is no full object id, a release subject as the message |`MALFORMED` |none
 |a gitlink among the changed paths of the draft |`MALFORMED` |one
-|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED` |none
 |the step or the signing key source refuses |`REFUSED` |one
 |the signing key source cannot be reached |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
-|the step throws |passed-on `FAILED` |one
+|the step, or the view of the attempt it reads, throws an `UncheckedIOException` |passed-on `FAILED` |one
 |the lease is refused on every attempt |passed-on `REJECTED` |`save.max-attempts`
 |the remote refuses the push permanently |passed-on `REJECTED` |one
 |the remote cannot be reached, the credentials are invalid |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |one
 |the fetch or the push is refused by policy, such as a redirect outside the remote policy |passed-on
 `REFUSED_BY_POLICY` |one
 |===
+
+No row of the table is an exception. An exception of the attestation's `trailers()` propagates unchanged before
+anything is fetched, written or pushed, since `IdentityTrailers.read` converts nothing (<<GDR-STORE-13>>). Every
+exception of the step other than an `UncheckedIOException` propagates unchanged to the caller of the save before
+anything is pushed, and so does an exception of the signing key source (<<GDR-STORE-12>>).
 
 A draft whose added or modified paths include a gitlink (mode `160000`, a submodule entry a foreign tool wrote into
 the draft tree; for a draft without a merge base every entry of its tree is checked) ends the save, after the conflict check and before any blob of the draft is read, as `NotSaved` with
@@ -420,13 +423,13 @@ did not pass. The step returns a `SaveStep.Outcome`, a sealed type of two varian
 * `Refusal`, which carries no text of the caller: the save ends as `NotSaved` with `StoreOutcome.REFUSED` and the
   fixed detail `<target>: step: refused`.
 
-A step that throws a `RuntimeException` or an `Error` other than a `VirtualMachineError` (the isolation rule of
-<<GDR-STORE-10>>) ends the save as `NotSaved` with the passed-on `FAILED` and the detail
-`<target>: step: <class name of the throwable>` (`Class.getName()`, so an anonymous or nested class is named as well),
-without a further attempt; no log record attaches the throwable, and neither names its message
-(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A `VirtualMachineError` propagates. A failure to read the view reaches
-the step as an `UncheckedIOException` and ends the save the same way. After a refusal or a failure nothing is written
-or pushed, and the draft and the target branch on the remote are unchanged; the fetch the attempt ran before the step
+A failure to read the view reaches the step as an `UncheckedIOException`; that exception, also one the step throws
+for an I/O failure of its own, ends the save as `NotSaved` with the passed-on `FAILED` and the detail
+`<target>: step: java.io.UncheckedIOException` (`Class.getName()`), without a further attempt; no log record attaches
+the exception, and neither names its message (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Every
+other exception of the step, the `NullPointerException` of a step that returns `null` included, is not caught: it
+propagates unchanged to the caller of `save`, the locks of the save being released by their `finally` paths. After a
+refusal, a failure or such an exception nothing is written or pushed, and the draft and the target branch on the remote are unchanged; the fetch the attempt ran before the step
 may still have moved the local mirror of the target, emitted like every fetch; the save is logged as `GIT_STORE-101` with its outcome.
 A draft without changes writes no commit and calls no step.
 
@@ -630,7 +633,6 @@ detail names a reference or a field, never a path, a content or a pseudonym, and
 |`main` accepted, the tag not pushed or held by the remote at another commit |`INCOMPLETE`
 |a malformed attestation, an attestation without a required trailer (<<GDR-STORE-13>>), content without release, an
 invalid pseudonym, a gitlink among the paths |`MALFORMED`
-|the trailers of the attestation cannot be read (<<GDR-STORE-13>>) |`REFUSED`
 |the signing key source refuses or cannot be reached |`REFUSED`, `UNAVAILABLE`
 |a missing working or collection branch |passed-on `NOT_FOUND`
 |a conflicting merge, or entry paths `main` changed since the previous release |passed-on `CONFLICT`
@@ -638,6 +640,10 @@ invalid pseudonym, a gitlink among the paths |`MALFORMED`
 permanently |passed-on `REJECTED`
 |any other failure of a fetch or of the push of `main` |the passed-on outcome
 |===
+
+No row of the table is an exception. An exception of the attestation's `trailers()` propagates unchanged before
+anything is fetched, written or pushed, since `IdentityTrailers.read` converts nothing (<<GDR-STORE-13>>), and an
+exception of the signing key source propagates with nothing pushed (<<GDR-STORE-12>>).
 
 [#GDR-STORE-7]
 == GDR-STORE-7: Draft Expiry
@@ -758,14 +764,22 @@ every working branch and collection branch. After a save only the changed docume
   thread of its own, and the caller ends the schedule by cancelling the returned `FetchSchedule` or shutting its
   executor down. `FetchSchedule` wraps the `ScheduledFuture<?>` of
   `ScheduledExecutorService.scheduleWithFixedDelay` (Java SE 21 API) so that no public signature carries a wildcard
-  type; it offers `cancel()`, which starts no further fetch and lets a running one complete, and `isDone()`. A failed periodic fetch, an outcome or an exception, is logged and never ends the schedule.
+  type; it offers `cancel()`, which starts no further fetch and lets a running one complete, and `isDone()`. A
+  periodic fetch that returns a non-success is logged and the schedule goes on; an exception of a run, one of a
+  contributor or a listener included, is not caught and reaches the executor, and `scheduleWithFixedDelay` (Java SE 21
+  API) runs no further run of a task whose run threw, so the schedule ends and `isDone()` turns `true`.
 * *Snapshot.* `snapshot(tagOrCommit)` takes a tag, by its full name or its name below `refs/tags/`, or a full commit
   id, and builds a separate `StoreIndex.Snapshot` of that commit, indexed as `main` is; the current index is not
   changed. A tag or commit the clone does not hold is the passed-on `NOT_FOUND` of `RepositoryReader.snapshot`, whose
   detail names the field `revision`.
-* *Contributor failure.* A contributor that throws a `RuntimeException` or an `Error` other than a
-  `VirtualMachineError` (the isolation rule of <<GDR-STORE-10>>) leaves its document out; the failure is logged with
-  the class name of the throwable only, no throwable attached, and the refresh goes on with the next document.
+* *Contributor failure.* A contributor is not isolated. An exception it throws ends the read and propagates
+  unchanged to the caller of the operation that read: `open`, which closes the index it began, `snapshot`, or the
+  save, release or fetch whose refresh called it, which keeps what it pushed or mirrored and calls none of the
+  remaining observers and listeners of its emission. A refresh that ended so publishes nothing, keeps the previous
+  index and marks it stale, so the next operation of the writer retries it. Every index of the writer is marked stale
+  before an emission calls its first index (`StoreEvents.Observer.invalidate`), so another index the failed emission
+  did not reach keeps its mark and is refreshed by the next operation as well, also a fetch that moves nothing
+  (`StoreIndexTest.indexSkippedByFailedEmissionIsRefreshed`); a refresh that succeeds clears the mark.
 * *Contributor time.* A contributor runs on the thread of the refresh, under the lock of the index, and the save,
   release or fetch that triggered the refresh returns to its caller only after it: a contributor is expected to return
   within milliseconds per document, decoding the files it is given and calling no remote service. A contributor that
@@ -796,9 +810,8 @@ every working branch and collection branch. After a save only the changed docume
   of the writer is called by two threads at once. A changed-document refresh enumerates the files of each collection once, however many of its
   documents changed.
 
-A failed periodic fetch is logged as `GIT_STORE-107` with the alias and the outcome, or the class name of any
-throwable the run threw, a throwing contributor as `GIT_STORE-108` with the alias, the collection and the class name
-of the throwable, and an unreadable source as `GIT_STORE-113` (`git-store/doc/LogMessages.adoc`). No message names a
+A periodic fetch that returns a non-success is logged as `GIT_STORE-107` with the alias and the outcome, and an
+unreadable source as `GIT_STORE-113` (`git-store/doc/LogMessages.adoc`). No message names a
 path, a content, an id or a pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-STORE-10]
@@ -844,23 +857,31 @@ image::../../doc/resources/diagrams/store-classes-and-listeners.svg["Git as the 
   drains the queue before it lets go of the lock. Two listeners on two branches that save onto each other's branch on
   two threads therefore never deadlock, and a listener that re-enters the store gets its own new commits after it
   returned.
-* *Failure isolation.* A `RuntimeException` or an `Error` other than a `VirtualMachineError` of a listener is caught
-  and logged as `GIT_STORE-109` with the class name of the throwable (`Class.getName()`) only, no throwable attached;
-  the commit counts as delivered, the next listener is still called, and the save, release or fetch that triggered the
-  call keeps its result.
-* *Isolation rule.* One rule covers every callback of the store. The observer sites, the observers of `StoreEvents`
-  (the indexes and the listener dispatch), a `CommitListener`, an `IndexContributor`, a `SaveStep` and the calls of an
-  `AnchorProvider` (its proof in a due check, its verification in `AnchorVerification`), isolate a `RuntimeException`
-  and every `Error` except a `VirtualMachineError`: an `OutOfMemoryError` or a `StackOverflowError` leaves the JVM in
-  no state to go on and propagates, while a `LinkageError`, an `AssertionError` or a `ServiceConfigurationError` of
-  pluggable code is that code's failure, not the store's. The two scheduled runners of a writer, the periodic fetch
-  (`fetchPeriodically`) and the due check of the anchoring off the caller's thread, isolate every `Throwable`, so a
-  schedule never ends. Every site logs the class name of the throwable only, never its message, and attaches no
-  throwable (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
-
-A failing listener is logged as `GIT_STORE-109` with the alias, the branch and the class name of the throwable
-(`git-store/doc/LogMessages.adoc`); no message names a path, a content or a pseudonym
-(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* *Listener failure.* A listener is not isolated
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]): an exception it throws propagates unchanged
+  to the caller of the save, release or fetch that triggered the call, or of `subscribe` when the subscription
+  delivers a move queued while it started. The commit stays pushed, the remaining listeners of that commit are not
+  called, and the dispatch counts every commit of the move the listener was handed as delivered, the one it threw on
+  included (a `finally` of the walk records each, so a parent of a merge on another line than the throwing commit is
+  not walked again), and no commit is delivered twice. When the listener threw before the last commit of the move,
+  the same `finally` puts the new id of the move back into the queue of the subscription, so the later commits of that
+  move stay queued and are delivered, oldest first, by the next delivery of the subscription, walked against the
+  advanced delivered tips, also when the next move of the branch no longer reaches them (a fetch that forced the
+  branch onto another line); the exception ends the drain, so the id is not walked again by it
+  (`laterCommitsOfAThrowingMoveStayQueued` of `CommitListenerTest`). A subscription whose listener throws inside
+  `subscribe` is closed before the exception propagates (a `finally` around its drain), since no handle reaches the
+  caller to close it, and the commits still queued for it are never delivered. Moves queued for the subscription wait
+  for the next delivery. A listener on a periodic fetch ends that schedule.
+* *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback: the
+  observers of `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an
+  `AnchorProvider` either report an expected failure as a result or throw, and what they throw propagates to the caller
+  of the operation, the first throwing observer ending the emission. A save, a release and a due check emit the
+  updates of their fetch through `StoreEvents.Emission`, closed by a try-with-resources, so the moves reach the
+  observers also when the operation ends by an exception; an exception an observer throws then is added to the
+  operation's as suppressed. The only exception the store turns into a result
+  there is the `UncheckedIOException` of a save step (<<GDR-STORE-3>>). The two scheduled runners of a writer, the
+  periodic fetch and the due check of the anchoring on the caller's executor, catch nothing either, so an exception
+  ends its schedule. Every site is listed in <<failure-analysis>>.
 
 [#GDR-STORE-11]
 == GDR-STORE-11: Deterministic Content through Codecs
@@ -927,11 +948,17 @@ for signatures: the SSHSIG encoding is the own `SshSignatures`, and Ed25519 come
   an encrypted key (`signing: encrypted key not supported`) and a file that is no valid key
   (`signing: key malformed`) are `REFUSED`. No detail names the path or a key byte.
 
-The signing key source is third-party code: a `RuntimeException` of its `publicKey` or `sign` is isolated by
-`CommitSignatures` and `SourceSigner` as `StoreProviders` isolates a provider, ending the save, release, checkpoint or
-note as `REFUSED`, logged by its class name only and without the throwable. A `RuntimeException` of `publicKey` carries
-the detail `signing: key source refused`; one of `sign` is captured by `SourceSigner` as a failed signature and carries
-the detail `<reference>: signing: not signed` (`CommitSignatureTest`).
+A signing key source reports a refusal or an unreachable key store as a result and is not isolated otherwise: an
+exception of its `publicKey` (`CommitSignatures.prepare`) or its `sign` (`SourceSigner.sign`, called by
+`InCoreWriter` of `git-core`, which lets an unchecked exception of the signer pass) is not caught and propagates
+unchanged to the caller of the save or release, or of the due check that writes a checkpoint or a notes commit,
+before the commit being signed is pushed, after the references the fetch of the operation moved were emitted
+(`CommitSignatureTest`, `CommitListenerTest`, <<failure-analysis>>). Nothing of a save or release is pushed then; a due
+check keeps on the remote what it pushed before, its checkpoint and the notes of the subjects it anchored earlier, and
+the next due check resumes with the subject still pending. The one exception of `sign` that does not propagate is a
+`JGitInternalException`: `InCoreWriter` ends the write as the passed-on `FAILED` naming its class (`CommitSigning` of
+`git-core`), not mapped by `CommitSignatures.outcomeOf` and not logged as `GIT_STORE-110`. The store attaches no such exception to a log
+record, so a source keeps its key reference and key material out of the message of an exception it throws.
 `GIT_STORE-110` names the alias, the class of the reference (`main`, `branch`, `tag`, `checkpoint tag`,
 `notes reference`) and the outcome, never the reference name.
 
@@ -958,9 +985,8 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-1
   `trailers()`. What the trailers mean is the application's convention: the store writes them and never reads them
   back. `Trailer.toString()` names the key only, never the value.
 * *Read once.* The store reads `trailers()` exactly once per save or release, before anything is read from or written
-  to the clone, and every attempt writes that snapshot. An implementation whose `trailers()` throws a
-  `RuntimeException` or an `Error` other than a `VirtualMachineError` (the isolation rule of <<GDR-STORE-10>>) ends the
-  call with `REFUSED` and the detail `attestation: <class name of the throwable>`, nothing written; one that returns
+  to the clone, and every attempt writes that snapshot. The read catches nothing: an exception `trailers()` throws
+  propagates unchanged to the caller of the save or release, nothing read or written; an implementation that returns
   `null` is `MALFORMED` with `attestation: no trailers`.
 * *Syntax.* A key consists of ASCII letters, digits and `-`, the form of a trailer key of `git interpret-trailers`
   ("The key consists of ASCII alphanumeric characters and hyphens",
@@ -1055,7 +1081,9 @@ that a stock Git accepts a commit the store signed and rejects it outside the va
   header, the format, the decoding and the signature are checked before the key. The armor markers `-----BEGIN SSH SIGNATURE-----` and
   `-----END SSH SIGNATURE-----` must each stand on a line of their own, as OpenSSH reads them; the indentation of a
   commit header is ignored. An unknown reference is the passed-on `NOT_FOUND`, a read failure the passed-on `FAILED`
-  naming the class of the exception. A walk that reaches a shallow commit, one listed in the repository's `shallow`
+  naming the class of the exception: an `IOException`, a `CorruptObjectException` for a commit JGit cannot parse or a
+  verifying signature on a commit without a readable committer line, or a JGit `LargeObjectException`; every other
+  exception propagates (<<failure-analysis>>). A walk that reaches a shallow commit, one listed in the repository's `shallow`
   file (JGit 7.8.1 `ObjectDatabase.getShallowCommits`, whose parents `RevWalk` treats as absent), is `INCOMPLETE` with
   the detail `<reference>: history is shallow`, never a success, because no commit beyond the boundary is checked. The
   shallow commits are read again after the walk, and a boundary that changed while the walk ran is `INCOMPLETE` with
@@ -1126,11 +1154,13 @@ yields the time the proof establishes, no proof (a subject without a stored proo
 `refs/notes/anchors/<id>`; the id is of the form `[a-z0-9-]+`, so that name is a valid reference name by construction
 (<<GDR-STORE-20>>).
 
-A provider is pluggable code, and its calls follow the isolation rule of <<GDR-STORE-10>>: a `RuntimeException` or an
-`Error` other than a `VirtualMachineError` of `obtain` leaves the subject pending like a refusal, one of `verify` in
-`AnchorVerification` rejects that proof (`PROOF_REJECTED`) and the verification goes on, each logged by the class name
-of the throwable only; a `VirtualMachineError` propagates. The due check off the caller's thread, a scheduled runner,
-isolates every `Throwable`, so its schedule never ends.
+A provider reports a refusal or an unreachable authority as a result and is not isolated otherwise: an exception of
+`obtain` ends the due check with the subject pending and propagates unchanged to the caller of `anchor()`, or to the
+caller's executor, where an exception of the periodic due check ends the periodic anchoring and one of a due check a
+save, release or fetch handed over ends only that due check; an exception of `id()` or `verify` ends the verification of
+`AnchorVerification` and propagates unchanged to its caller. Since the due checks that follow a save, a release or a
+fetch run on the caller's executor, an exception of the provider never reaches that save, release or fetch, and the
+requirement that a failing provider never fails them holds (<<failure-analysis>>).
 
 The anchor provider candidates are instantiated lazily: `StoreProviders.load` instantiates them only when
 `anchor.provider` names an id other than the built-in `signed`. Without `anchor.provider`, or with `signed`, no
@@ -1183,8 +1213,10 @@ takes neither side of the maintenance lock, no draft lock and not the transport 
 a release, a draft write or a draft expiry running on another thread, which may then meet the released repository.
 Nor does it wait for the delivery of events: the index refresh
 and the listeners run after the operation released every lock (<<GDR-STORE-10>>), so a close between the end of an
-operation and that delivery releases the repository first, and the reads of the delivery fail on it, each isolated
-and logged at DEBUG by the observer rule. Holding the repository open until the delivery ended was not chosen,
+operation and that delivery releases the repository first, and the reads of the delivery may fail on it: the
+`IOException` of such a read is caught by type, the index keeping its previous entries and marked stale and the
+listener dispatch delivering nothing, each logged at DEBUG; any other exception propagates to the caller of the
+operation (<<failure-analysis>>). Holding the repository open until the delivery ended was not chosen,
 because it would let a close wait for a listener. A caller therefore ends its own operations and schedules
 (`FetchSchedule`, `AnchorSchedule`) before it closes the writer.
 
@@ -1275,12 +1307,15 @@ changed (JGit 7.8.1).
   lock (`RepositoryGuard`) it fetches with prune, pushes what an earlier due check kept, makes a due checkpoint and
   derives the pending subjects; it then asks the provider without holding a lock of the clone; and it writes and pushes
   each proof under those locks again. A save, a release and a fetch take no anchoring lock, so the order of the locks
-  has no cycle. A failure of the provider (also an exception it throws, an empty proof, or a proof larger than
-  `AnchorEngine.PROOF_LIMIT`, three quarters of the blob read bound, refused before it is kept) or of a push leaves the
-  subject pending, ends the due check, and is logged once with the alias and the outcome only: a failed push as
-  `GIT_STORE-112` by the part that pushed, every other failure as `GIT_STORE-111`. An unchecked failure of the first
-  phase, for example of JGit, ends the due check as `INCOMPLETE` naming the class of the exception, and the reference
-  updates its fetch collected are emitted in every case, also when the due check ended early. The due check reads the
+  has no cycle. A refusal of the provider (also an empty proof, or a proof larger than
+  `AnchorEngine.PROOF_LIMIT`, three quarters of the blob read bound, refused before it is kept) or a failed push leaves
+  the subject pending, ends the due check, and is logged once with the alias and the outcome only: a failed push as
+  `GIT_STORE-112` by the part that pushed, every other failure as `GIT_STORE-111`. An exception the provider throws is
+  not caught: the subject stays pending and the exception propagates (<<failure-analysis>>). An `IOException` or a JGit
+  `LargeObjectException` of the first phase ends the due check as `INCOMPLETE` naming the class of the exception, and
+  the reference updates its fetch collected are emitted in every case (the close of a `StoreEvents.Emission`), also
+  when the due check ended early or by an exception, an exception of an observer then added to the provider's as
+  suppressed. The due check reads the
   closed flag of the clone under the anchoring lock, which `StoreWriter.close()` takes to set it and to release the
   repository: a due check handed to the caller's executor and run after the close does nothing (`anchor()` then
   returns `REFUSED` with `anchor: the writer is closed`, also for a writer without an active provider, whose open
@@ -1470,6 +1505,199 @@ delta chain whole, whatever the stream threshold (JGit 7.8.1.202611041320-r `Pac
 in the sources and not reproduced in a run). A blob within the bound that a pack stores as a delta against a larger
 object therefore still loads that larger object. For such a read the requirement is met in part as well; the owner
 chose on 2026-12-03 to record the limit. No test covers it.
+
+[#failure-analysis]
+== Failure analysis
+
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or throwing `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code: an expected failure is caught by its specific type and returned as
+a result, every other exception propagates and is documented. `git-store` catches no such type around a callback or a
+scheduled run. The sites at which it calls code that can fail, and how each handles the failure, are these; every
+exception of JGit named below was read in the sources of JGit 7.8.1.202611041320-r.
+
+[cols="2,3,4",options="header"]
+|===
+| Site | What can go wrong | Handling
+
+| `StoreEvents.emit`, the observers of an operation
+| An index refresh or the listener dispatch throws (an exception of a contributor or a listener).
+| Not caught: the first observer that throws ends the emission and the exception propagates to the caller of the save,
+release, fetch or due check; the references stay moved. Every observer is marked outdated before the first one is
+called, so an index the emission did not reach is refreshed by the next operation, also one that moves nothing. A
+save, a release and a due check emit through
+`StoreEvents.Emission`, closed by a try-with-resources: the updates their fetch moved are emitted also when the
+operation ends by an exception of a step, a signing key source or an anchor provider, and an exception an observer
+throws then is added to the operation's as suppressed.
+
+| `ListenerDispatch`, the call of a `CommitListener`
+| The listener throws.
+| Not caught (<<GDR-STORE-10>>): propagates to the caller of the operation or of `subscribe`; a `finally` of the walk
+counts every commit of the move the listener was handed as delivered, the throwing one included, so no commit is
+delivered twice, and a `finally` of `subscribe` closes a subscription whose listener threw there, so none stays
+registered. An `IOException` of the walk
+itself (a missing commit, a released repository) is caught by type and delivers nothing. The walk parses fetched
+commits, so a malformed one raises the three unchecked parse failures of `RevCommit.parseCanonical` (see
+`SignatureVerification.verify` below) from `RevWalk.parseCommit`, `RevWalk.next` and `RevWalk.isMergedInto`; every
+one of these calls goes through `CommitParsing` (`CommitParsing.next` for the walk), which turns them into a
+`CorruptObjectException`, so such a move delivers nothing (`CommitListenerTest.malformedCommitDeliversNothing`). The
+dispatch reads neither a committer time nor a tree.
+
+| `StoreIndex`, the call of an `IndexContributor`
+| The contributor throws.
+| Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot`, or the operation whose refresh called
+it; a refresh that did not publish marks the index stale (`finally`), and `open` closes the index it began
+(`finally`). An `IOException` of a read of the clone is caught by type per source (`GIT_STORE-113`). A source is
+fetched, so its commit or tree may be malformed: the commit is parsed through `CommitParsing`, and a tree that ends
+inside an entry, which raises `ArrayIndexOutOfBoundsException` from JGit 7.8.1 `CanonicalTreeParser` (see `AnchorNotes`
+below) in the walk of the files (`StoreIndex.files`) or in the changed paths `RepositoryReader.changes` of `git-core`
+reads, is caught by type there and thrown as `CorruptObjectException`; the source is then unread, a new source stays
+out and a known one keeps its entries (`StoreIndexTest.truncatedTreeNewSourceStaysOut`,
+`truncatedTreeMovedSourceKeepsItsEntries`). No committer time is read. `snapshot` reads through
+`RepositoryReader.snapshot` of `git-core` and is not converted here.
+
+| `ExplicitSave.step`, the call of a `SaveStep`
+| The store's own `Attempt` view cannot read a blob (`UncheckedIOException` wrapping an `IOException`); the step fails
+on its own I/O (`UncheckedIOException`, `PersonSave` of `git-directory` among them); the step fails otherwise or
+returns `null`.
+| The `UncheckedIOException` is caught by type and ends the save as the passed-on `FAILED`
+(`<target>: step: java.io.UncheckedIOException`) without a further attempt; every other exception propagates to the
+caller of `save` with nothing pushed, the draft and the remote target unchanged and the locks released by their
+`finally` paths, after the references the fetch of the attempt moved were emitted (<<GDR-STORE-3>>).
+
+| `IdentityTrailers.read`, the call of `Attestation.trailers()`
+| The attestation throws.
+| Not caught (<<GDR-STORE-13>>): propagates to the caller of the save or release before anything is read or written.
+`null` is `MALFORMED` (`attestation: no trailers`).
+
+| `StoreProviders.loadAll`, `ServiceLoader`
+| A provider cannot be located, loaded or instantiated: `ServiceConfigurationError`, as the `ServiceLoader` Javadoc of
+Java SE 21 documents for its iterator.
+| Caught by type as `MALFORMED` naming the interface (DEBUG log of the interface and the error class only).
+
+| `StoreProviders.readId`, a candidate's `id()`
+| The candidate returns `null`, or throws.
+| `null` is `MALFORMED` (`<interface>: a provider id cannot be read`); an exception is not caught and propagates to
+the caller of `select` or `load`.
+
+| `AnchorEngine.obtain`, the call of `AnchorProvider.obtain`
+| The provider throws.
+| Not caught (<<GDR-STORE-15>>): the due check ends with the subject pending and the exception propagates to the
+caller of `anchor()` or to the executor of the schedule. A refusal or an unreachable authority is a result.
+
+| `AnchorEngine.safePrepare`, the first phase of a due check
+| A read or write of the clone fails (`IOException`, `ExplicitSave.BlobTooLargeException` included, caught by type
+inside the phase); a commit of the clone is malformed (the three unchecked parse failures of `RevCommit.parseCanonical`,
+see `SignatureVerification.verify` below, or a committer line `RevCommit.getCommitterIdent` cannot read, or whose
+seconds lie beyond `Instant.MAX`); a notes tree or the tree of the newest checkpoint ends inside an entry; a commit or
+tree of the clone is too large to load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, reached
+through `RevWalk.parseCommit` and the tree parsers of `TreeWalk`.
+| Every parse of a commit in phase one (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`,
+which turns a malformed commit into a `CorruptObjectException`, an `IOException` of the phase, and so does every read
+of a notes tree (`AnchorNotes.notes`, below) and of a checkpoint tree (`Checkpoints.refsFileBlob`, which catches the
+`ArrayIndexOutOfBoundsException` of the walk by type, as `AnchorNotes.notes` does;
+`truncatedCheckpointTreeEndsIncomplete`). All three end the due
+check as `INCOMPLETE` with the detail `anchor: <class name>` (`anchor: CorruptObjectException` for the malformed
+commit, notes tree or checkpoint tree), so the periodic anchoring goes on; every other exception propagates. The test places the
+malformed commit in the clone behind a kept checkpoint reference, since a clone of a local remote that holds one already
+fails as `transport failed` (observed with JGit 7.8.1 while writing `AnchorEngineTest`); it writes the truncated notes
+tree into the clone's notes reference and scripts the fetch of the due check to leave the clone unchanged
+(`truncatedNotesTreeEndsIncomplete`), since JGit's transport walks every tree it packs. A committer time beyond
+`Instant.MAX` passes the transport, which does not read the committer line, so `committerOutOfRangeEndsIncomplete`
+fetches it behind a release tag. JGit 7.8.1 `RawParseUtils.parsePersonIdent` hands the seconds of the committer line,
+parsed as a `long`, to `Instant.ofEpochSecond`, which throws `DateTimeException` beyond `Instant.MAX`
+(`org/eclipse/jgit/util/RawParseUtils.java` of the sources of `org.eclipse.jgit` 7.8.1.202611041320-r; an invalid zone
+offset is read as UTC there and raises nothing); `CommitParsing.committer` converts it into a
+`CorruptObjectException`.
+
+| `AnchorNotes`, the notes of a notes commit
+| JGit `NoteMap.iterator()` and `FanoutBucket` wrap an `IOException` in a raw `RuntimeException`, which no specific
+catch could take.
+| The notes are read with a `TreeWalk` instead (`AnchorNotes.notes`), whose `IOException` is checked and handled where
+the notes are read; no `NoteMap` is iterated. A notes tree is fetched, so it may be malformed: JGit 7.8.1
+`CanonicalTreeParser.parseEntry` reads the mode and the name of an entry without a bound and sets the end of the entry
+20 bytes after the name without checking that the object id is there, so a tree that ends inside an entry raises
+`ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`
+(`org/eclipse/jgit/treewalk/CanonicalTreeParser.java` of the sources of `org.eclipse.jgit` 7.8.1.202611041320-r).
+`AnchorNotes.notes` catches it by type around the walk and throws `CorruptObjectException` naming the notes commit
+(`AnchorNotesTest.truncatedNotesTreeIsCorrupt`).
+
+| `AnchorVerification.verifyAnchors`
+| The repository cannot be read: an `IOException`, one wrapped as an `UncheckedIOException` by the cached reachability
+check, or a `LargeObjectException` of a commit or tree too large to load; a malformed commit in the notes chain, the
+checkpoint chain, behind a release tag or in the history a reachability check walks (the three unchecked parse failures
+of `RevCommit.parseCanonical`, see `SignatureVerification.verify` below) or a truncated notes tree; the provider's `id()`
+or `verify` throws.
+| Every `RevWalk.parseCommit` and `RevWalk.isMergedInto` of the verification goes through the package-private
+`CommitParsing`, which catches the three parse failures by type and throws `CorruptObjectException`. A read failure,
+the corrupt commit included, ends the verification with the passed-on `FAILED` (`anchors: <simple class name>`,
+`anchors: CorruptObjectException` for the corrupt commit or notes tree). The verification reads the provider's `id()`
+before that handler, then reads everything else, the stored proofs in chain order with the proof before each, and calls
+`verify` of the provider only after that handler, so an exception of the provider is not caught and propagates to the
+caller unchanged, an `UncheckedIOException` or a `LargeObjectException` of the provider included
+(`providerUncheckedIOExceptionPropagates`, `providerLargeObjectExceptionPropagates`, `uncheckedIoOfIdPropagates`;
+<<GDR-STORE-17>>). A checkpoint tree that ends inside an entry is read
+through `Checkpoints.refsFileBlob`, which converts the `ArrayIndexOutOfBoundsException` into a
+`CorruptObjectException`, and by the walk of `refsFileOnly`, which reads either as a malformed tree, and is reported as the finding `CHECKPOINT_UNREADABLE`, by its tag and by its file
+`refs`, instead of ending the verification (`truncatedCheckpointTree`); a blob of the checkpoint that cannot be read
+still ends it as `FAILED`.
+
+| `DraftExpiry.deleteIfStale`, `DraftReferences.list`, the committer time of a draft commit
+| A draft commit is malformed or its committer line cannot be read or its seconds lie beyond `Instant.MAX`
+(`DateTimeException` of `RawParseUtils.parsePersonIdent`, see `AnchorEngine.safePrepare` above). Drafts are never
+pushed or fetched (ADR 0003, the fetch reference specifications of `git-core`), so such a commit is written by a local
+process or a damaged repository only; it is converted either way.
+| The commit is parsed and its committer read through `CommitParsing.parseCommit` and `CommitParsing.committer`, which
+throw `CorruptObjectException`; the expiry ends as the passed-on `FAILED` (`refs/drafts/: CorruptObjectException`),
+drafts deleted before it in name order staying deleted and no garbage collected
+(`DraftExpiryTest.committerOutOfRangeIsFailed`), and the listing as the passed-on `FAILED`
+(`refs/drafts/<pseudonym>/: CorruptObjectException`, `StoreWriterDraftTest.committerOutOfRangeListingIsFailed`), each
+the result the method returns for every other read failure (<<GDR-STORE-2>>, <<GDR-STORE-7>>).
+
+| `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
+| The source refuses or cannot be reached (a result); the source throws.
+| A result ends the save or release as `REFUSED` (`signing: key source refused`) or `UNAVAILABLE`
+(`signing: key source unavailable`). An exception is not caught: it propagates to the caller of the save or release,
+or of the due check that writes a checkpoint or a notes commit, before anything is written or pushed (<<GDR-STORE-12>>).
+
+| `SourceSigner.sign`, the call of `SigningKeySource.sign`
+| The source refuses or cannot be reached (a result); its signature does not verify with the public key read for the
+operation; the source throws.
+| A result or a mismatching signature is captured and reported through `IOException` to JGit, ending the operation
+with the outcome of the source (`<reference>: signing: not signed`). An exception is not caught: `InCoreWriter` of
+`git-core` lets an unchecked exception of the signer pass, so it propagates to the caller of the operation before
+anything is pushed, after the references the fetch of the operation moved were emitted (<<GDR-STORE-12>>).
+
+| `SignatureVerification.verify`
+| The repository cannot be read (`IOException`); a commit or tag is too large to load: the unchecked
+`LargeObjectException` of `ObjectLoader.getBytes(int)` and, through `RevWalk.parseAny`, of
+`ObjectLoader.getCachedBytes`; a malformed commit: `RevCommit.parseFromObject` raises the unchecked
+`InvalidObjectIdException` for a tree or parent line that is no object id (`MutableObjectId.fromHexString`) and an
+`ArrayIndexOutOfBoundsException` for a commit that ends within its header lines and a `ClassCastException` for a tree or
+parent line naming an object the walk already holds as another type (`RevWalk.lookupTree` and `RevWalk.lookupCommit`
+cast the pooled object unchecked); a verifying signature on a commit
+whose committer line `RevCommit.getCommitterIdent` cannot parse (it returns `null`) or whose seconds lie beyond
+`Instant.MAX` (`DateTimeException`, see `AnchorEngine.safePrepare` above).
+| The three unchecked parse failures, caught by type in `CommitParsing` around `RevCommit.parse` and the
+`RevWalk.parseAny` of the start, and the missing or out-of-range committer (`CommitParsing.committer`,
+`SignatureVerificationTest.committerTimeOutOfRange`) become a
+`CorruptObjectException`; an `IOException` or a `LargeObjectException` ends the verification with the passed-on
+`FAILED` (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
+
+| `CloneSchedules`, the periodic fetch
+| The fetch returns a non-success; a run throws (an exception of a contributor or a listener).
+| A non-success is logged (`GIT_STORE-107`) and the schedule goes on; an exception reaches the executor, and
+`ScheduledExecutorService.scheduleWithFixedDelay` (Java SE 21 API) runs no further run of a task whose run threw, so the
+schedule ends.
+
+| `CloneSchedules`, the due check on the caller's executor
+| The due check throws (an exception of the provider, a contributor or a listener).
+| Reaches the executor; an exception of the periodic due check ends the periodic anchoring, and a due check handed over
+after a save, release or fetch ends only itself, with its exception on the executor that ran it; the periodic anchoring
+goes on.
+|===
+
+No log record is written for a throwing contributor or listener: the exception reaches the caller, and the
+identifiers `GIT_STORE-108` and `GIT_STORE-109` are not assigned.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

@@ -44,6 +44,13 @@ import org.jspecify.annotations.Nullable;
  * operations do not replace, and the default reader runs {@code git} once per JVM to locate the system
  * configuration. No process starts only where the application installed {@link RefusingFS#systemReader} before any
  * JGit use. No result detail carries an author or committer name, an e-mail address or a commit message (GDR-NFR-3).
+ * <p>
+ * An implementation reports every expected failure of an operation as a {@link de.cuioss.git.document.core.GitResult}
+ * with its {@link GitOutcome}, caught by its specific type: an I/O failure, an invalid configuration value, a refused
+ * capability, a repository without a working tree. Any other exception, an unexpected unchecked one of JGit or a
+ * programming error, is not turned into {@link GitOutcome#FAILED}: it propagates unchanged to the caller of the
+ * operation. {@link JGitWorktreeOperations} names the exceptions it reports, checked against JGit 7.8.1, and rolls back
+ * an addition before such an exception leaves {@link #worktreeAdd(WorktreeAddInput)}.
  *
  * @since 0.1
  */
@@ -121,8 +128,11 @@ public interface WorktreeOperations {
      * root of a registered linked working tree inside it is not staged. A present {@code pre-commit},
      * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed. A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git
-     * does. A reflog entry that cannot be written does not fail a created commit, whatever the failure: the result is
-     * {@link GitOutcome#OK} with the commit, and the omission is logged with the commit id. An invalid configuration
+     * does. A reflog entry that cannot be written for an expected reason does not fail a created commit: for an
+     * {@link java.io.IOException} of a log file or of reading {@code HEAD}, and for an invalid
+     * {@code core.logAllRefUpdates} value, the result is {@link GitOutcome#OK} with the commit, and the omission is
+     * logged with the commit id. Any other exception of writing a reflog entry propagates after the commit and its
+     * branch were stored, so the commit exists without a returned result. An invalid configuration
      * value the staging reads, such as {@code core.autocrlf}, ends {@link GitOutcome#FAILED} with the failure class
      * only, before anything is committed.
      *
@@ -131,6 +141,8 @@ public interface WorktreeOperations {
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook, {@link GitOutcome#NOT_A_REPOSITORY} or
      *         {@link GitOutcome#FAILED}, also for a repository without a working tree and for an invalid
      *         configuration value
+     * @throws RuntimeException an unchecked exception of writing a reflog entry other than the expected ones, after the
+     *                          commit and its branch were stored
      */
     GitResult<CommitInfo> commit(CommitInput input);
 

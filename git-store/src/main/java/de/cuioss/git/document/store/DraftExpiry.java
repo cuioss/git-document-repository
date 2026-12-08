@@ -92,6 +92,13 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * A reference below {@code refs/drafts/} whose tip is no commit was not written by the store; it is no draft, is kept
  * and does not end the expiry.
  * <p>
+ * A draft commit JGit cannot parse, or whose committer line it cannot read or whose committer time lies outside the
+ * range of {@link Instant} (checked against JGit 7.8.1.202611041320-r), is read through {@link CommitParsing} as a
+ * {@code CorruptObjectException}: it ends the expiry as the passed-on {@link GitOutcome#FAILED} with the detail
+ * {@code refs/drafts/: CorruptObjectException}, the drafts deleted before it in name order stay deleted and no garbage is
+ * collected. The store never pushes or fetches a draft (ADR 0003), so such a commit is written into the clone only by
+ * another writer of its storage or by a damaged object database; the conversion keeps the expiry a result either way.
+ * <p>
  * A failure detail and the debug log name the exception class only, never its message, which may carry a path
  * (GDR-NFR-3).
  */
@@ -252,7 +259,8 @@ final class DraftExpiry {
         }
         Instant committed;
         try {
-            committed = walk.parseCommit(tip).getCommitterIdent().getWhenAsInstant();
+            // a malformed draft commit or committer time is a CorruptObjectException (CommitParsing), an IOException
+            committed = CommitParsing.committer(CommitParsing.parseCommit(walk, tip)).getWhenAsInstant();
         } catch (IncorrectObjectTypeException e) {
             // a reference below refs/drafts/ this class did not write; it is no draft and is left as it is
             LOGGER.debug("Skipped a reference below %s whose tip is no commit: %s", StoreReferences.DRAFTS,

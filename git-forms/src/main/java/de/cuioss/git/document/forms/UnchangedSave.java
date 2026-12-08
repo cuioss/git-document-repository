@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -59,9 +60,12 @@ final class UnchangedSave {
      * a step would, before anything is released or written. When the step's edits equal the files of the saved commit,
      * the commit stands; otherwise its output is stale, and the edits are written through a second draft and save with a
      * fresh step, whose commit the transition continues with. That second draft changes the stale paths against the
-     * saved commit, so its save always runs the step. A {@link RuntimeException} the checks throw, for example from a
-     * {@link CatalogResolver}, ends the transition as the store ends a save whose step throws: with the passed-on
-     * {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail naming the class of the exception only.
+     * saved commit, so its save always runs the step. The checks run outside a save of the store, with the failures a
+     * save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved commit, and an
+     * {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own I/O failure, end
+     * the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail of the latter
+     * naming the class of the exception only; every other exception of the checks propagates unchanged to the caller of
+     * the transition, the saved commit staying on the branch and nothing being released.
      *
      * @param call     the transition
      * @param commitId the full id of the saved commit
@@ -80,10 +84,7 @@ final class UnchangedSave {
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
-        }
-        // outside the store's step isolation, a callback of the checks such as a catalog resolver is isolated here
-        // cui-rewrite:disable InvalidExceptionUsageRecipe
-        catch (RuntimeException e) {
+        } catch (UncheckedIOException e) {
             return TransitionOutcomes.stepFailed(call.key(), e);
         }
         if (!(outcome instanceof SaveStep.Edits)) {
