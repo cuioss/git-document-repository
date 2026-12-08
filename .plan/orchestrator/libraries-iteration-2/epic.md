@@ -35,12 +35,10 @@ adds what the application needs next. Four strands:
 
 Done when every staged plan has landed and nothing the first epic left open is untracked.
 
+(Carried verbatim; history.md:18-38.)
+
 ## Queue annotations
 
-- **All rows** — hold until the first epic's PLAN-35-exception-handling (running since 2026-12-07) has landed and
-  been analysed: it touches all six modules and every code plan here starts on its result. Its owner rule (no
-  `catch`/`throw` of raw `Throwable`, `Exception`, `RuntimeException`, `Error` outside framework code) binds every
-  plan of this epic.
 - **PLAN-01** — lane is **Claude Code directly** (the operator, 2026-12-07: "implemented by claude code directly
   without plan-marshall, not runbook as well"). The row's `lane` field says `plan-marshall` only because the lane
   vocabulary has no other value; `next` must NOT emit a `/plan-marshall` command for it. The hand-off is the prompt in
@@ -72,6 +70,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
   grilling, Q1: it renames across `git-store`, `git-forms`, `git-timestamp`, the concepts and the requirements,
   which PLAN-02, PLAN-05, PLAN-08 and PLAN-18 also change; PLAN-08 therefore waits for it); PLAN-03 waits for it,
   so every code plan above `git-core` is written in the new terms (finalize, version).
+- Closed: the hold of every row until the first epic's PLAN-35 landed was lifted on 2026-12-08 (PR #118,
+  `d3d2fff`); its no-broad-catch rule still binds every plan (history.md:41-44).
 
 ## Decisions
 
@@ -221,7 +221,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
-- None of its own yet. The carried findings are owned by PLAN-01 to PLAN-06 (see each spec's Deliverables).
+- None open. The findings carried from the first epic are deliverables of the container plans, not defects of this
+  epic (history.md:223-226).
 
 ## Watches
 
@@ -229,3 +230,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   landing that reports none retires it. — at each landing.
 - **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
   to plan-marshall's lessons-routing inbox if it hurts at `next`. — at PLAN-01's emit.
+
+(Both watches still armed; history.md:227-232.)
+
+<!-- condensed: history.md -->
