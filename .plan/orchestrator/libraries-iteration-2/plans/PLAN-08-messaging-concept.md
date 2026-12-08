@@ -51,6 +51,13 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
   and whether a failed external channel falls back to `internal`.
 - **Tasks from workflows:** which `git-forms` events create inbox entries (entering a state with assignees, a due
   deadline, a stage to complete) and who closes them (the transition, or the user marking done).
+- **Release requests by agents** (Audit-Notary UC-DOC-8, `doc/use-cases/02-documents.adoc:354-403`; its open point
+  where they live in Git): proposal — a task in the inbox of the holders of the release right, carrying the document
+  link and the requester's comment, closed by the release transition (WS-06 placement,
+  `.plan/orchestrator/libraries-iteration-2/handover-audit-notary.md`).
+- **Assignment of a document or task to a person or role** (absent in library and UI today): wanted at all? If yes,
+  proposal — a schema field holding a typed link (`role:<id>` or a pseudonym) plus an inbox task, so the library
+  computes "my tasks" from the index; no new store concept.
 
 ## Standing Constraints
 

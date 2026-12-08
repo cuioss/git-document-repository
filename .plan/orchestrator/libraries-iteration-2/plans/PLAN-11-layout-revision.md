@@ -1,0 +1,129 @@
+# PLAN-11: Layout revision — attachments, parts, reserved keys, numbered entries as directories
+
+epic: libraries-iteration-2
+workstream: WS-05
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+The operator revisited the stored layout of a document (2026-12-08) and chose all four revisions below. 0.1.0 is not
+released, so no stored data is migrated: the layout changes in place. The ULID stays the directory name here; the
+directory name for good (owner, 2026-12-08); PLAN-14 builds on deliverable 3.
+
+Target layout (per-document kind, numbered kind alike):
+
+```text
+<collection>/<key>/
+├── document.yaml          fields; workflow keys under one reserved key (deliverable 3)
+├── parts/<property>.yaml  one per split part (gdr-split)
+├── narrative/<name>.adoc  free-text fragments
+├── files/<name>           attached files, any type, bounded
+└── report.adoc            generated output, never merged
+<collection>/.counter      numbered kind only
+```
+
+## Deliverables
+
+1. **Attachment slot `files/`.** `DocumentLayout` gives `file(key, name)`; a name is one segment, no `/`, not starting
+   with `.`, bounded length, else `INVALID` naming the argument. A size limit per file (proposed: the store's
+   16 MiB blob limit, `ExplicitSave.BLOB_LIMIT`, or lower by kind configuration — put to the owner) is checked before
+   the blob is written. Attachments are never merged by content: a concurrent change of the same file is a conflict.
+   Erasure: a removed attachment stays in history; state it in
+   `doc/concepts/data-protection.adoc`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+2. **Split parts under `parts/`.** `<key>/parts/<property>.yaml`; the refusal of a split property named `document`
+   goes, since the namespaces no longer meet. `StateMerge`, `Stages`, `StageChecks`, `DraftStaging` follow.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+3. **Workflow keys out of the schema's namespace.** Today `state` (document) and `completion` (stage part) are written
+   into user data. Either (a) refuse, as `MALFORMED` at load, a schema whose top-level properties (of the document or a
+   split part) use a reserved key, or (b) move them under one reserved key (`gdr: {state, completion}`; PLAN-14 adds `kind`). Put to the
+   owner with recommendation (b) plus the refusal of `gdr` as a property name: one reserved name instead of a growing
+   list.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+4. **Numbered entry as a directory.** `<collection>/<number>/` with the same inside as a per-document directory
+   (`document.yaml`, `parts/`, `narrative/`, `files/`, `report.adoc`); the draft before the first save lives at
+   `<collection>/<ulid>/` and is moved to `<collection>/<number>/` in the commit that allocates the number.
+   `DocumentPaths` of `git-store` already owns every file below `<collection>/<id>/`; the file form
+   `<collection>/<id>.<suffix>` goes if no other caller needs it (verify). Release of a numbered entry takes the
+   directory.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+5. **Decision and documentation.** Amend ADR-0008 (or supersede it with the next number) with the four changes and
+   their reasons; GDR-FORMS-3 and its design section; `git-forms/README.adoc` diagram of the directory (replaces the one
+   PLAN-01 deliverable 6 drew); usage and extending guides.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
+   - Persona: documenter
+
+## Standing Constraints
+
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
+- **Owner decisions are asked, not taken:** the size limit (1), the form of (3) are put to the owner through the
+  question tool, each with the recommendation above; requirements change only on the owner's word.
+- **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
+  `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
+- **No test verifies a document** (owner, 2026-12-04). Design and guides follow the code in the same deliverable,
+  written to the rules of PLAN-01 (`doc/README.adoc` style section). `AGENTS.md`: only the `git-forms` and `git-store`
+  paragraphs of "Current state".
+- No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
+  in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- A test per deliverable 1 to 4 fails on the old layout and passes on the new one.
+- ADR-0008 (or its successor) records the owner's answers to (1) and (3).
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
+  rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
+  GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
+- HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
+
+## Expected Surface
+
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/src/test/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/`
+- HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/`
+- HYPOTHESIS: `git-forms/doc/`
+- HYPOTHESIS: `git-forms/README.adoc`
+- HYPOTHESIS: `git-store/doc/`
+- HYPOTHESIS: `doc/adr/`
+- HYPOTHESIS: `doc/requirements/git-forms.adoc`
+- HYPOTHESIS: `doc/concepts/data-protection.adoc`
+- HYPOTHESIS: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-04
+- Waits for the first epic's PLAN-35-exception-handling to land. PLAN-07 (profile image) and PLAN-14 wait for it.
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-11-layout-revision.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.

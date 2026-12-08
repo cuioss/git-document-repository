@@ -48,6 +48,11 @@ Done when all ten plans have landed and nothing the first epic left open is untr
 - **PLAN-07** — after PLAN-06 (same files of `git-directory`).
 - **PLAN-08** — documents only (concept, ADR, requirements, module structure); may run beside a container plan.
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-04.
+- **PLAN-11** — after PLAN-04 (same files of `git-forms`); PLAN-07 waits for it (attachment slot).
+- **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
+- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 11, 14, 15,
+  16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
+  orchestrator; nothing is written there from this epic.
 
 ## Decisions
 
@@ -71,6 +76,39 @@ Done when all ten plans have landed and nothing the first epic left open is untr
   via `/release`, the S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`) stays the operator's and is not a plan.
   The first epic closes after PLAN-35's landing analysis.
 - 2026-12-07 — **Profile image and initials** (operator: "some kind of gravatar ... a storage of user provided images, and if not there the name based variant ... the directory must provide unique 2-3 letter combinations. The visuals stay in the UI"). Appended to PLAN-07 (same surface, consolidating profile) as deliverables 4 and 5 through `corpus append-deliverable`; PLAN-07 now has five deliverables, under the cap of six.
+
+- 2026-12-08 — **Document structure revisited, supersedes "kept" of 2026-12-07.** The operator chose all four
+  revisions (attachment slot `files/`, split parts under `parts/`, the workflow keys out of the schema's namespace,
+  a numbered entry as a directory) → PLAN-11, and added name-based directories (operator: "create name slugs ...
+  resolve a name conflict using a yyyy-mm-dd suffix, on collision number it ... no document name, number the document
+  types ... if the name or type changes, adapt the stored name (git mv) ... ULIDs are not easy to navigate") with an
+  adversarial review of the conflicts → PLAN-12 (concept, ADR, the 14 findings and their owner questions) and
+  PLAN-13 (implementation). The review's core: the ULID stays the identity (references, tags, links, commit
+  messages), the slug is only the location; uniqueness needs a shared reservation by compare-and-swap, since every
+  document is saved on its own branch; drafts must map relative paths across a rename; the date suffix comes from the
+  ULID's timestamp in UTC; names in paths are personal data that erasure cannot remove from history. New workstream
+  WS-05. PLAN-07's image uses PLAN-11's slot.
+
+- 2026-12-08 — **ULID stays the directory name; name-based paths dropped.** After seeing that ULIDs are time-ordered
+  (operator: "the ULIDs are time ordered, that is excellent. I agree with your analysis and we keep the ULID as
+  directory name"), PLAN-12 and PLAN-13 are retired and archived; the adversarial review stays readable in
+  `plans/archive/PLAN-12-name-slugs-concept.md`. The operator's follow-up (is name / type retrievable from
+  `document.yaml`? — today: type only as the collection directory via `kinds.yaml`, name only if a kind's schema has
+  one) is answered by PLAN-14 (operator: "yes, do it"): the name field `gdr-title`, the kind in the reserved block of
+  PLAN-11, a listing tool that writes nothing. Kept from the review: no name in a commit message, creation time from
+  the ULID in UTC. Correction recorded: the review's first alternative took the first 8 ULID characters as suffix,
+  which are timestamp only, not unique; fixed in the archived spec before the drop.
+
+- 2026-12-08 — **Workflow features placed (WS-06).** The operator asked how workflows are supported against the
+  Audit-Notary mock UI and then: "plan the updates, but reconsider the correct location of each aspect. Both are not
+  released yet ... the feature set is defined by the UI, but we need to decide where something lives sensibly."
+  Placement rule: library for what must hold for every writer and be verifiable from the repository; library declares
+  and calls, application decides, where login or rights are needed; application for presentation and domain
+  configuration. Result: PLAN-15 (one workflow format, rights by callback, possible transitions, `Transition` trailer),
+  PLAN-16 (frozen state, reopen on save, reviewed-revision release, opt-in four-eyes with CI check, deadline offset /
+  met-by / status), two questions added to PLAN-08 (agent release requests, assignment), and the placement table with
+  the Audit-Notary to-dos in `handover-audit-notary.md` (including its broken links to
+  `doc/specification/git-forms.adoc`).
 
 ## Open Defects
 

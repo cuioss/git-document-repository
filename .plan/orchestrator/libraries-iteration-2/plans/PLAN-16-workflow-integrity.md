@@ -1,0 +1,115 @@
+# PLAN-16: Workflow integrity — frozen states, reopen on save, reviewed revision, four-eyes, deadline rules
+
+epic: libraries-iteration-2
+workstream: WS-06
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+The UI-defined workflow features that must hold for every writer and be verifiable from the repository alone, so they
+live in the library (WS-06 rule, operator 2026-12-08). Sources in Audit-Notary at `f40fd89`:
+`doc/specification/rest-api.adoc` (reopen by save 1329-1335; frozen once-released types in `doc/specification/category-samm.adoc:73-87`
+and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revision 6351-6353) and
+`doc/use-cases/02-documents.adoc:443-460` (`change-reviewed-revision`, `change-frozen-at-write`).
+
+## Deliverables
+
+1. **Frozen final state.** A state may be marked `frozen: true`: once a document's released state is frozen, every
+   save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (the UI's
+   `DOCUMENT_RELEASED`), checked per attempt against the tip, so a concurrent writer cannot slip past.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+2. **Reopen on save.** A workflow option `reopen-on-save: <state>` (proposal for the UI's types: `draft`): the first
+   save of a released, non-frozen document moves it to that state in the same commit, carrying
+   `Transition: reopen` (PLAN-15 deliverable 4); the next release is `v<n+1>`. Replaces the need for an explicit
+   `revise` transition where the workflow wants it; the explicit form stays valid.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+3. **Release of the reviewed revision.** A release transition takes the commit id the reviewer saw and passes it to
+   `StoreWriter.release`, which already supports a pinned release; a tip that moved on is a new outcome
+   `CHANGED_SINCE_REVIEW` naming no data. The resume logic of `DocumentTransitions` (incomplete release) stays correct
+   for a pinned call.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+4. **Four-eyes, opt-in.** A transition may declare `distinct-from: [<transition id>, ...]` (and `editors` for "every
+   author of a save since the last release"): it is refused with a new outcome `SAME_PERSON` when the performer's
+   pseudonym equals the `Actor` of the latest commit carrying one of those `Transition` trailers since the last
+   release. A CI check beside `VerifySignatures` reports every release commit in the history that violates its
+   workflow's rule. Put to the owner: default off (proposal) or on for every `release`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+5. **Deadline rules of the application.** Extend `Deadline` with an offset on a field (`field: aware-at`,
+   `offset: PT72H`), a `met-by: <field>` that ends the deadline when the field is set, and a computed status `OPEN`,
+   `MET`, `MISSED` returned by `Deadlines` (never stored). Domain names such as `gdpr-art33` are ids in the application's
+   configuration only.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+6. **Documentation.** GDR-FORMS-5, -6 extended (new requirements numbered on); design, usage, the ADR of PLAN-15
+   amended; the state diagram updated.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
+   - Persona: documenter
+
+## Standing Constraints
+
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
+- **Owner decisions are asked, not taken:** the four-eyes default and any name the UI and the library spell
+  differently go to the owner through the question tool, with a recommendation.
+- **Data protection (GDR-NFR-3):** outcomes and logs name no pseudonym, field value or document name.
+- **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
+  `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
+- **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01.
+  `AGENTS.md`: only the `git-forms` paragraph of "Current state".
+- No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
+  in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- A test per deliverable 1 to 5 fails without the change, including a concurrent save racing a frozen release and a
+  release whose tip moved after the review.
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: the UI requirements cited in the Objective, Audit-Notary at `f40fd89`; `StoreWriter.release` optionally
+  pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
+- HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
+
+## Expected Surface
+
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/src/test/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/doc/`
+- OBSERVED: `doc/requirements/git-forms.adoc`
+- HYPOTHESIS: `doc/adr/`
+- HYPOTHESIS: `doc/resources/diagrams/`
+- HYPOTHESIS: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-15
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-16-workflow-integrity.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.

@@ -1,0 +1,118 @@
+# PLAN-14: Inspecting documents by hand — name field, kind in the document, listing tool
+
+epic: libraries-iteration-2
+workstream: WS-05
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+The owner decided (2026-12-08) that the ULID stays the directory name of a document: it is time-ordered, never
+changes and carries no personal data. Name-based directories were reviewed adversarially and dropped (the review is in
+`plans/archive/PLAN-12-name-slugs-concept.md` of this epic). What stays open is manual inspection: today the type of a
+document shows only as its collection directory, mapped to a kind in `kinds.yaml` of the configuration repository, and
+the library has no notion of a document's name — whatever a kind's schema declares lands in `document.yaml`. This plan
+makes a repository readable by hand without moving a file.
+
+What someone inspecting by hand should get:
+
+```text
+01M9AEYMH0GG18D69B29CM0XD7  2026-12-08 09:15  assessment  in-review  Annual risk assessment
+└─ ULID (directory) ─────┘  └─ from ULID ──┘  └─ kind ─┘  └ state ┘  └─ name field ───────┘
+```
+
+## Deliverables
+
+1. **The name field of a kind.** A schema marks its name field with the annotation keyword `gdr-title`, like
+   `gdr-split`: `"gdr-title": true` on one top-level property of `"type": "string"` of the document part. More than one,
+   one elsewhere, or a value that is not a boolean is `MALFORMED` at parse time (also in a schema only a reference
+   selects). `FormSchema` exposes the property; the forms `IndexContributor` keeps the name of every document, so the
+   UI and tools read it from the index. A kind without the keyword has no name (owner question: optional or mandatory
+   per kind — proposal optional).
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+2. **The kind in the document.** Every save writes the kind id into the reserved block of PLAN-11 deliverable 3 (for
+   example `gdr: {kind: assessment, state: in-review}`), so a `document.yaml` names its kind without `kinds.yaml`. A
+   read whose recorded kind differs from the kind of the collection is `MALFORMED`, naming no value. If the owner chose
+   the refusal form in PLAN-11 instead of the block, the kind goes under the reserved key that form defines.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+3. **Listing tool.** A CI-style main class beside `VerifyOutput` (proposed `ListDocuments`), run against a repository
+   with its `kinds.yaml`, printing one line per document or numbered entry: key, creation time in UTC (from the ULID's
+   timestamp; a numbered entry prints its running number and the time of its first commit), kind, state and name
+   (`-` without a name field). It writes nothing into the repository, keeps no index file and reads every blob bounded,
+   as the store does. The name is printed to standard output only, never logged (GDR-NFR-3).
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+4. **Decision and documentation.** ADR-0008 (or its PLAN-11 successor) records: the ULID stays the directory and the
+   identity, the reasons from the review (uniqueness across per-document branches, drafts across a rename, reused
+   names, names in paths as personal data), and the name field and kind as the answer; GDR-FORMS requirements for the
+   name field and the kind; design sections; a usage section "Inspecting a repository by hand" with the `grep` view
+   and the listing tool.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
+   - Persona: documenter
+
+## Standing Constraints
+
+- **Kept from the review:** commit messages, trailers, log lines and exception messages never carry a document name;
+  the creation time comes from the ULID in UTC.
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
+- **Owner decisions are asked, not taken:** the question in deliverable 1 and any other the ledger does not settle go
+  to the owner through the question tool, with a recommendation.
+- **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
+  `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
+- **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01
+  (`doc/README.adoc` style section). `AGENTS.md`: only the `git-forms` paragraph of "Current state".
+- No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
+  in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- A test per deliverable 1 to 3 fails without the change: a second `gdr-title` refused, a mismatched recorded kind
+  refused, the listing tool's output for a fixture repository with a per-document and a numbered kind.
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: no name field in the library, the kind only in `kinds.yaml`, `gdr-split` as annotation keyword and
+  `VerifyOutput` as CI main class — `git-forms/doc/design.adoc` § GDR-FORMS-1, GDR-FORMS-3, GDR-FORMS-4 at `e7dfc32`.
+- HYPOTHESIS: the reserved block of PLAN-11 deliverable 3 exists in the form proposed there.
+
+## Expected Surface
+
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/src/test/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/doc/`
+- HYPOTHESIS: `git-forms/README.adoc`
+- HYPOTHESIS: `doc/adr/`
+- OBSERVED: `doc/requirements/git-forms.adoc`
+- HYPOTHESIS: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-11
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-14-document-inspection.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.
