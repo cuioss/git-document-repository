@@ -780,8 +780,8 @@ class StageOperationsTest {
             opened.set(fixture);
             value(fixture.writer().fetch());
             try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
-                throw failure;
-            })) {
+                     throw failure;
+                 })) {
 
                 var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
 
