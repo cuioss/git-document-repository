@@ -1,7 +1,7 @@
 {
   "kind": "orchestrator",
   "title": "Initial implementation of the libraries",
-  "phase": "orchestrating",
+  "phase": "closed",
   "workstreams": [
     {
       "id": "WS-01",

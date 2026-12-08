@@ -20,13 +20,13 @@ plan implements them, each with a test that fails without the fix, and updates t
 2. **Release version bound (HO-10).** `StoreReferences` 108, 169: refuse the release that would exceed `v999999999`, with a test.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-3. **PLAN-28 store items L3-4, L3-5, L3-7; PLAN-25's findings; PLAN-29 L3-3 (store half).** Entries "PLAN-28's ...", "PLAN-25's ...", "PLAN-29's ..." and their landings.
+3. **PLAN-28 store items L3-4, L3-5, L3-7; PLAN-25's findings; PLAN-29 L3-3 (store half).** Entries "PLAN-28's ...", "PLAN-25's ...", "PLAN-29's ..." and their landings. Also PLAN-35 L3-6 (`StoreProviders` 313: a `LinkageError` other than `ServiceConfigurationError` escapes `open`), L3-9 (`AnchorVerification` 368: every stored proof held in memory before the first verify) and L3-12 (`AnchorNotes` 317: the own fan-out parser has no test against a `NoteMap`-written fanned-out tree) (first epic's `landings/PLAN-35.md`, routed by its HO-22).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **Bare-clone accessor.** Entry "`git-store` has no accessor for the bare clone of a `StoreWriter`" (PLAN-16's finding): an accessor or check `git-directory` can use in `attach` (PLAN-06 uses it).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-5. **Missing tests.** GDR-STORE-21: the large base behind a small delta blob (HO-12); `SignatureVerification` fed a tag object above 16 MiB (PLAN-30 follow-up (c) L3-1).
+5. **Missing tests.** GDR-STORE-21: the large base behind a small delta blob (HO-12); `SignatureVerification` fed a tag object above 16 MiB (PLAN-30 follow-up (c) L3-1). And the `ClassCastException` commit shape through `SignatureVerification.verify` (PLAN-35 advisory (first epic's `landings/PLAN-35.md`, routed by its HO-22)).
    - Skills: pm-dev-java:junit-core, pm-dev-java:java-security
    - Persona: implementer
 6. **EasyMock and log test (HO-12, HO-16).** Declare EasyMock, convert the doubles where it fits; one `GitStoreLogMessages` holder test.

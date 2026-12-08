@@ -1,3 +1,1 @@
-RESTART HERE (2026-12-08). PLAN-35 SHIPPED (PR #118, d3d2fff) and analysed: landings/PLAN-35.md. No plan is live in this epic.
-OPEN FOR THE OPERATOR: PLAN-35's four layer-3 majors (L3-1 poison contributor blocks the index; L3-2 directory refresh fail-open; L3-3 periodic schedules end silently; L3-4 listener exception loses the save result) and the minors: route them to libraries-iteration-2 (new git-store plan, or fold into PLAN-03/PLAN-06/PLAN-01) on the operator's word. owner-register.md items stay open.
-NEXT ACTION: after the routing decision, close this epic (/plan-orchestrator close slug=libraries-initial-implementation), then land the ledger.
+epic closed — see history.md (closed 2026-12-08; follow-ups and owner questions carried to libraries-iteration-2)

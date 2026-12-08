@@ -65,7 +65,8 @@ Load `plan-marshall:persona-documenter` first as the working identity.
 1. **Rules and `AGENTS.md`.** Write the writing rules above as a short section of `doc/README.adoc` (a style guide for
    later authors, ≤ 20 lines). Rewrite `AGENTS.md`: split "Current state" into one short paragraph per module under its
    own sub-heading (the first epic's HO-18), each ≤ 12 lines, naming the entry types and linking to the module's
-   `README.adoc` for the rest; the remaining sections tightened by the rules.
+   `README.adoc` for the rest; the remaining sections tightened by the rules. The `git-store` paragraph names the classes
+   PLAN-35 added (`CommitParsing`, `StoreEvents.Emission`; first epic's `landings/PLAN-35.md`, routed by its HO-22).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-narrative-styles, pm-documents:ref-asciidoc
    - Persona: documenter
 2. **Index, concepts and ADRs.** `README.adoc`, `doc/README.adoc` (the 81-line paragraph first), the eight
@@ -101,6 +102,8 @@ Load `plan-marshall:persona-documenter` first as the working identity.
    and chose to keep the layout: `DocumentLayout` Javadoc is the source); a transition run (sequence); the stage
    lifecycle (state). In `git-directory`: the repository layout (`catalog/`, `persons/`, `erasures.yaml`) and the person
    entry (block); the first login (flow). JGit citations as in deliverable 4.
+   In `git-directory/doc/design.adoc`, the Failure-analysis rows `Catalogs.attach` and `GitPersonDirectory.attach` name a
+   `finally`; the code rolls back through the try-with-resources `AttachRollback` (PLAN-35 advisory, routed by HO-22).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 

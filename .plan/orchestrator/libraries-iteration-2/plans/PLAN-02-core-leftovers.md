@@ -20,7 +20,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 2. **PLAN-24's findings.** Entry "PLAN-24's layer-3, layer-2 and layer-1 findings" and `landings/PLAN-24.md`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-3. **PLAN-29 L3-2.** From the entry "PLAN-29's layer-3, layer-2 and layer-1 findings" (the `git-core` item).
+3. **PLAN-29 L3-2.** From the entry "PLAN-29's layer-3, layer-2 and layer-1 findings" (the `git-core` item). Also PLAN-35 L3-10: a non-I/O exception of a rollback step of `JGitWorktreeOperations` (`AddAttempt.rollBack` 514, `rollBackBeforeUnexpected` 265-272) stops the rollback part-way, and `writeLinkedReflogs` (880) throws after the commit exists; and the untested I/O-failure catch of `rollBackBeforeUnexpected` (first epic's `landings/PLAN-35.md`, routed by its HO-22).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **Log-message holder test (HO-16)** for `GitCoreLogMessages` (`git-testing` logs nothing).

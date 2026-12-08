@@ -14,7 +14,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Deliverables
 
-1. **PLAN-26's findings.** Entry "PLAN-26's layer-3 and layer-2 findings" and `landings/PLAN-26.md`; HO-1 retired the PLAN-17 items (do not redo them).
+1. **PLAN-26's findings.** Entry "PLAN-26's layer-3 and layer-2 findings" and `landings/PLAN-26.md`; HO-1 retired the PLAN-17 items (do not redo them). Also the two untested branches PLAN-35 left in `TimeStampTokens`: the `CertificateParsingException` path of `namesSigner` and the `Der.DerException` branch of the subjectAltName pre-check (543) (first epic's `landings/PLAN-35.md`, routed by its HO-22).
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
 2. **EasyMock and log test (HO-12, HO-16).** For `git-timestamp`; the in-process `HttpsServer` authority stays.
