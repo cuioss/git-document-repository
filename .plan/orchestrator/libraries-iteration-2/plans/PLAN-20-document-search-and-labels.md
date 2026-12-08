@@ -26,6 +26,9 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
    `CatalogResolver`, its catalog is a tag catalog that applies to `documents` (the `CatalogResolver` gains the tag
    declaration of a catalog, implemented by PLAN-19's `Catalogs`), its `cardinality` holds, and a retired tag may stay
    but is never newly assigned against the tip. A refusal is a result naming the field path, never the value.
+   **Decided (owner, 2026-12-08, third grilling, Q7):** the tag is checked against the `CatalogResolver`'s published
+   snapshot on every attempt, not atomically with the document's branch; a stale catalog read is `UNAVAILABLE`; the
+   window of a tag retired between read and push is accepted, as for persons (PLAN-19).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **One library index entry for documents.** A public entry record carrying the state, the name (PLAN-14's
@@ -48,6 +51,10 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
   expected exceptions, document what propagates, and state on every SPI what an implementation may throw.

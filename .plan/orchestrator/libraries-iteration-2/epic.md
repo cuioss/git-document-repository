@@ -67,7 +67,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
   (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
   chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
-- **PLAN-22 (WS-07, domain terms)** — after PLAN-18, may run beside PLAN-02 (`git-core` only); PLAN-03 waits for it,
+- **PLAN-22 (WS-07, domain terms)** — after PLAN-02, PLAN-05 and PLAN-18, and alone (owner, 2026-12-08, third
+  grilling, Q1: it renames across `git-store`, `git-forms`, `git-timestamp`, the concepts and the requirements,
+  which PLAN-02, PLAN-05, PLAN-08 and PLAN-18 also change; PLAN-08 therefore waits for it); PLAN-03 waits for it,
   so every code plan above `git-core` is written in the new terms (finalize, version).
 
 ## Decisions
@@ -198,6 +200,23 @@ Done when every staged plan has landed and nothing the first epic left open is u
   Owner: nothing has been released and no repository is in use, so names, configuration keys and the reference
   layout are all free to change, without alias or shim. Specs staged earlier carry a standing note to read "release"
   as finalize and version.
+- 2026-12-08 — **Plans grilled a third time; 15 decisions written into the specs** (the operator ran `/grill-me`;
+  every recommendation accepted, Q7 widened by the owner). PLAN-22 runs alone after PLAN-02, PLAN-05 and PLAN-18
+  (Q1). PLAN-03: no public save signature takes a pseudonym or `Author`; `GitPersonDirectory` answers its own
+  first-login pseudonyms through `pseudonym()` (Q2). PLAN-04: a person value already at the tip may stay, a new one
+  must be a current member (Q3). PLAN-15/16: `finalized: true` and the field `finalize`, not `released` (Q4).
+  PLAN-21: an upload is kept reachable by a local-only `refs/uploads/<id>` until its save, and draft expiry deletes
+  stale ones before its garbage collection (Q5). Inbox: a new readable-key collection kind in `git-store`, keyed
+  by the recipient's pseudonym, built by PLAN-10 (Q6). PLAN-19/20: tags are checked against the published catalog
+  snapshot, the retire window accepted (Q7). PLAN-11: display name at most 255 characters without control
+  characters, `<ext>` from `[a-z0-9]{1,10}` or none (Q8). Superseded text removed from PLAN-11 and PLAN-17; the
+  domain-terms note added to every code plan above `git-core` (Q9). **Repository topology** (owner: "I would
+  prefer 2 repos per installation ... simplify maintenance"): two repositories by default, `content`
+  (configuration, catalogs, documents) and `persons` (person entries, inbox), the latter rotated to remove erased
+  data from history; the registry of several repositories stays as an escape hatch for Git-level confidentiality
+  and retention; catalogs in `content`; the inbox in `persons`; a third ADR in PLAN-18 designs the rotation, whose
+  implementation is a later plan outside this epic (Q10 to Q14). Deadline messages: the library sends none;
+  `dueNotifications(since, until)` of `git-messaging-inbox`, sent by the application's scheduler (Q15).
 
 ## Open Defects
 

@@ -56,6 +56,10 @@ What someone inspecting by hand should get:
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Kept from the review:** commit messages, trailers, log lines and exception messages never carry a document name;
   the creation time comes from the ULID in UTC.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or

@@ -19,10 +19,10 @@ document to edit, and the tasks that `git-forms` workflows produce.
    per PLAN-08), registered as the channel of type `internal`.
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:junit-core
    - Persona: implementer
-2. **Inbox store and life cycle.** Persistence in Git as PLAN-08 decided: an inbox repository, one branch per
+2. **Inbox store and life cycle.** Persistence in Git as PLAN-08 decided: in the `persons` repository (third grilling, Q12), one branch per
    recipient, each message a file keyed by a ULID (references grow with persons, not messages; owner, 2026-12-08,
-   Q12), delivered and marked done through `StoreWriter` with signed, attested commits; if PLAN-08's concept chose a
-   new collection kind in `git-store`, this deliverable builds it there (Q21); concurrency (two devices marking done); the read side (open items of a recipient, history)
+   Q12), delivered and marked done through `StoreWriter` with signed, attested commits; this deliverable builds the new readable-key collection kind in `git-store` that PLAN-08
+   names (third grilling, Q6); concurrency (two devices marking done); the read side (open items of a recipient, history)
    from the in-memory index; retention of done messages (`messaging.inbox.retention`, default `P90D`) and their
    removal from the current record on a person's erasure. The read side is `find(InboxQuery)` (recipient, open or
    done, received before or after) under PLAN-18's read-access ADR (owner, 2026-12-08, Q20).
@@ -30,7 +30,8 @@ document to edit, and the tasks that `git-forms` workflows produce.
    - Persona: implementer
 3. **Workflow tasks.** Computed, never stored (PLAN-08): a document in a state declaring `notify: <team>/<role>` is a
    task of every holder of that role, with the document link; leaving the state ends it, and no user marks it done.
-   A due deadline sends a message through `send`, not a task.
+   A due deadline is not a task: `dueNotifications(since, until)` returns the deadlines that became due in the
+   window, for the application's scheduler to send with its own sender; nothing is stored (third grilling, Q15).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Documentation.** `README.adoc` with the inbox life-cycle diagram (state type), design, usage, extending;
@@ -40,6 +41,10 @@ document to edit, and the tasks that `git-forms` workflows produce.
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
   expected exceptions, document what propagates, and state on every SPI what an implementation may throw.
@@ -77,7 +82,7 @@ document to edit, and the tasks that `git-forms` workflows produce.
 - OBSERVED: `pom.xml`
 - OBSERVED: `AGENTS.md`
 - HYPOTHESIS: `doc/requirements/git-messaging-inbox.adoc`
-- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (only if PLAN-08 chose a new collection kind)
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (the new collection kind, Q6)
 - HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/` (likewise)
 
 ## Dependencies and Sequencing

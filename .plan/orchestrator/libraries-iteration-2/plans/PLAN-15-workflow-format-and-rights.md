@@ -26,8 +26,9 @@ and the evidence in the commit; the application owns who holds a right and how a
    - an explicit `initial` is accepted, defaulting to the first state;
    - `step-up` replaces `verify-identity`, on transitions and on the stage operations `complete` and `reopen`;
      GDR-FORMS-7 follows the name;
-   - `mechanism` is optional: a transition into a state marked `released: true` is `release`, every other `save`,
-     so the UI file needs no store vocabulary;
+   - `mechanism` is optional: a transition into a state marked `finalized: true` is `finalize`, every other
+     `save`, so the UI file needs no store vocabulary (owner, 2026-12-08, third grilling, Q4: the domain term of
+     PLAN-18's naming ADR, not `released`; the UI may still label the step "release");
    - a state may declare `notify: <team>/<role>`, parsed and exposed as `Workflow.notify(state)`, never interpreted
      (consumed by `git-messaging-inbox`, PLAN-10);
    - keys starting with `x-` are kept for the application; every other unknown key is still `MALFORMED`;
@@ -47,7 +48,7 @@ and the evidence in the commit; the application owns who holds a right and how a
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 3. **Possible transitions of a document.** A query returning, for a document and a user, the transitions whose `from`
-   is the current state, each with `{id, to, right, stepUp, release, granted}` — `granted` from the callback — so the
+   is the current state, each with `{id, to, right, stepUp, finalize, granted}` — `granted` from the callback — so the
    application's `transitions[]` (`web-app/src/lib/api/types.ts:934-941` in Audit-Notary) comes from the library and
    the UI shows a refused one with its reason. It also reports whether the user may edit in the current state (the
    state's `right`, Q7).

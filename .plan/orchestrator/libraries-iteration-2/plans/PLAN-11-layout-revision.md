@@ -27,21 +27,20 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Deliverables
 
-1. **Attachment slot `files/`.** `DocumentLayout` gives `file(key, name)`; a name is one segment, no `/`, not starting
-   with `.`, bounded length, else `INVALID` naming the argument. A size limit per file, decided (owner, 2026-12-08): the store's 16 MiB blob limit
-   (`ExplicitSave.BLOB_LIMIT`) by default, which a kind may lower in `kinds.yaml` (`attachments.max-size`) but
-   never raise, is checked before
-   the blob is written. Attachments are never merged by content: a concurrent change of the same file is a conflict.
-   Erasure: a removed attachment stays in history; state it in
-   `doc/concepts/data-protection.adoc`.
-   **Revised (owner, 2026-12-08, second grilling, Q6, Q14, Q17, Q18):** no user-chosen name in a path. An attachment
-   is stored as `files/<ulid>.<ext>`; its display name, media type and size live in `document.yaml` under the
-   reserved key, `gdr.files` (deliverable 3), so the name is content like every other field and never appears in a
-   tree listing, a diff, the listing tool or a log. The bytes go through PLAN-21's binary content service:
-   `Binaries.upload(InputStream, length)` gives a `BinaryRef`, the save writes it with `TreeEdit.PutBlob`, a read
-   returns a `BinaryContent`; nothing holds an attachment in memory. The limit is PLAN-21's `store.binaries.max-size`
-   (default 16 MiB), which `attachments.max-size` may lower, never raise, checked before reading. An attachment is
-   never transformed (it is evidence). The name check above applies to the display name in `gdr.files`.
+1. **Attachment slot `files/`.** An attachment is stored as `files/<ulid>.<ext>`; no user-chosen name appears in a
+   path. Its display name, media type and size live in `document.yaml` under the reserved key, `gdr.files`
+   (deliverable 3), so the name is content like every other field and never appears in a tree listing, a diff, the
+   listing tool or a log. The display name is at most 255 characters without control characters, otherwise free text;
+   `<ext>` is the display name's last extension, lower-cased, if it matches `[a-z0-9]{1,10}`, else the file is
+   `files/<ulid>` (owner, 2026-12-08, third grilling, Q8); a violation is `INVALID` naming the argument.
+   `DocumentLayout` gives the path from the ULID and the extension. The bytes go through PLAN-21's binary content
+   service: `Binaries.upload(InputStream, length)` gives a `BinaryRef`, the save writes it with `TreeEdit.PutBlob`, a
+   read returns a `BinaryContent`; nothing holds an attachment in memory. The size limit is PLAN-21's
+   `store.binaries.max-size` (default 16 MiB), which a kind may lower in `kinds.yaml` (`attachments.max-size`) but
+   never raise, checked before reading. An attachment is never transformed (it is evidence) and never merged by
+   content: a concurrent change of the same file is a conflict. Erasure: a removed attachment stays in history; state
+   it in `doc/concepts/data-protection.adoc`. (Decided by the owner, 2026-12-08, second grilling, Q6, Q14, Q17, Q18;
+   supersedes the first draft's user-chosen file name with path rules and `ExplicitSave.BLOB_LIMIT` as the limit.)
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Split parts under `parts/`.** `<key>/parts/<property>.yaml`; the refusal of a split property named `document`

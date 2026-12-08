@@ -48,14 +48,16 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 - **The link:** from the configuration map, `messaging.link-template` (for example
   `https://app.example/{alias}/{kind}/{id}`), filled from the typed link `<alias>:<kind>/<id>`; a `send` without a
   document link, or a template missing at open, is `MALFORMED`.
-- **Where the local inbox lives:** in Git, no storage SPI. An inbox repository; every message keyed by a ULID with the
+- **Where the local inbox lives:** in Git, no storage SPI. The inbox lives in the `persons` repository (Q12 below); every message keyed by a ULID with the
   recipient's pseudonym; marking done is a signed, attested save.
   **Revised (owner, 2026-12-08, second grilling, Q12):** references grow with persons, not with messages: one branch
   per recipient, the messages files on it, so concurrent senders to one recipient retry under the lease, retention
   deletes files and an erasure clears the branch. One branch per message (a `PER_DOCUMENT` document each) is
-  rejected: every fetch, index refresh and retention run would grow with all messages ever sent. The concept chooses
-  the mechanism (a per-recipient document, or a new collection kind in `git-store`, flagged in the ADR; PLAN-10 then
-  builds it, Q21). A recipient's items are read through `find(InboxQuery)` of PLAN-10 (Q20).
+  rejected: every fetch, index refresh and retention run would grow with all messages ever sent. **Decided (owner, 2026-12-08, third grilling, Q6, Q12):** a new
+  collection kind in `git-store` with one branch per readable id, keyed by the recipient's pseudonym; the concept
+  proposes its name (for example `PER_KEY`). A `PER_DOCUMENT` key must be a ULID (`DocumentKey`), so a
+  per-recipient document would need a mapping to keep consistent. PLAN-10 builds the kind. The inbox lives in the
+  `persons` repository of PLAN-18's topology ADR, so a rotation clears it with the other personal data. A recipient's items are read through `find(InboxQuery)` of PLAN-10 (Q20).
 - **Retention and erasure:** a message marked done leaves the current record after `messaging.inbox.retention`
   (default `P90D`), like draft expiry; erasing a person removes their messages from the current record; the history
   keeps them, stated in `data-protection.adoc`.
@@ -73,8 +75,12 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
   message (through PLAN-21's binary content service) are deferred: an open question of the concept.
 - **Tasks from workflows:** computed, never stored, like `Deadlines`. A state may declare `notify: <team>/<role>`
   (a key of PLAN-15's format); a document in such a state is a task of every holder of that role
-  (`PersonDirectory.find(PersonQuery)`, which replaces `holders` under PLAN-18's read-access ADR); leaving the state ends it, and no user marks it done. A due deadline sends a message,
-  not a task; a stage creates nothing.
+  (`PersonDirectory.find(PersonQuery)`, which replaces `holders` under PLAN-18's read-access ADR); leaving the state ends it, and no user marks it done. A due deadline is not a task; a stage creates nothing.
+- **Deadline messages (owner, 2026-12-08, third grilling, Q15):** the library sends none on its own.
+  `git-messaging-inbox` offers `dueNotifications(since, until)`: the deadlines that became due in that window,
+  computed from the history like `Deadlines`. The application's scheduler calls it with the window since its last
+  run and sends each through `send` with its own technical sender. Nothing is stored; the window the application
+  keeps prevents a second send.
 - **Release requests by agents** (Audit-Notary UC-DOC-8, `doc/use-cases/02-documents.adoc:354-403`): a message to
   the holders of the role the workflow names (`notify: <team>/<role>`), with the document link and the requester's
   comment. Rights stay opaque (PLAN-15): the library cannot list the holders of a right, only of a role.
@@ -130,7 +136,10 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-01, PLAN-18
+- Depends on: PLAN-01, PLAN-18, PLAN-22
+- PLAN-22 renames across the concepts this plan also edits, and PLAN-22 runs alone (third grilling, Q1), so this
+  concept follows it and is written in the new terms; PLAN-09 already waits for PLAN-03, which waits for PLAN-22, so
+  the critical path does not grow.
 - PLAN-18's read-access ADR must exist before this concept cites it, and the two take ADR numbers in turn (decided (owner, 2026-12-08, Q1)).
 
 ## Hand-Off Command

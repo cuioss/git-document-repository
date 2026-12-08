@@ -41,8 +41,12 @@ verified in the plan, against the same version, and stated in the design.
    database before any save and returns a `BinaryRef` handle; a save accepts a `BinaryRef` only from the writer that
    issued it, never a raw blob id from outside (decided (owner, 2026-12-08, Q16)). `open(key, path, at)` (tip, commit
    or release tag) returns a `BinaryContent` the caller closes, with `size()`, `id()` (stable, usable as an ETag),
-   `stream()` and `transferTo(OutputStream)`. An upload never saved stays an unreferenced object until the garbage
-   collection of draft expiry prunes it; `data-protection.adoc` gets no statement on it (owner, 2026-12-08, Q16).
+   `stream()` and `transferTo(OutputStream)`. An upload never saved is pruned by draft expiry after its cutoff (below); `data-protection.adoc` gets no statement on it (owner, 2026-12-08, Q16).
+   **Decided (owner, 2026-12-08, third grilling, Q5):** an upload stays reachable until its save: `upload` writes a
+   local-only reference `refs/uploads/<id>` (never pushed, like `refs/anchoring/`), the save that consumes the
+   `BinaryRef` deletes it, and draft expiry deletes the upload references older than its cutoff before its garbage
+   collection runs. A collection between upload and save (`gc.pruneExpire=now`) therefore cannot prune a blob a save
+   is about to reference.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
 3. **Limits, checks and transforms.** `store.binaries.max-size` in `StoreConfiguration`, default 16 MiB, configurable,
@@ -104,6 +108,8 @@ verified in the plan, against the same version, and stated in the design.
 - A declared length over the limit, a stream shorter or longer than declared, a foreign `BinaryRef` and a blob over
   the limit at read time are results, not exceptions (tests).
 - An upload never saved is gone after the draft-expiry garbage collection (test).
+- A garbage collection between upload and save keeps the blob; an upload reference older than the draft-expiry
+  cutoff is deleted and its blob pruned (test).
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 

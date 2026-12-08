@@ -54,6 +54,10 @@ without migration (owner, 2026-12-08, Q36).
    attempt against the tip: the reference resolves, its catalog is a tag catalog that applies to `persons`, its
    `cardinality` holds, and a retired tag may stay but is never newly assigned; the periodic confirmation covers
    them; an erasure drops them and `erasures.yaml` records none.
+   **Decided (owner, 2026-12-08, third grilling, Q7):** catalogs and persons live in different repositories (PLAN-18's
+   topology ADR), so "against the tip" means the tip of the persons repository for the entry and the attached
+   `Catalogs`' published snapshot for the tag, read on every attempt; a stale catalog read is `UNAVAILABLE`. A tag
+   retired between that read and the push may still be assigned once; the concept states this window as accepted.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
 5. **Documentation.** `design.adoc`, `usage.adoc` (configuration key `tag`, the worked example from a test),
@@ -64,6 +68,10 @@ without migration (owner, 2026-12-08, Q36).
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
   expected exceptions, document what propagates, and state on every SPI what an implementation may throw.

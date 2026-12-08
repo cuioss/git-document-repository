@@ -25,6 +25,11 @@ plan implements them, each with a test that fails without the fix, and updates t
    write with the directory's outcome passed on, nothing written; (e) a stale directory (`UNAVAILABLE`, PLAN-17)
    fails closed: no resolved author, no write; (f) the store's own commits (draft expiry, checkpoints) keep the
    `TechnicalUser`.
+   **Decided (owner, 2026-12-08, third grilling, Q2):** no public `draft`, `save` or `release` signature accepts a
+   pseudonym or an `Author`: the store always calls `PersonDirectory.pseudonym(authority, subject)`, and
+   `GitPersonDirectory` also answers it from the pseudonyms it holds in memory for a first login in progress, so the
+   bootstrap of (a) takes the same path as every other writer and no caller can skip (d). A test asserts that no
+   public save signature takes a pseudonym or an `Author`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Release version bound (HO-10).** `StoreReferences` 108, 169: refuse the release that would exceed `v999999999`, with a test.

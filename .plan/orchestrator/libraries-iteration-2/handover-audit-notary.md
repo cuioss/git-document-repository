@@ -44,6 +44,14 @@ expressed as configuration where the library offers a mechanism.
 - Four-eyes is off by default: enable it per transition with `distinct-from`. Workflow tasks are computed by
   `git-messaging-inbox` from `notify` states; nothing to store.
 - The libraries may break their API and stored format until 1.0, without migration (owner, 2026-12-08).
+- A state into which a transition finalizes is marked `finalized: true`, not `released` (owner, 2026-12-08, third
+  grilling, Q4); the UI may still label the step "release".
+- Two repositories per installation by default (Q10 to Q12): `content` (configuration, catalogs, documents) and
+  `persons` (person entries, inbox), the latter rotated so erased data leaves the history; more repositories stay
+  possible for confidentiality or retention.
+- Deadline messages: the library sends none on its own. `git-messaging-inbox` offers `dueNotifications(since,
+  until)`; the application's scheduler sends each with its own technical sender and keeps the window since its
+  last run (Q15).
 - Read access changes before 1.0 (owner, 2026-12-08; PLAN-18 to PLAN-20): `PersonDirectory.holders`,
   `GitPersonDirectory.unbound` and `unconfirmed` become `find(PersonQuery)`; catalogs are listed through
   `Catalogs.find(CatalogQuery)`; `Deadlines.Entry` and `Stages.Entry` give way to one library index entry for documents

@@ -54,6 +54,22 @@ requirements. PLAN-19
    to the mechanism `finalize`), the libraries do not use "publish". Design text says "Git tag" only where it explains
    how a version is stored. The template language's own term is "template tag". Not affected: the Maven release of
    these libraries and releasing a lock or reservation. PLAN-22 makes the renames.
+   **A third ADR: two repositories per installation; the persons repository is rotated** (the next free number after
+   the second; owner, 2026-12-08, third grilling, Q10 to Q14). The documented default installation has two
+   repositories: `content` (configuration: `kinds.yaml`, schemas, workflows, templates; the catalogs; the documents)
+   and `persons` (person entries, `erasures.yaml`, the inbox of PLAN-10). Reasons: catalogs and configuration are not
+   personal data, and their history belongs beside the documents for an audit (which schema and which roles held when
+   a version was finalized); one anchoring chain, one set of CI checks, one fetch. `persons` holds the personal data
+   and is rotated, so erased data leaves the history too. The registry of several repositories, the aliases and the
+   cross-repository links stay as the escape hatch for an installation that needs Git-level confidentiality or
+   deletion by retention period; the code changes nothing (`directory.persons.repository` already defaults to
+   `directory.repository`). The rotation is designed here, not implemented: what it keeps (the current `persons/`,
+   `erasures.yaml`, open inbox items), what it drops (the history), how signatures and anchoring restart (a new root
+   commit, a new checkpoint chain) and how a running writer switches to the new remote; its implementation is a later
+   plan outside this epic. The concepts follow: `data-protection.adoc` (the typical cut becomes the two-repository
+   default; rotation), `git-as-document-persistence.adoc` (repositories), `directory-and-catalogs.adoc` (catalogs in
+   `content`, persons in `persons`). Each module's usage guide shows the two-repository configuration as its example
+   when its plan next touches it.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 2. **Concept.** A section "Tags" in `doc/concepts/directory-and-catalogs.adoc`: a tag is an entry of a tag
@@ -102,6 +118,11 @@ requirements. PLAN-19
   means this feature only.
 - D9. **Standard display attributes** (owner, 2026-12-08): `description`, `color`, `icon`, optional but modelled as typed
   fields of a catalog entry, not free `fields`; the libraries check their syntax only and never interpret them.
+- D10. **Two repositories per installation** by default, `content` and `persons`; more stay possible (owner,
+  2026-12-08, third grilling, Q10).
+- D11. **Catalogs live in `content`**, not in `persons`, so a rotation keeps their audit history (Q11).
+- D12. **The inbox of PLAN-10 lives in `persons`** (Q12).
+- D13. **The rotation of `persons` is designed in the ADR now** and implemented by a later plan (Q13, Q14).
 
 ## Standing Constraints
 
@@ -133,6 +154,7 @@ requirements. PLAN-19
   PLAN-22 makes; the concepts and requirements written by this plan use finalize and version.
 - The concept answers "every person of `company:gip`" with one `find` call and shows it in a diagram.
 - The concept shows a tag entry with `description`, `color` and `icon` and states their syntax.
+- The topology ADR states the two-repository default, its reasons, the escape hatch and the rotation design.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Claim Labels
@@ -146,6 +168,7 @@ requirements. PLAN-19
 - OBSERVED: `doc/concepts/directory-and-catalogs.adoc`
 - OBSERVED: `doc/concepts/data-protection.adoc`
 - OBSERVED: `doc/concepts/schema-driven-documents.adoc`
+- OBSERVED: `doc/concepts/git-as-document-persistence.adoc`
 - OBSERVED: `doc/requirements/git-store.adoc`
 - OBSERVED: `doc/requirements/git-directory.adoc`
 - OBSERVED: `doc/requirements/git-forms.adoc`

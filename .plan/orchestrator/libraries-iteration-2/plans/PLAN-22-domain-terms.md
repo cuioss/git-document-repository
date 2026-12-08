@@ -134,9 +134,11 @@ keys, outcomes and the reference layout are all free to change, without migratio
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-18
+- Depends on: PLAN-02, PLAN-05, PLAN-18
 - Runs early, so the code plans are written in the new terms: PLAN-03, the first code plan above `git-core`, waits for
-  it, and every later code plan follows PLAN-03. It may run beside PLAN-02 (`git-core` only). Specs staged before this
+  it, and every later code plan follows PLAN-03. It runs alone, after PLAN-02, PLAN-05 and PLAN-18 have landed (owner, 2026-12-08, third grilling,
+  Q1): it renames across `git-store`, `git-forms`, `git-timestamp`, the concepts and the requirements, which
+  PLAN-02, PLAN-05, PLAN-08 and PLAN-18 also change. Specs staged before this
   decision still say "release"; they read it as finalize and version (their standing constraint says so).
 
 ## Hand-Off Command

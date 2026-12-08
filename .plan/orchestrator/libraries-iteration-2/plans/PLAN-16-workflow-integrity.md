@@ -17,14 +17,14 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 ## Deliverables
 
-1. **Frozen final state.** A state may be marked `frozen: true`: once a document's released state is frozen, every
+1. **Frozen final state.** A state may be marked `frozen: true`: once a document has been finalized into a frozen state, every
    save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (name decided (owner, 2026-12-08); Audit-Notary maps it to its
    `DOCUMENT_RELEASED`), checked per attempt against the tip, so a concurrent writer cannot slip past.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **Reopen on save.** A workflow option `reopen-on-save: <state>` (proposal for the UI's types: `draft`): the first
-   save of a released, non-frozen document moves it to that state in the same commit, carrying
-   `Transition: gdr-reopen` (PLAN-15 deliverable 4; the `gdr-` prefix is reserved, owner 2026-12-08, Q8); the next release is `v<n+1>`. Replaces the need for an explicit
+   save of a finalized, non-frozen document moves it to that state in the same commit, carrying
+   `Transition: gdr-reopen` (PLAN-15 deliverable 4; the `gdr-` prefix is reserved, owner 2026-12-08, Q8); the next finalize gives version `n+1` (third grilling, Q4). Replaces the need for an explicit
    `revise` transition where the workflow wants it; the explicit form stays valid.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer

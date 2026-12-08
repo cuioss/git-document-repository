@@ -54,16 +54,13 @@ unknown type and were replaced by catch-free mechanisms: no new exemption from t
    (271-275), the same in `DocumentRelease`: a listener or contributor exception thrown during the emission after a pushed
    save or release replaces the `SaveResult`/`Release`, so the caller loses the commit id (and a numbered entry's
    allocated key, `DocumentTransitions.Result.NotPerformed.allocatedKey()`). And `ListenerDispatch.moved` (166-175): the
-   first throwing listener ends the loop, so later subscriptions are starved until a later move of the branch. **Decided (owner, 2026-12-08), no new exemption from the rule:** the save or release records its result
-   before the emission, and the caller reads it through `StoreWriter` (for example `lastCompleted(key)`: the
-   commit id, and a numbered entry's allocated key). The first throwing listener still ends the loop; every
-   subscription tracks the last commit delivered to it, so a listener skipped by a throwing one receives the
-   commit on the next dispatch and is never starved for good. GDR-STORE-10's two bullets are reworded to this
-   behaviour (the owner's word, given with this decision).
-   **Revised (owner, 2026-12-08, second grilling, Q10):** not `lastCompleted(key)`, which can hand one caller the
-   commit of a concurrent save of the same key. `save` and `release` take an optional `SaveReceipt`, which the
-   library fills (commit id, and a numbered entry's allocated key) before the emission, so the caller reads its
-   own result even when the call throws. No catch.
+   first throwing listener ends the loop, so later subscriptions are starved until a later move of the branch. **Decided (owner, 2026-12-08; revised in the second grilling, Q10), no new exemption from the rule:** `save` and
+   `release` take an optional `SaveReceipt`, which the library fills (commit id, and a numbered entry's allocated key)
+   before the emission, so the caller reads its own result even when the call throws; no catch. (Supersedes
+   `lastCompleted(key)`, which could hand one caller the commit of a concurrent save of the same key.) The first
+   throwing listener still ends the loop; every subscription tracks the last commit delivered to it, so a listener
+   skipped by a throwing one receives the commit on the next dispatch and is never starved for good. GDR-STORE-10's
+   two bullets are reworded to this behaviour (the owner's word, given with this decision).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 5. **Malformed fetched commits are converted everywhere, with their cause (L3-7, L3-8).** `CommitParsing` (65) converts
