@@ -9,7 +9,7 @@ workstream: WS-02
 
 ## Objective
 
-The open findings and owner decisions of the first epic for `git-store`. One container plan per module, as the first epic decided (HO-5 of `.plan/orchestrator/libraries-initial-implementation/epic.md`). The items are decided; this
+The open findings and owner decisions of the first epic for `git-store`. One container plan per module, as the first epic decided (HO-5 of `.plan/archived-orchestrators/libraries-initial-implementation/epic.md`). The items are decided; this
 plan implements them, each with a test that fails without the fix, and updates the module's design and guides.
 
 ## Deliverables
@@ -35,8 +35,8 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Standing Constraints
 
-- **Source of every item:** `.plan/orchestrator/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
-  named entries) and `.plan/orchestrator/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
+- **Source of every item:** `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
+  named entries) and `.plan/archived-orchestrators/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
   already fixed (PLAN-35-exception-handling touched every module) is reported as such in the PR body, not redone; an item
   whose premise no longer holds is reported, not forced.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
@@ -72,7 +72,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Claim Labels
 
-- OBSERVED: the items and their decisions are recorded in `.plan/orchestrator/libraries-initial-implementation/epic.md` at `5a1ec57` (§ Decisions "handle-open
+- OBSERVED: the items and their decisions are recorded in `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` at `5a1ec57` (§ Decisions "handle-open
   2026-12-07", § Open Defects).
 - HYPOTHESIS: line numbers cited are those of `cb00a8b`; PLAN-35 and PLAN-01 will have moved them.
 
