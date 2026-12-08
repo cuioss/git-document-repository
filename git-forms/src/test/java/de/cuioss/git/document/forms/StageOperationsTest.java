@@ -799,6 +799,40 @@ class StageOperationsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a draft written again from the pushed commit before a listener throws is not restored")
+    void listenerThrowingAfterRecreatingDraftKeepsIt(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var autosaved = directory(key) + "autosaved.txt";
+        seed(remote, key, Map.of("relevant", true), null, null);
+        var failure = new IllegalStateException("listener down");
+        AtomicReference<@Nullable String> recreated = new AtomicReference<>();
+        try (var fixture = open(remote)) {
+            try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+                     recreated.set(value(fixture.writer().draft(AUTHOR, key,
+                             List.of(new TreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
+                     throw failure;
+                 })) {
+
+                var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
+
+                assertAll(
+                        () -> assertSame(failure, thrown, "the exception of the listener, not replaced"),
+                        () -> assertEquals(0, thrown.getSuppressed().length, "no restore failed"),
+                        () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                                "the pushed commit carries the completion"),
+                        () -> assertTrue(partInDraft(fixture, key, "triage").containsKey(Stages.COMPLETION),
+                                "the draft written again from the pushed commit keeps the completion"),
+                        () -> assertEquals("autosave\n", draftFile(fixture, key, autosaved),
+                                "the draft as the listener wrote it"),
+                        () -> assertEquals(ObjectId.fromString(Objects.requireNonNull(recreated.get())),
+                                tip(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))),
+                                "no restore commit on top of the draft the listener wrote"));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a draft write of the author during the save of a refused complete is not overwritten")
     void laterDraftWriteIsNotOverwritten(@Remote LocalRemote remote) {
         var key = document();

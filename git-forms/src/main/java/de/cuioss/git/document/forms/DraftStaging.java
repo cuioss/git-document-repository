@@ -147,9 +147,12 @@ final class DraftStaging {
      * <p>
      * Draft writes take no lock against a running save, so the author may have written the draft again meanwhile, an
      * autosave for example. The restore does not overwrite a write it sees: when the tip of the draft is still the
-     * commit the call wrote, every path is restored; otherwise a path is restored only when the draft still holds
-     * exactly what the call staged there, the same content with the same mode, and a path a later write changed, its
-     * content or its mode, is left as that write left it. A draft that no longer exists is not written again. The
+     * commit the call wrote, every path is restored; when the tip is a later draft commit that has the call's commit in
+     * its history, a path is restored only when the draft still holds exactly what the call staged there, the same
+     * content with the same mode, and a path a later write changed, its content or its mode, is left as that write left
+     * it. Only the call's draft line is restored: a draft whose tip does not have the call's commit in its history, one
+     * written again after a save deleted the draft, started from another commit, a pushed one that carries what the
+     * call staged for example, and is left as it is. A draft that no longer exists is not written again. The
      * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
      * result of the operation is reported either way; what happened is returned, never thrown. The check and the
      * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
@@ -172,6 +175,9 @@ final class DraftStaging {
                 return Restoration.SKIPPED;
             }
             boolean untouched = tip.get().equals(restoring.commitId());
+            if (!untouched && !clone.contains(tip.get(), restoring.commitId())) {
+                return Restoration.SKIPPED;
+            }
             for (PathRestore path : restoring.paths()) {
                 if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
                     edits.add(path.restore());
@@ -199,7 +205,10 @@ final class DraftStaging {
      * reference ({@code refs/applied/<pseudonym>/<collection>/<id>}, the draft commit the save applied) at the commit
      * the call wrote or at a later draft commit of the author that has it in its history; that draft is left as it is,
      * since the pushed commit carries what the call staged. A draft whose applied-draft reference is absent or names
-     * an earlier commit was not applied by this save and is restored. Best effort as {@link #restore}: a failed read of
+     * an earlier commit was not applied by this save and is restored, as far as {@link #restore} restores it: a draft
+     * the save deleted and the author wrote again from the pushed commit, while a listener or contributor ran, has no
+     * applied-draft reference but does not have the call's commit in its history, so it is left as that write left it,
+     * the pushed commit and the draft carrying what the call staged. Best effort as {@link #restore}: a failed read of
      * the clone restores nothing, and what happened is returned, never thrown. The store writes the applied-draft
      * reference best effort as well, so a save whose write of that reference failed is not recognised and its draft is
      * restored.
@@ -404,8 +413,9 @@ final class DraftStaging {
         /** Only the paths no later draft write changed were put back. */
         PARTLY_RESTORED,
         /**
-         * Nothing was put back: a later draft write changed every path, the draft no longer exists, or a save whose
-         * step or save threw applied it ({@link #restoreUnapplied}).
+         * Nothing was put back: a later draft write changed every path, the draft no longer exists, its tip does not
+         * have the call's draft commit in its history, or a save whose step or save threw applied it
+         * ({@link #restoreUnapplied}).
          */
         SKIPPED,
         /** Nothing was put back: the clone could not be read or the draft write failed. */

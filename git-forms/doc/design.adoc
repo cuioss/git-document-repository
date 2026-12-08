@@ -929,9 +929,12 @@ regular file, an executable file or a symbolic link, read before the draft write
 so the part, its `completion` and the edits of the call leave no change in the draft, and a draft the call created
 holds none. Draft writes take no lock against a running save, so the author may write the draft again while the
 operation runs; the restore does not overwrite a write it sees. When the draft's tip is still the commit the operation
-wrote, every path is restored; otherwise a path is restored only when the draft still holds exactly what the operation
+wrote, every path is restored; when it is a later draft commit that has that commit in its history
+(`RevWalk.isMergedInto` of JGit 7.8.1), a path is restored only when the draft still holds exactly what the operation
 staged there, the same content with the same mode, and a path a later write of the author changed, in its content or
-its mode, is left as that write left it; a draft that no longer exists is not written again. The check and the write
+its mode, is left as that write left it. Only the operation's draft line is restored: a draft whose tip does not have
+the commit the operation wrote in its history started from another commit, one the author wrote again after a save
+deleted the draft, and is left as it is; a draft that no longer exists is not written again. The check and the write
 of the restore are not atomic, because the store has no compare-and-swap on a draft, so a draft write of the author
 that lands between them is not detected and is overwritten.
 That restore is best effort, a draft write like any other: a failed read or write leaves the draft as it is, and the
@@ -946,7 +949,10 @@ result, so the draft is restored before the exception leaves and an exception of
 suppressed, never in its place (JLS 21, 14.20.3.1), with no catch of the propagating exception. A listener or
 contributor that throws does so after the remote accepted the push and the store settled the draft, so the exception
 alone does not tell whether the save applied what the operation staged; the Git state decides
-(`DraftStaging.restoreUnapplied`). A draft the save deleted is not written again. A draft the save kept, because the
+(`DraftStaging.restoreUnapplied`). A draft the save deleted is not written again, and a draft the author wrote again
+after the save deleted it, while a listener or contributor ran, started from the pushed commit, not from the commit
+the operation wrote, so it is left as that write left it and keeps the `completion` the pushed commit carries. A draft
+the save kept, because the
 author wrote it again while the save ran, has its applied-draft reference
 (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]) at the commit the operation wrote or at a later
 draft commit that has it in its history (`RevWalk.isMergedInto` of JGit 7.8.1); that draft is left as it is, so it
@@ -954,7 +960,8 @@ keeps the `completion` the pushed commit carries (or keeps it removed after a `r
 author is not refused for a `completion` written by an ordinary save. Only a draft that no save applied, its
 applied-draft reference absent or at an earlier commit, is restored. The store writes that reference best effort, so a
 save whose write of it failed is not recognised and its draft is restored (`throwingSaveRestoresDraft`,
-`throwingReopenLeavesNoDraftChange` and `listenerThrowingAfterPushKeepsAppliedDraft` of `StageOperationsTest`).
+`throwingReopenLeavesNoDraftChange`, `listenerThrowingAfterPushKeepsAppliedDraft` and
+`listenerThrowingAfterRecreatingDraftKeepsIt` of `StageOperationsTest`).
 
 Then it validates, checks the links and regenerates the output as every save does. A re-applied attempt on a new tip
 evaluates the predecessors, the `when` and `completion` again on that tip, so a concurrent save between two attempts is
