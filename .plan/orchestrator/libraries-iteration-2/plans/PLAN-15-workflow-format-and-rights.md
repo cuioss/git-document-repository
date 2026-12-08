@@ -108,7 +108,10 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14
+- Depends on: PLAN-14, PLAN-18
+- Deliverable 3 (possible transitions) follows the read-access ADR of PLAN-18 (owner, 2026-12-08): a computation for
+  one document and one user is a lookup returning a result; if it becomes a search over documents, it is a query record
+  through `Finder`.
 
 ## Hand-Off Command
 

@@ -29,6 +29,9 @@ adds what the application needs next. Four strands:
 4. **Messaging.** Two new modules: `git-messaging` (message model, `send(body, types...)` API, channel SPI and the
    mapping from catalog types to channels) and `git-messaging-inbox` (the application-local channel: inbox, done,
    tasks of a workflow). Every message carries a fully qualified link to the document to edit.
+5. **Labels and search** (added 2026-12-08). Labels are entries of label catalogs (for example a company) that persons
+   and documents carry and that queries filter on ("every person of `company:gip`"); every search of the libraries
+   becomes `find(<query record>)` through one read-access convention, before 1.0.
 
 Done when every staged plan has landed and nothing the first epic left open is untracked.
 
@@ -57,6 +60,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
   orchestrator; nothing is written there from this epic.
 - **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
   container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06. Before PLAN-11 and PLAN-07 (owner, 2026-12-08).
+- **PLAN-18 to PLAN-20 (WS-07, labels and search)** — PLAN-18 documents only, after PLAN-01, may run beside a
+  container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
+  (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
+  chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
 
 ## Decisions
 
@@ -139,6 +146,17 @@ Done when every staged plan has landed and nothing the first epic left open is u
   deferred. PLAN-14's listing tool prints names only with `--names`. **Versioning (Q36):** breaking changes to the
   API and the stored format are allowed until 1.0, without migration (owner: "breaking changes until 1.0"); 0.1.0
   does not wait for this epic.
+
+- 2026-12-08 — **Labels and the read-access convention** (WS-07, PLAN-18 to PLAN-20; the owner accepted all seven
+  recommendations). The libraries had no search contract: lookups, three hard-wired searches (`holders`, `unbound`,
+  `unconfirmed`), `StoreIndex` maps and no way to list a catalog. Decided: (1) a label catalog is an application catalog
+  with a `label` block (`applies-to`, `cardinality`); (2) users and administrators set a person's labels, like
+  memberships, no right derived; (3) `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, mandatory for
+  every provider; (4) an erasure drops labels; (5) an unknown label in a query is refused; (6) the existing searches move
+  to `find(<query record>)` now, before 1.0 (the owner: "Why? We are still pre 1.0"), `git-core` and the `StoreIndex`
+  substrate excepted; (7) one library index entry for documents with `DocumentQuery` replaces `Deadlines.Entry` and
+  `Stages.Entry`. A `LabelResolver` per criterion was dropped: one query per domain type with reusable `LabelCriteria`
+  combines labels with memberships, states and deadlines.
 
 ## Open Defects
 

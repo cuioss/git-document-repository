@@ -78,8 +78,11 @@ document to edit, and the tasks that `git-forms` workflows produce.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-09, PLAN-16
+- Depends on: PLAN-09, PLAN-16, PLAN-20
 - It needs the workflow model of PLAN-15 and PLAN-16: `notify`, rights, deadlines (decided (owner, 2026-12-08)).
+- Its reads follow the read-access ADR of PLAN-18 (owner, 2026-12-08): the open items of a recipient and the documents
+  in a `notify` state are `find(DocumentQuery)` over PLAN-20's library index entry, and the holders of a role are
+  `PersonDirectory.find(PersonQuery)` of PLAN-19 (`holders` no longer exists).
 
 ## Hand-Off Command
 

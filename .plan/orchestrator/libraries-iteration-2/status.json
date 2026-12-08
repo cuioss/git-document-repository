@@ -6,7 +6,10 @@
     "WS-01-documentation",
     "WS-02-module-leftovers",
     "WS-03-contact-attributes",
-    "WS-04-messaging"
+    "WS-04-messaging",
+    "WS-05-document-layout",
+    "WS-06-workflow-alignment",
+    "WS-07-labels-and-search"
   ],
   "metadata": {
     "parallelization_scope": "2",

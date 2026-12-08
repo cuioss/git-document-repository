@@ -44,3 +44,8 @@ expressed as configuration where the library offers a mechanism.
 - Four-eyes is off by default: enable it per transition with `distinct-from`. Workflow tasks are computed by
   `git-messaging-inbox` from `notify` states; nothing to store.
 - The libraries may break their API and stored format until 1.0, without migration (owner, 2026-12-08).
+- Read access changes before 1.0 (owner, 2026-12-08; PLAN-18 to PLAN-20): `PersonDirectory.holders`,
+  `GitPersonDirectory.unbound` and `unconfirmed` become `find(PersonQuery)`; catalogs are listed through
+  `Catalogs.find(CatalogQuery)`; `Deadlines.Entry` and `Stages.Entry` give way to one library index entry for documents
+  searched with `find(DocumentQuery)`. Labels (entries of label catalogs, for example a company) can be set on persons and
+  on document fields of format `gdr-label` and searched; adopt them where the application filters today.

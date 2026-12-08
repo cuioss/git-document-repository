@@ -58,7 +58,7 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
   external channel to `internal` (the application decides from the result).
 - **Tasks from workflows:** computed, never stored, like `Deadlines`. A state may declare `notify: <team>/<role>`
   (a key of PLAN-15's format); a document in such a state is a task of every holder of that role
-  (`PersonDirectory.holders`); leaving the state ends it, and no user marks it done. A due deadline sends a message,
+  (`PersonDirectory.find(PersonQuery)`, which replaces `holders` under PLAN-18's read-access ADR); leaving the state ends it, and no user marks it done. A due deadline sends a message,
   not a task; a stage creates nothing.
 - **Release requests by agents** (Audit-Notary UC-DOC-8, `doc/use-cases/02-documents.adoc:354-403`): a message to
   the holders of the role the workflow names (`notify: <team>/<role>`), with the document link and the requester's

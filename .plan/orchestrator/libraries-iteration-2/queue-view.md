@@ -4,9 +4,9 @@
 
 ## START HERE
 
-**Resume anchor**: RESTART HERE (2026-12-08). Epic decomposed: 15 staged plans. PLAN-01-docs-readable EMITTED on 2026-12-08 (Claude Code prompt from its spec's ## Hand-Off Command, NOT /plan-marshall; re-emit with the prompt the grilling of 2026-12-08 updated: one PR per deliverable; deliverable 6 now also documents how pseudonyms are generated); awaiting the operator's confirmation that it was launched (record queue --transition PLAN-01 --status launched, then running). Every other plan is blocked on dependencies still staged. The HOLD is lifted: libraries-initial-implementation PLAN-35 landed (PR #118, d3d2fff) and that epic is CLOSED and ARCHIVED (.plan/archived-orchestrators/libraries-initial-implementation). Its routing (HO-22): PLAN-17-callback-failure-policy staged here (after PLAN-04 and PLAN-06); PLAN-35 minors folded into PLAN-01 to PLAN-05. owner-register.md here carries the owner's open rows (S4449, GIT_STORE_REQUIRE_CROSS_CHECKS, 0.1.0 release).
+**Resume anchor**: RESTART HERE (2026-12-08). Epic decomposed: 18 staged plans (WS-07 labels and search added 2026-12-08: PLAN-18 to PLAN-20). PLAN-01-docs-readable EMITTED on 2026-12-08 (Claude Code prompt from its spec's ## Hand-Off Command, NOT /plan-marshall; re-emit with the prompt the grilling of 2026-12-08 updated: one PR per deliverable; deliverable 6 now also documents how pseudonyms are generated); awaiting the operator's confirmation that it was launched (record queue --transition PLAN-01 --status launched, then running). Every other plan is blocked on dependencies still staged. The HOLD is lifted: libraries-initial-implementation PLAN-35 landed (PR #118, d3d2fff) and that epic is CLOSED and ARCHIVED (.plan/archived-orchestrators/libraries-initial-implementation). Its routing (HO-22): PLAN-17-callback-failure-policy staged here (after PLAN-04 and PLAN-06); PLAN-35 minors folded into PLAN-01 to PLAN-05. owner-register.md here carries the owner's open rows (S4449, GIT_STORE_REQUIRE_CROSS_CHECKS, 0.1.0 release).
 
-NEXT ACTION: confirm PLAN-01's launch; when its landing arrives in the inbox (sender PLAN-01, kind landing), run analyze. After PLAN-01 ships: PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations. The grilling of 2026-12-08 moved PLAN-17 before PLAN-11 and PLAN-07, and PLAN-10 after PLAN-16.
+NEXT ACTION: confirm PLAN-01's launch; when its landing arrives in the inbox (sender PLAN-01, kind landing), run analyze. After PLAN-01 ships: PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations. The grilling of 2026-12-08 moved PLAN-17 before PLAN-11 and PLAN-07, and PLAN-10 after PLAN-16; WS-07 put PLAN-10 after PLAN-20 and PLAN-15 after PLAN-18. PLAN-18 (documents only) can run beside a container plan once PLAN-01 has shipped. Before launching PLAN-01, land the ledger (/plan-marshall:plan-orchestrator land) so main carries the updated specs.
 
 STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies a document (2026-12-04); nothing emitted or landed without the operator's word; scripts run from /home/oliver/git/git-document-repository.
 **Phase**: orchestrating
@@ -27,6 +27,9 @@ STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies 
 13. PLAN-15 (WS-06)
 14. PLAN-16 (WS-06)
 15. PLAN-17 (WS-02)
+16. PLAN-18 (WS-07)
+17. PLAN-19 (WS-07)
+18. PLAN-20 (WS-07)
 
 ## Ordered Queue
 
@@ -47,3 +50,6 @@ STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies 
 | 13 | PLAN-15 | WS-06 | staged | AGENTS.md; doc/adr/; doc/requirements/git-forms.adoc; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/; git-store/src/main/java/de/cuioss/git/document/store/ | plan-marshall |
 | 14 | PLAN-16 | WS-06 | staged | AGENTS.md; doc/adr/; doc/requirements/git-forms.adoc; doc/resources/diagrams/; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/ | plan-marshall |
 | 15 | PLAN-17 | WS-02 | staged | AGENTS.md; doc/requirements/git-store.adoc; git-directory/doc/; git-directory/src/main/java/de/cuioss/git/document/directory/; git-forms/src/main/java/de/cuioss/git/document/forms/CloneReader.java; git-store/doc/; git-store/src/main/java/de/cuioss/git/document/store/ | plan-marshall |
+| 16 | PLAN-18 | WS-07 | staged | doc/README.adoc; doc/adr/; doc/concepts/data-protection.adoc; doc/concepts/directory-and-catalogs.adoc; doc/concepts/schema-driven-documents.adoc; doc/requirements/git-directory.adoc; doc/requirements/git-forms.adoc; doc/requirements/git-store.adoc; doc/resources/diagrams/ | plan-marshall |
+| 17 | PLAN-19 | WS-07 | staged | AGENTS.md; doc/resources/diagrams/; git-directory/README.adoc; git-directory/doc/; git-directory/src/main/java/de/cuioss/git/document/directory/; git-directory/src/test/java/de/cuioss/git/document/directory/; git-store/doc/; git-store/src/main/java/de/cuioss/git/document/store/; git-store/src/main/java/de/cuioss/git/document/store/PersonDirectory.java; git-store/src/main/java/de/cuioss/git/document/store/PersonEntry.java; git-store/src/test/java/de/cuioss/git/document/store/ | plan-marshall |
+| 18 | PLAN-20 | WS-07 | staged | AGENTS.md; doc/resources/diagrams/; git-directory/src/main/java/de/cuioss/git/document/directory/Catalogs.java; git-forms/README.adoc; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/ | plan-marshall |

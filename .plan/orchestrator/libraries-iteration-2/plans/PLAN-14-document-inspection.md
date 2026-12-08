@@ -102,6 +102,8 @@ What someone inspecting by hand should get:
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-11
+- The name kept by the forms `IndexContributor` (deliverable 1) moves into PLAN-20's single library index entry later
+  (owner, 2026-12-08); keep it a plain field so that move stays mechanical.
 
 ## Hand-Off Command
 
