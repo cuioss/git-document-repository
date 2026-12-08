@@ -37,19 +37,20 @@ Every module of `doc/concepts/module-structure.adoc` exists.
 
 ## Current state
 
-One paragraph per module: its package, its entry types and where the rest is. The module's `README.adoc` lists every
-entry type; its `doc/design.adoc` holds the behaviour. The tests of the other modules run on the class path against
-the `git-testing` fixtures.
+One paragraph per module: its package, its entry types and where the rest is. The module's `README.adoc` introduces
+its packages and entry types; its `doc/design.adoc` holds the behaviour. The tests of the other modules run on the
+class path against the `git-testing` fixtures.
 
 ### `git-core`
 
 Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingFS`, `CapabilityRefusedException`,
 `RemotePolicy`, `GitIdentity`, `GitResult` with `GitOutcome`, and `RepositoryOperations` with
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
-A lost lease is `LEASE_REFUSED` only in a wording of `LOST_RACE_MESSAGES`, any other refusal `REJECTED`. In core:
-`InCoreWriter`, `ReferenceUpdater` (compare-and-swap), `InCoreMerger`, `RepositoryReader`, `GitNotes`. Package
-`de.cuioss.git.document.core.worktrees`: `WorktreeOperations` with `JGitWorktreeOperations` and `WorktreeStatus`. The
-only `LogRecord` holder is `GitCoreLogMessages`. Details: [`git-core/README.adoc`](git-core/README.adoc).
+A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
+`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
+`InCoreMerger`, `RepositoryReader`, `GitNotes`. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
+[`git-core/README.adoc`](git-core/README.adoc).
 
 ### `git-testing`
 
