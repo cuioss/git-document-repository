@@ -765,6 +765,40 @@ class StageOperationsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a complete whose listener throws after the push leaves the staged completion in the kept draft")
+    void listenerThrowingAfterPushKeepsAppliedDraft(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var autosaved = directory(key) + "autosaved.txt";
+        seed(remote, key, Map.of("relevant", true), null, null);
+        var failure = new IllegalStateException("listener down");
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> value(Objects.requireNonNull(opened.get())
+                .writer().draft(AUTHOR, key, List.of(new TreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+            try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+                throw failure;
+            })) {
+
+                var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
+
+                assertAll(
+                        () -> assertSame(failure, thrown, "the exception of the listener, not replaced"),
+                        () -> assertEquals(0, thrown.getSuppressed().length, "no restore failed"),
+                        () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                                "the pushed commit carries the completion"),
+                        () -> assertTrue(partInDraft(fixture, key, "triage").containsKey(Stages.COMPLETION),
+                                "the draft the save kept still holds the staged completion, not restored"),
+                        () -> assertEquals("autosave\n", draftFile(fixture, key, autosaved),
+                                "the draft kept with the autosave of the author"));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a draft write of the author during the save of a refused complete is not overwritten")
     void laterDraftWriteIsNotOverwritten(@Remote LocalRemote remote) {
         var key = document();

@@ -42,8 +42,10 @@ import org.jspecify.annotations.Nullable;
  * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
  * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
  * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
- * save that saves nothing includes a step or a save that throws: the draft is restored before the exception leaves,
- * and an exception of the restore is added to it as suppressed, never in its place.
+ * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
+ * the call wrote, as when a listener or an index contributor throws after the push
+ * ({@link DraftStaging#restoreUnapplied}); an exception of the restore is added to the propagating one as suppressed,
+ * never in its place.
  * Every save and release passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
@@ -109,11 +111,11 @@ final class TransitionSave {
         }
         TransitionStep step;
         SaveResult saved;
-        try (var restoreOnException = new RestoreOnException(call, drafted)) {
+        try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, Objects.requireNonNull(base.value()));
             saved = writer.save(call.author(), call.commitAttestation(), call.key(),
                     call.change().expectedBlobIds(), call.change().message(), step);
-            restoreOnException.returned();
+            restoreGuard.returned();
         }
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId);
@@ -133,19 +135,24 @@ final class TransitionSave {
     }
 
     /**
-     * Restores the author's draft when the step or the save of a stage operation throws: nothing was saved then, so the
-     * draft is restored as after a save that saved nothing ({@link #notSaved}), and the exception propagates unchanged.
+     * Restores the author's draft when the step or the save of a stage operation throws, unless the save applied the
+     * draft the call wrote ({@link DraftStaging#restoreUnapplied}). A step, a signing key source or an attestation that
+     * throws ends the save before anything is pushed, and the draft is restored as after a save that saved nothing
+     * ({@link #notSaved}); a {@link de.cuioss.git.document.store.CommitListener} or an
+     * {@link de.cuioss.git.document.store.IndexContributor} that throws does so after the remote accepted the push and
+     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does.
+     * The Git state decides which case it is, not the exception, and the exception propagates unchanged either way.
      * The restore runs in {@link #close()} of a try-with-resources statement, so an exception the restore itself
      * throws is added to the propagating exception as suppressed and never replaces it (JLS 21, 14.20.3.1), with no
      * catch of the propagating exception. A save that returned a result restores nothing here: its result decides.
      */
-    private final class RestoreOnException implements AutoCloseable {
+    private final class DraftRestoreGuard implements AutoCloseable {
 
         private final TransitionCall call;
         private final DraftStaging.Drafted drafted;
         private boolean returned;
 
-        RestoreOnException(TransitionCall call, DraftStaging.Drafted drafted) {
+        DraftRestoreGuard(TransitionCall call, DraftStaging.Drafted drafted) {
             this.call = call;
             this.drafted = drafted;
         }
@@ -158,7 +165,7 @@ final class TransitionSave {
         @Override
         public void close() {
             if (!returned) {
-                staging.restore(call, drafted);
+                staging.restoreUnapplied(call, drafted);
             }
         }
     }
