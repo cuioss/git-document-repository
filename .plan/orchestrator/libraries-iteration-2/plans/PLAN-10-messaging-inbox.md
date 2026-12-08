@@ -19,13 +19,19 @@ document to edit, and the tasks that `git-forms` workflows produce.
    per PLAN-08), registered as the channel of type `internal`.
    - Skills: pm-dev-java:java-core, pm-dev-java-cui:cui-logging, pm-dev-java:junit-core
    - Persona: implementer
-2. **Inbox store and life cycle.** Persistence as PLAN-08 decided (in Git: through `StoreWriter` with signed commits and
-   attestation; or the SPI), the state transitions, concurrency (two devices marking done), and the read side
-   (open items of a recipient, history).
+2. **Inbox store and life cycle.** Persistence in Git as PLAN-08 decided: in the `persons` repository (third grilling, Q12), one branch per
+   recipient, each message a file keyed by a ULID (references grow with persons, not messages; owner, 2026-12-08,
+   Q12), delivered and marked done through `StoreWriter` with signed, attested commits; this deliverable builds the new readable-key collection kind in `git-store` that PLAN-08
+   names (third grilling, Q6); concurrency (two devices marking done); the read side (open items of a recipient, history)
+   from the in-memory index; retention of done messages (`messaging.inbox.retention`, default `P90D`) and their
+   removal from the current record on a person's erasure. The read side is `find(InboxQuery)` (recipient, open or
+   done, received before or after) under PLAN-18's read-access ADR (owner, 2026-12-08, Q20).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-3. **Workflow tasks.** The `git-forms` events PLAN-08 chose produce inbox entries with the document link; the closing
-   rule PLAN-08 chose.
+3. **Workflow tasks.** Computed, never stored (PLAN-08): a document in a state declaring `notify: <team>/<role>` is a
+   task of every holder of that role, with the document link; leaving the state ends it, and no user marks it done.
+   A due deadline is not a task: `dueNotifications(since, until)` returns the deadlines that became due in the
+   window, for the application's scheduler to send with its own sender; nothing is stored (third grilling, Q15).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Documentation.** `README.adoc` with the inbox life-cycle diagram (state type), design, usage, extending;
@@ -35,6 +41,10 @@ document to edit, and the tasks that `git-forms` workflows produce.
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
   expected exceptions, document what propagates, and state on every SPI what an implementation may throw.
@@ -42,8 +52,9 @@ document to edit, and the tasks that `git-forms` workflows produce.
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are asked, not taken:** every open question below is put to the owner through the question tool at
-  refine or outline; the answer is recorded in the design document.
+- **Owner decisions are applied, not re-asked:** the decisions of 2026-12-08 (in this spec and in
+  PLAN-08) are recorded in the design document; a question no spec settles goes to the owner through the
+  question tool.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`, `usage.adoc`,
   `extending.adoc`, `README.adoc` with a diagram (load `pm-documents:ref-svg-diagrams`), written to the rules of
   PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
@@ -71,10 +82,17 @@ document to edit, and the tasks that `git-forms` workflows produce.
 - OBSERVED: `pom.xml`
 - OBSERVED: `AGENTS.md`
 - HYPOTHESIS: `doc/requirements/git-messaging-inbox.adoc`
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (the new collection kind, Q6)
+- HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/` (likewise)
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-09, PLAN-04
+- Depends on: PLAN-09, PLAN-16, PLAN-20
+- It needs the workflow model of PLAN-15 and PLAN-16: `notify`, rights, deadlines (decided (owner, 2026-12-08)).
+- Its reads follow the read-access ADR of PLAN-18 (owner, 2026-12-08): the open items of a recipient are
+  `find(InboxQuery)` over the recipient's branch (Q20); the documents in a `notify` state are `find(DocumentQuery)`
+  over PLAN-20's library index entry, per repository (Q25), and the holders of a role are
+  `PersonDirectory.find(PersonQuery)` of PLAN-19 (`holders` no longer exists).
 
 ## Hand-Off Command
 

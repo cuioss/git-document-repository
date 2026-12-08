@@ -20,12 +20,20 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Deliverables
 
-1. **One workflow format.** Converge `Workflow.parse` with the application's file. Put to the owner, each with a
-   proposal: transition key `id` (UI) versus `name` (proposal: `id`, prefixed per kind as the UI does, e.g.
-   `test-note.submit`); explicit `initial` (proposal: accept it, default the first state); `step-up` versus
-   `verify-identity` (proposal: `step-up`, the UI's term); `mechanism` optional with a derived default (a transition
-   into a state marked `released: true` is `release`, every other `save`) so the UI file needs no store vocabulary;
-   unknown keys under `x-` kept for the application, every other unknown key still `MALFORMED`.
+1. **One workflow format.** Converge `Workflow.parse` with the application's file. Decided (owner, 2026-12-08):
+   - transitions are identified by `id`, unique within the workflow; the library does not enforce the UI's kind
+     prefix (`test-note.submit` is an id);
+   - an explicit `initial` is accepted, defaulting to the first state;
+   - `step-up` replaces `verify-identity`, on transitions and on the stage operations `complete` and `reopen`;
+     GDR-FORMS-7 follows the name;
+   - `mechanism` is optional: a transition into a state marked `finalized: true` is `finalize`, every other
+     `save`, so the UI file needs no store vocabulary (owner, 2026-12-08, third grilling, Q4: the domain term of
+     PLAN-18's naming ADR, not `released`; the UI may still label the step "release");
+   - a state may declare `notify: <team>/<role>`, parsed and exposed as `Workflow.notify(state)`, never interpreted
+     (consumed by `git-messaging-inbox`, PLAN-10);
+   - keys starting with `x-` are kept for the application; every other unknown key is still `MALFORMED`;
+   - a transition id starting with `gdr-` is `MALFORMED`: the prefix is reserved for the library's implicit
+     transitions, such as PLAN-16's `gdr-reopen` (owner, 2026-12-08, second grilling, Q8).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **Rights declared, decided by the application.** A transition and a stage operation (`complete`, `reopen`) may
@@ -34,12 +42,16 @@ and the evidence in the commit; the application owns who holds a right and how a
    the right; result `GRANTED`, `DENIED`, `UNAVAILABLE`) before the identity check and before anything is written;
    `DENIED` ends it as a new outcome `ACCESS_DENIED`, `UNAVAILABLE` passes the store's unavailable on. Without a
    callback, a workflow that declares rights is refused at build time, as for the verifier.
+   **Decided (owner, 2026-12-08, second grilling, Q7):** a state may declare `right: <name>` for the saves and draft
+   saves of a document in that state, checked by the same `AccessCheck` with the same `ACCESS_DENIED`; a state
+   without it stays open to every caller.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 3. **Possible transitions of a document.** A query returning, for a document and a user, the transitions whose `from`
-   is the current state, each with `{id, to, right, stepUp, release, granted}` — `granted` from the callback — so the
+   is the current state, each with `{id, to, right, stepUp, finalize, granted}` — `granted` from the callback — so the
    application's `transitions[]` (`web-app/src/lib/api/types.ts:934-941` in Audit-Notary) comes from the library and
-   the UI shows a refused one with its reason.
+   the UI shows a refused one with its reason. It also reports whether the user may edit in the current state (the
+   state's `right`, Q7).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **The transition in the commit.** Every save and release commit of a transition or stage operation carries the
@@ -56,12 +68,16 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. State on the callback
   what an implementation may throw.
 - **ADR-0009 holds:** the library records and calls; it never interprets a right or decides which proof is enough.
-- **Owner decisions are asked, not taken:** the names in deliverable 1 go to the owner through the question tool,
-  one at a time, with the proposal as recommendation.
+- **Owner decisions are applied, not re-asked:** the names in deliverable 1 were decided on 2026-12-08; a
+  question the spec does not settle goes to the owner through the question tool, with a recommendation.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
 - **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01.
@@ -89,7 +105,9 @@ and the evidence in the commit; the application owns who holds a right and how a
   (`web-app/src/lib/api/types.ts:434`) in Audit-Notary at `f40fd89`; `Workflow`'s public API
   (`git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java`) and the caller-supplied commit message
   (`TransitionSave.java:76`) at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Audit-Notary f40fd89 types.ts 434 WORKFLOW_STATES, web-mock admin-category-test-note-active(-ated).json; TransitionSave message now line 81
 - HYPOTHESIS: PLAN-11 deliverable 3 placed `state` in the reserved `gdr:` block.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-11 deliverable 3; guaranteed by the chain PLAN-14 then PLAN-11
 
 ## Expected Surface
 
@@ -103,7 +121,10 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-14
+- Depends on: PLAN-14, PLAN-18
+- Deliverable 3 (possible transitions) follows the read-access ADR of PLAN-18 (owner, 2026-12-08): a computation for
+  one document and one user is a lookup returning a result; if it becomes a search over documents, it is a query record
+  through `Finder`.
 
 ## Hand-Off Command
 

@@ -17,14 +17,14 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 ## Deliverables
 
-1. **Frozen final state.** A state may be marked `frozen: true`: once a document's released state is frozen, every
-   save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (the UI's
+1. **Frozen final state.** A state may be marked `frozen: true`: once a document has been finalized into a frozen state, every
+   save, draft save and transition is refused at write time with a new outcome `DOCUMENT_FROZEN` (name decided (owner, 2026-12-08); Audit-Notary maps it to its
    `DOCUMENT_RELEASED`), checked per attempt against the tip, so a concurrent writer cannot slip past.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **Reopen on save.** A workflow option `reopen-on-save: <state>` (proposal for the UI's types: `draft`): the first
-   save of a released, non-frozen document moves it to that state in the same commit, carrying
-   `Transition: reopen` (PLAN-15 deliverable 4); the next release is `v<n+1>`. Replaces the need for an explicit
+   save of a finalized, non-frozen document moves it to that state in the same commit, carrying
+   `Transition: gdr-reopen` (PLAN-15 deliverable 4; the `gdr-` prefix is reserved, owner 2026-12-08, Q8); the next finalize gives version `n+1` (third grilling, Q4). Replaces the need for an explicit
    `revise` transition where the workflow wants it; the explicit form stays valid.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
@@ -38,13 +38,19 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
    author of a save since the last release"): it is refused with a new outcome `SAME_PERSON` when the performer's
    pseudonym equals the `Actor` of the latest commit carrying one of those `Transition` trailers since the last
    release. A CI check beside `VerifySignatures` reports every release commit in the history that violates its
-   workflow's rule. Put to the owner: default off (proposal) or on for every `release`.
+   workflow's rule; it applies the current workflow from the commit given with `--since` (default: the whole
+   history) and its usage guide states that limit (owner, 2026-12-08, second grilling, Q9). Decided (owner,
+   2026-12-08): off by default; it applies only where a
+   transition declares `distinct-from`, and the CI check reports only on such workflows.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 5. **Deadline rules of the application.** Extend `Deadline` with an offset on a field (`field: aware-at`,
    `offset: PT72H`), a `met-by: <field>` that ends the deadline when the field is set, and a computed status `OPEN`,
    `MET`, `MISSED` returned by `Deadlines` (never stored). Domain names such as `gdpr-art33` are ids in the application's
    configuration only.
+   **Decided (owner, 2026-12-08, second grilling, Q24):** the offset field must be `"format": "date-time"`; a
+   `"format": "date"` field is accepted only with a whole-day offset (`P3D`), counted from the start of that day in
+   UTC; any other combination is `MALFORMED` at load.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 6. **Documentation.** GDR-FORMS-5, -6 extended (new requirements numbered on); design, usage, the ADR of PLAN-15
@@ -54,10 +60,15 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
-- **Owner decisions are asked, not taken:** the four-eyes default and any name the UI and the library spell
-  differently go to the owner through the question tool, with a recommendation.
+- **Owner decisions are applied, not re-asked:** the four-eyes default and the outcome names
+  (`DOCUMENT_FROZEN`, `CHANGED_SINCE_REVIEW`, `SAME_PERSON`) were decided on 2026-12-08; any other name the UI and
+  the library spell differently goes to the owner through the question tool, with a recommendation.
 - **Data protection (GDR-NFR-3):** outcomes and logs name no pseudonym, field value or document name.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
@@ -84,7 +95,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 - OBSERVED: the UI requirements cited in the Objective, Audit-Notary at `f40fd89`; `StoreWriter.release` optionally
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: StoreWriter.java 380, 424 release pinned to the commit a save wrote; Audit-Notary at f40fd89
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-15 deliverable 4; guaranteed by Depends on PLAN-15
 
 ## Expected Surface
 

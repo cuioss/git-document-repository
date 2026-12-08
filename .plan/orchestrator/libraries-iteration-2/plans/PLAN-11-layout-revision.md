@@ -9,8 +9,8 @@ workstream: WS-05
 
 ## Objective
 
-The operator revisited the stored layout of a document (2026-12-08) and chose all four revisions below. 0.1.0 is not
-released, so no stored data is migrated: the layout changes in place. The ULID stays the directory name here; the
+The operator revisited the stored layout of a document (2026-12-08) and chose all four revisions below. Before 1.0 the
+stored format may break without migration (owner, 2026-12-08), so the layout changes in place. The ULID stays the directory name here; the
 directory name for good (owner, 2026-12-08); PLAN-14 builds on deliverable 3.
 
 Target layout (per-document kind, numbered kind alike):
@@ -20,19 +20,27 @@ Target layout (per-document kind, numbered kind alike):
 ├── document.yaml          fields; workflow keys under one reserved key (deliverable 3)
 ├── parts/<property>.yaml  one per split part (gdr-split)
 ├── narrative/<name>.adoc  free-text fragments
-├── files/<name>           attached files, any type, bounded
+├── files/<ulid>.<ext>     attached files, any type, bounded; name in document.yaml
 └── report.adoc            generated output, never merged
 <collection>/.counter      numbered kind only
 ```
 
 ## Deliverables
 
-1. **Attachment slot `files/`.** `DocumentLayout` gives `file(key, name)`; a name is one segment, no `/`, not starting
-   with `.`, bounded length, else `INVALID` naming the argument. A size limit per file (proposed: the store's
-   16 MiB blob limit, `ExplicitSave.BLOB_LIMIT`, or lower by kind configuration — put to the owner) is checked before
-   the blob is written. Attachments are never merged by content: a concurrent change of the same file is a conflict.
-   Erasure: a removed attachment stays in history; state it in
-   `doc/concepts/data-protection.adoc`.
+1. **Attachment slot `files/`.** An attachment is stored as `files/<ulid>.<ext>`; no user-chosen name appears in a
+   path. Its display name, media type and size live in `document.yaml` under the reserved key, `gdr.files`
+   (deliverable 3), so the name is content like every other field and never appears in a tree listing, a diff, the
+   listing tool or a log. The display name is at most 255 characters without control characters, otherwise free text;
+   `<ext>` is the display name's last extension, lower-cased, if it matches `[a-z0-9]{1,10}`, else the file is
+   `files/<ulid>` (owner, 2026-12-08, third grilling, Q8); a violation is `INVALID` naming the argument.
+   `DocumentLayout` gives the path from the ULID and the extension. The bytes go through PLAN-21's binary content
+   service: `Binaries.upload(InputStream, length)` gives a `BinaryRef`, the save writes it with `TreeEdit.PutBlob`, a
+   read returns a `BinaryContent`; nothing holds an attachment in memory. The size limit is PLAN-21's
+   `store.binaries.max-size` (default 16 MiB), which a kind may lower in `kinds.yaml` (`attachments.max-size`) but
+   never raise, checked before reading. An attachment is never transformed (it is evidence) and never merged by
+   content: a concurrent change of the same file is a conflict. Erasure: a removed attachment stays in history; state
+   it in `doc/concepts/data-protection.adoc`. (Decided by the owner, 2026-12-08, second grilling, Q6, Q14, Q17, Q18;
+   supersedes the first draft's user-chosen file name with path rules and `ExplicitSave.BLOB_LIMIT` as the limit.)
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Split parts under `parts/`.** `<key>/parts/<property>.yaml`; the refusal of a split property named `document`
@@ -40,18 +48,18 @@ Target layout (per-document kind, numbered kind alike):
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 3. **Workflow keys out of the schema's namespace.** Today `state` (document) and `completion` (stage part) are written
-   into user data. Either (a) refuse, as `MALFORMED` at load, a schema whose top-level properties (of the document or a
-   split part) use a reserved key, or (b) move them under one reserved key (`gdr: {state, completion}`; PLAN-14 adds `kind`). Put to the
-   owner with recommendation (b) plus the refusal of `gdr` as a property name: one reserved name instead of a growing
-   list.
+   into user data. Decided (owner, 2026-12-08): they move under one reserved key,
+   `gdr: {state, completion}` (PLAN-14 adds `kind`), and a schema property named `gdr` (of the document or a split
+   part) is `MALFORMED` at load: one reserved name instead of a growing list.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Numbered entry as a directory.** `<collection>/<number>/` with the same inside as a per-document directory
    (`document.yaml`, `parts/`, `narrative/`, `files/`, `report.adoc`); the draft before the first save lives at
    `<collection>/<ulid>/` and is moved to `<collection>/<number>/` in the commit that allocates the number.
-   `DocumentPaths` of `git-store` already owns every file below `<collection>/<id>/`; the file form
-   `<collection>/<id>.<suffix>` goes if no other caller needs it (verify). Release of a numbered entry takes the
-   directory.
+   `DocumentPaths` of `git-store` already owns every file below `<collection>/<id>/`. The file form
+   `<collection>/<id>.<suffix>` stays: the person entries of `git-directory` are `persons/<pseudonym>.yaml` in the
+   `MAIN` collection `persons` (`PersonSave`), which `StoreIndex` reads through `DocumentPaths` (re-grounded at
+   `a6d44c3`, cleanup 2026-12-08). Release of a numbered entry takes the directory.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 5. **Decision and documentation.** Amend ADR-0008 (or supersede it with the next number) with the four changes and
@@ -62,10 +70,14 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
-- **Owner decisions are asked, not taken:** the size limit (1), the form of (3) are put to the owner through the
-  question tool, each with the recommendation above; requirements change only on the owner's word.
+- **Owner decisions are applied, not re-asked:** the size limit (1) and the form of (3) were decided on
+  2026-12-08; requirements change only on the owner's word.
 - **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
   `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
 - **No test verifies a document** (owner, 2026-12-04). Design and guides follow the code in the same deliverable,
@@ -93,7 +105,9 @@ Target layout (per-document kind, numbered kind alike):
 - OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
   rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
   GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-forms design GDR-FORMS-3 464, -5 630, -9 1216, <collection>/<ulid>.yaml 499; DocumentPaths in git-store design
 - HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
+  - verdict: contradicted | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: PersonSave stores persons/<pseudonym>.yaml in MAIN collection persons, read by StoreIndex via DocumentPaths; deliverable 4 keeps the file form
 
 ## Expected Surface
 
@@ -111,8 +125,11 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-04
-- Waits for the first epic's PLAN-35-exception-handling to land. PLAN-07 (profile image) and PLAN-14 wait for it.
+- Depends on: PLAN-17, PLAN-21
+- Attachments are uploaded and read through PLAN-21 (decided (owner, 2026-12-08, Q19)).
+- The callback failure policy lands before the feature chain; PLAN-17 itself runs after PLAN-04 and PLAN-06
+  (decided (owner, 2026-12-08)).
+- PLAN-14 waits for it. PLAN-07 no longer does: its image is not a `files/` attachment.
 
 ## Hand-Off Command
 

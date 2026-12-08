@@ -1,0 +1,233 @@
+<!-- condense-generation: 1 -->
+# History: libraries-iteration-2 — the verbatim record of the epic narrative, kept append-only, cited by `history.md:START-END`
+
+slug: libraries-iteration-2
+
+> Hand-written narrative for one epic under `.plan/orchestrator/libraries-iteration-2/`. The layout and
+> authority contract live in the central standard — see
+> `persona-plan-orchestrator/standards/orchestration-model.md`. The ledger JSON files
+> (`status.json`, the `queue/{PLAN-ID}.json` rows) and `resume_anchor.md` are the machine
+> authority; any statement here that conflicts with them is stale prose.
+>
+> START HERE and the Ordered Queue are not in this file. They live in the generated,
+> git-tracked `queue-view.md` next to it. `queue-view.md` is never hand-edited. A merge conflict in it is never merged by
+> hand: merge the source files, run
+> `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug libraries-iteration-2`
+> on the merged tree, and `git add` the result.
+
+## Vision
+
+The first epic (`libraries-initial-implementation`) built the six modules. This epic finishes what it left open and
+adds what the application needs next. Four strands:
+
+1. **Leftovers.** Every open finding and owner decision of the first epic (its handle-open of 2026-12-07, HO-1 to
+   HO-21) lands in one container plan per module.
+2. **Readable documentation.** Fewer words, no filler ("reactor" nearly everywhere), no text walls, and diagrams
+   where a picture explains faster. Done by Claude Code directly, not through plan-marshall or a runbook.
+3. **Contact attributes, image and initials in the directory.** A person gets communication attributes (internal,
+   e-mail, phone, ...) typed by a catalog of communication types, an optional profile image the user provides, and
+   unique 2-3 letter initials as the name-based fallback; the UI renders them. Shown as a diagram in the `git-directory` README.
+4. **Messaging.** Two new modules: `git-messaging` (message model, `send(body, types...)` API, channel SPI and the
+   mapping from catalog types to channels) and `git-messaging-inbox` (the application-local channel: inbox, done,
+   tasks of a workflow). Every message carries a fully qualified link to the document to edit.
+5. **Tags and search** (added 2026-12-08). Tags are entries of tag catalogs (for example a company) that persons
+   and documents carry and that queries filter on ("every person of `company:gip`"); every search of the libraries
+   becomes `find(<query record>)` through one read-access convention, before 1.0.
+
+Done when every staged plan has landed and nothing the first epic left open is untracked.
+
+## Queue annotations
+
+- **All rows** — hold until the first epic's PLAN-35-exception-handling (running since 2026-12-07) has landed and
+  been analysed: it touches all six modules and every code plan here starts on its result. Its owner rule (no
+  `catch`/`throw` of raw `Throwable`, `Exception`, `RuntimeException`, `Error` outside framework code) binds every
+  plan of this epic.
+- **PLAN-01** — lane is **Claude Code directly** (the operator, 2026-12-07: "implemented by claude code directly
+  without plan-marshall, not runbook as well"). The row's `lane` field says `plan-marshall` only because the lane
+  vocabulary has no other value; `next` must NOT emit a `/plan-marshall` command for it. The hand-off is the prompt in
+  the spec's `## Hand-Off Command`. It runs first and alone: it rewrites the documents every other plan edits. One PR per
+  deliverable, merged in order (owner, 2026-12-08); the other plans wait for all six. Re-emitted on 2026-12-08 with
+  the updated prompt.
+- **PLAN-02 to PLAN-06** — one container plan per module (the first epic's HO-5). Scope 2: two may run together when
+  their modules differ; PLAN-06 waits for PLAN-03 (store accessor, `PersonDirectory` interface), PLAN-04's
+  pseudonym check waits for PLAN-03's author lookup.
+- **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
+  binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
+- **PLAN-08** — documents only (concept, ADR, requirements, module structure); after PLAN-18, whose read-access ADR it
+  cites (owner, 2026-12-08, second grilling), and after PLAN-22 (same concepts; cleanup 2026-12-08); may run beside a
+  container plan.
+- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
+- **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
+- **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
+  `git-store` or `git-core` plan.
+- **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
+- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 17, 11, 14, 15, 16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
+  orchestrator; nothing is written there from this epic.
+- **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
+  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06. Before PLAN-11 and PLAN-07 (owner, 2026-12-08).
+- **PLAN-18 to PLAN-20 (WS-07, tags and search)** — PLAN-18 documents only, after PLAN-01, may run beside a
+  container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
+  (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
+  chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
+- **PLAN-22 (WS-07, domain terms)** — after PLAN-02, PLAN-05 and PLAN-18, and alone (owner, 2026-12-08, third
+  grilling, Q1: it renames across `git-store`, `git-forms`, `git-timestamp`, the concepts and the requirements,
+  which PLAN-02, PLAN-05, PLAN-08 and PLAN-18 also change; PLAN-08 therefore waits for it); PLAN-03 waits for it,
+  so every code plan above `git-core` is written in the new terms (finalize, version).
+
+## Decisions
+
+- 2026-12-07 — **Epic created** (operator: "prepare the next orchestrator. It should consist of all leftovers of this
+  one and some new topics"). Answers to the init questions: parallelization scope **2**; plan profile
+  **consolidating** (a landing's residue is appended to the open staged plan of the same module); messaging in **two
+  modules** (`git-messaging` with model, API, SPI and catalog mapping; `git-messaging-inbox` with the local
+  implementation); document structure **kept and documented** (see below).
+- 2026-12-07 — **Document structure: already there, kept.** The operator asked whether a document is a directory
+  with fixed file names (`meta.json`, `data.json`, `text1.adoc`, ...). It is, for a per-document kind
+  (`DocumentLayout`, `git-forms`, ADR-0008): `<collection>/<ulid>/` holds `document.yaml` (the structured fields and
+  the state), `narrative/<name>.adoc` (free-text fragments), `<property>.yaml` per split part (`gdr-split`) and
+  `report.adoc` (generated output); a numbered kind stores one `<collection>/<number>.yaml` beside `.counter`. Who
+  changed what and why is in the commit and its trailers, not in a meta file. Differences to the idea: the directory
+  is named by the ULID, not the document name (names change, keys must not); YAML, not JSON (ADR-0008); no meta file.
+  The operator chose to keep it and document it: PLAN-01 deliverable 6 adds the diagram to the `git-forms` README.
+- 2026-12-07 — **Leftovers carried over** from `libraries-initial-implementation` (its `epic.md` § Decisions
+  "handle-open 2026-12-07", HO-1 to HO-21, and its Open Defects; landing records under its `landings/`): routed as
+  HO-5 decided — one container plan per module (PLAN-02 to PLAN-06) — plus PLAN-01 for the documentation decisions
+  (HO-14, HO-18, the PLAN-33/PLAN-34 text findings, the JGit 7.8.0 citations). Its `owner-register.md` (0.1.0 release
+  via `/release`, the S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`) stays the operator's and is not a plan.
+  The first epic closes after PLAN-35's landing analysis.
+- 2026-12-07 — **Profile image and initials** (operator: "some kind of gravatar ... a storage of user provided images, and if not there the name based variant ... the directory must provide unique 2-3 letter combinations. The visuals stay in the UI"). Appended to PLAN-07 (same surface, consolidating profile) as deliverables 4 and 5 through `corpus append-deliverable`; PLAN-07 now has five deliverables, under the cap of six.
+
+- 2026-12-08 — **Document structure revisited, supersedes "kept" of 2026-12-07.** The operator chose all four
+  revisions (attachment slot `files/`, split parts under `parts/`, the workflow keys out of the schema's namespace,
+  a numbered entry as a directory) → PLAN-11, and added name-based directories (operator: "create name slugs ...
+  resolve a name conflict using a yyyy-mm-dd suffix, on collision number it ... no document name, number the document
+  types ... if the name or type changes, adapt the stored name (git mv) ... ULIDs are not easy to navigate") with an
+  adversarial review of the conflicts → PLAN-12 (concept, ADR, the 14 findings and their owner questions) and
+  PLAN-13 (implementation). The review's core: the ULID stays the identity (references, tags, links, commit
+  messages), the slug is only the location; uniqueness needs a shared reservation by compare-and-swap, since every
+  document is saved on its own branch; drafts must map relative paths across a rename; the date suffix comes from the
+  ULID's timestamp in UTC; names in paths are personal data that erasure cannot remove from history. New workstream
+  WS-05. PLAN-07's image uses PLAN-11's slot.
+
+- 2026-12-08 — **ULID stays the directory name; name-based paths dropped.** After seeing that ULIDs are time-ordered
+  (operator: "the ULIDs are time ordered, that is excellent. I agree with your analysis and we keep the ULID as
+  directory name"), PLAN-12 and PLAN-13 are retired and archived; the adversarial review stays readable in
+  `plans/archive/PLAN-12-name-slugs-concept.md`. The operator's follow-up (is name / type retrievable from
+  `document.yaml`? — today: type only as the collection directory via `kinds.yaml`, name only if a kind's schema has
+  one) is answered by PLAN-14 (operator: "yes, do it"): the name field `gdr-title`, the kind in the reserved block of
+  PLAN-11, a listing tool that writes nothing. Kept from the review: no name in a commit message, creation time from
+  the ULID in UTC. Correction recorded: the review's first alternative took the first 8 ULID characters as suffix,
+  which are timestamp only, not unique; fixed in the archived spec before the drop.
+
+- 2026-12-08 — **Workflow features placed (WS-06).** The operator asked how workflows are supported against the
+  Audit-Notary mock UI and then: "plan the updates, but reconsider the correct location of each aspect. Both are not
+  released yet ... the feature set is defined by the UI, but we need to decide where something lives sensibly."
+  Placement rule: library for what must hold for every writer and be verifiable from the repository; library declares
+  and calls, application decides, where login or rights are needed; application for presentation and domain
+  configuration. Result: PLAN-15 (one workflow format, rights by callback, possible transitions, `Transition` trailer),
+  PLAN-16 (frozen state, reopen on save, reviewed-revision release, opt-in four-eyes with CI check, deadline offset /
+  met-by / status), two questions added to PLAN-08 (agent release requests, assignment), and the placement table with
+  the Audit-Notary to-dos in `handover-audit-notary.md` (including its broken links to
+  `doc/specification/git-forms.adoc`).
+
+- 2026-12-08 — **PLAN-35 of the first epic landed (PR #118, `d3d2fff`); its findings are routed here** (the first
+  epic's HO-22, threshold 70, the operator's "do so"). The four majors and their kin become **PLAN-17-callback-failure-policy**
+  (WS-02): what the libraries do around a propagating callback exception — the index not blocked by one document, the
+  directory failing closed, an ended schedule seen, a completed write's outcome reaching its caller, malformed commits
+  converted everywhere. The minors fold into PLAN-01 (1, 6), PLAN-02 (3), PLAN-03 (3, 5), PLAN-04 (4), PLAN-05 (1). The
+  owner's open rows of the first epic (S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`, the 0.1.0 release) move to
+  `owner-register.md` here (HO-24). The container plans' "waits for PLAN-35" condition is met.
+
+- 2026-12-08 — **Plans grilled with the owner; 37 decisions written into the specs** (the operator ran
+  `/grill-me` on the plans; every recommendation accepted except Q36). Sequencing: PLAN-17 runs after PLAN-04 and
+  PLAN-06 and before the feature chain (PLAN-11 depends on it); PLAN-07 depends on PLAN-06 and PLAN-17, may run beside
+  PLAN-11, and stores the image as `persons/<pseudonym>.<ext>` (a person is not a `git-forms` document directory);
+  PLAN-10 depends on PLAN-09 and PLAN-16. PLAN-01: one PR per deliverable in order, the document-directory diagram
+  left to PLAN-11, re-emitted with the new prompt; the other plans still wait for all of it. PLAN-03: the person
+  directory's own writes are authored by the pseudonym it assigned (no recursion at first login), and the save and
+  release callers in `git-forms` and `git-directory` are adapted in the same plan. The owner questions of PLAN-07, 08,
+  11, 14, 15, 16 and 17 are decided and recorded in each spec. Two proposals of PLAN-17 (suppress onto the first
+  listener exception; wrap the outcome in an exception) needed a catch of an unknown type and were replaced by
+  catch-free mechanisms: no new exemption from the no-broad-catch rule. Messaging: open type ids with `INTERNAL` and
+  `EMAIL` constants, `send(sender, attestation, body, types...)`, the link from `messaging.link-template`, the inbox in
+  Git with one document per message, retention `P90D`, workflow tasks computed from `notify: <team>/<role>` (a key of
+  PLAN-15's format) and never stored, release requests to a role's holders because rights stay opaque, assignment
+  deferred. PLAN-14's listing tool prints names only with `--names`. **Versioning (Q36):** breaking changes to the
+  API and the stored format are allowed until 1.0, without migration (owner: "breaking changes until 1.0"); 0.1.0
+  does not wait for this epic.
+
+- 2026-12-08 — **Labels and the read-access convention** (WS-07, PLAN-18 to PLAN-20; the owner accepted all seven
+  recommendations). The libraries had no search contract: lookups, three hard-wired searches (`holders`, `unbound`,
+  `unconfirmed`), `StoreIndex` maps and no way to list a catalog. Decided: (1) a label catalog is an application catalog
+  with a `label` block (`applies-to`, `cardinality`); (2) users and administrators set a person's labels, like
+  memberships, no right derived; (3) `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, mandatory for
+  every provider; (4) an erasure drops labels; (5) an unknown label in a query is refused; (6) the existing searches move
+  to `find(<query record>)` now, before 1.0 (the owner: "Why? We are still pre 1.0"), `git-core` and the `StoreIndex`
+  substrate excepted; (7) one library index entry for documents with `DocumentQuery` replaces `Deadlines.Entry` and
+  `Stages.Entry`. A `LabelResolver` per criterion was dropped: one query per domain type with reusable `LabelCriteria`
+  combines labels with memberships, states and deadlines.
+
+- 2026-12-08 — **Plans grilled a second time; 29 decisions written into the specs** (the operator ran `/grill-me`
+  again; every recommendation accepted, four amended). Sequencing: PLAN-08 after PLAN-18. A new plan,
+  **PLAN-21-binary-content** (WS-02, owner: "a general binary service ... return an Input / OutputStream depending on
+  uploads / downloads. So we can move them out of memory everywhere"): bounded streams in `git-core`, `Binaries`
+  (upload from an `InputStream` with a declared length, as JGit 7.8.1's `ObjectInserter` needs the length first;
+  a `BinaryRef` handle; download as `BinaryContent` with `stream()` and `transferTo(OutputStream)`) in `git-store`,
+  `store.binaries.max-size` 16 MiB by default, transforms only in memory up to 1 MiB; PLAN-07's image and PLAN-11's
+  attachments use it, and abandoned uploads get no data-protection statement (owner). PLAN-03: writes take
+  `(authority, subject)`, an unknown person or a stale directory refuses the write. PLAN-07: initials grow from 2 to
+  3, 4, 5, 6 letters when a length is used up (owner), prefilled entries get them; the image is not in the index.
+  PLAN-11: attachments as `files/<ulid>.<ext>`, the name in `gdr.files`. PLAN-15: a state may declare a `right` for
+  saves; transition ids starting `gdr-` are reserved. PLAN-16: reopen writes `Transition: gdr-reopen`; the four-eyes
+  CI check takes `--since`; date-only deadline fields take whole-day offsets in UTC. PLAN-17: a `SaveReceipt`
+  replaces `lastCompleted(key)`. PLAN-18/20: no paging, one repository per `find`, the document finder returns key
+  and entry. Messaging: references grow with persons, not messages (one branch per recipient; a new collection kind,
+  if chosen, is built by PLAN-10), `find(InboxQuery)`, a plain-text body of at most 64 KiB; **fallback when a
+  recipient has no address** (owner: "Any -> Mail -> Internal"), configurable in `messaging.fallback`, never after
+  a failed delivery, one delivery per channel, reported as `DELIVERED_BY_FALLBACK`; this replaces "no fallback to
+  internal" of the first grilling for the no-address case.
+- 2026-12-08 — **"Tags", their display attributes, and domain terms above `git-core`** (owner). "Labels" are renamed
+  "tags" (`TagCriteria`, `TagCatalog`, the catalog block `tag`, the person field `tags`, the format `gdr-tag`; plan
+  file names and queue slugs keep "labels", the queue cannot rename a slug). Every catalog entry gets the standard
+  display attributes, optional but modelled: `description` (exists), `color` (`#rrggbb`) and `icon` (a name the
+  application maps to its icon set); the libraries check the syntax only (PLAN-18 concept, PLAN-19 `Display` on
+  `CatalogEntry`). Naming rule (owner: "at the domain level we should use the domain specific terms, while on the root
+  level (git-core) we use it like GitTag"): a naming ADR in PLAN-18 with the domain vocabulary the owner chose,
+  "version, finalize from draft": draft, save, *finalize*, *version*; checkpoint stays anchoring's technical term,
+  "tag" means WS-07's tags; an application names its process steps (a transition `publish` binds to the mechanism
+  `finalize`); "release" (rejected by the owner as Git-flavoured), "checkpoint" (taken, and provisional in meaning),
+  "publication" and "edition" were considered. New **PLAN-22-domain-terms** (WS-07, after PLAN-18, before PLAN-03)
+  renames release to finalize and version everywhere above `git-core` (`finalizeVersion`, not `finalize`, Sonar
+  `java:S1175`; `Version`; mechanism `finalize`; `SAVED_NOT_FINALIZED`), code, configuration, log texts, documents.
+  Owner: nothing has been released and no repository is in use, so names, configuration keys and the reference
+  layout are all free to change, without alias or shim. Specs staged earlier carry a standing note to read "release"
+  as finalize and version.
+- 2026-12-08 — **Plans grilled a third time; 15 decisions written into the specs** (the operator ran `/grill-me`;
+  every recommendation accepted, Q7 widened by the owner). PLAN-22 runs alone after PLAN-02, PLAN-05 and PLAN-18
+  (Q1). PLAN-03: no public save signature takes a pseudonym or `Author`; `GitPersonDirectory` answers its own
+  first-login pseudonyms through `pseudonym()` (Q2). PLAN-04: a person value already at the tip may stay, a new one
+  must be a current member (Q3). PLAN-15/16: `finalized: true` and the field `finalize`, not `released` (Q4).
+  PLAN-21: an upload is kept reachable by a local-only `refs/uploads/<id>` until its save, and draft expiry deletes
+  stale ones before its garbage collection (Q5). Inbox: a new readable-key collection kind in `git-store`, keyed
+  by the recipient's pseudonym, built by PLAN-10 (Q6). PLAN-19/20: tags are checked against the published catalog
+  snapshot, the retire window accepted (Q7). PLAN-11: display name at most 255 characters without control
+  characters, `<ext>` from `[a-z0-9]{1,10}` or none (Q8). Superseded text removed from PLAN-11 and PLAN-17; the
+  domain-terms note added to every code plan above `git-core` (Q9). **Repository topology** (owner: "I would
+  prefer 2 repos per installation ... simplify maintenance"): two repositories by default, `content`
+  (configuration, catalogs, documents) and `persons` (person entries, inbox), the latter rotated to remove erased
+  data from history; the registry of several repositories stays as an escape hatch for Git-level confidentiality
+  and retention; catalogs in `content`; the inbox in `persons`; a third ADR in PLAN-18 designs the rotation, whose
+  implementation is a later plan outside this epic (Q10 to Q14). Deadline messages: the library sends none;
+  `dueNotifications(since, until)` of `git-messaging-inbox`, sent by the application's scheduler (Q15).
+
+## Open Defects
+
+- None of its own yet. The carried findings are owned by PLAN-01 to PLAN-06 (see each spec's Deliverables).
+
+## Watches
+
+- **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
+  landing that reports none retires it. — at each landing.
+- **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
+  to plan-marshall's lessons-routing inbox if it hurts at `next`. — at PLAN-01's emit.
+<!-- end-condense-generation: 1 -->

@@ -18,7 +18,7 @@ A person entry carries communication attributes (internal, e-mail, phone, ...) t
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-07-directory-contacts | staged | after PLAN-06 |
+| PLAN-07-directory-contacts | staged | after PLAN-06, PLAN-17 and PLAN-21 |
 
 ## Sequencing and Surface Notes
 

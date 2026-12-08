@@ -21,6 +21,9 @@ plan implements them, each with a test that fails without the fix, and updates t
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 3. **Person-field check (HO-11 (2)).** A person field with an unknown pseudonym is `INVALID`, read through the `PersonDirectory` interface of `git-store` (no new module edge); remove the `NOTE:` under GDR-GEN-3. After PLAN-03.
+   **Decided (owner, 2026-12-08, third grilling, Q3):** a pseudonym already present in the field at the tip may stay,
+   so a person who left or was erased does not block the next save; a newly entered value must resolve to a current
+   member; a stale directory is `UNAVAILABLE`. The same rule as for retired tags (PLAN-19, PLAN-20).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 4. **PLAN-28 forms items, PLAN-29's findings except L3-10, PLAN-27's findings.** Their entries and landings. Also PLAN-35 L3-11 (`SchemaValidator` 95, 210: a pattern such as `[` compiled at validate time may escape `DocumentTransitions.perform` as a raw `PatternSyntaxException`) and the restore text of `TransitionSave`, `DraftStaging` and the `git-forms` design, which says a listener or contributor throws only after the push (it also throws on the fetch moves of a save that pushed nothing) (first epic's `landings/PLAN-35.md`, routed by its HO-22).
@@ -32,6 +35,10 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Source of every item:** `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
   named entries) and `.plan/archived-orchestrators/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
   already fixed (PLAN-35-exception-handling touched every module) is reported as such in the PR body, not redone; an item
@@ -71,7 +78,9 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 - OBSERVED: the items and their decisions are recorded in `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` at `5a1ec57` (§ Decisions "handle-open
   2026-12-07", § Open Defects).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: archived epic.md Open Defects line 247, handle-open over 24 items 2026-12-07 line 215
 - HYPOTHESIS: line numbers cited are those of `cb00a8b`; PLAN-35 and PLAN-01 will have moved them.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: 47 main-source files changed cb00a8b..a6d44c3, so cited lines have moved; the plan re-reads them
 
 ## Expected Surface
 

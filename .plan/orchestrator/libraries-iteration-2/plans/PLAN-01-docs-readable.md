@@ -21,6 +21,9 @@ Measured at `5a1ec57`:
   55 (`git-store/doc/design.adoc`), 51 (`git-directory/doc/design.adoc`), 49 (`doc/requirements/general.adoc`),
   42 (`git-timestamp/doc/design.adoc`). The "Current state" paragraph of `AGENTS.md` (line 37) is ~120 lines.
 - 13,667 lines of AsciiDoc; the three big design documents are 1,314 to 1,557 lines each.
+- Re-measured at `a6d44c3` (cleanup, 2026-12-08): "reactor" in 25 tracked documents (the top five unchanged),
+  14,281 lines of AsciiDoc, the three big design documents 1,365 to 1,785 lines; the longest paragraphs unchanged
+  within three lines. The plan measures its own baseline at its start.
 - Six diagrams exist, all under `doc/resources/diagrams/` and all in concept documents; no module README and no
   module guide has one.
 
@@ -50,7 +53,8 @@ Load `plan-marshall:persona-documenter` first as the working identity.
    - Parenthesis chains: more than one parenthesis per sentence becomes a list or a second sentence.
    - The same fact in several places: state it once where it belongs (requirement → design → guide, see
      `AGENTS.md` § Documentation) and link to it everywhere else.
-2. **Short units.** A sentence ≤ 25 words. A paragraph ≤ 5 lines. Three or more parallel items → a list. Items with
+2. **Short units.** A sentence ≤ 25 words. A paragraph ≤ 5 lines (the target; 8 lines is the hard limit the PR
+   reports; the style section of `doc/README.adoc` states both, decided (owner, 2026-12-08, Q2)). Three or more parallel items → a list. Items with
    two or more attributes each (outcome + meaning, key + type + default) → a table.
 3. **Lead with the point.** Every section opens with one sentence that says what the reader gets from it.
 4. **Diagram first** where a structure, a flow or a lifecycle is explained; the text then explains only what the
@@ -95,19 +99,26 @@ Load `plan-marshall:persona-documenter` first as the working identity.
    citations as in deliverable 4.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
-6. **`git-forms` and `git-directory`.** Same four files each. Diagrams: **the directory of a document** in the
-   `git-forms` README — `<collection>/<ulid>/` with `document.yaml`, `narrative/<name>.adoc`, `<property>.yaml` per
-   split part and `report.adoc`; a numbered entry `<collection>/<number>.yaml` beside `.counter`; where state and
-   metadata live (data and commit trailers) and why the directory is named by the ULID (the owner asked, 2026-12-07,
-   and chose to keep the layout: `DocumentLayout` Javadoc is the source); a transition run (sequence); the stage
-   lifecycle (state). In `git-directory`: the repository layout (`catalog/`, `persons/`, `erasures.yaml`) and the person
+6. **`git-forms` and `git-directory`.** Same four files each. Diagrams: a transition run (sequence) in the `git-forms` README; the stage lifecycle (state). The diagram of
+   a document's directory is drawn by PLAN-11 for the revised layout, not here (decided (owner, 2026-12-08)); the sentence
+   why the directory is named by the ULID stays (`DocumentLayout` Javadoc is the source). In `git-directory`: the repository layout (`catalog/`, `persons/`, `erasures.yaml`) and the person
    entry (block); the first login (flow). JGit citations as in deliverable 4.
+   **Pseudonyms (owner, 2026-12-08):** a section "Pseudonyms" in `git-directory/doc/design.adoc` under GDR-DIR-2,
+   with a two-sentence summary in the README, explaining how a pseudonym is generated: `p-` and 26 Crockford base32
+   characters over 128 bits from one `SecureRandom` (cite crockford.com/base32 as the requirement does); why it is
+   never derived from authority or subject, which reach the entry only through the subject hash; its lifecycle (held
+   in memory at first login, at most `MAX_HELD_IN_MEMORY`, then written by *create* or dropped by *bind*, which keeps
+   the bound entry's pseudonym; drawn directly by `saveUnbound`); and the collision handling (the save refuses
+   `ENTRY_EXISTS` when `persons/<pseudonym>.yaml` exists on the tip and does not draw again; an erased pseudonym is not
+   checked, stated as accepted at a 2^-128 chance). Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory` and
+   GDR-DIR-2/3; text only, no code change.
    In `git-directory/doc/design.adoc`, the Failure-analysis rows `Catalogs.attach` and `GitPersonDirectory.attach` name a
    `finally`; the code rolls back through the try-with-resources `AttachRollback` (PLAN-35 advisory, routed by HO-22).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
-Six deliverables at the split guard; one plan, because the rules must be applied by one hand across all documents.
+Six deliverables at the split guard; one plan, because the rules must be applied by one hand across all documents. One PR per deliverable
+(decided (owner, 2026-12-08)).
 
 ## Carried text findings (fold into the deliverable of the file they name)
 
@@ -126,18 +137,25 @@ Read these entries of the first epic and fix every text item that still holds; a
 - **No open-ended review.** One `review-content` pass per file and one link/format pass at the end. If a second pass on
   one file still finds new problems, stop and ask the owner.
 - **Secrets (GDR-NFR-3):** no example holds a token, key, subject, e-mail address or person name.
-- **Git workflow of `AGENTS.md`:** branch `chore/docs-readable`, one PR, checks green, every review comment handled;
-  merge only on the owner's word. Run `python3 .plan/execute-script.py plan-marshall:build-maven:maven run
-  --command-args "verify"` once before the PR (comments changed in code).
-- **Commit per deliverable**, so the reviewer can read one module at a time.
+- **Git workflow of `AGENTS.md`, one PR per deliverable (decided (owner, 2026-12-08)):** deliverable n on branch
+  `chore/docs-readable-<n>`, cut from `main` after deliverable n-1's PR merged; checks green, every review comment
+  handled; merge each only on the owner's word. Run `python3 .plan/execute-script.py plan-marshall:build-maven:maven
+  run --command-args "verify"` before every PR that changes a code comment (deliverables 4 to 6).
+- **One PR per deliverable**, merged in order 1 to 6, so the reviewer reads one part at a time; the other plans still
+  wait for all six (PLAN-01 runs first and alone).
 
 ## Done when
+
+Each item is quoted in the PR body of the deliverable it concerns.
 
 - `verify` passes at the head; `pm-documents:ref-asciidoc` link verification over `doc/`, `README.adoc`, `AGENTS.md`
   and the six modules reports no broken link (quoted in the PR body, not a test).
 - "reactor" appears only where Maven's build mechanics are the subject (the PR body lists the remaining lines).
 - No paragraph over 8 lines remains (the PR body quotes the measurement: the awk count used above).
-- Every module `README.adoc` has at least one diagram; the `git-forms` README shows the document directory.
+- Every module `README.adoc` has at least one diagram (`git-forms`: the transition run; its document directory is
+  PLAN-11's).
+- `git-directory/doc/design.adoc` explains how a pseudonym is generated (format, random source, not derived from the
+  identity, lifecycle, collision handling).
 - `AGENTS.md` has one "Current state" paragraph per module, each ≤ 12 lines.
 - The PR body lists, per file, the line count before and after.
 
@@ -145,9 +163,12 @@ Read these entries of the first epic and fix every text item that still holds; a
 
 - OBSERVED: the counts in the Objective, measured at `5a1ec57` (`git grep -c -i reactor`, `wc -l`, an awk count of
   consecutive non-empty lines without a list item, heading or block marker).
+  - verdict: contradicted | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: at a6d44c3 reactor is in 25 documents, 14,281 AsciiDoc lines, design documents 1,365 to 1,785; Objective re-measured
 - OBSERVED: `DocumentLayout` (`git-forms`) defines `document.yaml`, `narrative/`, `.counter` and `report.adoc` and the
   `<collection>/<ulid>/` directory (its class Javadoc at `5a1ec57`).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DocumentLayout.java 55-64 DOCUMENT_FILE, NARRATIVE_DIRECTORY, COUNTER_FILE, OUTPUT_FILE
 - HYPOTHESIS: the six existing diagrams still match the code (deliverable 2 checks them).
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: six diagrams under doc/resources/diagrams at a6d44c3; matching the code is deliverable 2's own check
 
 ## Expected Surface
 
@@ -170,8 +191,9 @@ Read these entries of the first epic and fix every text item that still holds; a
 
 ## Dependencies and Sequencing
 
-- Depends on: none in this epic. Waits for the first epic's PLAN-35-exception-handling to land (it changes the
-  documents' failure sections).
+- Depends on: none
+- Waits for the first epic's PLAN-35-exception-handling to land (it changes the documents' failure sections); it
+  landed as PR #118 (d3d2fff).
 - Overlaps with: every other plan of this epic on documents; runs first and alone.
 
 ## Hand-Off Command
@@ -181,9 +203,9 @@ Claude Code prompt (paste into a fresh session at the repository root; NOT a `/p
 ```text
 Implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-01-docs-readable.md directly in this session.
 Do not use /plan-marshall and do not use a runbook. Load the skills its "Skills to load" table names, apply its
-"Writing rules" to every file, work deliverable by deliverable with one commit each on branch chore/docs-readable,
-open one PR, and stop for my word before merging. When the PR is merged, write the landing report (PR number,
-merge commit, what changed per deliverable, open questions for the owner) to .plan/temp/plan-01-landing.md and file it:
+"Writing rules" to every file, work deliverable by deliverable in order, one branch
+chore/docs-readable-<n> and one PR per deliverable, each cut from main after the previous PR merged, and stop for my
+word before merging each PR. When the last PR is merged, write the landing report (PR numbers, merge commits, what changed per deliverable, open questions for the owner) to .plan/temp/plan-01-landing.md and file it:
 python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator inbox write --slug libraries-iteration-2 \
   --sender-type plan --sender-id PLAN-01 --kind landing --payload-file .plan/temp/plan-01-landing.md
 ```

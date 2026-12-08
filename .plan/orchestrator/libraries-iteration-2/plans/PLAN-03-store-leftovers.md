@@ -15,6 +15,21 @@ plan implements them, each with a test that fails without the fix, and updates t
 ## Deliverables
 
 1. **Author from the person directory (HO-11 (3)).** Every save and release takes the author pseudonym from the selected `PersonDirectory` (`pseudonym(authority, subject)`), not from a caller-built `Author`; remove the `NOTE:` under GDR-STORE-19. Lands before PLAN-04's pseudonym check.
+   **Decided (owner, 2026-12-08):** (a) the bootstrap is explicit: the person directory's own writes (`login`,
+   `create`, `saveUnbound`, `save`, `confirm`, `erase` of `GitPersonDirectory`) are authored by the pseudonym the
+   directory has already assigned in memory, and only other writers resolve through `pseudonym()`, so a first login
+   never recurses into its own repository; (b) this plan adapts every caller of the changed save and release
+   signature in `git-forms` and `git-directory` in the same change, so the build never breaks.
+   **Decided (owner, 2026-12-08, second grilling, Q3):** (c) `draft`, `save` and `release` take the caller's
+   `(authority, subject)` instead of a caller-built `Author`; (d) a person the directory does not know refuses the
+   write with the directory's outcome passed on, nothing written; (e) a stale directory (`UNAVAILABLE`, PLAN-17)
+   fails closed: no resolved author, no write; (f) the store's own commits (draft expiry, checkpoints) keep the
+   `TechnicalUser`.
+   **Decided (owner, 2026-12-08, third grilling, Q2):** no public `draft`, `save` or `release` signature accepts a
+   pseudonym or an `Author`: the store always calls `PersonDirectory.pseudonym(authority, subject)`, and
+   `GitPersonDirectory` also answers it from the pseudonyms it holds in memory for a first login in progress, so the
+   bootstrap of (a) takes the same path as every other writer and no caller can skip (d). A test asserts that no
+   public save signature takes a pseudonym or an `Author`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Release version bound (HO-10).** `StoreReferences` 108, 169: refuse the release that would exceed `v999999999`, with a test.
@@ -35,6 +50,10 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Source of every item:** `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
   named entries) and `.plan/archived-orchestrators/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
   already fixed (PLAN-35-exception-handling touched every module) is reported as such in the PR body, not redone; an item
@@ -74,20 +93,27 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 - OBSERVED: the items and their decisions are recorded in `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` at `5a1ec57` (§ Decisions "handle-open
   2026-12-07", § Open Defects).
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: archived epic.md Open Defects line 247, handle-open over 24 items 2026-12-07 line 215
 - HYPOTHESIS: line numbers cited are those of `cb00a8b`; PLAN-35 and PLAN-01 will have moved them.
+  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: 47 main-source files changed cb00a8b..a6d44c3, so cited lines have moved; the plan re-reads them
 
 ## Expected Surface
 
 - HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/`
 - HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/`
 - HYPOTHESIS: `git-store/pom.xml`
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/` (callers of save and release)
+- HYPOTHESIS: `git-directory/src/main/java/de/cuioss/git/document/directory/` (callers of save and release, the
+  bootstrap path)
 - HYPOTHESIS: `git-store/doc/`
 - HYPOTHESIS: `doc/requirements/git-store.adoc`
 - HYPOTHESIS: `AGENTS.md`
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-02
+- Depends on: PLAN-02, PLAN-22
+- PLAN-22 renames release to finalize and version across the store first (owner, 2026-12-08), so this plan
+  is written in the new terms.
 - Waits for the first epic's PLAN-35-exception-handling to land. Overlaps with: the other container plans only on
   `AGENTS.md` (separate per-module paragraphs after PLAN-01).
 
