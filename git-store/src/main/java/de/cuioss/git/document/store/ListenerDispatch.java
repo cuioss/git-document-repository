@@ -67,9 +67,11 @@ import org.jspecify.annotations.Nullable;
  * caller of the save, release or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
  * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
  * called, and the moves still queued wait for the next trigger. Every commit of the move the listener was handed, the
- * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move are
- * delivered with the next move of the branch. A subscription whose listener throws inside {@code subscribe} is closed
- * before the exception propagates, since no handle reaches its caller: it stays registered for no later move. A walk
+ * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move stay
+ * queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription, whatever the
+ * next move of the branch is, also one that no longer reaches them. A subscription whose listener throws inside
+ * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
+ * for no later move, and the commits still queued are never delivered. A walk
  * that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the walk is parsed through
  * {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a
  * failure ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
@@ -321,9 +323,14 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     if (!returned) {
                         // the listener threw: every commit of this move it was handed, the one that threw included,
                         // counts as delivered, also one that is no ancestor of the one that threw (a parent of a merge
-                        // on another line); the later ones of this move are delivered with the next move of the branch
+                        // on another line); the later ones of this move stay queued, their new id put back for the
+                        // next delivery of the subscription, which walks it against the advanced delivered tips. The
+                        // exception ends this drain, so the id put back is not walked again by it
                         for (ObjectId handed : commits.subList(0, index + 1)) {
                             delivered = advanced(handed);
+                        }
+                        if (index < commits.size() - 1) {
+                            pending.add(newId);
                         }
                     }
                 }

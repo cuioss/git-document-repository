@@ -263,8 +263,9 @@ start.
 *Failure behaviour.* A listener handles its own failures. An exception it throws is not caught: it propagates out of
 the save, release or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it
 starts. The commit stays pushed and counts as delivered, the remaining listeners of that commit are not called, and
-the later commits of the same move follow with the next move of the branch. On a periodic fetch the exception ends the
-schedule.
+the later commits of the same move stay queued and are delivered by the next delivery of the subscription, with the
+next move of the branch, also when that move no longer reaches them; a subscription closed because its listener threw
+inside `subscribe` delivers them never. On a periodic fetch the exception ends the schedule.
 
 === `Attestation`
 

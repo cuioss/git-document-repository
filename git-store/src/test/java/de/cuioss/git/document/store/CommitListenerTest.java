@@ -351,6 +351,48 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: the later commits of a move whose listener threw are delivered by the next delivery, also after a forced move")
+    void laterCommitsOfAThrowingMoveStayQueued(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var thrown = new IllegalStateException(content());
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+
+        try (var writer = open(remote)) {
+            Map<String, String> first = new TreeMap<>(layout.workingTree());
+            first.put(layout.file(), content());
+            var throwingOn = commit(remote.repository(), layout.working(), first, layout.workingTip());
+            CommitListener listener = (branch, commitId) -> {
+                calls.add(commitId);
+                if (commitId.equals(throwingOn.name())) {
+                    throw thrown;
+                }
+            };
+            try (var subscription = writer.subscribe(layout.working(), listener)) {
+                Map<String, String> second = new TreeMap<>(first);
+                second.put(layout.file(), content());
+                var unhanded = commit(remote.repository(), layout.working(), second, throwingOn);
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the listener reaches the caller of the fetch");
+                List<String> afterFailure = List.copyOf(calls);
+                Map<String, String> forced = new TreeMap<>(first);
+                forced.put(word() + ".txt", content());
+                var replacing = commit(remote.repository(), layout.working(), forced, throwingOn);
+
+                var moved = value(writer.fetch());
+
+                assertAll(
+                        () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                        () -> assertEquals(List.of(throwingOn.name()), afterFailure,
+                                "the commit after the one that threw was not handed with the failing move"),
+                        () -> assertEquals(List.of(layout.working()), moved, "the second fetch forced the branch"),
+                        () -> assertEquals(List.of(throwingOn.name(), unhanded.name(), replacing.name()),
+                                List.copyOf(calls),
+                                "the queued commit, no longer on the branch, then the new one; none handed twice"));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: an unsubscribed branch and a closed subscription are not called")
     void unsubscribedAndClosedAreNotCalled(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());

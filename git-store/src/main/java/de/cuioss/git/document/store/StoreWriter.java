@@ -614,9 +614,11 @@ public final class StoreWriter implements AutoCloseable {
      * triggered it, or of this method when the subscription delivers a move queued while it started; the commit stays
      * pushed and the remaining listeners of that commit are not called. Every commit of the move the listener was
      * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
-     * move are delivered with the next move of the branch. When the exception leaves this method, the subscription is
-     * closed first, so no listener stays registered without a subscription the caller could close. A listener on a
-     * periodic fetch ends that schedule ({@link #fetchPeriodically}).
+     * move stay queued and are delivered, oldest first, by the next delivery of the subscription, after the next save,
+     * release or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
+     * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
+     * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
+     * ({@link #fetchPeriodically}).
      *
      * @param branch   the branch, by its full name ({@code refs/heads/main}) or its name below {@code refs/heads/}
      * @param listener the listener

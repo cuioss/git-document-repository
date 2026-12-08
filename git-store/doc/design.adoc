@@ -856,10 +856,15 @@ image::../../doc/resources/diagrams/store-classes-and-listeners.svg["Git as the 
   delivers a move queued while it started. The commit stays pushed, the remaining listeners of that commit are not
   called, and the dispatch counts every commit of the move the listener was handed as delivered, the one it threw on
   included (a `finally` of the walk records each, so a parent of a merge on another line than the throwing commit is
-  not walked again), so the later commits of the same move follow with the next move of the branch and no commit is
-  delivered twice. A subscription whose listener throws inside `subscribe` is closed before the exception propagates
-  (a `finally` around its drain), since no handle reaches the caller to close it. Moves queued for the subscription
-  wait for the next delivery. A listener on a periodic fetch ends that schedule.
+  not walked again), and no commit is delivered twice. When the listener threw before the last commit of the move,
+  the same `finally` puts the new id of the move back into the queue of the subscription, so the later commits of that
+  move stay queued and are delivered, oldest first, by the next delivery of the subscription, walked against the
+  advanced delivered tips, also when the next move of the branch no longer reaches them (a fetch that forced the
+  branch onto another line); the exception ends the drain, so the id is not walked again by it
+  (`laterCommitsOfAThrowingMoveStayQueued` of `CommitListenerTest`). A subscription whose listener throws inside
+  `subscribe` is closed before the exception propagates (a `finally` around its drain), since no handle reaches the
+  caller to close it, and the commits still queued for it are never delivered. Moves queued for the subscription wait
+  for the next delivery. A listener on a periodic fetch ends that schedule.
 * *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback: the
   observers of `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an
   `AnchorProvider` either report an expected failure as a result or throw, and what they throw propagates to the caller
