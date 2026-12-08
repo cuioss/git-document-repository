@@ -58,6 +58,8 @@ final class ThrowingClone extends FileRepository {
     }
 
     @Override
+    // the @NonNull reported is JGit's annotation on the overridden Repository method; this source declares none
+    @SuppressWarnings("java:S6665")
     public RefDatabase getRefDatabase() {
         IllegalStateException exception = planted.get();
         if (exception != null) {

@@ -320,6 +320,8 @@ public final class AnchorVerification {
     }
 
     /** One stored proof to verify; a class, not a record, since it holds arrays and is never compared. */
+    // it holds byte[] fields and is never compared; a record would raise S6218 for its array components
+    @SuppressWarnings("java:S6206")
     private static final class StoredProof {
 
         /** The anchored commit. */
