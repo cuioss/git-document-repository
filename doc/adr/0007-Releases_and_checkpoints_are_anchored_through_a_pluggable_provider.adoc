@@ -33,14 +33,17 @@ How can the store anchor without requiring one?
    a commit listing every pushed reference, chained to the previous checkpoint, so one proof covers all it reaches.
 * *Two providers ship with the libraries:*
 ** `signed` (`git-store`), an own best-effort timestamp: a chain of statements signed with its own anchor key, never
-   the commit-signing key. Each statement is also a log record, so the operator's log pipeline keeps a copy outside
-   Git. It needs no service beyond a key source.
+   the commit-signing key. Each proof is also logged (`GIT_STORE-7`: subject, time, sequence and the proof's
+   SHA-256), which the operator's log pipeline can keep outside Git. It needs no service beyond a key source.
 ** `rfc3161` (`git-timestamp`), the alternative with an external timestamp authority, independent of the operator.
 * Proofs are notes on the anchored commit under `refs/notes/anchors/<provider>` and travel with the repository.
   Pending subjects are derived from the remote's notes, so a restart loses nothing.
 
 See xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor] and
 xref:../requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18].
+
+NOTE: Corrected on 2026-12-08: the log record of a `signed` proof was called "a copy" of it; it holds the proof's
+SHA-256, not the statement (`GitStoreLogMessages.INFO.PROOF_SIGNED`). The decision is unchanged.
 
 == Alternatives rejected
 
@@ -62,7 +65,9 @@ one by one.
 The signed committer time is the timestamp, with no further proof.
 
 *Rejected because* the commit-signing key signs any time the host claims, so its holder can back-date a commit.
-A separate anchor key, a monotonic proof chain and a log copy make a back-dated proof detectable.
+A separate anchor key and a monotonic proof chain make a proof dated before its predecessor detectable. A
+false time after the predecessor is detectable only against a record timestamped independently, such as the log
+pipeline's own receipt time.
 
 === Several active providers at once
 
@@ -97,12 +102,15 @@ independent proof.
 === Accepted costs
 
 * A `signed` proof depends on the operator holding the anchor key and the clock, and is no qualified electronic
-  timestamp. Its value rests on separating the anchor key from Git administration, and on the log copy.
+  timestamp. Its value rests on separating the anchor key from Git administration, and on log records the operator
+  retains outside the host; the libraries configure no such retention.
 * Between checkpoints, a non-release commit is proven only at the next checkpoint's time.
-* With `rfc3161` the authority is a run-time dependency; the store retries while it is down and never fails a
-  save for it.
+* With `rfc3161` the authority is a run-time dependency. The store never fails a save for it; a pending proof is
+  retried by the next due check, which runs only when the application registered `anchorPeriodically` or calls
+  `anchor()`.
 * A proof shows existence but cannot restore a removed state. Whoever can rewrite the history can remove notes and
-  checkpoint tags with it; detecting that needs the log copy, a mirror or an archive under another responsibility.
+  checkpoint tags with it; detecting that needs retained log records, a mirror or an archive under another
+  responsibility.
 
 === When this is revisited
 

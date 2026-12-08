@@ -75,7 +75,8 @@ a copy of the commits would add nothing. Anchoring is optional:
 Two kinds of subject are anchored, not every commit
 (xref:../requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]):
 
-* *Releases*: the commit of every release tag, once it exists; the states auditors ask for.
+* *Releases*: the commit of every release tag, once it exists, unless `anchor.releases` is `false`; the states
+  auditors ask for.
 * *Checkpoints*: when `anchor.checkpoint-interval` (default one day) has passed and something changed, a commit
   listing every pushed reference with its object id, chained to the previous one and tagged
   `refs/tags/checkpoints/<n>`. Its list leaves out the checkpoint tags and the anchor notes. One proof for a
@@ -99,7 +100,8 @@ a|That the anchor key's holder signed, at its clock's time, that the object exis
 * the anchor key is separate from the commit-signing key, ideally under another responsibility than Git
   administration;
 * the proofs form a chain (sequence number, previous proof's hash), and time never runs backwards;
-* every proof is also logged, so the log pipeline, often a security team's SIEM, keeps a copy outside Git
+* every proof is also logged with its SHA-256, which the log pipeline, often a security team's SIEM, can keep
+  outside Git
 |A key source: the shipped `file` source, or one the application provides, for example over a KMS or HSM; no
 further service
 
@@ -115,7 +117,8 @@ The own timestamp is not independent of the operator: whoever holds the anchor k
 back-date a statement. Though not qualified, it is useful:
 
 * a Git administrator without the anchor key cannot forge proofs;
-* a back-dated proof breaks the chain or contradicts the log copies;
+* a proof dated before its predecessor breaks the chain; a false time after it shows only against a record
+  timestamped independently, such as the log pipeline's receipt time;
 * a later compromise of the commit-signing key devalues only commits no earlier proof reaches (see
   xref:identity-and-signing.adoc#_what_has_to_be_done_right[Identity and Signing]).
 

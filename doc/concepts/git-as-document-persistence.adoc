@@ -59,8 +59,9 @@ person directory: a repository by default, or the operator's own source.
 Repositories are cut by confidentiality and retention class.
 |xref:data-protection.adoc[Data Protection]
 
-|*Evidence.* Releases and periodic checkpoints are anchored by a pluggable provider (own signed timestamp or RFC
-3161), the proofs stored as `git notes`. Other stores are derived (the index) or already run.
+|*Evidence.* With an anchor provider configured, releases and periodic checkpoints are anchored: own signed
+timestamp or RFC 3161, the proofs stored as `git notes`. Without `anchor.provider` nothing is anchored. Other
+stores are derived (the index) or already run.
 |xref:evidence-and-companion-stores.adoc[Evidence and Companion Stores]
 
 |*One shape for all documents.* Schema, YAML data with AsciiDoc free text, generated AsciiDoc output, review,

@@ -129,7 +129,7 @@ external timestamp authority.
 The built-in anchor provider `signed` is the stronger form of the idea and needs no external service
 (xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]): proofs chained by
 sequence number and previous hash, a time that never runs backwards, a key separate from the commit-signing key, and
-a copy of every proof in the operator's log pipeline.
+a log record of every proof's SHA-256 for the operator's log pipeline.
 +
 No anchor provider is the default: without `anchor.provider` the store anchors nothing. An external authority is
 needed only where an auditor or court must not depend on the operator, and a counter does depend on the operator.
