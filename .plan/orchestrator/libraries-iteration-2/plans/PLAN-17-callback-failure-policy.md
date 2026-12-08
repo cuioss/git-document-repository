@@ -11,7 +11,7 @@ workstream: WS-02
 
 The first epic's PLAN-35 (PR #118, `d3d2fff`) applied the owner's rule of 2026-12-07 ("Catching / throwing a throwable /
 Exception / RuntimeException is always a bug if not in framework code") and removed every containment of an
-application callback. Its landing analysis (`.plan/orchestrator/libraries-initial-implementation/landings/PLAN-35.md`,
+application callback. Its landing analysis (`.plan/archived-orchestrators/libraries-initial-implementation/landings/PLAN-35.md`,
 findings L3-1 to L3-5, L3-7, L3-8 and L1-1; routed by HO-22 of that epic's `epic.md` § Decisions 2026-12-08) found four
 places where the propagation now has a harmful effect besides the exception itself. This plan keeps the rule — no broad
 catch comes back — and changes what the libraries do **around** the propagating exception so that it never blocks

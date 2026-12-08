@@ -1,7 +1,7 @@
 # Owner register — libraries-iteration-2
 
 Facts still owed outside the ledger, one row per fact. The first three were carried from
-`libraries-initial-implementation/owner-register.md` on 2026-12-08 (its HO-24), quoted as written there; none is answered.
+`.plan/archived-orchestrators/libraries-initial-implementation/owner-register.md` on 2026-12-08 (its HO-24), quoted as written there; none is answered.
 
 | fact | owner | source |
 |------|-------|--------|

@@ -112,7 +112,7 @@ Six deliverables at the split guard; one plan, because the rules must be applied
 ## Carried text findings (fold into the deliverable of the file they name)
 
 Read these entries of the first epic and fix every text item that still holds; an item already fixed is skipped:
-- `.plan/orchestrator/libraries-initial-implementation/epic.md` § Open Defects, entries "PLAN-34's layer-3 minors and the
+- `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` § Open Defects, entries "PLAN-34's layer-3 minors and the
   Done-when gaps" and "PLAN-33's layer-3 findings and the documentation items it left to the owner" (and
   `landings/PLAN-33.md`, `landings/PLAN-34.md` of that epic). Items that need a code change or an owner decision are
   not done here; they are listed in the PR body.

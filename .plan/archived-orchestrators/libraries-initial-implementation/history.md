@@ -878,3 +878,84 @@ the 2026-12-08 handle-open (HO-22 to HO-24).
 
 **Closing rationale.** Every plan has shipped or been superseded, no inbox message is live, no defect or watch is open
 without a recorded decision, and the remaining work and owner questions live in the successor epic.
+
+## Queue annotations closed at the archive (2026-12-08)
+
+Moved verbatim from the condensed `epic.md` before the archive; the full entries are in generation 1 above.
+
+Digest of history.md:230-407. No entry of this section is live: every plan has shipped (PLAN-35 last) and every remaining item was decided and routed to `libraries-iteration-2` or retired.
+- PLAN-01 — First plan. Launch only after the ledger PR (`chore/orchestrator-ledger-init`) is merged, so its w… — closed; [closed: no live subject] — history.md:232-233
+- PLAN-03 / PLAN-04 — Started side by side (git-worktrees vs git-core). Since the surface correction of 2026-1… — closed; [closed: no live subject] — history.md:234-237
+- PLAN-04 / PLAN-05 — Each carries a deliverable 5 folded from the landing analysis of PLAN-02 (PLAN-04: code-… — closed; [closed: no live subject] — history.md:238-240
+- PLAN-19 — Hardening of `git-worktrees` from the landing analysis of PLAN-03 (staged 2026-11-18). Depends on … — closed; [closed: no live subject] — history.md:241-244
+- PLAN-06 — Last foundation plan. Shipped (PR #39, `e43c7e9`, `landings/PLAN-06.md`): it ran alone after PLAN-… — closed; [closed: no live subject] — history.md:245-247
+- PLAN-07..PLAN-11 — Strictly sequential: all edit `git-store/`, which the surface reader cannot see until PLA… — closed; [closed: no live subject] — history.md:248-250
+- PLAN-12 — Can start once PLAN-08 has landed, in parallel with PLAN-09..11 (multi-file overlap on `pom.xml`, … — closed; [closed: no live subject] — history.md:251-258
+- PLAN-23 — `git-forms` hardening (staged 2026-11-22 on the operator's word, WS-03): both majors of PLAN-12 fi… — closed; [closed: no live subject] — history.md:259-265
+- PLAN-08 — Shipped (PR #48, `c1e02fc`, `landings/PLAN-08.md`): the write path of `git-store` (41 paths, +7661… — closed; [closed: no live subject] — history.md:266-270
+- PLAN-09 — Shipped (PR #52, `4a5eed5`, `landings/PLAN-09.md`): release with tag and repair, the in-memory ind… — closed; [closed: no live subject] — history.md:271-275
+- PLAN-22 — `git-store` hardening (staged 2026-11-22 on the operator's word): PLAN-20's former deliverables 7 … — closed; [closed: no live subject] — history.md:276-279
+- PLAN-10, PLAN-12, PLAN-13, PLAN-17 — Each opens with an owner decision on a third-party library; expect a qu… — closed; [closed: no live subject] — history.md:280-281
+- PLAN-18 — Shipped (PR #28). It was the collection plan for the minor leftovers of PLAN-01; once started its … — closed; [closed: no live subject] — history.md:282-283
+- PLAN-05 — Shipped (PR #37, `14269fe`, `landings/PLAN-05.md`). It ran alone after PLAN-04, so no rebase confl… — closed; [closed: no live subject] — history.md:284-285
+- PLAN-04 — Shipped (PR #35, `c8feb0b`, `landings/PLAN-04.md`). PLAN-04 landed after PLAN-19 and its rebase co… — closed; [closed: no live subject] — history.md:286-289
+- PLAN-07 — Shipped (PR #41, `9bdc5ba`, `landings/PLAN-07.md`), the first aspect-module plan: it created `git-… — closed; [closed: no live subject] — history.md:290-294
+- PLAN-21 — Shipped (PR #46, `9e3cfb0`, `landings/PLAN-21.md`): `git-worktrees` is merged into `git-core` as t… — closed; [closed: no live subject] — history.md:295-300
+- PLAN-20 — Second collection plan (staged 2026-11-19 on the operator's word): the layer-3 defects of PLAN-19 … — closed; [closed: no live subject] — history.md:301-328
+- PLAN-11 — Shipped (PR #66, `b30ec14`, `landings/PLAN-11.md`, 37 files, +8591/-57): the anchoring engine, che… — closed; [closed: no live subject] — history.md:329-332
+- PLAN-24 — `git-core` and `git-testing` hardening, the container plan of the epic for those modules (staged 2… — closed; [closed: no live subject] — history.md:333-337
+- PLAN-14 — gained deliverable 5 on 2026-11-24 (PLAN-23's `git-forms` leftovers: the pointer-string amplificat… — closed; [closed: no live subject] — history.md:338-346
+- PLAN-13 — Shipped (PR #64, `e38e079`, `landings/PLAN-13.md`): generated output, workflow and step-up per tra… — closed; [closed: no live subject] — history.md:347-351
+- PLAN-25 — **SHIPPED 2026-11-30, PR #90 (`2f6c4c6`)**, analysed in `landings/PLAN-25.md`: no blocker, no majo… — closed; [closed: no live subject] — history.md:352-357
+- PLAN-17 — Shipped (PR #74, `729ca28`, `landings/PLAN-17.md`): the optional module `git-timestamp` with the `… — closed; [closed: no live subject] — history.md:358-362
+- PLAN-26 — `git-timestamp` container plan (staged 2026-11-25 under the routing rule, WS-05): the test gaps, t… — closed; [closed: no live subject] — history.md:363-366
+- PLAN-27 — `git-forms` stages within a document (staged 2026-11-25 on the operator's answer, WS-03), from the… — closed; [closed: no live subject] — history.md:367-371
+- PLAN-28 — identity seams (staged 2026-11-27 on the operator's word "stage and land", WS-02): an opaque `Atte… — closed; [closed: no live subject] — history.md:372-382
+- PLAN-29 — `git-forms` container plan for the findings of PLAN-14's landing (staged 2026-11-28 on the operato… — closed; [closed: no live subject] — history.md:383-387
+- PLAN-17 — Emitted on 2026-11-24 beside PLAN-13 (PLAN-11 shipped, so its dependency is met); the operator acc… — closed; [closed: no live subject] — history.md:388-390
+- PLAN-22 — Released and emitted on 2026-11-24 on the operator's word, after PLAN-10's and PLAN-11's `git-stor… — closed; [closed: no live subject] — history.md:391-397
+- PLAN-15 — Shipped (PR #95, `3c953fb`, `landings/PLAN-15.md`, 40 files, +6945/-57): the new module `git-direc… — closed; [closed: no live subject] — history.md:398-399
+- PLAN-16 — Shipped (PR #102, `2036ac3`, `landings/PLAN-16.md`, 32 files, +8015/-400): the person life cycle o… — closed; [closed: no live subject] — history.md:400-400
+- PLAN-30 — Shipped (PR #104, `bd259b2`, `landings/PLAN-30.md`, 98 files, +7469/-1594): requirements in `doc/r… — closed; [closed: no live subject] — history.md:401-401
+- PLAN-34 — Shipped (PR #109, `2f97ad1`, `landings/PLAN-34.md`, 37 files, +3483/-280): `README.adoc`, `doc/usa… — closed; [closed: no live subject] — history.md:402-402
+- PLAN-33 — Shipped (PR #111, `703fac7`, `landings/PLAN-33.md`, 34 files, +580/-355; the first PR #110 was clo… — closed; [closed: no live subject] — history.md:403-403
+- PLAN-30, PLAN-33, PLAN-34 (PLAN-31 and PLAN-32 superseded) — **Documentation workstream WS-06** (staged 2026… — closed; [closed: no live subject] — history.md:404-406
+
+## Open Defects closed at the archive (2026-12-08)
+
+Moved verbatim from the condensed `epic.md` before the archive; the full entries are in generation 1 above.
+
+Digest of history.md:629-741. No entry of this section is live: every plan has shipped (PLAN-35 last) and every remaining item was decided and routed to `libraries-iteration-2` or retired.
+- **PLAN-35's layer-3 findings** — closed; [decided handle-open 2026-12-08: HO-22, routed to `libraries-iteration-2` — Decisions § 2026-12-08 handle-open] — history.md:631-637
+- **PLAN-35's landing is incomplete at four keys** — closed; [decided handle-open 2026-12-08: HO-23, retired — Decisions § 2026-12-08 handle-open] — history.md:638-638
+- **PLAN-17's code defects and test gaps, routed 2026-11-25** — closed; [decided handle-open 2026-12-07: HO-1, retired — Decisions § 2026-12-07 handle-open] — history.md:645-648
+- **PLAN-26's layer-3 and layer-2 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-timestamp` container plan — Decisions § 2026-12-07 handle-open] — history.md:649-655
+- **PLAN-28's layer-3, layer-2 and layer-1 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-forms` and `git-store` container plans — Decisions § 2026-12-07 handle-open] — history.md:656-665
+- **PLAN-28's fourth in-code Sonar suppression** — closed; [**Resolved 2026-12-08** by PLAN-35 (PR #118, `d3d2fff`): no `java:S1181` suppression is left; the remaining `NOSONAR` are `java:S2583` — `landings/PLAN-35.md`] — history.md:666-669
+- **PLAN-25's layer-3, layer-2 and layer-1 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-store` container plan — Decisions § 2026-12-07 handle-open] — history.md:670-680
+- **PLAN-29's layer-3, layer-2 and layer-1 findings** — closed; [decided handle-open 2026-12-07: HO-9, L3-10 by the operator: bound depth × chain at parse time, into the `git-forms` container plan — Decisions § 2026-12-07 handle-open] — history.md:681-694
+- **PLAN-24's layer-3, layer-2 and layer-1 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-core` container plan — Decisions § 2026-12-07 handle-open] — history.md:695-704
+- **AGENTS.md says "CI builds on Java 21 and 25"** — closed; [decided handle-open 2026-12-07: HO-2, retired — Decisions § 2026-12-07 handle-open] — history.md:705-706
+- **PLAN-15's layer-3 and layer-2 findings** — closed; [decided handle-open 2026-12-07: HO-4, retired in part, residue moved — Decisions § 2026-12-07 handle-open] — history.md:707-714
+- **Documentation currency: items where the code, not the text, may be wrong, or the text cannot be settled without the owner** — closed; [decided handle-open 2026-12-07: item 6 as HO-13 (interface read-only, writes removed), item 9 as HO-14 (NFR-4 reworded), item 12 as HO-15 (validating catalog save step) — Decisions § 2026-12-07 handle-open] — history.md:715-724
+- **PLAN-27's layer-3 and layer-2 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-forms` container plan — Decisions § 2026-12-07 handle-open] — history.md:725-726
+- **PLAN-16's layer-3 and layer-2 findings** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-directory` container plan — Decisions § 2026-12-07 handle-open] — history.md:727-728
+- **Follow-ups PLAN-30 recorded, none staged except the text items** — closed; [decided handle-open 2026-12-07: (a) as HO-11, (b) as HO-12 (EasyMock in all modules, STORE-21 test); (c) as HO-16 (a log-holder code test per module) — Decisions § 2026-12-07 handle-open] — history.md:729-732
+- **`slf4j-api` differs between what four modules test against and what their consumers receive** — closed; [decided handle-open 2026-12-07: HO-3, retired — Decisions § 2026-12-07 handle-open] — history.md:733-734
+- **`git-store` has no accessor for the bare clone of a `StoreWriter`** — closed; [decided handle-open 2026-12-07: HO-5, routed to the `git-store` and then `git-directory` container plans — Decisions § 2026-12-07 handle-open] — history.md:735-736
+- **PLAN-34's layer-3 minors and the Done-when gaps** — closed; [decided handle-open 2026-12-07: HO-5, routed to the documentation and comment plan — Decisions § 2026-12-07 handle-open] — history.md:737-738
+- **PLAN-33's layer-3 findings and the documentation items it left to the owner** — closed; [decided handle-open 2026-12-07: HO-5, routed to the documentation and comment plan — Decisions § 2026-12-07 handle-open] — history.md:739-740
+
+## Watches closed at the archive (2026-12-08)
+
+Moved verbatim from the condensed `epic.md` before the archive; the full entries are in generation 1 above.
+
+Digest of history.md:742-799. No entry of this section is live: every plan has shipped (PLAN-35 last) and every remaining item was decided and routed to `libraries-iteration-2` or retired.
+- PLAN-19 and PLAN-04 both edited `doc/specification/general.adoc` and the state lists. — observed at PLAN-04'… — closed; [decided handle-open 2026-12-07: HO-18, one "Current state" paragraph per module in `AGENTS.md`, documentation plan first; retire when it lands — Decisions § 2026-12-07 handle-open] — history.md:745-757
+- The committed architecture inventory `.plan/project-architecture/` still names the removed module `git-workt… — closed; [decided handle-open 2026-12-07: HO-17, retired — PR #113 merged as `cb00a8b` on the operator's word — Decisions § 2026-12-07 handle-open] — history.md:758-775
+- The first `git-core` consumer of `git-testing` (PLAN-02) ran on the class path; no module-path run exists an… — closed; [decided handle-open 2026-12-07: HO-6, retired — Decisions § 2026-12-07 handle-open] — history.md:777-779
+- The `pm-mcp-core` switch-over (`doc/clients/pm-mcp-core.adoc` § Order of the Switch-Over, step 2) follows th… — closed; [decided handle-open 2026-12-07: HO-7, answered — Decisions § 2026-12-07 handle-open] — history.md:781-785
+- **PLAN-17's Sonar issue java:S2143 needs a manual dismissal** — closed; [**Retired 2026-12-08**: PLAN-35 landed the suppressions at `TimeStampTokens.java:845` and `:885` (re-read at `d3d2fff`) — `landings/PLAN-35.md`] — history.md:788-790
+- **`-Ppre-commit` may rewrite files no plan changed** — closed; [decided handle-open 2026-12-07: HO-19, kept; every container plan's Done-when carries the out-of-footprint check, the first landing settles it — Decisions § 2026-12-07 handle-open] — history.md:791-795
+- **Generated descriptors under `.plan/project-architecture` are a shared hotspot** — closed; [decided handle-open 2026-12-07: HO-8, retired — Decisions § 2026-12-07 handle-open] — history.md:796-798
+<!-- condensed: history.md -->

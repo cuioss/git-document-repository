@@ -6,27 +6,37 @@
     {
       "id": "WS-01",
       "slug": "foundation",
-      "status": "active"
+      "status": "closed"
     },
     {
       "id": "WS-02",
       "slug": "git-store",
-      "status": "active"
+      "status": "closed"
     },
     {
       "id": "WS-03",
       "slug": "git-forms",
-      "status": "active"
+      "status": "closed"
     },
     {
       "id": "WS-04",
       "slug": "git-directory",
-      "status": "active"
+      "status": "closed"
     },
     {
       "id": "WS-05",
       "slug": "git-timestamp",
-      "status": "active"
+      "status": "closed"
+    },
+    {
+      "id": "WS-06",
+      "slug": "documentation",
+      "status": "closed"
+    },
+    {
+      "id": "WS-07",
+      "slug": "exception-handling",
+      "status": "closed"
     }
   ],
   "metadata": {

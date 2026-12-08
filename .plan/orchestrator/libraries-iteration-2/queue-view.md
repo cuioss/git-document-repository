@@ -4,7 +4,7 @@
 
 ## START HERE
 
-**Resume anchor**: RESTART HERE (2026-12-08). Epic decomposed: 15 staged plans, nothing emitted. The HOLD is lifted: libraries-initial-implementation PLAN-35 landed (PR #118, d3d2fff), was analysed, and that epic is CLOSED. Its routing (HO-22): PLAN-17-callback-failure-policy staged here (after PLAN-04 and PLAN-06); PLAN-35 minors folded into PLAN-01 to PLAN-05. owner-register.md here carries the owner's open rows (S4449, GIT_STORE_REQUIRE_CROSS_CHECKS, 0.1.0 release).
+**Resume anchor**: RESTART HERE (2026-12-08). Epic decomposed: 15 staged plans, nothing emitted. The HOLD is lifted: libraries-initial-implementation PLAN-35 landed (PR #118, d3d2fff), was analysed, and that epic is CLOSED and ARCHIVED (.plan/archived-orchestrators/libraries-initial-implementation; the specs read it there). Its routing (HO-22): PLAN-17-callback-failure-policy staged here (after PLAN-04 and PLAN-06); PLAN-35 minors folded into PLAN-01 to PLAN-05. owner-register.md here carries the owner's open rows (S4449, GIT_STORE_REQUIRE_CROSS_CHECKS, 0.1.0 release).
 
 NEXT ACTION: on the operator's word, hand off PLAN-01-docs-readable — NOT via /plan-marshall: give the operator the Claude Code prompt in the spec's ## Hand-Off Command (the lane field says plan-marshall only for want of a vocabulary value). Then PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations.
 
