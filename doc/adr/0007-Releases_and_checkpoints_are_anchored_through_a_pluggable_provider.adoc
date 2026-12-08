@@ -18,106 +18,104 @@ Accepted
 
 == Decision
 
-Git's hash chain is only as trustworthy as the people who can force-push. A proof that a state existed at a time can
-come from the operator's own key or from an external authority; only the external one is independent of the operator,
-and it is a further service the operator has to run or buy. The question is how the store anchors the history
-without making an external service a requirement.
+Git's hash chain is only as trustworthy as those who can force-push. A proof of existence at a time comes from the
+operator's key or an external authority; only the latter is independent, but it is another service to run or buy.
+How can the store anchor without requiring one?
 
 *The decision:*
 
 * *Anchoring is pluggable.* `git-store` defines the service interface `AnchorProvider`: obtain a proof for an object
-  id, and verify a stored proof. At most one provider is active, named by configuration; without one the store anchors
-  nothing.
-* *What is anchored* is decided by `git-store`, the same for every provider:
-** the commit of every release tag, right after the tag exists, unless the configuration turns release anchoring off
-   (`anchor.releases`);
+  id, and verify a stored proof. At most one provider is active, named by configuration; without one the store
+  anchors nothing.
+* *`git-store` decides what is anchored*, alike for every provider:
+** the commit of every release tag, right after the tag exists, unless `anchor.releases` turns this off;
 ** a *checkpoint* at most once per configured interval (default one day), and only when a pushed reference changed:
-   a commit listing every pushed reference, chained to the previous checkpoint, so that one proof covers everything
-   it reaches.
+   a commit listing every pushed reference, chained to the previous checkpoint, so one proof covers all it reaches.
 * *Two providers ship with the libraries:*
-** `signed` (`git-store`), an own timestamp on a best-effort basis: a chain of statements signed with an anchor key
-   of its own, never the commit-signing key, each also written as a log record so that the operator's log pipeline
-   keeps a copy outside Git. It needs no service beyond a key source.
-** `rfc3161` (`git-timestamp`), the alternative with an external timestamp authority, for organisations that need a
-   proof independent of their own operation.
-* The proofs are stored as notes on the anchored commit under `refs/notes/anchors/<provider>`, so they travel with
-  the repository; pending subjects are derived from the remote's notes, so a restart loses nothing.
+** `signed` (`git-store`), an own best-effort timestamp: a chain of statements signed with its own anchor key, never
+   the commit-signing key. Each proof is also logged (`GIT_STORE-7`: subject, time, sequence and the proof's
+   SHA-256), which the operator's log pipeline can keep outside Git. It needs no service beyond a key source.
+** `rfc3161` (`git-timestamp`), the alternative with an external timestamp authority, independent of the operator.
+* Proofs are notes on the anchored commit under `refs/notes/anchors/<provider>` and travel with the repository.
+  Pending subjects are derived from the remote's notes, so a restart loses nothing.
 
 See xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor] and
 xref:../requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18].
+
+NOTE: Corrected on 2026-12-08: the log record of a `signed` proof was called "a copy" of it; it holds the proof's
+SHA-256, not the statement (`GitStoreLogMessages.INFO.PROOF_SIGNED`). The decision is unchanged.
 
 == Alternatives rejected
 
 === An external timestamp authority as the only anchor
 
-Every deployment anchors its history with RFC 3161 tokens from a timestamp authority it has to name.
+Every deployment anchors with RFC 3161 tokens of an authority it names.
 
-*Rejected because* it adds an external service, and in many networks an exception for outbound traffic, to every
-deployment, also to those for which a proof by their own key is enough. It stays available as the provider `rfc3161`.
+*Rejected because* every deployment would need an external service, in many networks with an outbound exception, even
+where a proof by its own key suffices. It stays available as `rfc3161`.
 
 === An anchor for every commit of `main`
 
-Every new commit of `main` is anchored on its own.
-
-*Rejected because* with an external authority it makes one call per commit and ties the pace of saving to that
-service. A checkpoint proves every commit it reaches; releases, the
-states an auditor asks for, are still anchored one by one.
+*Rejected because* with an external authority it costs one call per commit and ties saving to that service's
+pace. A checkpoint proves every commit it reaches; releases, the states an auditor asks for, are still anchored
+one by one.
 
 === The commit signature as the own timestamp
 
-The signed committer time of each commit serves as its timestamp; no further proof is written.
+The signed committer time is the timestamp, with no further proof.
 
-*Rejected because* the commit-signing key signs whatever time the signing host claims, and whoever holds that key can
-sign a back-dated commit. A separate anchor key, a monotonic chain of proofs and a copy in the log pipeline make a
-back-dated proof detectable; a commit signature alone does not.
+*Rejected because* the commit-signing key signs any time the host claims, so its holder can back-date a commit.
+A separate anchor key and a monotonic proof chain make a proof dated before its predecessor detectable. A
+false time after the predecessor is detectable only against a record timestamped independently, such as the log
+pipeline's own receipt time.
 
 === Several active providers at once
 
-The own timestamp and RFC 3161 run side by side.
+`signed` and `rfc3161` run side by side.
 
-*Rejected because* every subject then has several proofs to obtain, push, retry and verify, for a gain only few
-deployments need. One provider per deployment keeps one rule for every service interface of the store.
+*Rejected because* each subject would need several proofs obtained, pushed, retried and verified, a gain few
+deployments need. One provider per deployment matches every other service interface of the store.
 
 === Public transparency logs (Sigstore/Rekor)
 
-Every new commit is recorded in a transparency log such as the public Rekor instance of Sigstore.
+Commits go to a public transparency log such as Sigstore's Rekor.
 
-*Rejected as a provider shipped with the libraries because* the entries of a public log are public, and internal
-compliance data must not leave the organisation.
+*Rejected as a shipped provider because* the entries are public, and internal compliance data must stay inside the
+organisation.
 
 === Proofs in a database or a second store
 
 The proofs, or a copy of every commit, are kept beside the repository.
 
-*Rejected because* the proof would not travel with the repository, and a copy under the control of the same operator
-adds no independent proof.
+*Rejected because* the proof would not travel with the repository, and a copy under the same operator is no
+independent proof.
 
 == Consequences
 
 === Properties of the design
 
-* A deployment anchors its history without an external service; one that needs an independent proof chooses
-  `rfc3161`.
-* The proof travels with the repository and is verifiable without the application.
-* A later compromise of the commit-signing key devalues only the commits not reached by a release or checkpoint
-  anchored before the compromise.
+* No external service is needed; `rfc3161` adds an independent proof where required.
+* Proofs are verifiable without the application.
+* A later compromise of the commit-signing key devalues only commits unreached by an earlier-anchored release or
+  checkpoint.
 
 === Accepted costs
 
-* A `signed` proof is not independent of the operator who holds the anchor key and the clock, and it is no qualified
-  electronic timestamp. Its value rests on the separation of the anchor key from the Git administration and on the
-  copy in the log pipeline.
-* Between two checkpoints a commit that is no release is proven only at the time of the next checkpoint.
-* With `rfc3161` the timestamp authority is a dependency at run time; the store retries when it is unreachable and
-  never fails a save for it.
-* A proof shows existence; it cannot restore a removed state. Notes and checkpoint tags can be removed together with
-  the history by whoever can rewrite it; detecting that needs the log copy, a mirror or an archive under another
+* A `signed` proof depends on the operator holding the anchor key and the clock, and is no qualified electronic
+  timestamp. Its value rests on separating the anchor key from Git administration, and on log records the operator
+  retains outside the host; the libraries configure no such retention.
+* Between checkpoints, a non-release commit is proven only at the next checkpoint's time.
+* With `rfc3161` the authority is a run-time dependency. The store never fails a save for it; a pending proof is
+  retried by the next due check, which runs only when the application registered `anchorPeriodically` or calls
+  `anchor()`.
+* A proof shows existence but cannot restore a removed state. Whoever can rewrite the history can remove notes and
+  checkpoint tags with it; detecting that needs retained log records, a mirror or an archive under another
   responsibility.
 
 === When this is revisited
 
-When a qualified timestamp service becomes mandatory, when a deployment needs both kinds of proof, or when the
-checkpoint interval proves too coarse for an audit.
+When a qualified timestamp service becomes mandatory, a deployment needs both kinds of proof, or the checkpoint
+interval proves too coarse for an audit.
 
 == Links
 

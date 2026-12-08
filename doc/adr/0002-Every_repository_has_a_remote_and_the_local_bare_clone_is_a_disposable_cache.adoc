@@ -18,19 +18,18 @@ Accepted
 
 == Decision
 
-Most operators run the application against the Git server they already operate; some run it on a single server
-without one. The question is whether these are two modes with two code paths or one.
+Most operators have a Git server; some run a single server without one. Two code paths, or one?
 
 *The decision:* every repository has a remote, and there is one code path.
 
-* The remote is a Git server or, on a single server, a local bare repository addressed by its path. It is the source
-  of truth and is backed up.
-* The store works on a bare clone of the remote. Every save fetches and pushes; a commit lands on the clone's branch
-  only after the remote accepted it.
+* The remote is a Git server or, on a single server, a local bare repository addressed by its path. It is the
+  backed-up source of truth.
+* The store works on a bare clone. Every save fetches and pushes; a commit reaches the clone's branch only after the
+  remote accepted it.
 * The clone is a cache: a new clone restores every pushed state. Beyond that it holds only the drafts
   (xref:0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]); deleting it loses them and
-  nothing else. The remote never secures the drafts; only a backup of the clone's storage does.
-* When the remote cannot be reached, a save fails and the draft keeps the work.
+  nothing else. Only a backup of the clone's storage secures them, never the remote.
+* When the remote is unreachable, a save fails and the draft keeps the work.
 
 See xref:../concepts/storage-engine.adoc#_one_remote_one_code_path[Storage Engine, One Remote, One Code Path].
 
@@ -38,49 +37,49 @@ See xref:../concepts/storage-engine.adoc#_one_remote_one_code_path[Storage Engin
 
 === A local mode without a remote
 
-The bare repository on the server's disk is the source of truth, and the store writes it directly.
+The store writes its disk's bare repository directly, as the source of truth.
 
-*Rejected because* it is a second path through every save, release and anchoring, with its own failure cases. A local
-bare repository as the remote gives the single-server setup with the same code.
+*Rejected because* it adds a second path through save, release and anchoring, with its own failure cases. A local bare
+repository as the remote serves a single server with the same code.
 
 === Saving locally when the remote is unreachable
 
-The clone keeps saves that could not be pushed and pushes them later, replaying them onto a remote that moved
-meanwhile.
+The clone keeps unpushed saves and replays them onto the moved remote.
 
-*Rejected because* it makes the clone a second source of truth that needs a backup, and the replay needs kept
-conflicting commits and resets of the local branch. The draft already keeps the work until the remote is back.
+*Rejected because* the clone becomes a second, backed-up source of truth, and replay needs kept conflicting commits
+and branch resets. The draft keeps the work.
 
 === The content API of the Git server instead of a clone
 
-GitHub and GitLab offer REST APIs that create commits without a clone
-(link:https://docs.github.com/en/rest/git/commits[GitHub Docs, REST API endpoints for Git commits: Create a commit],
-link:https://docs.gitlab.com/api/commits/[GitLab Docs, Commits API: Create a commit]).
+GitHub's and GitLab's REST APIs create commits without a clone
+(link:https://docs.github.com/en/rest/git/commits[GitHub Docs, Create a commit],
+link:https://docs.gitlab.com/api/commits/[GitLab Docs, Create a commit]).
 
-*Rejected because* the API binds the store to one vendor and runs into rate limits: GitHub limits an authenticated
-user or a GitHub App installation to 5,000 REST requests per hour by default
-(link:https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[GitHub Docs, Rate limits for
-the REST API]), and a GitLab administrator can limit authenticated API requests per user
-(link:https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/[GitLab Docs, User and IP rate
-limits]). A JGit clone works with every Git server.
+*Rejected because* it binds the store to one vendor and its rate limits; a JGit clone works with any server.
+
+* GitHub: 5,000 REST requests per hour per authenticated user or App installation by default
+  (link:https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[GitHub Docs, Rate limits for the
+  REST API]).
+* GitLab: an administrator can limit authenticated API requests per user
+  (link:https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/[GitLab Docs, User and IP rate
+  limits]).
 
 == Consequences
 
 === Properties of the design
 
 * One write path, tested against a local remote of `git-testing`.
-* No `git` installation is needed; JGit clones the repositories.
+* JGit clones; no `git` installation.
 
 === Accepted costs
 
-* Every save pays a fetch and a push, also on a single server.
-* No save is possible while the remote is unreachable.
-* The clone needs persistent storage, and a backup, for the drafts.
+* Every save fetches and pushes, also on a single server.
+* No save while the remote is unreachable.
+* The clone needs persistent, backed-up storage for the drafts.
 
 === When this is revisited
 
-When the latency of fetch and push per save becomes unacceptable in measurement, or when saving during an outage of
-the Git server becomes a requirement.
+When measured fetch-and-push latency per save is unacceptable, or saving during a server outage is required.
 
 == Links
 

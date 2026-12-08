@@ -6,168 +6,153 @@
 :source-highlighter: highlight.js
 
 A library cut as one module makes every consumer take all of its dependencies. This concept describes how the
-libraries of this repository are cut into modules instead, why the cut precedes the first line of store code,
-and which modules form the generic JGit foundation.
+libraries are cut into modules instead, why the cut precedes the first store code, and which modules form the generic
+JGit foundation.
 
 == The Problem
 
 Three forces would split a single module later, at a higher price:
 
-* *A shared foundation.* Hardened JGit code (remote policy, refusing file system, transport, cache repository) is
-  needed by the document store and by other clients of Git repositories. A second copy in the document store would
-  need every security fix twice.
-* *Optional dependencies.* Timestamping and form rendering bring third-party libraries. In one module
-  they become mandatory for every consumer, including one that only reads a repository.
-* *Layering.* "The store must not know the forms" is a convention in one module. Module boundaries make it checkable,
-  and the build checks it: a module that declares a dependency outside the graph below fails the build (see
-  xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
+* *A shared foundation.* The store and other Git clients need hardened JGit code: remote policy, refusing file
+  system, transport, cache repository. A copy in the store would need every security fix twice.
+* *Optional dependencies.* Timestamping and form rendering bring third-party libraries, mandatory in one module even
+  for a consumer that only reads a repository.
+* *Layering.* "The store must not know the forms" is a convention in one module. Module boundaries make it checkable:
+  the build fails for a dependency outside the graph below
+  (xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
-The cut below removes all three at once; the alternatives are weighed in
-xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004].
+The cut below removes all three. ADR-0004 weighs the alternatives
+(xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]).
 
 == The Repository and Its Modules
 
-The repository `git-document-repository` is a multi-module Maven reactor under
-the group `de.cuioss` with the parent `cui-java-parent`. Its modules are released together and consumed separately,
-so every consumer takes only what it needs. The code is licensed under the Apache License 2.0.
+`git-document-repository` is a multi-module Maven build, group `de.cuioss`, parent `cui-java-parent`, licensed under
+the Apache License 2.0. Its modules are released together and consumed separately, so a consumer takes only what it
+needs.
 
-image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
+image::../resources/diagrams/module-structure.svg["Module structure: six existing modules drawn solid and the two planned messaging modules git-messaging and git-messaging-inbox drawn dashed, with their dependencies",align=center]
 
-[cols="1,3,1"]
+Two modules are planned: `git-messaging` (message model, sending API, channel SPI, mapping of catalog types to
+channels) and `git-messaging-inbox` (the application-local channel: inbox, done, tasks of a workflow). Their edges
+are proposed: `git-messaging` -> `git-store`; `git-messaging-inbox` -> `git-messaging` and `git-forms`.
+
+All six existing modules are implemented; `git-core` hardens with the one limit of
+xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1].
+
+[cols="1,4"]
 |===
-|Module |Content |State
+|Module |Content
 
 |`git-core`
-|Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository,
-in-core writing, compare-and-swap, in-core merge, notes; in the package `de.cuioss.git.document.core.worktrees`
-linked working trees, commit from a working tree, working-tree status
-|implemented: hardening (with the one limit of xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]), remote
-policy, identity, results, repository operations, cache repository, in-core writing, compare-and-swap, in-core merge,
-reading, notes, working trees
+|Hardening, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core
+writing, compare-and-swap, in-core merge, notes; working trees (xref:../requirements/git-core.adoc[requirements])
 
 |`git-testing`
-|Generators and fixtures: the transport credential and distinct texts, local and in-memory repositories, a local
-remote, the isolation from the host's Git configuration
-|implemented
+|Generators (transport credential, distinct texts), repository fixtures, a local remote, isolation from the host's Git
+configuration (xref:../requirements/git-testing.adoc[requirements])
 
 |`git-store`
-|Drafts, saving, release, commit signature and identity trailers from the `Attestation` of the application, index,
-post-commit listeners, anchoring with the own timestamp (xref:storage-engine.adoc[Storage Engine],
-xref:identity-and-signing.adoc[Identity and Signing])
-|implemented: repository registry, typed configuration, codec interface, outcome list and result, service interfaces
-and provider selection, drafts, explicit save with lease and per-attempt step, conflicts and change detection,
-release with tag, draft expiry, index with contributors, fetch and snapshots, post-commit listeners, commit signature
-with the signing key source `file` (provider file), identity trailers, signature verification against allowed signers,
-anchoring: checkpoints, proofs as notes, the anchor provider `signed` (own timestamp) and the anchor verification
+|Registry, configuration, codecs, providers; drafts, save, release, draft expiry, index, listeners; signature,
+identity trailers from the application's `Attestation`, signature verification; anchoring with the provider `signed`
+(xref:storage-engine.adoc[Storage Engine], xref:identity-and-signing.adoc[Identity and Signing])
 
 |`git-forms`
-|Schema-driven documents: schema, template, workflow, stages within a document with the outcome `STAGES_OPEN`, one
-condition language for stages and deadlines, deadlines, typed links, running numbers, identity verification per
-transition and stage operation through the `IdentityVerifier` of the application
-(xref:schema-driven-documents.adoc[Schema-Driven Documents])
-|implemented: kinds of documents as configuration, schema validation, data layout and codecs, template and generated
-output with its check, workflow, stages within a document, the condition language, deadlines, identity verification,
-typed links, running numbers
+|Kinds as configuration, schema, data layout, template and output check, workflow, stages (`STAGES_OPEN`), one
+condition language, deadlines, typed links, running numbers, identity verification through the application's
+`IdentityVerifier` (xref:schema-driven-documents.adoc[Schema-Driven Documents])
 
 |`git-timestamp` (optional)
-|RFC 3161 timestamps as anchor provider (xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion
-Stores, The Anchor])
-|implemented: anchor provider `rfc3161` and its verification
+|Anchor provider `rfc3161` with its verification
+(xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor])
 
 |`git-directory` (optional)
-|Directory of persons, catalogs of roles and teams, catalogs an application declares
+|Catalogs (read only), the person directory `git` with its attested writes, reference resolution
 (xref:directory-and-catalogs.adoc[Directory and Catalogs])
-|implemented: catalogs (read only), the person directory `git` with its attested writes: first login, prefilled
-entries, periodic confirmation and erasure; reference resolution
 |===
 
-The first two modules are the extended JGit functionality with its helper classes. The others are the aspects of
-the document store. An application with its kinds of documents and its user interface is not part of this
-repository; its kinds of documents are configuration of `git-forms`.
+The first two modules extend JGit; the others are the aspects of the document store. An application, with its user
+interface, is not part of this repository; its kinds of documents are configuration of `git-forms`.
 
 === Dependencies and Third-Party Isolation
 
-`git-store` builds on `git-core`; `git-forms` and `git-timestamp` build on `git-store`;
-`git-directory` builds on `git-forms`. `git-testing` depends on no other module of the reactor; it declares JGit
-directly, since its fixtures create JGit repositories.
+`git-store` builds on `git-core`, `git-forms` and `git-timestamp` on `git-store`, `git-directory` on `git-forms`.
+`git-testing` depends on no module and declares JGit directly for its fixtures.
 
-`git-store` defines three service interfaces that `ServiceLoader` finds (JPMS `uses` and `provides`, or
-`META-INF/services` on the class path), so no module
-calls a module it does not depend on. Providers are named by configuration; `SigningKeySource` and `PersonDirectory`
-have exactly one active provider each, `AnchorProvider` at most one:
+`git-store` defines three service interfaces that `ServiceLoader` finds (JPMS or `META-INF/services`), so no module
+calls one it does not depend on. Configuration names the provider:
 
-* `SigningKeySource` signs with a key the source holds: `file` in `git-store`, a KMS or HSM source from the
-  application.
-* `PersonDirectory` maps an authority and a subject to a pseudonym and holds the person entries: `git` in `git-directory` (the
-  default) or a provider for the operator's own source.
-* `AnchorProvider` obtains a proof that an object existed at a time: `signed` in `git-store` or `rfc3161` in
-  `git-timestamp`; without an active provider the store anchors nothing.
+[cols="1,3,2,1"]
+|===
+|Interface |Task |Providers |Active
 
-`git-core` takes the push reference specifications of a bare clone and the names of the notes references from the
-modules above it instead of hard-coding them; the fetch reference specifications of a bare clone are fixed and mirror
-the namespaces `refs/heads/`, `refs/tags/` and `refs/notes/`. No module knows a term of a domain. The modules above
-`git-core` carry their own third-party dependencies (listed in
-xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor] and the
-section GDR-GEN-1 of each module's design document), so a consumer of `git-core` alone pulls none of them. The
-dependencies declared so far were approved by the owner. The root POM manages the versions of JGit, of JOL (test scope
-of `git-store`), of `snakeyaml-engine` and `json-schema` (`git-forms`) and of `slf4j-api`, which no module declares
-and whose entry only aligns the version the reactor resolves; every other third-party dependency needs the owner's
-approval before it is added.
+|`SigningKeySource`
+|signs with a key it holds
+|`file` (`git-store`); KMS or HSM source of the application
+|exactly one
+
+|`PersonDirectory`
+|maps authority and subject to a pseudonym, holds person entries
+|`git` (`git-directory`, default); the operator's own source
+|exactly one
+
+|`AnchorProvider`
+|proves that an object existed at a time
+|`signed` (`git-store`); `rfc3161` (`git-timestamp`)
+|at most one; none anchors nothing
+|===
+
+`git-core` knows no domain term and hard-codes no reference name of the modules above: they pass in the push
+reference specifications of a bare clone and the notes reference names. Its fetch specifications are fixed and mirror
+`refs/heads/`, `refs/tags/` and `refs/notes/`.
+
+Each module above `git-core` carries its own third-party dependencies, so a consumer of `git-core` alone pulls none.
+The owner approved each one, and a new one needs that approval first. The list, the approvals and the versions the
+root POM manages are in
+xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of All Modules] and the
+section GDR-GEN-1 of each module's design. The root POM also aligns `slf4j-api`, which no module declares.
 
 == The Foundation Modules
 
-`git-core` and `git-testing` form the foundation: generic Git functionality on JGit that carries no term of a domain,
-so it serves the document store and every other client that works with Git repositories.
+`git-core` and `git-testing` form the foundation: generic Git on JGit without a domain term, for the document store
+and every other Git client.
 
-* *`git-core`* holds the hardening (a file system that refuses hooks and process starts, a remote policy checked
-  before every fetch and push), commit and reference identity, the result type with the closed list of Git outcomes,
-  and the repository operations including a cache repository; for the document store it adds in-core writing,
-  compare-and-swap, in-core merge and `git notes` (xref:../requirements/git-core.adoc[`git-core`]). Each aspect
-  module defines its own closed list of outcomes in the same result shape, so adding an aspect module changes nothing
-  in `git-core` (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]).
-* *The working-tree operations* are the package `de.cuioss.git.document.core.worktrees` of `git-core`, not a module of
-  their own (xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]).
-  The package holds the linked working trees (administration files in git's own layout, readable by
-  `git worktree list` and written natively, because JGit has no command that adds or removes a linked working tree;
-  see xref:storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees]): adding, listing and removing
-  working trees, the commit from a working tree, and a working-tree status as a generic primitive (the path sets of
-  changed, untracked and deleted files), on which a client builds its own digest
-  (xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]). The document store does not use this
-  package; clients that work on files on disk do.
-* *`git-testing`* holds a generator of transport credentials, the generator of distinct texts
-  `DistinctTextGenerator` (for a value asserted absent from a text, or two values that must differ), fixtures for
-  local and in-memory repositories and a local remote, and the extension `@HermeticGitConfiguration`, which isolates a
-  test from the Git configuration of the host (xref:../requirements/git-testing.adoc[`git-testing`]).
+* *`git-core`*: hardening (a file system refusing hooks and process starts, a remote policy checked before every fetch
+  and push), identity, the result type with the closed list of Git outcomes, repository operations and cache
+  repository; for the store in-core writing, compare-and-swap, in-core merge and `git notes`. Each aspect module has
+  its own outcome list in the same result shape, so a new one changes nothing in `git-core`
+  (xref:../requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]).
+* *The package `de.cuioss.git.document.core.worktrees`*, not a module
+  (xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]):
+  linked working trees in Git's own layout, written natively since JGit cannot add or remove them
+  (xref:storage-engine.adoc#_no_working_trees[Storage Engine]); the commit from a working tree; a status as path sets
+  for a client's own digest (xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees]). Clients
+  working on files on disk use it; the store does not.
+* *`git-testing`*: the generators, among them `DistinctTextGenerator`, the repository fixtures and
+  `@HermeticGitConfiguration` (xref:../requirements/git-testing.adoc[requirements]).
 
-Every module except `git-testing` is to work in a GraalVM native image and to ship the metadata it needs
-(xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]), so a client with a native build can use it.
+Every module except `git-testing` is to run in a GraalVM native image and ships its metadata
+(xref:../requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]).
 
-A shared foundation couples life cycles: a contract change wanted by a client is a release of this repository first.
-The foundation is therefore released with real versions to Maven Central, stays small and stable, and carries no
-domain term of any client.
-
-The code of the foundation is taken over from its first client. The inventory of that code, the split of its tests
-and the changes on the client's side are described in xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
+A shared foundation couples life cycles: a contract change a client wants is a release here first. The foundation
+therefore ships real versions to Maven Central, stays small and stable, and carries no client's domain term. Its code
+comes from its first client; inventory, test split and client-side changes are in
+xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
 
 == Order
 
-. Fill `git-core` and `git-testing` with the foundation code and its tests, and build and release a first version.
-  The modules are filled: the code is taken over as a plain copy without history, whose commit names the source
-  repository, the source path and the commit it was copied from (owner's decision, 2026-11-17), and is licensed under
-  the Apache License 2.0. `git-core` holds the repository part of `pm-provider-git` copied this way and, in its package
-  `de.cuioss.git.document.core.worktrees`, the worktree part; `git-testing` holds the generator copied this way and
-  fixtures written new. No version is released yet: the reactor builds as `0.1.0-SNAPSHOT`.
-. Switch the first client over to the foundation, after the first release (see
-  xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client: `pm-mcp-core`, Order of the Switch-Over]).
-. Add the aspect modules as the document store needs them. All four exist, added in the order `git-store`,
-  `git-forms`, `git-timestamp` and `git-directory`; they changed nothing in the contracts of `git-core` the clients of
-  the foundation use.
+. *Fill the foundation and release a first version.* Filled, not yet released (`0.1.0-SNAPSHOT`). `git-core` holds
+  the repository and worktree parts of `pm-provider-git`, `git-testing` its generator plus new fixtures. The copy has
+  no history; its commit names source repository, path and commit (owner's decision, 2026-11-17).
+. *Switch the first client over* after that release
+  (xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client: `pm-mcp-core`, Order of the Switch-Over]).
+. *Add the aspect modules as the store needs them.* Done in the order `git-store`, `git-forms`, `git-timestamp`,
+  `git-directory`, without changing a `git-core` contract the foundation's clients use.
 
 == Open Questions
 
-The cut has no open question of its own. The questions of taking the foundation code over are listed with its client
-in xref:../clients/pm-mcp-core.adoc#_open_questions[Client: `pm-mcp-core`, Open Questions], where one stays open:
-whether JGit still works in the native image of `pm-mcpd` against the first `SNAPSHOT`.
+The cut has none of its own. Of the takeover questions
+(xref:../clients/pm-mcp-core.adoc#_open_questions[Client: `pm-mcp-core`, Open Questions]) one stays open: whether
+JGit still works in the native image of `pm-mcpd` against the first `SNAPSHOT`.
 
 == Related
 

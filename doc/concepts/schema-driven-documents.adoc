@@ -5,48 +5,44 @@
 :sectnums:
 :source-highlighter: highlight.js
 
-Assessments, threat models, incident reports, policies, register entries and the entries of a person directory look
-like different applications. Laid side by side they turn out to be one: a form, structured data with some free text, a
-readable output, a review, an approval, a deadline, a few links. This concept describes the generic layer that
-captures that shape, so that a new kind of document is configuration rather than code.
+Assessments, threat models, incident reports, policies, register entries and person entries look like different
+applications. Side by side they share one shape: a form, structured data with some free text, a readable output, a
+review, an approval, a deadline, a few links. This concept describes the generic layer for that shape, so that a new
+kind of document is configuration, not code.
 
 == The Shape
 
 image::../resources/diagrams/document-shape-pipeline.svg["A schema drives the form; data in YAML and free text in AsciiDoc are joined by a template into the generated output, then reviewed, approved and frozen in Git",align=center]
 
-A schema produces the form. The form produces data in YAML and free text in AsciiDoc. A template joins them into the
-output. Review and approval freeze the result in Git. Deadlines, links and evaluations run across all of it.
-
-A *kind of document* is then four pieces of configuration:
+Deadlines, links and evaluations run across the whole pipeline. A *kind of document* is four pieces of configuration
+(xref:../requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1]):
 
 * a *schema*,
-* a *template* (optional for a numbered kind, a register),
+* a *template*, optional for a numbered kind (a register),
 * a *workflow*,
-* a *repository* (from the registry, see
-  xref:data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection]).
+* a *repository* from the registry
+  (xref:data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection]).
 
-Further kinds need configuration only: exception approvals, supplier assessments and access reviews need no new
-code.
+Further kinds, such as exception approvals, supplier assessments and access reviews, need no new code.
 
 == Schema
 
-A *JSON Schema* per kind of document drives the form and validates the data before every save. Mandatory fields
-are the exception: a save accepts a document with mandatory fields missing, so that unfinished work can be shared,
-and a transition out of the workflow's first state, such as submitting for review, or into a release refuses it. The
-dialect is JSON Schema Draft 2020-12 (owner's decision, 2026-11-21;
-link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]). The schema file is plain JSON Schema, so any
-validator that supports Draft 2020-12 can check the same data outside the application. The reverse does not hold:
-`git-forms` accepts only a subset of the schemas the dialect allows and refuses the others when it loads the schema,
-for example a reference outside the schema file and `required` under `if`, `then` and `else`
-(xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[`git-forms`, Schema Validation]).
+A *JSON Schema* per kind drives the form and validates the data before every save, in the dialect Draft 2020-12
+(owner's decision, 2026-11-21; link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]).
 
-The form itself is the application's: the libraries hold no form and render none, so the choice of a form renderer
-belongs to the application, not to the libraries.
+Mandatory fields are the exception: a save accepts them missing, so unfinished work can be shared. The transition out
+of the workflow's first state, such as submitting for review, and a release refuse it
+(xref:../requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2]).
+
+Any Draft 2020-12 validator can check the same data outside the application. The reverse does not hold: `git-forms`
+refuses some schemas at load time, for example a reference outside the schema file, or `required` under `if`, `then`
+and `else` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[`git-forms`, Schema Validation]).
+
+The form is the application's: the libraries hold and render none, so the application chooses the renderer.
 
 == Data, Free Text and Generated Output
 
-When a form produces AsciiDoc and someone edits that AsciiDoc by hand, the form can no longer load it cleanly. The
-layer therefore separates truth from output:
+A form cannot cleanly reload AsciiDoc someone edited by hand. The layer therefore separates truth from output:
 
 ----
 <collection>/<id>/
@@ -55,34 +51,34 @@ layer therefore separates truth from output:
   report.adoc          ← generated: a template joins the YAML and the fragments
 ----
 
-The single `document.yaml` is the default. A kind whose schema declares a split with the keyword `gdr-split` stores
-its structured fields in one YAML file per independently edited part instead
+A kind whose schema declares a split (keyword `gdr-split`) stores its fields in one YAML file per independently edited
+part instead of the single `document.yaml`
 (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]).
 
-* *The structured data stay in YAML.* Free text may be AsciiDoc with tables and images.
-* *AsciiDoc is the output, not the truth.* `report.adoc` is generated reproducibly and committed as readable evidence;
-  a check regenerates it and compares the result with the committed file, also without the application. The
-  libraries generate no other format; a PDF for external readers, rendered from the AsciiDoc output, is the
-  application's to build.
-* *Deterministic serialisation.* Fixed key order and stable formatting make diffs show real changes only.
-* *One file per independently edited part.* A document that several people edit at once (one file per section,
-  practice or entry) keeps concurrent saves free of conflicts (see xref:storage-engine.adoc[Storage Engine]).
-* *Evidence as links, not files.* Links to a wiki, a ticket or a pipeline avoid large files and Git LFS.
+* *Structured data stay in YAML*; free text may be AsciiDoc with tables and images.
+* *AsciiDoc is the output, not the truth.* `report.adoc` is generated reproducibly and committed as readable evidence.
+  A check regenerates and compares it, also without the application.
+* *No other output format.* A PDF for external readers, rendered from the AsciiDoc, is the application's to build.
+* *Deterministic serialisation*: fixed key order and stable formatting, so diffs show real changes only.
+* *One file per independently edited part* (section, practice or entry) keeps concurrent saves free of conflicts
+  (xref:storage-engine.adoc[Storage Engine]).
+* *Evidence as links*, to a wiki, a ticket or a pipeline, avoids large files and Git LFS.
 
 == Template
 
-A template per kind of document produces the AsciiDoc output. A numbered kind (a register) may do without one; then
-it has no generated output. With a template, each entry's output lies next to its entry file. The template needs no
-third-party engine: by the owner's decision of 2026-11-23 it is written in an own minimal template language of
-`git-forms`, a strict subset of the Mustache syntax without lambdas and without partials loaded at run time, so the
-library adds no dependency for it (xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[the design of GDR-FORMS-4]).
+A template per kind produces the AsciiDoc output, next to each entry's file. A numbered kind may have none and then
+has no output.
+
+By the owner's decision of 2026-11-23 the template uses an own minimal language of `git-forms`, a strict subset of
+Mustache without lambdas and without partials loaded at run time. So no template engine is a dependency
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[the design of GDR-FORMS-4]).
 
 == Workflow
 
 image::../resources/diagrams/document-workflow-states.svg["The default workflow: states draft, review, approved and superseded with their transitions",align=center]
 
-A workflow names the *states* of a document and maps the transitions onto the mechanisms of the store. The default
-workflow has the states draft, review, approved and superseded; a kind may declare states of its own:
+A workflow names the *states* of a document and maps each transition onto a store mechanism. A kind may declare its
+own states instead of the defaults shown:
 
 [cols="1,3"]
 |===
@@ -95,117 +91,104 @@ workflow has the states draft, review, approved and superseded; a kind may decla
 |save onto the working branch
 
 |rework
-|save onto the working branch; the document returns from review to draft
+|save onto the working branch; back from review to draft
 
 |approve (release)
 |merge into `main` and tag, by the application; the signed release commit names the approver
 
 |revise
-|save onto the working branch; the next version starts as draft, and `main` keeps the last release until the next
+|save onto the working branch; the next version starts as draft, `main` keeps the last release until the next
 approval
 
 |supersede
-|a last release that marks the document as withdrawn, for example because another document replaces it; the earlier
-tags stay
+|a last release marking the document withdrawn, for example when another replaces it; earlier tags stay
 |===
 
-The workflow declares per transition whether it requires *identity verification*: the library calls the verifier of
-the application before the transition writes anything, and performs it only when the verifier confirms the identity
-of the user; how the identity is verified is the application's decision. By default every release transition, and so
-every approval, requires it and no other transition does; an intermediate save never does (see
-xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
-The workflow further declares
-*deadlines* per state: notification duties and review intervals, computed from the in-memory index and the commit
-history of the document's state, never stored.
-Notifications are runtime state of the application, not persistence. A deadline may carry a condition on the data
-(`when`), so that a duty applies only to the documents it concerns.
+*Identity verification* is declared per transition. The library calls the application's verifier before the
+transition writes anything and performs it only on confirmation; how to verify is the application's decision. By
+default every release, and so every approval, requires it, no other transition does, and an intermediate save never
+does (xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
+
+*Deadlines* per state are notification duties and review intervals, computed from the index and the history of the
+document's state, never stored. Notifications are the application's runtime state. A condition on the data (`when`)
+limits a duty to the documents it concerns.
 
 == Stages Within a Document
 
-Some processes are not one form filled in at once but a sequence of tabs: a triage, an assessment that applies only
-under a condition, a response, notifications, a review. Each tab is completed by its own people, some only after
-another, and some do not apply to a given document at all. A *stage* captures one such tab:
+Some processes are a sequence of tabs, not one form: a triage, an assessment that applies only under a condition, a
+response, notifications, a review. Each tab has its own people, some come after others, some do not apply. A *stage*
+is one such tab; the requirements are in xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5], the realisation
+in xref:../../git-forms/doc/design.adoc#stages[`git-forms`, Stages].
 
-* *A stage per split part.* A stage is bound to one split part of the schema (see
-  <<_data_free_text_and_generated_output,Data, Free Text and Generated Output>>), so the people of one stage edit their
-  own file and never conflict with those of another; it may name narrative fragments that belong to it.
-* *Predecessors.* A stage may name the stages it comes after; it can be completed only once they are done.
-* *Applicability by condition.* A stage may carry a condition on the data (`when`), for example "the assessment applies
-  when the triage classified the case as relevant". A stage whose condition does not hold does not apply: it is never
-  open, it counts as done for the stages after it, and its mandatory fields are not checked. This gives the
-  conditional mandatory fields a JSON Schema cannot express for a library that defers `required`, since `required`
-  under `if`, `then` and `else` stays refused.
-* *Completion and reopening.* `complete` records in the part who completed the stage and when, as a pseudonym and a
-  time; the part and its fragments are then read-only until reopened, also while the stage's condition does not hold.
-  `reopen` removes the record, and the part can be edited again. Both are saves; editing itself is never gated.
-* *The gate.* The transition out of the first state, such as submitting for review, and every release are refused
-  while an applicable stage is open, naming the open stages, and they check the mandatory fields of the document part,
-  of the stages that apply and of every split part that belongs to no stage; only the parts of the stages that do not
-  apply are left out.
+* *Bound to one split part* (<<_data_free_text_and_generated_output,Data, Free Text and Generated Output>>), so the
+  people of different stages never conflict. It may own narrative fragments.
+* *Predecessors*: a stage can be completed only after the stages it names.
+* *A condition (`when`)* decides whether it applies, for example "assessment applies when the triage found the case
+  relevant". A stage that does not apply is never open, counts as done for later stages, and its mandatory fields are
+  not checked. This gives the conditional mandatory fields JSON Schema cannot express here, since `required` under
+  `if`, `then` and `else` stays refused.
+* *Complete and reopen* are saves. `complete` records pseudonym and time in the part, which with its fragments is then
+  read-only until `reopen` removes the record, even while the condition does not hold. Editing is never gated.
+* *The gate*: leaving the first state and every release are refused while an applicable stage is open, naming it.
+  They check the mandatory fields of every part except those of stages that do not apply.
 
-The status of a stage, not applicable, open or completed, is derived from the data and offered to the in-memory index,
-never stored apart from the data. Stages exist only for a per-document kind, because only it has split parts.
+A stage's status (not applicable, open, completed) is derived from the data and offered to the index. Stages exist
+only for a per-document kind, the only one with split parts.
 
-On 2026-12-01 the operator decided three questions of the consumer request that introduced stages:
+The operator decided three questions of the request that introduced stages on 2026-12-01:
 
-* *The full concept.* Stages with conditions, predecessors, completion, reopening and the gate are part of the library.
-  The alternatives were a minimal set of top-level parts the `required` check of the first-state exit and of every
-  release would exclude, and stages left to the consumer; both were rejected.
-* *A new outcome.* A refusal because stages are open has its own outcome, `STAGES_OPEN`, whose detail names the open
-  stages; the outcome for missing mandatory fields is not reused for it.
-* *One condition language.* The condition on a field is written once and used by both the stage `when` and the
-  deadline `when`: a field compared with a value or a list of values, combined by `any` and `all`, bounded in size and
-  depth, and evaluated as a result, never an exception
+* *The full concept* is in the library. Rejected: top-level parts excluded from the `required` check, and stages left
+  to the consumer.
+* *A new outcome*, `STAGES_OPEN`, names the open stages; the outcome for missing mandatory fields is not reused.
+* *One condition language* for stage and deadline `when`: a field compared with a value or a list, combined by `any`
+  and `all`, bounded, evaluated as a result, never an exception
   (xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
 
 == Links
 
-Documents refer to each other by *typed references* across kinds and repositories. A reference has one of two forms:
+Documents refer to each other by *typed references* across kinds and repositories:
 
-* `<alias>:<kind>/<id>` names a document: the repository alias from the registry, the kind of document and its id,
-  for example `register:risk/R-042`;
-* `<catalog>:<id>` names an entry of a directory catalog, for example `team:payments` or `role:ciso` (see
-  xref:directory-and-catalogs.adoc[Directory and Catalogs]).
+* `<alias>:<kind>/<id>` names a document by repository alias, kind and id, for example `register:risk/R-042`;
+* `<catalog>:<id>` names a catalog entry, for example `team:payments` or `role:ciso`
+  (xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-`git-forms` checks on every `save` and `release` it makes, not on an intermediate save, that the target exists, through
-its `LinkTargets`: a document
-target in the in-memory index of the repository its alias names, a catalog entry through the catalog provider, which
-`git-directory` offers (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store itself checks no
-link. A retired target stays resolvable, so old documents keep their meaning.
+On every `save` and `release`, not an intermediate save, `git-forms` checks through `LinkTargets` that the target
+exists: a document in the index of its alias's repository, a catalog entry through the catalog provider of
+`git-directory` (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store checks no link. A retired
+target stays resolvable, so old documents keep their meaning.
 
 == Running Numbers
 
-* *Two kinds of collections.* A per-document collection gives every document a ULID, a sortable random identifier
-  that names its working branch `refs/heads/<collection>/<id>`, its data directory, its release tag and the link
-  target. A numbered collection (a register) keeps all entries on one collection branch `refs/heads/<collection>`,
-  without a branch per entry; its readable number names the entry file, the tag and the link target. A collection is
-  one or the other, because Git cannot hold a reference nested below another one
-  (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]).
-* *Running numbers under concurrent creation.* A readable number such as `R-042` (`prefix` and counter) cannot be
-  assigned by two creators at once. It is assigned on the first save through a counter file on the collection branch,
-  changed in the same commit, and the compare-and-swap makes it unique: the loser re-reads the counter and takes the
-  next number.
+A collection is one of two kinds, since Git cannot nest a reference below another
+(xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]):
+
+* *Per-document*: each document gets a ULID, a sortable random identifier, naming its working branch
+  `refs/heads/<collection>/<id>`, data directory, release tag and link target.
+* *Numbered* (a register): all entries on one branch `refs/heads/<collection>`; a readable number names entry file, tag
+  and link target.
+
+A readable number such as `R-042` (`prefix` and counter) is assigned on the first save from a counter file on the
+collection branch, changed in the same commit. Compare-and-swap makes it unique under concurrent creation: the loser
+re-reads the counter and takes the next number (xref:../requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
 
 [CAUTION]
 ====
-A schema decides what the form can express. A kind of document whose content does not fit structured fields with
-free-text fragments -- a diagram editor, a spreadsheet -- gains nothing from this layer and is better linked than
-modelled.
+A schema decides what the form can express. Content that does not fit structured fields with free-text fragments --
+a diagram editor, a spreadsheet -- gains nothing from this layer and is better linked than modelled.
 ====
 
 == Open Questions
 
-. Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] are extended to what
-  the first application needs: a due time of a date field plus a period, the field that meets a deadline, and a period
-  selected by a value of a referenced catalog entry. What exists today: a deadline is due a period after the document
-  entered its state (`within`), periodically while it stays there (`review-interval`), or at the date a top-level data
-  field holds (`field`), and it may carry a condition on the data (`when`), the one condition language of
-  <<_stages_within_a_document,Stages Within a Document>>. None of the three extensions exists.
+. Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] grow to what the first
+  application needs: a date field plus a period, the field that meets a deadline, a period chosen by a referenced
+  catalog entry. None exists. Today a deadline is due a period after entering the state (`within`), periodically in
+  it (`review-interval`), or at a top-level date field (`field`), optionally under a `when` condition
+  (<<_stages_within_a_document,Stages Within a Document>>).
 
 == Related
 
 * xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[ADR-0008]
   -- the decision for this shape.
-* xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs that catalog links name; they are read by
-  `git-directory`, not schema-driven documents themselves.
+* xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs that catalog links name, read by
+  `git-directory`; not schema-driven documents.
 * xref:../requirements/git-forms.adoc[`git-forms` requirements].

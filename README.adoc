@@ -14,16 +14,22 @@ image:https://sonarcloud.io/api/project_badges/measure?project=cuioss_git-docume
 
 == What is it?
 
-Base libraries for _Git as the Persistence of Versioned Documents_: a server-side Git repository as the persistence
-of an application in which users maintain versioned documents (OWASP SAMM assessments, threat models, incident
-response reports, ISMS). Git is the persistence only, not a user-facing tool; the libraries build on JGit and work
-in memory, without working trees.
+Base libraries for _Git as the Persistence of Versioned Documents_. An application keeps the versioned documents its
+users maintain in a server-side Git repository: OWASP SAMM assessments, threat models, incident response reports,
+ISMS. Git is the persistence only, not a user-facing tool. The libraries build on JGit and work in memory, without
+working trees.
 
-The documentation starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and architecture decisions.
-The documents of each module lie in the module, and its entry point is the module's README: the design under
-`<module>/doc/design.adoc`, the usage guide under `<module>/doc/usage.adoc` (setup, configuration, wiring and tasks
-with examples) and the extension guide under `<module>/doc/extending.adoc` (where a consumer plugs in its own code).
-The repository is a multi-module Maven reactor whose modules are released together but consumed separately.
+image::doc/resources/diagrams/module-dependency-graph.svg["The six modules and their dependencies: git-store on git-core, git-forms and git-timestamp on git-store, git-directory on git-forms; git-testing stands alone",align=center]
+
+The modules are built as one Maven multi-module project, released together and consumed separately. Each module's
+README is its entry point and links to its three guides:
+
+* `doc/design.adoc`: how the module realises its requirements;
+* `doc/usage.adoc`: setup, configuration, wiring and tasks with examples;
+* `doc/extending.adoc`: where a consumer plugs in its own code.
+
+The documentation that spans the modules starts at link:doc/README.adoc[doc/README.adoc]: concepts, requirements and
+architecture decisions.
 
 [cols="1,3"]
 |===
@@ -32,76 +38,42 @@ The repository is a multi-module Maven reactor whose modules are released togeth
 |link:git-core/README.adoc[`git-core`]
 (link:git-core/doc/usage.adoc[usage], link:git-core/doc/extending.adoc[extending])
 |Hardened repositories, remote policy, identity, results, transport, reading, cache repository, in-core writing,
-compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status.
+compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status. Taken
+over from its first client, link:doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 
 |link:git-testing/README.adoc[`git-testing`]
 (link:git-testing/doc/usage.adoc[usage], link:git-testing/doc/extending.adoc[extending])
-|Generators and fixtures: local and in-memory repositories, a local remote.
+|Generators and fixtures: a transport credential, local and in-memory repositories, a local remote.
 
 |link:git-store/README.adoc[`git-store`]
 (link:git-store/doc/usage.adoc[usage], link:git-store/doc/extending.adoc[extending])
-|Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider
-selection; write path (drafts, explicit save with lease and per-attempt step, conflicts and change detection, draft
-expiry), release with tag, in-memory index with contributors, fetch and snapshots, post-commit listeners; commit
-signature and its verification; anchoring (checkpoints, proofs as notes, the provider `signed`, anchor verification).
-Depends on `git-core` only.
+|The document store: registry, typed configuration, codecs, service interfaces for signing keys, anchor proofs and the
+person directory. Drafts, explicit save with lease, release with tag, draft expiry. In-memory index, snapshots,
+post-commit listeners. Signed commits and their verification; anchoring with the built-in provider `signed`. Depends
+on `git-core` only.
 
 |link:git-forms/README.adoc[`git-forms`]
 (link:git-forms/doc/usage.adoc[usage], link:git-forms/doc/extending.adoc[extending])
-|Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema
-validation, data layout, YAML codec in schema order, template and generated output with its check, workflow with its
-transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity
-verification per transition, typed links, running numbers. Depends on `git-store` only.
+|Schema-driven documents: kinds of documents as configuration, JSON Schema validation (Draft 2020-12), data layout, YAML
+codec in schema order, generated output with its check. Workflow with stages, conditions, deadlines and identity
+verification; typed links; running numbers. Depends on `git-store` only.
 
 |link:git-timestamp/README.adoc[`git-timestamp`]
 (link:git-timestamp/doc/usage.adoc[usage], link:git-timestamp/doc/extending.adoc[extending])
-|The RFC 3161 anchor provider `rfc3161`: timestamp tokens from an external timestamp authority and their verification
-against the configured trusted certificates, on its own DER/CMS reader and writer, with the HTTPS client of
-`cui-http` 3.2 for the transport. Optional; depends on `git-store` only.
+|The RFC 3161 anchor provider `rfc3161`: obtains a timestamp token for a release or checkpoint and verifies it against
+the configured trusted certificates. Own DER/CMS code; HTTPS through `cui-http` 3.2. Optional; depends on `git-store`
+only.
 
 |link:git-directory/README.adoc[`git-directory`]
 (link:git-directory/doc/usage.adoc[usage], link:git-directory/doc/extending.adoc[extending])
-|Catalogs of roles, teams and application entries, the default person directory `git` with first login, periodic
-confirmation, erasure and prefilled entries, and the resolution of catalog references and pseudonyms. Optional;
-depends on `git-forms` only.
+|Catalogs of roles, teams and application entries, and the default person directory `git`: first login, prefilled
+entries, periodic confirmation, erasure, resolution of pseudonyms and catalog references. Optional; depends on
+`git-forms` only.
 |===
 
-`git-core` holds the repository part taken over from its first client: hardening, remote policy, identity, results,
-repository operations and the cache repository, plus in-core writing, compare-and-swap reference updates, in-core
-merge, reading (snapshot, path history, changed paths) and notes. Its package `de.cuioss.git.document.core.worktrees`
-holds the worktree part taken over from the same client: adding, listing and removing linked working trees and the
-commit from a working tree, plus a new working-tree status. `git-testing` holds its credential generator and its repository fixtures (see
-link:doc/concepts/module-structure.adoc[Module Structure] and link:doc/clients/pm-mcp-core.adoc[Client: `pm-mcp-core`]).
-`git-store` holds the foundation of the document store: the registry of its repositories, the typed configuration
-checked at start, the codec interface, its own outcome list and result, and the service interfaces for signing keys,
-anchor proofs and the person directory with the selection of their providers. On that foundation it holds the write
-path (drafts, the explicit save with its lease, conflicts and change detection, draft expiry), the release of a
-document with its version tag, the in-memory index with consumer contributors, fetch and snapshots, and the
-per-branch post-commit listeners, the commit signature with the identity trailers and its verification, and the
-anchoring of releases and checkpoints with the built-in provider `signed`. `git-forms`
-holds the layer of schema-driven documents on top of the store: its own outcome list, result and log messages, the
-kinds of documents loaded from configuration alone, validation against the JSON Schema of a kind (Draft 2020-12), the
-file layout of a document and the YAML codec that writes its data in schema order, and on them the generated output
-with its check, the workflow with its stages, conditions, deadlines and identity verification, the typed links and the
-running numbers. `git-timestamp` holds the anchor provider `rfc3161` of the store: it obtains an RFC 3161 timestamp token
-for a release or checkpoint commit from the configured authority and verifies a stored token, with its own DER/CMS
-reader and writer on the JDK; its one further dependency is `cui-http` 3.2, whose HTTPS client, shared across the JVM,
-carries the requests to the authority. `git-directory` holds the directory of the store: the catalogs of roles, teams
-and application entries, read from the directory's repository and used by `git-forms` to check catalog links, and the
-default person directory `git`, which resolves an authority and a subject to a pseudonym, a pseudonym to its entry or
-former member, and a role in a team to the pseudonyms holding it; both read the tip of `main` and read it again
-whenever the store delivers a new commit of `main`. Its write operations save onto `main` of the persons' repository,
-each with the author and the attestation of the application: the first login, which creates a bound entry or binds a
-prefilled one, the prefilled entries an administrator maintains, the periodic confirmation and the erasure.
-
-The build guards the layering and the consumer closure of `git-core`: a module that declares a dependency on another module outside the module graph fails
-the build, and so does a compile or runtime artifact outside the closure a consumer of `git-core` alone receives or a
-direct compile or runtime dependency of `git-core` outside JSpecify, JGit and `cui-java-tools`, optional or not.
-`git-core` ships the GraalVM native-image metadata for what its code paths reach of JGit: one class and one
-translation bundle, JGit's `JGitText`; `git-store` relies on it, `git-timestamp` ships none because neither its own
-code nor the part of `cui-http` it uses needs any, `git-directory` ships none and relies on that of `git-forms`, and
-`git-forms` ships the resource metadata of its JSON Schema validator (see
-link:doc/requirements/general.adoc[General Requirements], GDR-GEN-1 and GDR-NFR-4).
+The build checks the layering and native-image metadata of every module; see
+link:doc/requirements/general.adoc[General Requirements] (GDR-GEN-1, GDR-NFR-4) and the design of
+link:git-core/doc/design.adoc[`git-core`].
 
 === Maven Coordinates
 
@@ -115,7 +87,11 @@ link:doc/requirements/general.adoc[General Requirements], GDR-GEN-1 and GDR-NFR-
 
 == Credentials
 
-All secrets (GPG, Sonatype, Sonar, Release App) are managed at the https://github.com/cuioss/cuioss-organization[cuioss organization level]. The caller workflows pass them explicitly to the reusable workflows; pass only the secrets a reusable workflow declares, an undeclared one makes every run end in `startup_failure`. No repo-level secrets need to be configured.
+All secrets (GPG, Sonatype, Sonar, Release App) are managed at the
+https://github.com/cuioss/cuioss-organization[cuioss organization level]; no repository-level secret is needed.
+
+* The caller workflows pass the secrets explicitly to the reusable workflows.
+* Pass only the secrets a reusable workflow declares: an undeclared one makes every run end in `startup_failure`.
 
 [#releasing]
 == Releasing
@@ -130,5 +106,5 @@ Every other `project.yml` edit reaches the release workflow too and is refused b
 * Every later release goes through the runbook `.claude/skills/release/SKILL.md`: a dedicated
   `chore/release_<version>` PR that changes nothing but the version, merged only after the pre-cut
   checks.
-* Do not rewrite the `cuioss/cui-java-module-template` literal in `.github/workflows/release.yml`; it only excludes the template repository itself.
+* Do not rewrite the `cuioss/cui-java-module-template` literal in `.github/workflows/release.yml`; it only excludes the template repository.
 * `maven-build.enable-snapshot-deploy` is `true`: every push to `main` deploys the `0.1.0-SNAPSHOT` modules to the Sonatype snapshot repository. This is not a release.

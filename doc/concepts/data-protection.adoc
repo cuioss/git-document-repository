@@ -5,48 +5,48 @@
 :sectnums:
 :source-highlighter: highlight.js
 
-Git is built to forget nothing; the GDPR insists on the right to be forgotten. Declaring the persistence "not
-deletable" does not exempt it. This concept describes how the libraries confine personal data to one small place, how
-a person is erased there, what an operator does who needs more, and how cutting data into repositories turns Git's
-coarse rights into an advantage.
+This concept describes how the libraries confine personal data to one place, erase a person there, serve operators
+who need more, and use repository cuts to turn Git's coarse rights into an advantage. Git forgets
+nothing, yet the GDPR's right to be forgotten applies; declaring the persistence "not deletable" does not exempt it.
 
 This is a technical assessment, not legal advice.
 
 == The Problem
 
-As soon as personal data lie in a repository, the right to erasure
-(link:https://eur-lex.europa.eu/eli/reg/2016/679/oj[GDPR] Art. 17) applies, and Art. 25 (data
-protection by design and by default) demands a system that can serve the data subjects' rights. Exceptions exist
-(Art. 17(3)), above all statutory retention duties (Art. 17(3)(b)), but only for the data they cover and only for their
-period; afterwards storage limitation (Art. 5(1)(e)) requires deletion. Under German law, where a retention period
-stands against erasure, restriction of processing replaces erasure for that period (§ 35(3) BDSG).
+Once personal data lie in a repository, the right to erasure applies
+(link:https://eur-lex.europa.eu/eli/reg/2016/679/oj[GDPR] Art. 17), and Art. 25, data protection by design and by
+default, demands a system that serves the data subjects' rights.
 
-Commits themselves are personal data when the author is a named person. Rewriting history to remove one person breaks
-every clone, every signature and every anchor proof. The design therefore keeps names out of commits and documents and
-confines them to the person directory
+* *Exceptions* (Art. 17(3)), above all statutory retention duties (Art. 17(3)(b)), cover only their data and period;
+  afterwards storage limitation (Art. 5(1)(e)) requires deletion.
+* *German law*: where a retention period stands against erasure, restriction of processing replaces it for that
+  period (§ 35(3) BDSG).
+
+Commits naming a person are personal data, and rewriting history to remove one breaks every clone, signature and
+anchor proof. Names therefore stay out of commits and documents, confined to the person directory
 (xref:../adr/0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]).
 
 == Pseudonyms in Commits and Documents
 
-* *Pseudonymous commits.* The author is a random pseudonym (`p-<random>`); the person directory (next section) maps it
-  to the person.
-* *Roles instead of persons* in documents (`owner: role:it-security-lead`); the directory resolves the role
-  (see xref:directory-and-catalogs.adoc[Directory and Catalogs]).
-* *Pseudonyms and ids instead of personal details.* A field that names a person holds a pseudonym. Details of affected
-  or involved persons, such as those of an incident, stay in the system that handles the case and are referenced by
-  id (`incident: TICKET-4711`). Documents have no encrypted field type.
-* *Repositories per retention period* (last section): after the period the operator deletes the whole repository; no
+Commits and documents name no person; they hold pseudonyms, roles and ids.
+
+* *Commits*: the author is a random pseudonym (`p-<random>`), mapped to the person by the person directory.
+* *Roles* in documents (`owner: role:it-security-lead`), resolved by the directory (see
+  xref:directory-and-catalogs.adoc[Directory and Catalogs]).
+* *Pseudonyms and ids* instead of personal details: a field naming a person holds a pseudonym; details of affected
+  or involved persons, such as an incident's, stay in the case system, referenced by id (`incident: TICKET-4711`).
+  Documents have no encrypted field type.
+* *Repositories per retention period* (last section): after the period the operator deletes the repository; no
   history is rewritten.
 
-References keep working after an erasure: an erased pseudonym resolves to the team and role the person held, without
-a name (see <<_erasing_a_person>>), and responsibilities that run through roles stay understandable.
+After an erasure a pseudonym resolves to the person's team and role, without a name (see <<_erasing_a_person>>), so
+references and responsibilities through roles stay understandable.
 
 == The Person Directory
 
-The person directory holds the mapping of a login, keyed by an authority and a subject the application names, to a
-pseudonym, and the person's name and
-memberships (pairs of team and role). `git-store` defines it as the service interface `PersonDirectory`; exactly one
-provider is active, chosen by configuration, like the providers of the anchor (see
+The person directory maps a login, keyed by an authority and a subject the application names, to a pseudonym, name
+and memberships (pairs of team and role). `git-store` defines it as the service interface `PersonDirectory`; exactly
+one provider is active, chosen by configuration like the anchor providers (see
 xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
 
 [cols="1,2,2"]
@@ -54,125 +54,122 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 |Provider |Where names and memberships live |Erasure
 
 |`git` (`git-directory`), the default
-|One plain YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default the directory's.
-The entry carries no authority and no subject, only the SHA-256 hash of both, through which the login finds it. The user
-enters name and memberships (pairs of team and role) at the first login, or binds an entry an administrator prefilled,
-and keeps them current
-|A commit deletes the entry and records pseudonym, date and the memberships the entry held; the repository's history
-keeps the earlier versions
+|One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default the directory's. It
+holds only the SHA-256 of authority and subject, through which the login finds it. The user enters name and
+memberships at first login, or binds an entry an administrator prefilled, and keeps them current
+(xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
+|A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
 
-|A provider for the operator's own source (an extension point, for example LDAP, SCIM or another directory service)
-|In that source; the application reads names and memberships and keeps them in memory only. The provider keeps its own
-mapping of login to pseudonym; no name enters Git
+|An operator's own source (extension point, for example LDAP, SCIM or another directory service)
+|In that source; the application keeps names and memberships in memory only. The provider maps login to pseudonym
+itself; no name enters Git
 |In that source, by the operator; the provider reports that erasure is managed there
 |===
 
 === How Comparable Systems Handle Erasure
 
-Systems with a history keep it and erase the current record:
+Systems with a history erase only the current record:
 
-* *verinice veo* keeps every earlier revision of a deleted element in its history service; a hard deletion adds a
-  revision without content, and only deleting a whole tenant removes its revisions
+* *verinice veo* keeps earlier revisions of a deleted element in its history service; a hard deletion adds an empty
+  revision, and only deleting a tenant removes its revisions
   (link:https://github.com/SerNet/verinice-veo-history[verinice-veo-history], `MessageSubscriber.kt` and
   `RevisionJpaRepo.kt`, checked at commit `ffc00ad329` of 3 November 2026).
-* *GitLab* moves the contributions of a deleted user to a placeholder account, the Ghost User; Git commits keep the
-  deleted user's name (link:https://docs.gitlab.com/user/profile/account/delete_account[GitLab: Delete users]).
-* *GitHub Enterprise Server* likewise associates the issues, pull requests and comments of a deleted user with a ghost
-  account
+* *GitLab* moves a deleted user's contributions to the placeholder Ghost User; Git commits keep the name
+  (link:https://docs.gitlab.com/user/profile/account/delete_account[GitLab: Delete users]).
+* *GitHub Enterprise Server* likewise moves a deleted user's issues, pull requests and comments to a ghost account
   (link:https://docs.github.com/en/enterprise-server@3.18/admin/managing-accounts-and-repositories/managing-users-in-your-enterprise/deleting-users-from-your-instance[GitHub
   Enterprise Server: Deleting users]).
 
-The default provider follows this practice and narrows it: names lie only in the person entries of one repository,
-not in every commit, and the login identifier is stored only as a hash.
+The default provider narrows this practice: names lie only in one repository's person entries, not in every commit,
+and the login identifier only as a hash.
 
 === Erasing a Person
 
-With the default provider one commit deletes the person's entry and records the pseudonym, the date and the
-memberships the entry held (pairs of team and role) in `erasures.yaml`; it names no person. The pseudonym stays in the
-history and resolves to those memberships instead of a name: an application can show "former Security Champion,
-Payments" with the names of role and team from the catalogs, retired entries included, so a reader still sees in which
-function the person acted. A pseudonym without recorded memberships, an entry that held none, resolves to "former member".
+With the default provider one commit deletes the entry and appends pseudonym, date and memberships to
+`erasures.yaml`, naming no person (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]). The pseudonym then
+resolves to those memberships: an application can show "former Security Champion, Payments" from the catalogs,
+retired entries included, so readers still see the person's function. Without memberships it resolves to "former
+member".
 
-The erasure removes the entry from the current state and from every view of the application. The history of the
-persons' repository keeps the earlier versions, in every clone and every backup of the Git server. Whoever may read
-that repository may read them, which is why an organisation can give the person entries a repository of their own
-with a small circle of readers. Whether this suffices is agreed by each operator with their data protection officer.
-An operator who needs erasure without history plugs in a provider for a source that offers it.
+The erasure removes the entry from the current state and every view. The persons' repository keeps earlier versions
+in its history, every clone and every Git server backup, readable by anyone who may read it. An organisation can
+therefore give the person entries their own repository with a small circle of readers.
+
+Each operator agrees with its data protection officer whether this suffices. Erasure without history needs a
+provider whose source offers it.
 
 === What Has to Be Done Right
 
+The application and the operator observe:
+
 * *Hash, not the subject.* The entry stores the SHA-256 over authority and subject. A random subject cannot be
-  recovered from it; a subject an attacker can guess, such as an email address, can be found by hashing candidates.
-  Where the application keys persons by such a subject, the persons' repository deserves a small circle of readers.
-* *The attestation is the application's duty.* The store writes every trailer of the attestation an application passes
-  into the history for good and checks its syntax only
-  (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot tell an identifier of a person or a
-  session from any other value. Which values an attestation carries, and that it carries no identifier the application
-  does not deliberately mean to keep, is therefore decided and answered for by the application
-  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the libraries keep every attested value out of their
-  details, exceptions and logs.
-* *Data minimisation.* Name and memberships only; the email address comes from the application's login when needed
-  and is not stored.
-* *A membership can still identify.* A role in a team that only one person held points to that person, with the
-  erasure date and the history even more so; under the GDPR a person who can be identified indirectly is identifiable
-  (Art. 4(1)), and data that can be attributed to a person with additional information remain personal data
-  (Recital 26). The memberships kept in `erasures.yaml` therefore lie in the persons' repository with its circle of
-  readers. The default provider records them for every erased entry, a sole holder of a role included
-  (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); the operator agrees with the data protection
-  officer whether that circle of readers suffices.
-* *Information duty.* The application's entry form carries the information text the operator supplies
-  (GDPR Art. 13): what the directory is for and how long it is kept. A prefilled entry holds data not obtained from the person, for which the
-  GDPR requires the information within a reasonable period, at the latest within one month (Art. 14(3)(a)); the
-  first login may come later, so the operator informs the persons when the entries are prefilled.
-* *Answer within the deadline.* The GDPR asks for an answer without undue delay and in any event within one month of
-  receipt of the request; where necessary that period may be extended by two further months, and the data subject is
-  told of the extension and its reasons within the first month (Art. 12(3)). The erasure commit is effective at once.
+  recovered; a guessable one, such as an email address, can be found by hashing candidates. Then the persons'
+  repository deserves a small circle of readers.
+* *The attestation is the application's duty.* The store writes every attestation trailer into the history for good
+  and checks only its syntax (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot recognise an
+  identifier of a person or session. The application answers for carrying none it does not mean to keep
+  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
+  exceptions and logs.
+* *Data minimisation.* Name and memberships only; the email address comes from the login when needed, never stored.
+* *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
+  and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
+  with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased
+  entry, a sole holder's included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]), in the persons'
+  repository; the operator agrees with the data protection officer whether its circle of readers suffices.
+* *Information duty.* The entry form carries the operator's information text (GDPR Art. 13): the directory's purpose
+  and retention. A prefilled entry holds data not obtained from the person, which requires information within a
+  reasonable period, at the latest one month (Art. 14(3)(a)). The first login may come later, so the operator informs
+  the persons when prefilling.
+* *Answer within the deadline*: without undue delay and within one month of the request, extendable by two months if
+  necessary; the data subject learns of an extension and its reasons within the first month (Art. 12(3)). The erasure
+  commit takes effect at once.
 
 == Repositories per Confidentiality and Retention Class
 
-GitHub, GitLab, Gitea and Forgejo grant read rights per repository: roles are assigned per repository or project
+The store manages a *registry of repositories*, each with a stable alias, a confidentiality class and an optional
+retention period. Cutting by confidentiality matches how Git servers grant read rights; cutting by retention period
+solves deletion.
+
+GitHub, GitLab, Gitea and Forgejo assign read rights per repository or project
 (link:https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization[GitHub],
 link:https://docs.gitlab.com/user/permissions/[GitLab],
 link:https://docs.gitea.com/usage/permissions[Gitea],
-link:https://forgejo.org/docs/latest/user/repo-permissions/[Forgejo]). The protected branches of GitHub and GitLab
-restrict pushing, merging, force pushing and deletion, not reading
-(link:https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches[GitHub],
-link:https://docs.gitlab.com/user/project/repository/branches/protected/[GitLab]). Gerrit is the exception: its
-`Read` permission is granted per reference, so a branch can be hidden
-(link:https://gerrit-review.googlesource.com/Documentation/access-control.html[Gerrit access controls]).
-None of the five documents a read restriction per path. Cutting the data into repositories *by confidentiality* turns
-that into an advantage; cutting them *by retention period* solves deletion. The store therefore manages a *registry of
-repositories*, each with a stable alias, a confidentiality class and an optional retention period. A typical cut puts
-widely readable policies, restricted registers and strongly restricted records of one year (with a retention period)
-into separate repositories; the concrete cut is the decision of the application.
+link:https://forgejo.org/docs/latest/user/repo-permissions/[Forgejo]).
 
-* The application enforces the rights per repository; the Git server sees only the technical user (see
+Protected branches of GitHub and GitLab restrict pushing, merging, force pushing and deletion, not reading
+(link:https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches[GitHub],
+link:https://docs.gitlab.com/user/project/repository/branches/protected/[GitLab]). Gerrit grants `Read` per reference,
+so a branch can be hidden
+(link:https://gerrit-review.googlesource.com/Documentation/access-control.html[Gerrit access controls]). None of the
+five documents a read restriction per path.
+
+A typical cut separates widely readable policies, restricted registers and strongly restricted records of one year
+with a retention period. The concrete cut is the application's decision.
+
+* The application enforces rights per repository; the Git server sees only the technical user (see
   xref:identity-and-signing.adoc[Identity and Signing]).
-* *References across repositories* name the target repository by its alias, for example `register:risk/R-042`; the
-  forms of a reference are defined in xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links].
-* The store carries the retention period of each repository (`StoreRepository.retention`) and reports it; it deletes
-  nothing. After the period the operator deletes the repository as a whole.
+* *References across repositories* name the target by alias, for example `register:risk/R-042` (see
+  xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]).
+* The store reports each repository's retention period (`StoreRepository.retention`) and deletes nothing; after it
+  the operator deletes the repository as a whole.
 
 == Open Questions
 
-. Which provider for an operator's own source comes first (a directory service, SCIM, LDAP), and how it maps the
-  source's groups onto teams and roles. The libraries ship only the provider `git`; another provider implements the
-  service interface `PersonDirectory` of `git-store`
+. Which provider for an operator's own source comes first (a directory service, SCIM, LDAP), and how it maps groups
+  onto teams and roles. Only `git` ships; another provider implements `PersonDirectory`
   (xref:../requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
-. Whether the erasure should record no memberships for a person who held a role in a team alone, so that the pseudonym
-  resolves to "former member". Today the default provider records the memberships of every erased entry, a sole
-  holder of a role included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]); whether the circle of
-  readers of the persons' repository suffices for them is agreed by each operator with their data protection officer.
-. Whether an unbound prefilled entry that no first login ever binds should end after a time, and how. What the
-  default provider does today: no operation expires an unbound entry; `unconfirmed()` lists bound entries only, so an
-  unbound entry is never due for confirmation; `confirm` refuses an unbound entry as `REFUSED`; `erase` erases a bound
-  or an unbound entry; and `save` changes the name and the memberships of an entry while it is unbound
-  (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5],
-  xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]). An unbound entry therefore stays until an
-  administrator erases it.
-. Deferred: restriction instead of erasure (§ 35(3) BDSG) for a person whose attribution falls under a statutory
-  retention duty, for example the approvals in incident reports. The libraries offer erasure only; no operation marks
-  an entry as restricted.
+. Whether erasure should record no memberships for a sole holder of a role, so the pseudonym resolves to "former
+  member". Today it records them (see <<_what_has_to_be_done_right>>).
+. Whether an unbound prefilled entry that no login binds should end after a time, and how. Today it stays until an
+  administrator erases it (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5],
+  xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]):
+** no operation expires it;
+** `unconfirmed()` lists bound entries only, so it is never due for confirmation;
+** `confirm` refuses it as `REFUSED`;
+** `erase` erases bound and unbound entries;
+** `save` changes its name and memberships while it is unbound.
+. Deferred: restriction instead of erasure (§ 35(3) BDSG) where an attribution falls under a statutory retention
+  duty, such as approvals in incident reports. Only erasure exists; nothing marks an entry as restricted.
 
 == Related
 
@@ -181,5 +178,6 @@ into separate repositories; the concrete cut is the decision of the application.
 
 == Sources
 
-* GDPR: https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679], Art. 4(1), 5(1)(e), 12(3), 13, 14, 17, 25, Recital 26
+* GDPR: https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679], Art. 4(1), 5(1)(e), 12(3), 13, 14,
+  17, 25, Recital 26
 * BDSG: https://www.gesetze-im-internet.de/bdsg_2018/__35.html[§ 35 BDSG, Right to erasure]
