@@ -30,7 +30,7 @@ Requirements on top, design in the module:
   "must" statements; design text does not go there.
 * `<module>/doc/design.adoc` holds the design of a module: how it realises its requirements, its behaviour, its tests
   and its decisions. A section that realises a requirement carries the requirement's id as its anchor and links back
-  to it. The reactor-wide design (the build checks, the platform modules, logging, the test approach and the
+  to it. The design shared by all modules (the build checks, the platform modules, logging, the test approach and the
   native-image layout) is in the design document of `git-core`.
 * `<module>/doc/usage.adoc` describes how a consumer uses a module: setup and configuration keys, the wiring order,
   the tasks with examples, the outcomes, the limits and the known gaps. `<module>/doc/extending.adoc` describes where
@@ -41,6 +41,21 @@ Requirements on top, design in the module:
   module that logs.
 * `doc/concepts/`, `doc/adr/` and `doc/clients/` hold the concepts, the decision records and the clients;
   `doc/resources/diagrams/` holds the diagrams of all documents.
+
+[[_style]]
+== Writing Style
+
+These rules keep every document short and readable; apply them to each file you write or change.
+
+* *No filler.* Write "all modules", "the project" or "the build", not "reactor"; keep that word only where Maven's
+  multi-module mechanics are the subject. Drop hedges such as "note that", "deliberately", "as such" and "in turn".
+* *One parenthesis per sentence* at most; more becomes a list or a second sentence.
+* *Short units.* A sentence has at most 25 words. A paragraph has at most 5 lines; 8 lines is the hard limit.
+* *Lists and tables.* Three or more parallel items form a list; items with two or more attributes each form a table.
+* *Lead with the point.* Every section opens with one sentence that says what the reader gets from it.
+* *Diagram first* for a structure, a flow or a lifecycle; the text adds only what the picture cannot show.
+* *State a fact once*, where it belongs (requirement, then design, then guide), and link to it from elsewhere.
+* *Keep anchors and ids.* `[#GDR-X-n]` anchors and file paths stay stable: other repositories link to them.
 
 [[_concepts]]
 == Concepts
