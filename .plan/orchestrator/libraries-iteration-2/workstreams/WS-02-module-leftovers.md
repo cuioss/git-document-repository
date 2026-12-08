@@ -24,6 +24,7 @@ Carry every open finding and owner decision of `libraries-initial-implementation
 | PLAN-05-timestamp-leftovers | staged | `git-timestamp` |
 | PLAN-06-directory-leftovers | staged | `git-directory`, the `PersonDirectory` interface of `git-store` |
 | PLAN-17-callback-failure-policy | staged | `git-store`, `git-directory`, `git-forms` `CloneReader` (after PLAN-04, PLAN-06) |
+| PLAN-21-binary-content | staged | `git-core`, `git-store`: streamed binary content (after PLAN-17, before PLAN-07 and PLAN-11; owner, 2026-12-08) |
 
 ## Sequencing and Surface Notes
 

@@ -50,7 +50,8 @@ Load `plan-marshall:persona-documenter` first as the working identity.
    - Parenthesis chains: more than one parenthesis per sentence becomes a list or a second sentence.
    - The same fact in several places: state it once where it belongs (requirement → design → guide, see
      `AGENTS.md` § Documentation) and link to it everywhere else.
-2. **Short units.** A sentence ≤ 25 words. A paragraph ≤ 5 lines. Three or more parallel items → a list. Items with
+2. **Short units.** A sentence ≤ 25 words. A paragraph ≤ 5 lines (the target; 8 lines is the hard limit the PR
+   reports; the style section of `doc/README.adoc` states both, decided (owner, 2026-12-08, Q2)). Three or more parallel items → a list. Items with
    two or more attributes each (outcome + meaning, key + type + default) → a table.
 3. **Lead with the point.** Every section opens with one sentence that says what the reader gets from it.
 4. **Diagram first** where a structure, a flow or a lifecycle is explained; the text then explains only what the

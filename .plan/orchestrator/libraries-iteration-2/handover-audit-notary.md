@@ -47,5 +47,12 @@ expressed as configuration where the library offers a mechanism.
 - Read access changes before 1.0 (owner, 2026-12-08; PLAN-18 to PLAN-20): `PersonDirectory.holders`,
   `GitPersonDirectory.unbound` and `unconfirmed` become `find(PersonQuery)`; catalogs are listed through
   `Catalogs.find(CatalogQuery)`; `Deadlines.Entry` and `Stages.Entry` give way to one library index entry for documents
-  searched with `find(DocumentQuery)`. Labels (entries of label catalogs, for example a company) can be set on persons and
-  on document fields of format `gdr-label` and searched; adopt them where the application filters today.
+  searched with `find(DocumentQuery)`. Tags (entries of tag catalogs, for example a company) can be set on persons and
+  on document fields of format `gdr-tag` and searched; adopt them where the application filters today.
+- Tags and every catalog entry carry optional display attributes `description`, `color` (`#rrggbb`) and `icon` (a name
+  the application maps to its own icon set); the UI decides how to show them (owner, 2026-12-08; PLAN-18, PLAN-19).
+- Domain terms above `git-core` (owner, 2026-12-08: "version, finalize from draft"; PLAN-22): a draft is *finalized*
+  into a *version*; "release" disappears from the library API (`StoreWriter.release` becomes `finalizeVersion`,
+  `Release` becomes `Version`, the `kinds.yaml` mechanism `release` becomes `finalize`, `SAVED_NOT_RELEASED` becomes
+  `SAVED_NOT_FINALIZED`). The application names its own process steps: a transition may be called `publish` and bind
+  to the mechanism `finalize`. Nothing has been released or used, so there is nothing to migrate.

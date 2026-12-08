@@ -20,6 +20,11 @@ plan implements them, each with a test that fails without the fix, and updates t
    directory has already assigned in memory, and only other writers resolve through `pseudonym()`, so a first login
    never recurses into its own repository; (b) this plan adapts every caller of the changed save and release
    signature in `git-forms` and `git-directory` in the same change, so the build never breaks.
+   **Decided (owner, 2026-12-08, second grilling, Q3):** (c) `draft`, `save` and `release` take the caller's
+   `(authority, subject)` instead of a caller-built `Author`; (d) a person the directory does not know refuses the
+   write with the directory's outcome passed on, nothing written; (e) a stale directory (`UNAVAILABLE`, PLAN-17)
+   fails closed: no resolved author, no write; (f) the store's own commits (draft expiry, checkpoints) keep the
+   `TechnicalUser`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Release version bound (HO-10).** `StoreReferences` 108, 169: refuse the release that would exceed `v999999999`, with a test.
@@ -40,6 +45,10 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Source of every item:** `.plan/archived-orchestrators/libraries-initial-implementation/epic.md` (§ Decisions "handle-open 2026-12-07" for HO-n, § Open Defects for the
   named entries) and `.plan/archived-orchestrators/libraries-initial-implementation/landings/PLAN-NN.md`. Read the entry, **re-verify each item at the plan's own base**: an item
   already fixed (PLAN-35-exception-handling touched every module) is reported as such in the PR body, not redone; an item
@@ -95,7 +104,9 @@ plan implements them, each with a test that fails without the fix, and updates t
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-02
+- Depends on: PLAN-02, PLAN-22
+- PLAN-22 renames release to finalize and version across the store first (owner, 2026-12-08), so this plan
+  is written in the new terms.
 - Waits for the first epic's PLAN-35-exception-handling to land. Overlaps with: the other container plans only on
   `AGENTS.md` (separate per-module paragraphs after PLAN-01).
 

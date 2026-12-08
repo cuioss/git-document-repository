@@ -60,6 +60,10 @@ unknown type and were replaced by catch-free mechanisms: no new exemption from t
    subscription tracks the last commit delivered to it, so a listener skipped by a throwing one receives the
    commit on the next dispatch and is never starved for good. GDR-STORE-10's two bullets are reworded to this
    behaviour (the owner's word, given with this decision).
+   **Revised (owner, 2026-12-08, second grilling, Q10):** not `lastCompleted(key)`, which can hand one caller the
+   commit of a concurrent save of the same key. `save` and `release` take an optional `SaveReceipt`, which the
+   library fills (commit id, and a numbered entry's allocated key) before the emission, so the caller reads its
+   own result even when the call throws. No catch.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 5. **Malformed fetched commits are converted everywhere, with their cause (L3-7, L3-8).** `CommitParsing` (65) converts
@@ -85,6 +89,10 @@ were answered together (owner, 2026-12-08).
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code (`LocalRepositoryExtension` only); a specific type is fine. Nothing here brings a broad
   catch back: the stale marking and the logging use `finally` with a completion flag, never a catch.
@@ -112,7 +120,8 @@ were answered together (owner, 2026-12-08).
   succeeds (test).
 - A throwing directory or catalog read leaves the reads `UNAVAILABLE` (test).
 - An ended fetch or anchoring schedule is logged once and readable from its schedule object (test).
-- A save or release whose emission throws lets the caller read the commit id through `StoreWriter`, and a listener
+- A save or release whose emission throws lets the caller read its own commit id from its `SaveReceipt` (also with a
+  concurrent save of the same key), and a listener
   skipped by a throwing one receives the commit on the next dispatch (test).
 - Every reader of fetched commits named in deliverable 5 converts a malformed commit, the cause kept (test per reader).
 - A grep of the main sources for a broad catch or broad throw finds only `LocalRepositoryExtension`.

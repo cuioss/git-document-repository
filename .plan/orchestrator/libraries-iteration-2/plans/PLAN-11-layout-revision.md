@@ -20,7 +20,7 @@ Target layout (per-document kind, numbered kind alike):
 ├── document.yaml          fields; workflow keys under one reserved key (deliverable 3)
 ├── parts/<property>.yaml  one per split part (gdr-split)
 ├── narrative/<name>.adoc  free-text fragments
-├── files/<name>           attached files, any type, bounded
+├── files/<ulid>.<ext>     attached files, any type, bounded; name in document.yaml
 └── report.adoc            generated output, never merged
 <collection>/.counter      numbered kind only
 ```
@@ -34,6 +34,14 @@ Target layout (per-document kind, numbered kind alike):
    the blob is written. Attachments are never merged by content: a concurrent change of the same file is a conflict.
    Erasure: a removed attachment stays in history; state it in
    `doc/concepts/data-protection.adoc`.
+   **Revised (owner, 2026-12-08, second grilling, Q6, Q14, Q17, Q18):** no user-chosen name in a path. An attachment
+   is stored as `files/<ulid>.<ext>`; its display name, media type and size live in `document.yaml` under the
+   reserved key, `gdr.files` (deliverable 3), so the name is content like every other field and never appears in a
+   tree listing, a diff, the listing tool or a log. The bytes go through PLAN-21's binary content service:
+   `Binaries.upload(InputStream, length)` gives a `BinaryRef`, the save writes it with `TreeEdit.PutBlob`, a read
+   returns a `BinaryContent`; nothing holds an attachment in memory. The limit is PLAN-21's `store.binaries.max-size`
+   (default 16 MiB), which `attachments.max-size` may lower, never raise, checked before reading. An attachment is
+   never transformed (it is evidence). The name check above applies to the display name in `gdr.files`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 2. **Split parts under `parts/`.** `<key>/parts/<property>.yaml`; the refusal of a split property named `document`
@@ -62,6 +70,10 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine.
 - **Owner decisions are applied, not re-asked:** the size limit (1) and the form of (3) were decided on
@@ -111,7 +123,8 @@ Target layout (per-document kind, numbered kind alike):
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-17
+- Depends on: PLAN-17, PLAN-21
+- Attachments are uploaded and read through PLAN-21 (decided (owner, 2026-12-08, Q19)).
 - The callback failure policy lands before the feature chain; PLAN-17 itself runs after PLAN-04 and PLAN-06
   (decided (owner, 2026-12-08)).
 - PLAN-14 waits for it. PLAN-07 no longer does: its image is not a `files/` attachment.

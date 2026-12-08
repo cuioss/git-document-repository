@@ -58,11 +58,21 @@ an optional image per person and assigns every person unique initials of 2 or 3 
    signed like the entry; a person is not a `git-forms` document directory, so PLAN-11's `files/` slot does not
    apply. An erased image stays in the Git history; the data-protection concept states it, as it does for erased
    entries. How the UI renders it, crops it or falls back is NOT this module's concern.
+   **Decided (owner, 2026-12-08, second grilling, Q5, Q14, Q18):** the image never sits in the in-memory index: the
+   person entry carries `image: {format, id}` or nothing, and the lookup `image(pseudonym)` returns the bytes as a
+   `BinaryContent` of PLAN-21 (`stream()`, `transferTo(OutputStream)`, `size()`, `id()`), read bounded from the tip.
+   The upload goes through PLAN-21's `Binaries.upload` and `TreeEdit.PutBlob`; the metadata stripping is a transform
+   held in memory, allowed because the 256 KiB image is within PLAN-21's 1 MiB transform bound.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
 5. **Unique initials of a person.** When no image exists the UI shows a name-based variant; the directory provides for every person a unique combination of 2 or 3 letters derived from the name (proposed: first letters of the first and last name part, then a third letter on a collision; a deterministic rule with a defined fallback for names without letters or with diacritics). Assigned once and stored in the entry, so a person's initials never change when another person joins; unique among current members; read through the PersonEntry read side. **Decided (owner, 2026-12-08):** stored in the entry at creation; unique among current members and freed on
    erasure; a user may change them through an attested save, refused when taken; alphabet ASCII A-Z after
    removing diacritics (Unicode NFD); a name without letters takes its initials from its pseudonym. Colours, shapes and rendering stay in the UI.
+   **Decided (owner, 2026-12-08, second grilling, Q4):** the candidates, in order: (1) first letter of the first and
+   of the last name part; (2) first letter, a middle letter of the name, last letter; (3) the first free combination
+   starting with the first letter, in A-Z order; (4) any free combination. When every combination of a length is
+   taken, the length grows: 2, 3, then 4, 5, 6 letters, by the same rules; a create is never refused for want of
+   initials. Prefilled (unbound) entries get initials at creation and keep them when bound.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 
@@ -103,7 +113,8 @@ and 5 above.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 - An image is stored, read, replaced and removed by erasure through tests; a refused format, an oversized file and a forged
   header are results, not exceptions.
-- A test creates persons with colliding names and shows every current member has distinct 2-3 letter initials that do not change when later persons are added.
+- A test creates persons with colliding names and shows every current member has distinct initials (2 letters first, growing up to 6 when a length is used up) that do not change when later persons are added; a test exhausts the 2-letter combinations of one first letter and shows the fallback order.
+- No image byte is held by the person index (test: the entry carries only `{format, id}`).
 
 ## Expected Surface
 
@@ -120,7 +131,8 @@ and 5 above.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-06, PLAN-17
+- Depends on: PLAN-06, PLAN-17, PLAN-21
+- The image is stored and read through PLAN-21's binary content service (decided (owner, 2026-12-08, Q19)).
 - Both change `GitPersonDirectory` (decided (owner, 2026-12-08)). May run beside PLAN-11.
 - The profile image does not use PLAN-11's `files/` slot (decided (owner, 2026-12-08)): a person is not a `git-forms`
   document directory.

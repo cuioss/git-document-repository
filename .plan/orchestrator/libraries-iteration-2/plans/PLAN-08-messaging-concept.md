@@ -48,14 +48,29 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 - **The link:** from the configuration map, `messaging.link-template` (for example
   `https://app.example/{alias}/{kind}/{id}`), filled from the typed link `<alias>:<kind>/<id>`; a `send` without a
   document link, or a template missing at open, is `MALFORMED`.
-- **Where the local inbox lives:** in Git, no storage SPI. An inbox repository; every message its own document keyed
-  by a ULID with the recipient's pseudonym as a field, so senders never contend on one reference; "my open items"
-  from the in-memory index; marking done is a signed, attested save.
+- **Where the local inbox lives:** in Git, no storage SPI. An inbox repository; every message keyed by a ULID with the
+  recipient's pseudonym; marking done is a signed, attested save.
+  **Revised (owner, 2026-12-08, second grilling, Q12):** references grow with persons, not with messages: one branch
+  per recipient, the messages files on it, so concurrent senders to one recipient retry under the lease, retention
+  deletes files and an erasure clears the branch. One branch per message (a `PER_DOCUMENT` document each) is
+  rejected: every fetch, index refresh and retention run would grow with all messages ever sent. The concept chooses
+  the mechanism (a per-recipient document, or a new collection kind in `git-store`, flagged in the ADR; PLAN-10 then
+  builds it, Q21). A recipient's items are read through `find(InboxQuery)` of PLAN-10 (Q20).
 - **Retention and erasure:** a message marked done leaves the current record after `messaging.inbox.retention`
   (default `P90D`), like draft expiry; erasing a person removes their messages from the current record; the history
   keeps them, stated in `data-protection.adoc`.
-- **Delivery semantics:** one outcome per type and recipient; no retry in the library; no fallback from a failed
-  external channel to `internal` (the application decides from the result).
+- **Delivery semantics:** one outcome per type and recipient; no retry in the library; no fallback after a failed
+  delivery (the application decides from the result).
+  **Fallback when no address (owner, 2026-12-08, second grilling, Q22, Q26-Q29):** the address of a type is the
+  recipient's `preferred` contact of it, else the first in entry order. A recipient without any contact of a requested
+  type falls back along `messaging.fallback`, an ordered list of type ids, by default any type → `EMAIL` →
+  `INTERNAL`; an empty list turns the fallback off. A failed or unavailable channel never falls back. Every
+  recipient receives at most one delivery per channel: a fallback landing on a channel the call requested or an
+  earlier fallback reached is dropped and reported. A fallback delivery is the outcome `DELIVERED_BY_FALLBACK`,
+  naming the requested and the used type; `NO_ADDRESS` remains only when the chain ends without a delivery
+  (`INTERNAL` reaches every person by pseudonym).
+- **The body (Q23):** a subject and plain text (no HTML), at most 64 KiB, plus the document link. Attachments to a
+  message (through PLAN-21's binary content service) are deferred: an open question of the concept.
 - **Tasks from workflows:** computed, never stored, like `Deadlines`. A state may declare `notify: <team>/<role>`
   (a key of PLAN-15's format); a document in such a state is a task of every holder of that role
   (`PersonDirectory.find(PersonQuery)`, which replaces `holders` under PLAN-18's read-access ADR); leaving the state ends it, and no user marks it done. A due deadline sends a message,
@@ -68,6 +83,10 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
   expected exceptions, document what propagates, and state on every SPI what an implementation may throw.
@@ -111,7 +130,8 @@ CLAUDE.md requires a plan before adding a module, with the order and open decisi
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-01
+- Depends on: PLAN-01, PLAN-18
+- PLAN-18's read-access ADR must exist before this concept cites it, and the two take ADR numbers in turn (decided (owner, 2026-12-08, Q1)).
 
 ## Hand-Off Command
 

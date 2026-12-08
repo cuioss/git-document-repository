@@ -30,7 +30,9 @@ and the evidence in the commit; the application owns who holds a right and how a
      so the UI file needs no store vocabulary;
    - a state may declare `notify: <team>/<role>`, parsed and exposed as `Workflow.notify(state)`, never interpreted
      (consumed by `git-messaging-inbox`, PLAN-10);
-   - keys starting with `x-` are kept for the application; every other unknown key is still `MALFORMED`.
+   - keys starting with `x-` are kept for the application; every other unknown key is still `MALFORMED`;
+   - a transition id starting with `gdr-` is `MALFORMED`: the prefix is reserved for the library's implicit
+     transitions, such as PLAN-16's `gdr-reopen` (owner, 2026-12-08, second grilling, Q8).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **Rights declared, decided by the application.** A transition and a stage operation (`complete`, `reopen`) may
@@ -39,12 +41,16 @@ and the evidence in the commit; the application owns who holds a right and how a
    the right; result `GRANTED`, `DENIED`, `UNAVAILABLE`) before the identity check and before anything is written;
    `DENIED` ends it as a new outcome `ACCESS_DENIED`, `UNAVAILABLE` passes the store's unavailable on. Without a
    callback, a workflow that declares rights is refused at build time, as for the verifier.
+   **Decided (owner, 2026-12-08, second grilling, Q7):** a state may declare `right: <name>` for the saves and draft
+   saves of a document in that state, checked by the same `AccessCheck` with the same `ACCESS_DENIED`; a state
+   without it stays open to every caller.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 3. **Possible transitions of a document.** A query returning, for a document and a user, the transitions whose `from`
    is the current state, each with `{id, to, right, stepUp, release, granted}` — `granted` from the callback — so the
    application's `transitions[]` (`web-app/src/lib/api/types.ts:934-941` in Audit-Notary) comes from the library and
-   the UI shows a refused one with its reason.
+   the UI shows a refused one with its reason. It also reports whether the user may edit in the current state (the
+   state's `right`, Q7).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **The transition in the commit.** Every save and release commit of a transition or stage operation carries the
@@ -61,6 +67,10 @@ and the evidence in the commit; the application owns who holds a right and how a
 
 ## Standing Constraints
 
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
+  this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
+  and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
+  `git-core` means the tags of WS-07 only.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
   `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. State on the callback
   what an implementation may throw.

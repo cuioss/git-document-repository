@@ -1,4 +1,4 @@
-# PLAN-20: Labels on documents, one library index entry and the document search
+# PLAN-20: Tags on documents, one library index entry and the document search
 
 epic: libraries-iteration-2
 workstream: WS-07
@@ -9,38 +9,39 @@ workstream: WS-07
 
 ## Objective
 
-Implement the `git-forms` half of PLAN-18's read-access ADR and label concept (read them first; the owner's seven
-decisions of 2026-12-08 are in PLAN-18's spec and the ADR), on PLAN-19's `Finder`, `LabelCriteria` and `LabelCatalog`.
+Implement the `git-forms` half of PLAN-18's read-access ADR and tag concept (read them first; the owner's
+decisions D1 to D9 of 2026-12-08 are in PLAN-18's spec and the ADR), on PLAN-19's `Finder`, `TagCriteria` and `TagCatalog`.
 
 Today (`a6d44c3`) `Deadlines` and `Stages` each define their own index entry type (`Deadlines.Entry`, `Stages.Entry`)
 and contributor, PLAN-14 adds the name of a document to the forms contributor, and a consumer that wants several of them
 composes its own entry over `StoreIndex<E>` and filters `entries(...)` maps itself. A document can already reference a
-catalog entry through a `gdr-link` field, but nothing marks a field as a label or finds documents by one. After this
-plan an application asks "every document of kind X in state Y labelled `company:gip`" with one `find`. Breaking changes
+catalog entry through a `gdr-link` field, but nothing marks a field as a tag or finds documents by one. After this
+plan an application asks "every document of kind X in state Y tagged `company:gip`" with one `find`. Breaking changes
 are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
 
 ## Deliverables
 
-1. **The `gdr-label` format.** A schema field marked `"format": "gdr-label"` (a string, or an array of strings) holds
-   label references; checked on every save beside the typed links: the reference resolves through the
-   `CatalogResolver`, its catalog is a label catalog that applies to `documents` (the `CatalogResolver` gains the label
-   declaration of a catalog, implemented by PLAN-19's `Catalogs`), its `cardinality` holds, and a retired label may stay
+1. **The `gdr-tag` format.** A schema field marked `"format": "gdr-tag"` (a string, or an array of strings) holds
+   tag references; checked on every save beside the typed links: the reference resolves through the
+   `CatalogResolver`, its catalog is a tag catalog that applies to `documents` (the `CatalogResolver` gains the tag
+   declaration of a catalog, implemented by PLAN-19's `Catalogs`), its `cardinality` holds, and a retired tag may stay
    but is never newly assigned against the tip. A refusal is a result naming the field path, never the value.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 2. **One library index entry for documents.** A public entry record carrying the state, the name (PLAN-14's
-   `gdr-title`), the status per stage, the deadline fields and the labels, with one `IndexContributor` per kind built
+   `gdr-title`), the status per stage, the deadline fields and the tags, with one `IndexContributor` per kind built
    from the kind's schema and workflow; `Deadlines.Entry`, `Stages.Entry` and their contributors give way to it, and
    `Deadlines.due` and the stage computations work over it. A document whose data cannot be read gets the unreadable
    entry, as today.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-3. **The document search.** `DocumentQuery` (kind, state, `LabelCriteria`, `dueAtOrBefore`, open stages) and a
-   `Finder<DocumentKey, DocumentQuery>` over `StoreIndex` of that entry, per source and collection; results in key
-   order; an unknown or malformed label refused as `MALFORMED`; an unavailable index `UNAVAILABLE`.
+3. **The document search.** `DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages) and a
+   `Finder<DocumentIndex.Hit, DocumentQuery>` (the key with its library entry, so no lookup per key follows; owner,
+   2026-12-08, second grilling, Q11) over `StoreIndex` of that entry, per source and collection, for one repository
+   (the application merges several, Q25); results in key order; an unknown or malformed tag refused as `MALFORMED`; an unavailable index `UNAVAILABLE`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-4. **Documentation.** `git-forms` `design.adoc`, `usage.adoc` (the label field in a schema, the worked example from a
+4. **Documentation.** `git-forms` `design.adoc`, `usage.adoc` (the tag field in a schema, the worked example from a
    test), `extending.adoc`, the README, and the `AGENTS.md` paragraph; the requirements of PLAN-18 cited.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
@@ -54,7 +55,7 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are applied, not re-asked:** the seven decisions of 2026-12-08 in PLAN-18 and its ADR; a question
+- **Owner decisions are applied, not re-asked:** the decisions D1 to D9 of 2026-12-08 in PLAN-18 and its ADR; a question
   no spec settles goes to the owner through the question tool.
 - **No domain term in a public type:** examples such as `company:gip` live in tests and documents only.
 - **Documentation:** design in `git-forms/doc/design.adoc`, `usage.adoc`, `extending.adoc`, `README.adoc`, written to
@@ -71,11 +72,11 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
 ## Done when
 
 - `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
-- A test answers "every document of a kind in a state labelled `company:gip`" with one `find`, and combines labels with
+- A test answers "every document of a kind in a state tagged `company:gip`" with one `find`, and combines tags with
   a due deadline and an open stage.
 - `Deadlines.Entry` and `Stages.Entry` no longer exist; the deadline and stage tests pass over the library entry.
-- A label of a catalog that does not apply to documents, a second label of a `one` catalog, an unknown label and a newly
-  assigned retired label are results, not exceptions.
+- A tag of a catalog that does not apply to documents, a second tag of a `one` catalog, an unknown tag and a newly
+  assigned retired tag are results, not exceptions.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Expected Surface

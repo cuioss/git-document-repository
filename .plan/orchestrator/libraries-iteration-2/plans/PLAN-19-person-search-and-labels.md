@@ -1,4 +1,4 @@
-# PLAN-19: The search contract, person and catalog search, label catalogs and labels on persons
+# PLAN-19: The search contract, person and catalog search, tag catalogs and tags on persons
 
 epic: libraries-iteration-2
 workstream: WS-07
@@ -9,12 +9,12 @@ workstream: WS-07
 
 ## Objective
 
-Implement the `git-store` and `git-directory` half of PLAN-18's read-access ADR and label concept (read them first;
-the owner's seven decisions of 2026-12-08 are in PLAN-18's spec and the ADR). After this plan, "every person of
+Implement the `git-store` and `git-directory` half of PLAN-18's read-access ADR and tag concept (read them first;
+the owner's decisions D1 to D9 of  2026-12-08 are in PLAN-18's spec and the ADR). After this plan, "every person of
 `company:gip`" is one call on any person directory:
 
 ```java
-directory.find(PersonQuery.labels(LabelCriteria.allOf("company:gip")))
+directory.find(PersonQuery.tags(TagCriteria.allOf("company:gip")))
 ```
 
 Today (`a6d44c3`) the searches are hard-wired: `PersonDirectory.holders(team, role)` (`PersonDirectory.java` 80),
@@ -24,37 +24,41 @@ without migration (owner, 2026-12-08, Q36).
 
 ## Deliverables
 
-1. **The search contract in `git-store`.** `Finder<T, Q>` (`StoreResult<List<T>> find(Q query)`), `LabelCriteria`
-   (`allOf`, `anyOf`, `noneOf` of label references, with factories), `PersonQuery` (`anyMembership`, `labels`,
-   `binding` `ANY|BOUND|UNBOUND`, `confirmedBefore`), the `LabelCatalog` declaration record (name, `appliesTo`,
+1. **The search contract in `git-store`.** `Finder<T, Q>` (`StoreResult<List<T>> find(Q query)`), `TagCriteria`
+   (`allOf`, `anyOf`, `noneOf` of tag references, with factories), `PersonQuery` (`anyMembership`, `tags`,
+   `binding` `ANY|BOUND|UNBOUND`, `confirmedBefore`), the `TagCatalog` declaration record (name, `appliesTo`,
    `cardinality`) shared with `git-forms`; `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, and
    `holders` removed from the interface. Each record checks its syntax when built; results come in pseudonym order.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-null-safety, pm-dev-java:junit-core
    - Persona: implementer
 2. **The person search in `GitPersonDirectory`.** `find(PersonQuery)` answered from `PersonIndex`, with inverted maps
-   from membership and from label to pseudonyms; `holders`, `unbound` and `unconfirmed` removed and their tests moved
+   from membership and from tag to pseudonyms; `holders`, `unbound` and `unconfirmed` removed and their tests moved
    onto `find` (the periodic confirmation's interval becomes the caller's `confirmedBefore`, computed by a documented
-   helper from `directory.confirmation-interval`); an unknown or malformed label refused as `MALFORMED`, the detail
+   helper from `directory.confirmation-interval`); an unknown or malformed tag refused as `MALFORMED`, the detail
    naming the position, never the value; a stale directory `UNAVAILABLE`.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-3. **Label catalogs and the catalog search.** `directory.catalogs[n].label` (`applies-to`: `persons` and/or
+3. **Tag catalogs and the catalog search.** `directory.catalogs[n].tag` (`applies-to`: `persons` and/or
    `documents`; `cardinality`: `one` or `many`) read by `DirectoryConfiguration` and refused as `MALFORMED` naming the
-   key path when invalid; `Catalogs` exposes the label declarations and implements `Finder<CatalogEntry, CatalogQuery>`
+   key path when invalid; `Catalogs` exposes the tag declarations and implements `Finder<CatalogEntry, CatalogQuery>`
    (`CatalogQuery`: catalog name, `includeRetired`), so an application lists a catalog for picking; results in id
-   order.
+   order. Every catalog entry gains the standard display attributes of PLAN-18 (owner, 2026-12-08), optional but
+   modelled: `CatalogEntry` keeps `description` and gains a `Display` record with `color` (`#rrggbb`) and `icon` (at
+   most 64 characters of `[a-z0-9-]`), both nullable, read by `CatalogSnapshot` from the keys `color` and `icon` and
+   no longer left in `fields`; a value of the wrong syntax makes its catalog unreadable, logged like every other entry
+   error. The libraries never interpret them.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-4. **Labels on persons.** The field `labels` of a person entry (GDR-DIR-2 as PLAN-18 amends it), exposed by
-   `PersonEntry.Member`; the attested writes `create`, `bind`, `saveUnbound` and `save` accept labels, checked on every
-   attempt against the tip: the reference resolves, its catalog is a label catalog that applies to `persons`, its
-   `cardinality` holds, and a retired label may stay but is never newly assigned; the periodic confirmation covers
+4. **Tags on persons.** The field `tags` of a person entry (GDR-DIR-2 as PLAN-18 amends it), exposed by
+   `PersonEntry.Member`; the attested writes `create`, `bind`, `saveUnbound` and `save` accept tags, checked on every
+   attempt against the tip: the reference resolves, its catalog is a tag catalog that applies to `persons`, its
+   `cardinality` holds, and a retired tag may stay but is never newly assigned; the periodic confirmation covers
    them; an erasure drops them and `erasures.yaml` records none.
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
-5. **Documentation.** `design.adoc`, `usage.adoc` (configuration key `label`, the worked example from a test),
+5. **Documentation.** `design.adoc`, `usage.adoc` (configuration key `tag`, the worked example from a test),
    `extending.adoc` (what a person directory provider must answer for `find`) of `git-store` and `git-directory`; the
-   data-structure diagram of the `git-directory` README extended by labels; `AGENTS.md` paragraphs of both modules.
+   data-structure diagram of the `git-directory` README extended by tags; `AGENTS.md` paragraphs of both modules.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
@@ -67,13 +71,13 @@ without migration (owner, 2026-12-08, Q36).
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test (unique ids in level range), JUnit 5,
   `cui-test-generator`, EasyMock (approved for every module, HO-12), `DomainTermAbsenceTest`, Javadoc on every public
   type and method, license headers via `-Ppre-commit`.
-- **Owner decisions are applied, not re-asked:** the seven decisions of 2026-12-08 in PLAN-18 and its ADR; a question
+- **Owner decisions are applied, not re-asked:** the decisions D1 to D9 of 2026-12-08 in PLAN-18 and its ADR; a question
   no spec settles goes to the owner through the question tool.
 - **No domain term in a public type:** examples such as `company:gip` live in tests and documents only.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`, `usage.adoc`,
   `extending.adoc`, `README.adoc` with a diagram (load `pm-documents:ref-svg-diagrams`), written to the rules of
   PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
-- **Data protection (GDR-NFR-3, `doc/concepts/data-protection.adoc`):** personal data, a person's labels included,
+- **Data protection (GDR-NFR-3, `doc/concepts/data-protection.adoc`):** personal data, a person's tags included,
   never appear in a commit message, trailer, log line or exception message; an erasure removes it from the current
   record.
 - No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
@@ -92,9 +96,11 @@ without migration (owner, 2026-12-08, Q36).
   and combines it with a membership criterion.
 - `holders`, `unbound` and `unconfirmed` no longer exist; their former tests pass through `find`.
 - A test lists a catalog through `Catalogs.find`, with and without retired entries.
-- An unknown label in a query, a label of a catalog that does not apply to persons, a second label of a `one`
-  catalog and a newly assigned retired label are results, not exceptions.
-- An erasure test shows the labels gone from the current record and absent from `erasures.yaml`.
+- A test reads `description`, `color` and `icon` of a tag entry, an entry without them, and shows an invalid color
+  and an invalid icon making the catalog unreadable.
+- An unknown tag in a query, a tag of a catalog that does not apply to persons, a second tag of a `one`
+  catalog and a newly assigned retired tag are results, not exceptions.
+- An erasure test shows the tags gone from the current record and absent from `erasures.yaml`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Claim Labels
@@ -106,7 +112,7 @@ without migration (owner, 2026-12-08, Q36).
 
 - OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/PersonDirectory.java`
 - OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/PersonEntry.java`
-- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (new `Finder`, `LabelCriteria`, `PersonQuery`, `LabelCatalog`)
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (new `Finder`, `TagCriteria`, `PersonQuery`, `TagCatalog`)
 - HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/`
 - OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/`
 - OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/`

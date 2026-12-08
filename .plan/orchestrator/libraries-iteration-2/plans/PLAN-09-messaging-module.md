@@ -31,6 +31,11 @@ implementations. Every message carries the fully qualified link PLAN-08 decided.
    does with it — no broad catch), registration through `ServiceLoader` and as candidate instances (the
    `StoreProviders.select` pattern), the mapping of catalog type ids to channels, and the address lookup through the
    `PersonDirectory` read side (contacts of PLAN-07).
+   **Decided (owner, 2026-12-08, second grilling, Q22, Q26-Q29):** the address is the `preferred` contact of the type,
+   else the first in entry order; without one, the fallback chain `messaging.fallback` (default any type → `EMAIL` →
+   `INTERNAL`, empty turns it off) applies, never after a failed delivery; at most one delivery per recipient and
+   channel; the outcomes `DELIVERED_BY_FALLBACK` (requested and used type) and `NO_ADDRESS`. The body is a subject
+   and plain text, at most 64 KiB, `MALFORMED` above (Q23).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **Documentation.** `README.adoc` with a diagram (model and channels), `doc/design.adoc` per GDR-MSG-n,
@@ -68,6 +73,8 @@ implementations. Every message carries the fully qualified link PLAN-08 decided.
 
 - `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
 - Every GDR-MSG requirement has a design section and a test.
+- Tests: a recipient without the requested type reached by fallback, a fallback onto an already requested channel
+  dropped and reported, a failed channel not falling back, an empty `messaging.fallback` turning it off.
 - The module README shows the model as a diagram.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
