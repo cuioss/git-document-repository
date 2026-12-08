@@ -176,7 +176,8 @@ public final class Catalogs implements CatalogResolver {
      *                              validation of an application entry, or of a read the subscription runs before it
      *                              returns, when it delivers a commit of {@code main} queued while it started,
      *                              propagates unchanged after the same rollback: nothing stays subscribed or published
-     *                              and a later attach is possible
+     *                              and a later attach is possible; an exception of the rollback itself is added to it
+     *                              as suppressed, never in its place
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
@@ -212,10 +213,9 @@ public final class Catalogs implements CatalogResolver {
         // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
         // propagating exception alike, leaves nothing reserved and no published state, and a read answers as an
         // unattached instance does
-        @Nullable Attachment subscription = null;
-        boolean attached = false;
-        try {
-            subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+        try (var rollback = new AttachRollback()) {
+            var subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            rollback.subscribed(subscription);
             synchronized (this) {
                 this.attachment = subscription;
             }
@@ -224,14 +224,8 @@ public final class Catalogs implements CatalogResolver {
             if (!first.isOk()) {
                 return DirectoryResult.passOn(first);
             }
-            attached = true;
+            rollback.attached();
             return DirectoryResult.ok(subscription);
-        } finally {
-            if (subscription != null && !attached) {
-                subscription.close();
-            } else if (subscription == null) {
-                release();
-            }
         }
     }
 
@@ -239,6 +233,40 @@ public final class Catalogs implements CatalogResolver {
     private synchronized void release() {
         clone = null;
         state.set(null);
+    }
+
+    /**
+     * The rollback of one {@link #attach(StoreWriter, Repository, Function)}, the resource of its try-with-resources
+     * statement: on success the subscription passes to the caller and {@link #close()} does nothing; otherwise it
+     * closes the subscription once made, which detaches the catalogs, or releases the reservation when no subscription
+     * was made. Since it runs as the close of a resource, an exception of the rollback itself is added as suppressed to
+     * an exception that propagates from the attach and never replaces it (JLS 21, 14.20.3.1); the propagating exception
+     * is not caught.
+     */
+    private final class AttachRollback implements AutoCloseable {
+
+        private @Nullable Attachment subscription;
+        private boolean attached;
+
+        /** Records the subscription the attach made, closed by the rollback unless the attach succeeds. */
+        void subscribed(Attachment made) {
+            subscription = made;
+        }
+
+        /** Marks that the attach succeeded: the subscription now belongs to the caller. */
+        void attached() {
+            attached = true;
+        }
+
+        @Override
+        public void close() {
+            @Nullable Attachment made = subscription;
+            if (made == null) {
+                release();
+            } else if (!attached) {
+                made.close();
+            }
+        }
     }
 
     /**
