@@ -23,6 +23,7 @@ Carry every open finding and owner decision of `libraries-initial-implementation
 | PLAN-04-forms-leftovers | staged | `git-forms` |
 | PLAN-05-timestamp-leftovers | staged | `git-timestamp` |
 | PLAN-06-directory-leftovers | staged | `git-directory`, the `PersonDirectory` interface of `git-store` |
+| PLAN-17-callback-failure-policy | staged | `git-store`, `git-directory`, `git-forms` `CloneReader` (after PLAN-04, PLAN-06) |
 
 ## Sequencing and Surface Notes
 

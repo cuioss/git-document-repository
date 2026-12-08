@@ -23,7 +23,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 3. **Person-field check (HO-11 (2)).** A person field with an unknown pseudonym is `INVALID`, read through the `PersonDirectory` interface of `git-store` (no new module edge); remove the `NOTE:` under GDR-GEN-3. After PLAN-03.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
-4. **PLAN-28 forms items, PLAN-29's findings except L3-10, PLAN-27's findings.** Their entries and landings.
+4. **PLAN-28 forms items, PLAN-29's findings except L3-10, PLAN-27's findings.** Their entries and landings. Also PLAN-35 L3-11 (`SchemaValidator` 95, 210: a pattern such as `[` compiled at validate time may escape `DocumentTransitions.perform` as a raw `PatternSyntaxException`) and the restore text of `TransitionSave`, `DraftStaging` and the `git-forms` design, which says a listener or contributor throws only after the push (it also throws on the fetch moves of a save that pushed nothing) (first epic's `landings/PLAN-35.md`, routed by its HO-22).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 5. **EasyMock and log test (HO-12, HO-16).** For `git-forms`.

@@ -4,9 +4,9 @@
 
 ## START HERE
 
-**Resume anchor**: RESTART HERE (2026-12-07). Epic decomposed: 10 staged plans, nothing emitted. HOLD every row until libraries-initial-implementation PLAN-35-exception-handling has landed and been analysed (analyze in that epic, then close it).
+**Resume anchor**: RESTART HERE (2026-12-08). Epic decomposed: 15 staged plans, nothing emitted. The HOLD is lifted: libraries-initial-implementation PLAN-35 landed (PR #118, d3d2fff), was analysed, and that epic is CLOSED. Its routing (HO-22): PLAN-17-callback-failure-policy staged here (after PLAN-04 and PLAN-06); PLAN-35 minors folded into PLAN-01 to PLAN-05. owner-register.md here carries the owner's open rows (S4449, GIT_STORE_REQUIRE_CROSS_CHECKS, 0.1.0 release).
 
-NEXT ACTION after that: on the operator's word, hand off PLAN-01-docs-readable — NOT via /plan-marshall: give the operator the Claude Code prompt in the spec's ## Hand-Off Command (the lane field says plan-marshall only for want of a vocabulary value). Then PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations.
+NEXT ACTION: on the operator's word, hand off PLAN-01-docs-readable — NOT via /plan-marshall: give the operator the Claude Code prompt in the spec's ## Hand-Off Command (the lane field says plan-marshall only for want of a vocabulary value). Then PLAN-02 and PLAN-05 (scope 2), PLAN-08 beside a container plan; see epic.md Queue annotations.
 
 STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies a document (2026-12-04); nothing emitted or landed without the operator's word; scripts run from /home/oliver/git/git-document-repository.
 **Phase**: orchestrating
@@ -26,6 +26,7 @@ STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies 
 12. PLAN-14 (WS-05)
 13. PLAN-15 (WS-06)
 14. PLAN-16 (WS-06)
+15. PLAN-17 (WS-02)
 
 ## Ordered Queue
 
@@ -45,3 +46,4 @@ STANDING RULES: the owner's no-broad-catch rule of 2026-12-07; no test verifies 
 | 12 | PLAN-14 | WS-05 | staged | AGENTS.md; doc/adr/; doc/requirements/git-forms.adoc; git-forms/README.adoc; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/ | plan-marshall |
 | 13 | PLAN-15 | WS-06 | staged | AGENTS.md; doc/adr/; doc/requirements/git-forms.adoc; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/; git-store/src/main/java/de/cuioss/git/document/store/ | plan-marshall |
 | 14 | PLAN-16 | WS-06 | staged | AGENTS.md; doc/adr/; doc/requirements/git-forms.adoc; doc/resources/diagrams/; git-forms/doc/; git-forms/src/main/java/de/cuioss/git/document/forms/; git-forms/src/test/java/de/cuioss/git/document/forms/ | plan-marshall |
+| 15 | PLAN-17 | WS-02 | staged | AGENTS.md; doc/requirements/git-store.adoc; git-directory/doc/; git-directory/src/main/java/de/cuioss/git/document/directory/; git-forms/src/main/java/de/cuioss/git/document/forms/CloneReader.java; git-store/doc/; git-store/src/main/java/de/cuioss/git/document/store/ | plan-marshall |

@@ -53,6 +53,8 @@ Done when all ten plans have landed and nothing the first epic left open is untr
 - **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 11, 14, 15,
   16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
   orchestrator; nothing is written there from this epic.
+- **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
+  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06.
 
 ## Decisions
 
@@ -109,6 +111,14 @@ Done when all ten plans have landed and nothing the first epic left open is untr
   met-by / status), two questions added to PLAN-08 (agent release requests, assignment), and the placement table with
   the Audit-Notary to-dos in `handover-audit-notary.md` (including its broken links to
   `doc/specification/git-forms.adoc`).
+
+- 2026-12-08 — **PLAN-35 of the first epic landed (PR #118, `d3d2fff`); its findings are routed here** (the first
+  epic's HO-22, threshold 70, the operator's "do so"). The four majors and their kin become **PLAN-17-callback-failure-policy**
+  (WS-02): what the libraries do around a propagating callback exception — the index not blocked by one document, the
+  directory failing closed, an ended schedule seen, a completed write's outcome reaching its caller, malformed commits
+  converted everywhere. The minors fold into PLAN-01 (1, 6), PLAN-02 (3), PLAN-03 (3, 5), PLAN-04 (4), PLAN-05 (1). The
+  owner's open rows of the first epic (S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`, the 0.1.0 release) move to
+  `owner-register.md` here (HO-24). The container plans' "waits for PLAN-35" condition is met.
 
 ## Open Defects
 
