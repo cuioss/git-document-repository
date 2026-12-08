@@ -170,8 +170,9 @@ Read these entries of the first epic and fix every text item that still holds; a
 
 ## Dependencies and Sequencing
 
-- Depends on: none in this epic. Waits for the first epic's PLAN-35-exception-handling to land (it changes the
-  documents' failure sections).
+- Depends on: none
+- Waits for the first epic's PLAN-35-exception-handling to land (it changes the documents' failure sections); it
+  landed as PR #118 (d3d2fff).
 - Overlaps with: every other plan of this epic on documents; runs first and alone.
 
 ## Hand-Off Command

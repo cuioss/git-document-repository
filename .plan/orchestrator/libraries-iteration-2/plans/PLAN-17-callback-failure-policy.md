@@ -139,8 +139,9 @@ are best answered together.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-04, PLAN-06 (the `git-store`, `git-forms` and `git-directory` container plans touch the same files;
-  this plan runs on their result).
+- Depends on: PLAN-04, PLAN-06
+- The `git-store`, `git-forms` and `git-directory` container plans touch the same files; this plan runs on their
+  result.
 - Overlaps with: PLAN-03, PLAN-04, PLAN-06 on `git-store`, `git-forms` and `git-directory` sources; sequenced after them,
   never in parallel.
 
