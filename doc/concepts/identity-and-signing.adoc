@@ -5,46 +5,44 @@
 :sectnums:
 :source-highlighter: highlight.js
 
-Who wrote a change, and how strongly can that be shown? The obvious answer -- every user pushes in their own name --
-fails on the users themselves: every user needs an account and rights on the Git server, and many users of a
-compliance application have none. This concept describes the one way the libraries take instead: one technical user
-talks to Git, and a key of the application signs every commit together with what the application attests about the
-user who acted.
+This concept describes how the libraries show who wrote a change: one technical user talks to Git, and a key of the
+application signs every commit together with what the application attests about the acting user. Pushing in each
+user's own name would need a Git account and rights for every user, which many users of a compliance application lack.
 
 == One Technical User
 
 The application reaches every Git server as one technical user, with a credential per repository. A commit carries
-`author = p-01J8Z3K4M5N6P7Q8R9S0T1V2W3` (the pseudonym of the user) and `committer = docs-bot` (the technical user).
-The Git server does not check the author; the application decides who may read and write a repository, from its own
-login and the groups it knows. In the first iteration no right is derived from the roles of the directory (see
+`author = p-01J8Z3K4M5N6P7Q8R9S0T1V2W3`, the user's pseudonym, and `committer = docs-bot`, the technical user. The Git
+server does not check the author. The application decides who may read and write a repository, from its own login
+and groups; in the first iteration no right derives from the directory's roles (see
 xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-* *No user needs a Git account.* The users of a compliance application log in at the application only; how the
-  application authenticates them is its own decision.
-* *The application merges releases itself.* `main` is protected so that only the technical user may push to it and
-  nobody may force-push; the release commit is therefore created, and signed, by the application.
+* *No user needs a Git account.* Users log in at the application only, which authenticates them as it decides.
+* *The application merges releases.* Only the technical user may push to the protected `main`, and nobody may
+  force-push, so the application creates and signs the release commit.
 * *Rights are the application's.* The Git server enforces only the technical user's access; the evidence of who did
-  what lies in the signed commits, not in the Git server's audit log.
+  what lies in the signed commits, not in its audit log.
 
-Commits created through a Git server's API would be signed by the server's key instead, and each vendor signs and marks
-them differently: GitHub signs web-interface commits with its own key and marks commits a GitHub App creates through
-the API as verified only when the request carries no custom author, committer or signature
-(link:https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots[GitHub Docs]);
-GitLab signs commits made through the UI and the REST API with the instance's key once _Sign web-based commits_ is
-enabled (link:https://docs.gitlab.com/user/project/repository/signed_commits/web_commits/[GitLab Docs]); Gitea and
-Forgejo sign web-editor and API commits with the instance key under `[repository.signing]` `CRUD_ACTIONS`
-(link:https://docs.gitea.com/administration/signing[Gitea Docs],
-link:https://forgejo.org/docs/latest/admin/advanced/signing/[Forgejo Docs]). The libraries therefore write commits
-with JGit and sign them themselves.
+The libraries write and sign commits with JGit, because commits created through a server's API carry the server's
+signature, marked differently per vendor:
+
+* *GitHub* signs web-interface commits with its own key, and marks API commits of a GitHub App as verified only
+  without a custom author, committer or signature
+  (link:https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots[GitHub Docs]).
+* *GitLab* signs UI and REST API commits with the instance key once _Sign web-based commits_ is enabled
+  (link:https://docs.gitlab.com/user/project/repository/signed_commits/web_commits/[GitLab Docs]).
+* *Gitea and Forgejo* sign web-editor and API commits with the instance key under `[repository.signing]`
+  `CRUD_ACTIONS` (link:https://docs.gitea.com/administration/signing[Gitea Docs],
+  link:https://forgejo.org/docs/latest/admin/advanced/signing/[Forgejo Docs]).
 
 == What a Signature of the Application Shows
 
-The application signs every commit with its own key, in Git's SSH signature format (`gpg.format = ssh`,
-link:https://git-scm.com/docs/git-config[git-config(1)]). The signature covers the commit object without the `gpgsig`
-header that carries the signature itself: the tree (and with it all content), the parents, author, committer and the
-commit message with its trailers (link:https://git-scm.com/docs/gitformat-signature[gitformat-signature(5)], commit
-signatures). The store writes the pseudonym of the user and what the application attests about that user as
-*trailers* into the message, so that statement is signed with it:
+The application signs every commit with its own key in Git's SSH signature format (`gpg.format = ssh`,
+link:https://git-scm.com/docs/git-config[git-config(1)]). The signature covers the commit object except its `gpgsig`
+header: tree, parents, author, committer and message with trailers
+(link:https://git-scm.com/docs/gitformat-signature[gitformat-signature(5)]). The user's pseudonym and the
+application's attestation are trailers, so they are signed
+(xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]):
 
 ----
 Update data/section-a.yaml
@@ -55,132 +53,130 @@ Login-Time: 2026-11-12T14:03:11Z
 Identity-Verification: performed <3>
 ----
 <1> The pseudonym from the person directory, written by the store.
-<2> The attestation of the application, here two keys an application might choose, written verbatim and in their
-    order; the libraries check their syntax only and never interpret them
-    (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
-<3> Present only after the application's verifier confirmed the identity of the user for this transition (see
+<2> The application's attestation, here two example keys, written verbatim and in order; the libraries check only
+    their syntax.
+<3> Present only after the application's verifier confirmed the user for this transition (see
     <<_identity_verification>>).
 
-The trailer schema is the application's convention: which keys it writes, and what an auditor reads from them, is
-documented by the application, not by these libraries. A repository can require keys by configuration
-(`commit.required-trailers`); the store then refuses a save or release whose attestation lacks one, without reading
-its value.
+The application defines and documents the trailer keys and what an auditor reads from them. A repository can require
+keys (`commit.required-trailers`); the store refuses a save or release lacking one, without reading its value.
 
-A release commit carries the trailers of the user who approves it. Because the application merges the release
-itself, the approval is part of the signed release commit, and the repository itself is the evidence.
+A release commit carries the trailers of the approving user. Since the application merges the release, the approval
+is part of the signed commit, and the repository is the evidence.
 
-What the signature shows:
+The signature shows:
 
-* *Integrity and origin.* The commit came through the application and has not been changed since. Whoever has Git
-  access only (an administrator, a direct push) cannot forge such a commit; a commit without a valid signature shows
-  at once in a check.
-* *Binding to what the application attests.* The author field can be set freely; the signed trailers say "the
-  application confirms: this change came from the user with this pseudonym, and this is what it attests about them".
+* *Integrity and origin*: the commit came through the application and is unchanged. Someone with Git access only, an
+  administrator or a direct push, cannot forge it; an invalid signature shows at once in a check.
+* *Binding to the attestation*: the author field is free text, but the signed trailers state "the application
+  confirms this change came from the user with this pseudonym, and attests this about them".
 
-What it does not show:
+It does not show:
 
-* *That the user acted in person*, in the sense of a signature of their own. The application can sign for every user;
-  whoever compromises the server can produce commits in the name of any user.
-* The trust lies in the application, the protection of its key and the quality of its authentication.
+* *That the user acted in person.* The application can sign for every user; whoever compromises the server can commit
+  in anyone's name.
+* Anything beyond the trust in the application, the protection of its key and the quality of its authentication.
 
 === Which Identifier Goes into the Trailer
 
-The identifier a login gives a user, and the identifier of a session, do not name the person, but each relates to
-exactly one: under the GDPR a person who can be identified by reference to an online identifier is identifiable
-(Art. 4(1)), and data that can be attributed to a person with additional information remain personal data
-(Recital 26). In the history they would stay for good. The store therefore writes the own pseudonym from the person
-directory into `Actor`, and the person entry links the pseudonym to the login only through a hash of authority and
-subject, erased by a commit (see xref:data-protection.adoc#_the_person_directory[Data Protection, The Person
-Directory]). What the attestation carries besides is the application's duty: the store writes it for good, so the
-application records no identifier of a person or a session it does not deliberately mean to keep
+`Actor` holds the store's own pseudonym, never a login or session identifier. Each of those relates to exactly one
+person: under the GDPR a person identifiable by an online identifier is identifiable (Art. 4(1)), and data
+attributable with additional information remain personal data (Recital 26). In the history they would stay for good.
+
+The person entry links the pseudonym to the login only through a hash of authority and subject, which a commit
+erases (see xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]). Keeping other
+personal or session identifiers out of the attestation is the application's duty
 (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 == Identity Verification
 
-Every commit is signed the same way. What differs between a save and an approval is the confidence in the identity
-behind it: a transition can require *identity verification*, a decision of the application that the user acting now
-is who the attestation says, for example after a renewed sign-in. Which transitions require it is declared by the
-workflow, per transition (`verify-identity`, see xref:schema-driven-documents.adoc#_workflow[Schema-Driven
-Documents]). By default every release, and so every approval, requires it and no other transition does. A workflow
-can deviate in both directions: it can exempt a release, for a kind of document whose approval needs no verification,
-or require it for a save, for example the submission into review. An intermediate save never requires it: it is
-written automatically while the user edits, and a draft is never pushed.
+A transition can require *identity verification*: the application's decision that the acting user is who the
+attestation says, for example after a renewed sign-in. Every commit is signed the same way; verification raises the
+confidence in the identity behind an approval.
 
-How the identity is verified is the application's decision alone. `git-forms` calls the application's verifier once
-per transition that requires it, before anything is written, and the verifier answers verified, not verified, or that
-it could not decide. Only a verified transition runs; one that could not be decided is never read as not verified.
-The libraries hold no rule of their own on which proof of identity is enough, no method, no level and no age: they
-enforce _that_ a verification ran, never _what_ was verified
+The workflow declares it per transition (`verify-identity`, see
+xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). By default every release, and so every
+approval, requires it and nothing else does. A workflow may exempt a release or require it for a save, such as the
+submission into review; never for an intermediate save, which is automatic and never pushed
+(xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
+
+`git-forms` calls the application's verifier once per such transition, before anything is written. The answer is
+verified, not verified, or undecided; only a verified transition runs, and undecided never counts as not verified.
+The libraries enforce _that_ a verification ran, never _what_ was verified: no method, level or age
 (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-A workflow that requires verification cannot be performed without a verifier, so "no verification" is only ever a
-verifier the application wrote.
+A workflow requiring verification cannot run without a verifier, so "no verification" is always a verifier the
+application wrote.
 
 Every save and release commit of a verified transition carries `Identity-Verification: performed` after the
-attestation. The trailer records that the caller of the store states a verification ran; the store cannot check it,
-because the application holds the signing key and can sign any commit. Through `git-forms` that statement follows a
-verified result. Who may approve is a matter of access, like every other right (see <<_one_technical_user>>).
+attestation. It records the caller's statement that a verification ran; the store cannot check it, since the
+application holds the signing key. Through `git-forms` the statement follows a verified result. Who may approve is a
+matter of access (see <<_one_technical_user>>).
 
 == What Has to Be Done Right
 
-. *Protect the signing key.* Best in a KMS or HSM: the application signs through its interface and never sees the
-  key. A key as a file is the weakest variant.
+The signature holds only when the operator gets five things right.
+
+. *Protect the signing key*, best in a KMS or HSM that signs without exposing it. A key file is the weakest variant.
 . *Verify independently of the Git server.*
-** The verifier takes the application's public keys, each with a validity period, from its own configuration in
-   OpenSSH's allowed-signers format, never from the repository; Git accepts a signature when the key was valid at the
-   commit's committer timestamp (xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]). An administrator
-   who can rewrite the repository therefore cannot make a key of their own trusted, and commits stay verifiable after
-   a change of key. The committer timestamp is set by whoever creates the commit, so it does not prove when the
-   signature was made: a holder of a compromised key can date a new commit back into the key's validity period. The time a commit
-   existed rests on the anchor (xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The
-   Anchor]).
-** The application and a CI job check that every commit on `main` carries a valid signature; a stock Git
-   installation checks single commits.
-** The Git server can additionally require signed commits. The conditions under which it marks a commit as verified
-   differ per vendor: GitHub requires a signature verifiable against a public key added to an account
-   (link:https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification[GitHub Docs]);
-   GitLab additionally requires the committer email to match a verified email of that account
-   (link:https://docs.gitlab.com/user/project/repository/signed_commits/ssh/[SSH],
-   link:https://docs.gitlab.com/user/project/repository/signed_commits/gpg/[GPG]); Gitea accepts a key in its
-   database, its own signing key or a key listed in `TRUSTED_SSH_KEYS`
-   (link:https://docs.gitea.com/administration/signing[Gitea Docs]). The key of the technical user is therefore
-   registered with its account, under the committer email the application writes.
-. *Combine with an anchor.* An anchor proof for a release or a checkpoint proves that the signed commits it reaches
-  existed before a point in time: the own timestamp, signed with an anchor key separate from the commit-signing key,
-  or an RFC 3161 timestamp from an independent authority. If the commit-signing key is compromised or expires later,
-  older commits stay credible; only commits not reached by a proof from before the compromise are suspect (see
-  xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
-. *Separate responsibilities.* When the Git administration and the operation of the application (or of the KMS) lie
-  with different people, a forgery needs both, and auditors can be shown that separation.
-. *JGit.* Signing runs through an own implementation of JGit's signer interface `org.eclipse.jgit.lib.Signer`
-  (`@since 7.0`;
+** The verifier takes the application's public keys, each with a validity period, from its own allowed-signers
+   configuration, never from the repository; a signature counts when the key was valid at the committer timestamp
+   (xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]). An administrator cannot make their own key
+   trusted, and commits stay verifiable after a key change.
+** The committer timestamp is set by the commit's creator: a holder of a compromised key can back-date a commit into
+   the key's validity. When a commit existed rests on the anchor
+   (xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
+** The application and a CI job check every commit on `main`; a stock Git checks single commits.
+** The Git server can additionally require signed commits; when it marks one verified differs per vendor (table
+   below). The technical user's key is therefore registered with its account, under the committer email the
+   application writes.
+. *Combine with an anchor.* A proof for a release or checkpoint shows the signed commits it reaches existed before a
+  time: the own timestamp, signed with a separate anchor key, or an RFC 3161 timestamp from an independent authority.
+  If the commit-signing key is later compromised or expires, only commits no earlier proof reaches are suspect.
+. *Separate responsibilities.* When Git administration and operation of the application or KMS lie with different
+  people, a forgery needs both, and auditors can be shown that.
+. *JGit.* Signing runs through an own implementation of `org.eclipse.jgit.lib.Signer` (`@since 7.0`;
   link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[`Signer.java`],
-  checked in JGit 7.8.1.202611041320-r on 2026-12-04), so that the key source, a KMS or HSM among them, signs. The SSH signature format itself is encoded by `git-store`
-  (decided 2026-11-23): an own encoder of
-  link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over Ed25519 of the JDK,
-  in place of JGit's SSH signer of `org.eclipse.jgit.ssh.apache`, so the store adds no dependency for signatures
-  (xref:../../git-store/doc/design.adoc#GDR-STORE-12[the design of GDR-STORE-12]).
+  checked in JGit 7.8.1.202611041320-r on 2026-12-04), so any key source can sign. `git-store` encodes
+  link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over the JDK's Ed25519
+  instead of using `org.eclipse.jgit.ssh.apache`, so signing adds no dependency (decided 2026-11-23;
+  xref:../../git-store/doc/design.adoc#GDR-STORE-12[design of GDR-STORE-12]).
+
+[cols="1,3"]
+|===
+|Git server |Marks a signed commit as verified when
+
+|GitHub
+|the signature verifies against a public key added to an account
+(link:https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification[GitHub Docs])
+
+|GitLab
+|as GitHub, and the committer email is a verified email of that account
+(link:https://docs.gitlab.com/user/project/repository/signed_commits/ssh/[SSH],
+link:https://docs.gitlab.com/user/project/repository/signed_commits/gpg/[GPG])
+
+|Gitea
+|the key is in its database, is its own signing key or is listed in `TRUSTED_SSH_KEYS`
+(link:https://docs.gitea.com/administration/signing[Gitea Docs])
+|===
 
 [CAUTION]
 ====
-The signature and the identity verification rest entirely on the application: whoever controls the running
-application and its signing key can sign in anyone's name. An anchor does not expose such a forgery; it only keeps the
-commits anchored before a compromise credible. The signature of the application is no electronic signature of the
-user, and no qualified one with the legal effect of a handwritten signature (eIDAS, Art. 25(2)); a document that needs
-such a signature is signed outside the application.
+Signature and identity verification rest entirely on the application: whoever controls it and its signing key can
+sign in anyone's name. An anchor does not expose such a forgery; it keeps commits anchored before a compromise
+credible. The application's signature is no electronic signature of the user, and no qualified one with the effect of
+a handwritten signature (eIDAS, Art. 25(2)); a document needing one is signed outside the application.
 ====
 
 == Open Questions
 
-. Sign through a KMS: the signer through `SigningKeySource`, the trailers and the verification against configured
-  keys with validity periods are implemented
-  (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
-  xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]), and the store ships the source `file`. Still open:
-  a source over a KMS or HSM is the application's to provide through `SigningKeySource`; none has been built or tried.
+. Sign through a KMS. Implemented: the signer through `SigningKeySource`, the trailers, and verification against
+  configured keys with validity periods (xref:../requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] to
+  xref:../requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]); the store ships the source `file`. Still open: a
+  KMS or HSM source is the application's to provide; none has been built or tried.
 . Which trailers a commit can carry. Closed by
   xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]:
-  it no longer depends on what a login delivers to the libraries, because the application attests what it chooses and
-  verifies as it chooses. A trailer correlating a commit with the login logs, or naming a delegated client that saved on
-  the user's behalf, is therefore a key of the application's attestation, not a feature of the libraries.
+  the application attests and verifies as it chooses. A trailer correlating a commit with login logs, or naming a
+  delegated client, is a key of the application's attestation, not a feature of the libraries.
 
 == Related
 

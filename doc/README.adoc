@@ -5,42 +5,62 @@
 :sectnums:
 :source-highlighter: highlight.js
 
-`git-document-repository` holds the base libraries for _Git as the Persistence of Versioned Documents_: a server-side
-Git repository, reached through JGit in memory and without working trees, as the persistence of an application in
-which users maintain versioned documents. The modules are released together and consumed separately.
+`git-document-repository` holds the base libraries for _Git as the Persistence of Versioned Documents_. An
+application keeps its users' versioned documents in a server-side Git repository, reached through JGit in memory,
+without working trees. The modules are released together and consumed separately.
 
-This directory holds the documentation that spans the modules: the concepts, the requirements, the architecture
-decisions and the clients. The design of a module lies in the module itself (see <<_layout>>). A statement about an
-external product, standard or law has to cite the source it was checked against; a statement without one is a defect.
+This directory holds what spans the modules: concepts, requirements, decision records and clients. Each module holds
+its own design (see <<_layout>>). A statement about an external product, standard or law cites the source it was
+checked against; a statement without one is a defect.
 
 [NOTE]
 ====
 https://github.com/cuioss/Audit-Notary[Audit-Notary], the application built on these libraries, is documented in its
-own repository, https://github.com/cuioss/Audit-Notary[`cuioss/Audit-Notary`]. It is not part of the library
-documentation. Until 2026-11-20 that documentation was `doc/app/` of this repository.
+own repository, https://github.com/cuioss/Audit-Notary[`cuioss/Audit-Notary`], not here. Until 2026-11-20 that
+documentation was `doc/app/` of this repository.
 ====
 
 [[_layout]]
 == Layout
 
-Requirements on top, design in the module:
+Requirements on top, design in the module. Each kind of document has one place:
 
-* `doc/requirements/` holds the requirements, the general ones and one document per module. A requirement is a
-  section whose anchor and title carry its id (prefix `GDR`, numbered per group from 1 without gaps), followed by its
-  "must" statements; design text does not go there.
-* `<module>/doc/design.adoc` holds the design of a module: how it realises its requirements, its behaviour, its tests
-  and its decisions. A section that realises a requirement carries the requirement's id as its anchor and links back
-  to it. The design shared by all modules (the build checks, the platform modules, logging, the test approach and the
-  native-image layout) is in the design document of `git-core`.
-* `<module>/doc/usage.adoc` describes how a consumer uses a module: setup and configuration keys, the wiring order,
-  the tasks with examples, the outcomes, the limits and the known gaps. `<module>/doc/extending.adoc` describes where
-  a consumer plugs in its own code: the extension points, each with its contract, implementation, registration and
-  failure behaviour, and what is not an extension point. A worked example names its source, a test, a class or its
-  documentation; dependency and module declarations are not worked examples.
-* `<module>/README.adoc` is the entry point of a module; `<module>/doc/LogMessages.adoc` lists the log messages of a
-  module that logs.
-* `doc/concepts/`, `doc/adr/` and `doc/clients/` hold the concepts, the decision records and the clients;
-  `doc/resources/diagrams/` holds the diagrams of all documents.
+[cols="1,3"]
+|===
+|Path |Holds
+
+|`doc/requirements/`
+|The general requirements and one document per module. A requirement is a section whose anchor and title carry its id
+(prefix `GDR`, numbered per group from 1 without gaps), followed by its "must" statements. No design text.
+
+|`<module>/doc/design.adoc`
+|How the module realises its requirements: behaviour, tests, decisions. A section realising a requirement carries the
+requirement's id as anchor and links back to it. The design shared by all modules is in `git-core`'s design document:
+build checks, platform modules, logging, test approach, native-image layout.
+
+|`<module>/doc/usage.adoc`
+|How a consumer uses the module: setup, configuration keys, wiring order, tasks with examples, outcomes, limits, known
+gaps.
+
+|`<module>/doc/extending.adoc`
+|Where a consumer plugs in its own code: each extension point with contract, implementation, registration and failure
+behaviour, and what is not an extension point.
+
+|`<module>/README.adoc`
+|The module's entry point.
+
+|`<module>/doc/LogMessages.adoc`
+|The log messages of a module that logs.
+
+|`doc/concepts/`, `doc/adr/`, `doc/clients/`
+|Concepts, decision records, clients.
+
+|`doc/resources/diagrams/`
+|The diagrams of all documents.
+|===
+
+A worked example names its source: a test, a class or its documentation. Dependency and module declarations are not
+worked examples.
 
 [[_style]]
 == Writing Style
@@ -60,7 +80,7 @@ These rules keep every document short and readable; apply them to each file you 
 [[_concepts]]
 == Concepts
 
-Read in this order; the newcomer starts with the first, a contributor changing the module structure with the last and
+Read in this order: a newcomer starts with the first; a contributor changing the module structure reads the last and
 the <<_architecture_decisions,decision records>>.
 
 [cols="1,3"]
@@ -90,13 +110,13 @@ for approvals
 |Catalogs of roles, teams and those an application declares, the directory of persons under pseudonyms
 
 |xref:concepts/module-structure.adoc[Module Structure]
-|The reactor, module dependencies, the foundation modules, the order of work
+|The modules and their dependencies, the foundation modules, the order of work
 |===
 
 == Clients
 
-Clients of the libraries that need a description of their own are documented in `doc/clients/`. They are not part of
-the design of the libraries.
+`doc/clients/` describes clients of the libraries that need a description of their own. They are not part of the
+libraries' design.
 
 [cols="1,3"]
 |===
@@ -110,10 +130,13 @@ changes in `pm-mcp-core`, the order of the switch-over
 [[_architecture_decisions]]
 == Architecture Decisions
 
-Every decision record has the same structure on purpose: _Status_; _Decision_, opening with the question and its
-context; _Alternatives rejected_, each with a one-sentence description and the reason; _Consequences_, split into
-_Properties of the design_, _Accepted costs_ and _When this is revisited_; and _Links_. The decision records of the
-application, in its repository, follow the same structure.
+Every decision record has the same sections, as do the application's records in its own repository:
+
+. _Status_.
+. _Decision_, opening with the question and its context.
+. _Alternatives rejected_, each with a one-sentence description and the reason.
+. _Consequences_: _Properties of the design_, _Accepted costs_ and _When this is revisited_.
+. _Links_.
 
 [cols="1,4"]
 |===
@@ -129,7 +152,8 @@ application, in its repository, follow the same structure.
 |Drafts are per-user references that are never pushed
 
 |xref:adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[0004]
-|The libraries are one reactor of separately consumed modules, and the JGit foundation is shared with its clients
+|The libraries are one multi-module project of separately consumed modules, and the JGit foundation is shared with its
+clients
 
 |xref:adr/0005-A_technical_user_writes_and_the_application_signs_every_commit_with_the_user_claims_as_signed_trailers.adoc[0005]
 |A technical user writes, and the application signs every commit with the user claims as signed trailers
@@ -150,124 +174,65 @@ application, in its repository, follow the same structure.
 [[_requirements]]
 == Requirements
 
-The general requirements and one document per module. Each lists the requirements (prefix `GDR`, numbered per group
-without gaps) as sections with their "must" statements; the design that realises them is in the design document of
-the module (see <<_modules>>).
-Implemented are xref:requirements/general.adoc#GDR-GEN-1[GDR-GEN-1] and
-xref:requirements/general.adoc#GDR-GEN-2[GDR-GEN-2] of the general requirements,
-xref:requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1], xref:requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2],
-xref:requirements/git-testing.adoc#GDR-TEST-3[GDR-TEST-3] and
-xref:requirements/git-testing.adoc#GDR-TEST-4[GDR-TEST-4] of `git-testing`, and
-xref:requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2], xref:requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3],
-xref:requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4], xref:requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5],
-xref:requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6], xref:requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7],
-xref:requirements/git-core.adoc#GDR-CORE-8[GDR-CORE-8], xref:requirements/git-core.adoc#GDR-CORE-9[GDR-CORE-9],
-xref:requirements/git-core.adoc#GDR-CORE-10[GDR-CORE-10], xref:requirements/git-core.adoc#GDR-CORE-11[GDR-CORE-11],
-xref:requirements/git-core.adoc#GDR-CORE-12[GDR-CORE-12], xref:requirements/git-core.adoc#GDR-CORE-13[GDR-CORE-13],
-xref:requirements/git-core.adoc#GDR-CORE-14[GDR-CORE-14] and
-xref:requirements/git-core.adoc#GDR-CORE-15[GDR-CORE-15] of `git-core`, and
-xref:requirements/git-store.adoc#GDR-STORE-1[GDR-STORE-1],
-xref:requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11] and the write path
-xref:requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2], xref:requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3],
-xref:requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4], xref:requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5],
-xref:requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6], xref:requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
-and xref:requirements/git-store.adoc#GDR-STORE-8[GDR-STORE-8], the index
-xref:requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9] and the listeners
-xref:requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10], the commit signature
-xref:requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12] with the signing key source `file`, the identity trailers
-xref:requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the signature verification
-xref:requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14] and the anchoring
-xref:requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15], xref:requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
-xref:requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17] and
-xref:requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18] with the own timestamp `signed` of `git-store`, the
-configuration xref:requirements/git-store.adoc#GDR-STORE-20[GDR-STORE-20], and its outcome list and service
-interfaces; the person directory interface
-xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19] is built with one open defect, recorded in the
-requirement: the store does not take the author pseudonym of a save from the active provider, the caller passes it;
-and the bounded reads xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21] are met in part (see below);
-xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1],
-xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2] and the part of
-xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] that the write path, the signature, the release, the index, the
-listeners and the anchoring touch are covered by tests of `git-store`. The module `git-forms`
-holds the kinds of documents as configuration, schema validation, the data layout with its codecs, the generated
-output with its check, the workflow with its transitions over the mechanisms of the store, the deadlines per state
-computed from the index and the history of the state, the identity verification per transition, the typed links checked on save and the running numbers
-allocated on the first save, with its outcome list and its result
-(xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and so implements every requirement of its requirements document,
-xref:requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1],
-xref:requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
-xref:requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4], xref:requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],
-xref:requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6], xref:requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
-xref:requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8] and
-xref:requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]. The module
-`git-timestamp` implements xref:requirements/git-timestamp.adoc#GDR-TSA-1[GDR-TSA-1] and
-xref:requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2], the anchor provider `rfc3161` and the verification of its
-tokens, and the part of xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] its configuration, transport and
-verification touch is covered by its tests. The module `git-directory` implements every requirement of its
-requirements document: xref:requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1], the catalogs,
-xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], the person directory `git`,
-xref:requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3], the first login,
-xref:requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4], the resolution of catalog references and pseudonyms,
-xref:requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5], the periodic confirmation,
-xref:requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6], the erasure,
-xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7], the prefilled entries, and
-xref:requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8], the wiring, with its outcome list and its
-result (xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]), and the part of
-xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] they touch is covered by its tests.
-xref:requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: the JVM-wide process start of JGit's
-`SystemReader` is closed only when the embedding application installs `RefusingFS.systemReader`, the recommended
-setup. For xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4], `git-core` ships its native-image metadata, covering its
-worktrees package, and `git-store` relies on it; `git-forms` ships the resource metadata its JSON Schema validator needs
-and no reflection metadata; `git-timestamp` ships none, because it uses no reflection, resource or resource bundle of
-its own; `git-directory` ships none either, since it uses none of its own and validates with the schema resources
-`git-forms` covers, and registers its person directory `git` through a `META-INF/services` file as well; this repository does not verify the requirement yet.
-xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4] is followed by the five modules that log, while `git-testing` logs
-nothing.
-xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5] is met in part: `git-core` and `git-testing` follow it, while the
-other four modules declare no EasyMock and write their test doubles by hand.
-xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21] is met in part, because JGit 7.8.1.202611041320-r inflates
-a delta base and applies a delta into one array whatever the stream threshold: reading a blob within the bound that a
-pack stores as a delta against a larger object loads that object, and the signature verification streams a larger
-commit stored as a loose object, or as a whole object of a pack that is read itself, instead of loading it, but loads
-one whole that a pack stores as a delta or that is the delta base of an object it reads. On 2026-12-03 the owner
-accepted this limit for commits and chose to record it for blobs. Every other requirement is planned.
+The general requirements and one document per module, each requirement with its "must" statements. The design that
+realises them is in the module's design document (see <<_modules>>). Every requirement is implemented; the State column
+names the exceptions and limits, each explained in a note under its requirement.
 
-[cols="1,3"]
+[cols="2,4,4"]
 |===
-|Document |Content
+|Document |Content |State
 
 |xref:requirements/general.adoc[General]
 |Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
+a|* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; the other four modules declare no
+EasyMock and write their test doubles by hand.
+* xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
+* xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, release, index, listeners,
+anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
+and `git-directory` (every write path).
+* xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
+none of their own. This repository does not verify them in a native image.
 
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache
 repository, reading, notes, identity, linked working trees, commit from a working tree, working-tree status, release
 of a branch reservation
+|xref:requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: JGit's JVM-wide process start is closed only when the application
+installs `RefusingFS.systemReader`, the recommended setup.
 
 |xref:requirements/git-testing.adoc[git-testing]
 |Repository fixtures, the credential generator, the distinct text generator, the hermetic Git configuration
+|Implemented.
 
 |xref:requirements/git-store.adoc[git-store]
-|Registry, outcome list, the write path (drafts, explicit save with lease and per-attempt step, conflicts and change
-detection, draft expiry), release with tag, identity, index with contributors and snapshots, post-commit listeners,
-codecs, signature, verification, anchoring, own timestamp, person
-directory interface, configuration
+|Registry, outcome list, the write path (drafts, explicit save, conflicts, draft expiry), release with tag, identity,
+index with contributors and snapshots, post-commit listeners, codecs, signature, verification, anchoring, own
+timestamp, person directory interface, configuration
+a|* xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]: one open defect. The store does not take a save's author pseudonym from the
+active person directory; the caller passes it.
+* xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 7.8.1.202611041320-r loads an object whole when a pack stores it
+as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs
+(2026-12-03).
 
 |xref:requirements/git-forms.adoc[git-forms]
 |Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
 links, running numbers
+|Implemented.
 
 |xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
+|Implemented.
 
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, resolution, confirmation, erasure, wiring
+|Implemented.
 |===
 
 [[_modules]]
 == Modules
 
-Each module holds its own README, its design document, its usage guide and its extension guide.
+Each module holds a README, a design document, a usage guide and an extension guide.
 
 [cols="1,1,2,1,1"]
 |===
@@ -275,7 +240,7 @@ Each module holds its own README, its design document, its usage guide and its e
 
 |`git-core`
 |xref:../git-core/README.adoc[README]
-|xref:../git-core/doc/design.adoc[Design], with the reactor-wide design
+|xref:../git-core/doc/design.adoc[Design], with the design shared by all modules
 |xref:../git-core/doc/usage.adoc[Usage]
 |xref:../git-core/doc/extending.adoc[Extending]
 

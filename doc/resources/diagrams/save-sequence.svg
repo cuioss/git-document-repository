@@ -10,7 +10,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Sequence of an explicit save</title>
-  <desc  id="desc">The application asks git-store to save a draft. In a loop, git-store fetches the working branch from the Git server; an unreachable server ends the save as unreachable and the draft keeps the work. It applies the draft's changes onto the fetched remote tip as one commit whose only parent is that tip (the draft's path-level edits replayed in core, no merge); a path changed concurrently (expectedBlobId) ends the save with a conflict. It pushes with lease and repeats from the fetch on rejection until the push is accepted or save.max-attempts is reached. Only after the accepted push does it move the local working branch to the new commit and delete the draft reference by compare-and-delete, so a newer draft commit stays. It returns saved, conflict, rejected, unreachable or credentials expired. On any other outcome nothing is pushed and the draft reference and the working branch are unchanged.</desc>
+  <desc  id="desc">The application asks git-store to save a draft. In a loop, git-store fetches the working branch from the Git server; an unreachable server ends the save as unreachable and the draft keeps the work. It applies the draft's changes onto the fetched remote tip as one commit whose only parent is that tip (the draft's path-level edits replayed in core, no merge); a path changed concurrently (expectedBlobId) ends the save with a conflict. It pushes with lease. A refused lease pauses and repeats from the fetch, up to save.max-attempts, after which the save is rejected; any other rejection ends the save at once. Only after the accepted push does it move the local working branch to the new commit and delete the draft reference by compare-and-delete, so a newer draft commit stays. It returns saved, conflict, rejected, unreachable, credentials invalid or another outcome of the store, such as a malformed draft. On any other outcome nothing is pushed and the draft reference and the working branch are unchanged.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -61,7 +61,7 @@
 
   <!-- loop -->
   <rect class="sep" x="340" y="130" width="544" height="234" rx="4" ry="4"/>
-  <text x="394" y="148" class="note-lbl">loop until accepted or save.max-attempts</text>
+  <text x="394" y="148" class="note-lbl">loop while the lease is refused, up to save.max-attempts</text>
   <line class="arrow" x1="385" y1="178" x2="820" y2="178" marker-end="url(#arrow)"/>
   <text x="602" y="170" class="arrow-lbl">fetch working branch</text>
   <line class="arrow-return" x1="820" y1="206" x2="385" y2="206" marker-end="url(#arrow)"/>
@@ -74,7 +74,7 @@
   <line class="arrow" x1="385" y1="322" x2="820" y2="322" marker-end="url(#arrow)"/>
   <text x="602" y="314" class="arrow-lbl">push with lease</text>
   <line class="arrow-return" x1="820" y1="350" x2="385" y2="350" marker-end="url(#arrow)"/>
-  <text x="602" y="342" class="arrow-lbl">accepted | rejected</text>
+  <text x="602" y="342" class="arrow-lbl">accepted | lease refused (pause, retry) | rejected</text>
 
   <!-- only on saved -->
   <rect class="sep" x="340" y="378" width="544" height="96" rx="4" ry="4"/>
@@ -87,7 +87,7 @@
   <!-- result -->
   <line class="arrow-return" x1="375" y1="506" x2="100" y2="506" marker-end="url(#arrow)"/>
   <text x="237" y="484" class="arrow-lbl">saved | conflict | rejected</text>
-  <text x="237" y="498" class="arrow-lbl">unreachable | credentials expired</text>
+  <text x="237" y="498" class="arrow-lbl">unreachable | credentials invalid | …</text>
 
   <text x="460" y="560" class="caption">Unless saved, nothing is pushed, and the draft reference and the working branch are unchanged.</text>
 </svg>

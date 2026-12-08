@@ -12,7 +12,9 @@
 // supersedes:
 // end-adr-metadata
 
-The identity part of this decision, the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and the step-up default, is amended by xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009].
+xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
+amends the identity part of this decision: the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and the step-up
+default.
 
 == Status
 
@@ -20,33 +22,30 @@ Accepted
 
 == Decision
 
-Every change must name who made it, in a way an auditor can check. Many users have no account on the Git server. The
-question is how the store reaches Git and records identity, with as few variants as possible.
+Every change must name its author verifiably for an auditor, yet many users have no Git server account. How does the
+store reach Git and record identity, with as few variants as possible?
 
 *The decision:* one way.
 
 * *Only a technical user* reaches the Git server, with a credential per repository. Nothing is pushed in a user's
   name.
-* *The application signs every commit* with its own key in the SSH signature format, through an exchangeable key
-  source (the service interface `SigningKeySource`; the libraries ship the key file source `file`, and a KMS or HSM
-  is a source the operator plugs in).
-* Every save and release commit carries the trailer `Actor` (the pseudonym), followed by the attestation of the
-  application, trailers whose keys and values the application chooses and the store writes verbatim after a syntax
-  check
+* *The application signs every commit* with its own key in the SSH signature format, from an exchangeable key source
+  (service interface `SigningKeySource`). The libraries ship the key file source `file`; a KMS or HSM is a source the
+  operator plugs in.
+* Every save and release commit carries the trailer `Actor` (the pseudonym), then the application's attestation:
+  trailers whose keys and values it chooses, written verbatim after a syntax check
   (xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-* *The application merges releases itself.* `main` is protected so that only the technical user may push to it; the
-  release commit carries the trailers of the user who approves, and the application signs it.
-* *Releases require identity verification by default:* `git-forms` calls the application's identity verifier before
-  a transition on `release` is performed, and the evidence trailer `Identity-Verification: performed` records that it
-  ran. The workflow declares per transition, with `verify-identity`, which transitions require it; what proof of
-  identity is enough is the application's decision.
+* *The application merges releases itself.* `main` is protected so only the technical user may push to it. The
+  release commit carries the approving user's trailers, and the application signs it.
+* *Releases require identity verification by default.* `git-forms` calls the application's identity verifier before
+  a transition on `release` is performed; the evidence trailer `Identity-Verification: performed` records that it
+  ran. The workflow declares per transition, with `verify-identity`, which transitions require it. What proof is
+  enough is the application's decision.
 * The public keys for verification come from configuration, never from the repository.
 
-NOTE: Corrected on 2026-12-04: the Decision prescribed the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and
-a default step-up with MFA recorded by them. ADR-0009 replaced both by the application's attestation and its identity
-verifier, and the code follows ADR-0009 (`IdentityTrailers`, `IdentityVerifier`); the Decision now states the current
-design. The key source named "key file, KMS or HSM" as if all three shipped; only `file` does. The technical user, the
-signature of every commit and the release merged by the application are unchanged.
+NOTE: Corrected on 2026-12-04: the trailers `Actor-Issuer`, `Auth-Time`, `Auth-Context` and the MFA step-up default
+were replaced by ADR-0009's attestation and verifier, as the code does (`IdentityTrailers`, `IdentityVerifier`). Of
+"key file, KMS or HSM", only `file` ships.
 
 See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
 
@@ -54,105 +53,97 @@ See xref:../concepts/identity-and-signing.adoc[Identity and Signing].
 
 === Push in each user's name
 
-Every push uses the credentials of the user who made the change, obtained through an OAuth login against the Git
-server, and the Git server records who pushed.
+Every push uses the changing user's credentials from an OAuth login against the Git server, which records who pushed.
 
-*Rejected because* every user would need an account and rights on the Git server, the application would manage a
-second set of tokens per user, and the evidence would lie in the server's audit log, not in the repository. As an
-optional variant beside the technical user it doubles every path through the store.
+*Rejected because* every user needs a Git server account and rights, the application manages a second token set per
+user, and the evidence lies in the server's audit log, not the repository. As an option beside the technical user it
+doubles every path through the store.
 
 === Releases through pull or merge requests on the Git server
 
-The release opens a pull or merge request; reviewers approve in the Git server, which then merges into protected
-`main`.
+Reviewers approve a pull or merge request in the Git server, which merges into protected `main`.
 
-*Rejected because* the reviewers need Git accounts, and the merge commit is the server's and cannot carry the
-application's signature.
+*Rejected because* reviewers need Git accounts, and the server's merge commit cannot carry the application's
+signature.
 
 === Passkey approvals (WebAuthn) and graded signature levels
 
-An approval is additionally signed by a passkey on the user's device, stored as a note on the approved commit, as one
-of several signature levels up to a qualified electronic signature.
+A passkey on the user's device also signs an approval, stored as a note on the approved commit, as one of several
+levels up to a qualified electronic signature.
 
-*Rejected because* it needs a WebAuthn library, the registration and trust of public keys per user, notes per
-approval and a format of its own that binds the approved commit to the assertion, because WebAuthn requires the
-challenge to be generated randomly by the relying party
+*Rejected because* it needs a WebAuthn library, registration and trust of public keys per user, notes per approval,
+and an own format binding the approved commit to the assertion: the relying party must generate the challenge
+randomly
 (link:https://www.w3.org/TR/webauthn-2/#sctn-cryptographic-challenges[W3C Web Authentication Level 2, 13.4.3
-Cryptographic Challenges]); and every level is a further variant to build and verify.
+Cryptographic Challenges]). Every level is another variant to build and verify.
 
 === Commits signed with the user's own Git key
 
-Each commit carries a signature made with a key of the user who made the change.
-
-*Rejected because* a server-side JGit push would need the user's private key. Creating the commits through a Git
-server's API instead binds the store to one vendor, and the server signs them with its own key, not the user's (see
+*Rejected because* a server-side JGit push would need the user's private key. A Git server's commit API instead binds
+the store to one vendor, and the server signs with its own key (see
 xref:../concepts/identity-and-signing.adoc#_one_technical_user[Identity and Signing, One Technical User]).
 
 === A signed key file in the repository
 
-The verification keys lie in an `allowed_signers` file in the repository; a new version is trusted only when a key of
-the previous version signed it.
+The verification keys lie in an `allowed_signers` file in the repository; a new version is trusted only if signed by
+a key of the previous one.
 
-*Rejected because* the chain of trusted versions needs its own verification logic, and the keys are configuration of
-the verifier anyway. Taken from configuration, they cannot be replaced by whoever rewrites the repository.
+*Rejected because* the chain of versions needs its own verification logic, and the keys are verifier configuration
+anyway. From configuration, whoever rewrites the repository cannot replace them.
 
 === `sub` and `sid` in clear text as trailers
 
 The trailers name the user by the identity provider's subject (`sub`) and session id (`sid`).
 
-*Rejected because* both are personal identifiers and would stay in the history for good. The pseudonym stays as
-well, but erasure in the person directory removes its current entry; earlier versions of the entry remain in the
-history of the persons' repository (see
+*Rejected because* both are personal identifiers that would stay in the history for good. The pseudonym stays too,
+but erasure removes its current person entry; earlier versions remain in the persons' repository history (see
 xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]).
 
 === The author field only
 
-The commit's author field names the user, without trailers or a signature.
-
-*Rejected because* the author field is unchecked metadata. It makes no statement anyone can verify.
+*Rejected because* the author field is unchecked metadata: it makes no verifiable statement.
 
 === A signed sequence number in every commit
 
-Every commit carries a counter, `n + 1` after its predecessor `n`, signed with the commit. The series of numbers
-would prove that the commits form a monotonic series and replace an external timestamp authority.
+Every commit carries a signed counter, `n + 1` after its predecessor `n`, to prove a monotonic series and replace an
+external timestamp authority.
 
-*Rejected because*
+*Rejected because:*
 
-* the order is already signed: the signature covers the parent ids, so every commit fixes its predecessor and, through
-  it, the whole history with its content. A counter proves less than the hash chain.
-* it adds nothing against the holder of the commit-signing key, the one attacker the signature cannot stop. The counter
-  is signed with the same key, so its holder can fork after `n` with another `n + 1`, renumber a rewritten history
-  without gaps, or withhold a commit and publish it later. Telling the real series from a forged one needs a record
-  outside the operator's control, which is what the anchor is
+* *The order is already signed.* The signature covers the parent ids, fixing the whole history and its content. A
+  counter proves less than the hash chain.
+* *It adds nothing against the commit-signing key's holder*, the attacker the signature cannot stop. With the same
+  key, the holder can fork after `n` with another `n + 1`, renumber a rewritten history without gaps, or withhold a
+  commit and publish it later. Only a record outside the operator's control tells the series apart: the anchor
   (xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
-* it detects no cut-off end: a history truncated by someone with Git access keeps valid signatures and a gapless
-  counter. Detecting it needs the last number kept outside the repository, which is no more than the reference ids a
-  checkpoint already lists.
-* it does not fit the store: commits are written in parallel on working branches, collection branches and `main`, so
-  a counter across them needs one allocator that every save passes, beside the compare-and-swap of each reference; a
-  rejected and retried push either leaves a gap, and then a gap proves nothing, or must change the signed number; a
-  release merge has two parents with two numbers; and a gapless counter ties the store to a single writing instance.
-* it cannot replace an external timestamp. What an RFC 3161 timestamp adds is a witness the operator does not control;
-  anything the application signs itself, its operator can produce again. The built-in anchor provider `signed` already
-  needs no external service and is the stronger form of the idea: a chain of proofs with sequence number and hash of
-  the previous proof, a time that never runs backwards, a key separate from the commit-signing key, and a copy of
-  every proof in the operator's log pipeline
-  (xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]). No anchor provider is
-  the default: without `anchor.provider` in the configuration the store anchors nothing. An external timestamp
-  authority is needed only where an auditor or a court must not depend on the operator, and a counter is not
-  independent of the operator either.
+* *It detects no cut-off end.* A history truncated by someone with Git access keeps valid signatures and a gapless
+  counter. Detection needs the last number kept outside the repository, no more than a checkpoint's reference ids.
+* *It does not fit the store.* Commits are written in parallel on working branches, collection branches and `main`:
+** a cross-branch counter needs one allocator every save passes, beside each reference's compare-and-swap;
+** a rejected, retried push either leaves a gap, which then proves nothing, or changes the signed number;
+** a release merge has two parents with two numbers;
+** a gapless counter ties the store to one writing instance.
+* *It cannot replace an external timestamp*, whose value is a witness the operator does not control; anything the
+  application signs, its operator can produce again.
 +
-NOTE: Corrected on 2026-12-04: this point called `signed` "the default anchor provider". No provider is selected
-unless `anchor.provider` names one (`StoreProviders`, GDR-STORE-15); `signed` is the provider built into `git-store`.
+The built-in anchor provider `signed` is the stronger form of the idea and needs no external service
+(xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]): proofs chained by
+sequence number and previous hash, a time that never runs backwards, a key separate from the commit-signing key, and
+a copy of every proof in the operator's log pipeline.
++
+No anchor provider is the default: without `anchor.provider` the store anchors nothing. An external authority is
+needed only where an auditor or court must not depend on the operator, and a counter does depend on the operator.
++
+NOTE: Corrected on 2026-12-04: `signed` was called "the default anchor provider"; no provider is selected unless
+`anchor.provider` names one (`StoreProviders`, GDR-STORE-15).
 
 == Consequences
 
 === Properties of the design
 
-* One path through the store: one credential type, one signature format, one place for approvals.
-* Integrity and origin of every commit are checkable without the Git server, also with a stock Git installation of
-  version 2.35 or later, which checks a key's validity period against the committer timestamp
-  (xref:../../git-store/doc/design.adoc#GDR-STORE-14[the design of GDR-STORE-14]).
+* One path: one credential type, one signature format, one place for approvals.
+* Integrity and origin of every commit are checkable without the Git server, also with stock Git 2.35 or later
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-14[design of GDR-STORE-14]).
 * Evidence is portable across Git servers, and no user needs a Git account.
 
 === Accepted costs
@@ -160,13 +151,13 @@ unless `anchor.provider` names one (`StoreProviders`, GDR-STORE-15); `signed` is
 * Trust lies in the application and its key. A compromised server can sign in anyone's name; no key on the user's
   device confirms an approval.
 * The Git server's audit log names only the technical user.
-* A key file, the one source the libraries ship, protects the signing key only as well as the host's file system does; a KMS or HSM
-  keeps the key out of the application. Anchoring keeps older commits credible after a compromise.
+* A key file, the only shipped source, protects the key only as well as the host's file system; a KMS or HSM keeps it
+  out of the application. Anchoring keeps older commits credible after a compromise.
 
 === When this is revisited
 
-When an approval must be confirmed by a key the application does not hold, or when a document needs a qualified
-electronic signature inside the application.
+When an approval must be confirmed by a key the application does not hold, or a document needs a qualified electronic
+signature inside the application.
 
 == Links
 

@@ -12,7 +12,9 @@
 // supersedes:
 // end-adr-metadata
 
-The person key of this decision, the issuer and `sub` of the identity provider, is amended by xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]: it is now `authority` and `subject`.
+xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
+amends the person key of this decision: the issuer and `sub` of the identity provider are now `authority` and
+`subject`.
 
 == Status
 
@@ -20,46 +22,46 @@ Accepted
 
 == Decision
 
-Commits and documents name persons: as authors, assessors, approvers or affected persons. Git keeps every old version
-of every file, and Art. 17 GDPR gives a data subject the right to have personal data concerning them erased
-(link:https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679]). The question is where names and
-memberships live,
-and how much machinery erasure needs.
-
-Comparable systems keep their history and erase only the current record (see
-xref:../concepts/data-protection.adoc#_how_comparable_systems_handle_erasure[Data Protection, How Comparable Systems
-Handle Erasure]).
+Commits and documents name authors, assessors, approvers and affected persons. Git keeps every old version of every
+file, while Art. 17 GDPR grants erasure of personal data
+(link:https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679]). Where do names and memberships live,
+and how much machinery does erasure need? Comparable systems keep their history and erase only the current record
+(see xref:../concepts/data-protection.adoc#_how_comparable_systems_handle_erasure[Data Protection, How Comparable
+Systems Handle Erasure]).
 
 *The decision:*
 
-* *Commits and documents name pseudonyms only.* The author of a commit is a random pseudonym (`p-<random>`); a document
-  refers to a person by pseudonym and to a responsibility by role and team (`role:…`, `team:…`). Details of affected
-  or involved persons stay in the system that handles the case, such as the ticket system, referenced by id. There is
-  no encrypted field type.
-* *A person directory keeps names and memberships*, behind the service interface `PersonDirectory` of `git-store`:
-  the pseudonym of a person keyed by `authority` and `subject` (`pseudonym`), the entry of a pseudonym (`entry`), the
-  persons holding a role in a team (`holders`), saving an entry (`save`), saving an entry not yet bound to a person
-  (`saveUnbound`), the unbound entries holding a membership (`unbound`), binding an unbound entry (`bind`), and the
-  erasure (`erase`). Exactly one provider is active, named by `directory.persons.provider` (default `git`). The
-  store finds candidates through `ServiceLoader`, but the instance `ServiceLoader` creates of the provider `git` is
-  unconfigured; the application builds its own from the configuration and passes it to the provider selection.
-* *The default provider `git`* (`git-directory`) keeps one plain YAML entry per person, `persons/<pseudonym>.yaml`, in
-  a configured repository, by default the directory's. The entry carries neither authority nor subject, only the
-  SHA-256 hash of both, through which the login finds it. Erasure deletes the entry in a commit and records the
-  pseudonym, the date and the memberships the entry held in `erasures.yaml`, so that the pseudonym resolves to a former
-  member with those memberships. The history of that repository keeps the earlier versions of the entry.
+* *Commits and documents name pseudonyms only.* A commit's author is a random pseudonym (`p-<random>`). A document
+  names a person by pseudonym and a responsibility by role and team (`role:…`, `team:…`). Details of affected or
+  involved persons stay in the system handling the case, such as the ticket system, referenced by id. There is no
+  encrypted field type.
+* *A person directory keeps names and memberships* behind the service interface `PersonDirectory` of `git-store`.
+  Exactly one provider is active, named by `directory.persons.provider` (default `git`). The interface offers:
+** `pseudonym`: the pseudonym of a person keyed by `authority` and `subject`;
+** `entry`: the entry of a pseudonym;
+** `holders`: the persons holding a role in a team;
+** `save`: saving an entry;
+** `saveUnbound`: saving an entry not yet bound to a person;
+** `unbound`: the unbound entries holding a membership;
+** `bind`: binding an unbound entry;
+** `erase`: the erasure.
+* *The store finds candidates through `ServiceLoader`*, but that instance of `git` is unconfigured: the application
+  builds its own from the configuration and passes it to the provider selection.
+* *The default provider `git`* (`git-directory`) keeps one plain YAML entry per person, `persons/<pseudonym>.yaml`,
+  in a configured repository, by default the directory's. The entry holds no authority or subject, only their SHA-256
+  hash, through which the login finds it.
+* *Erasure with `git`* deletes the entry in a commit and records the pseudonym, the date and the entry's memberships
+  in `erasures.yaml`, so the pseudonym resolves to a former member with those memberships. The repository's history
+  keeps the earlier versions.
 * *Providers for the operator's own source* (for example LDAP, SCIM or the identity provider's user directory) plug
-  into the same interface. Names and memberships then stay in that source, no name enters Git, and the operator erases
-  there; such a provider answers saving and binding as not supported and an erasure as managed by the source.
-* *Retention per repository:* the store carries the retention period of each repository and reports it, and deletes
-  nothing; after the period the operator deletes the repository as a whole.
+  into the same interface. Names and memberships stay there, no name enters Git, and the operator erases there. Such a
+  provider answers saving and binding as not supported, and erasure as managed by the source.
+* *Retention per repository:* the store carries and reports each repository's retention period and deletes nothing;
+  after it, the operator deletes the repository as a whole.
 
-NOTE: Corrected on 2026-12-04: the Decision named the person key "issuer and `sub`" (amended by ADR-0009), listed only
-pseudonym, name and memberships, holders and erasure as the interface, said the erasure records "the pseudonym and the
-date", and said a repository "is deleted" after its retention period as if the libraries deleted it. The interface also
-saves, prefills and binds entries; the erasure records the memberships as well (GDR-DIR-6); the deletion is the
-operator's act (`StoreRepository`); and the provider `git` must be built and passed by the application, since the
-instance `ServiceLoader` creates is unconfigured. The decision is unchanged.
+NOTE: Corrected on 2026-12-04: the Decision listed only part of the interface, omitted the memberships recorded on
+erasure (GDR-DIR-6) and implied the libraries delete expired repositories, which is the operator's act
+(`StoreRepository`). It also omitted that the application must build the provider `git`.
 
 See xref:../concepts/data-protection.adoc[Data Protection].
 
@@ -67,70 +69,64 @@ See xref:../concepts/data-protection.adoc[Data Protection].
 
 === An encrypted keyring in Git with erasure by key rotation
 
-The mapping and the person entries lie in Git, encrypted with a data key per person and retention class; the keyring
-of data keys is encrypted with a versioned key-encryption key (KEK) held outside Git. Erasure re-encrypts the keyring
-with a new KEK and destroys the old one, which makes every old version in the history unreadable (crypto-shredding).
+Entries lie in Git, encrypted with a data key per person and retention class; a versioned key-encryption key (KEK)
+outside Git encrypts the keyring. Erasure re-encrypts the keyring with a new KEK and destroys the old one, making
+every old version unreadable (crypto-shredding).
 
-*Rejected because* it needs a module of its own, an encryption library, a versioned KEK whose old versions must
-vanish from every backup, a strict order of rotate, push and destroy, and a keyring that is a hot spot for
-compare-and-swap; and destroying the key does not settle erasure: the EDPB holds that encrypted personal data is
-still personal data, unintelligible after the deletion of its key only until the algorithm is broken or the key turns
-out to have leaked
+*Rejected because* it needs a module of its own, an encryption library, a KEK whose old versions vanish from every
+backup, a strict order of rotate, push and destroy, and a keyring that is a compare-and-swap hot spot. Nor does key
+destruction settle erasure: the EDPB holds encrypted personal data still personal data, unintelligible only until the
+algorithm is broken or the key turns out to have leaked
 (link:https://www.edpb.europa.eu/system/files/2026-07/edpb_guidelines_202502_blockchain_v2_en.pdf[EDPB Guidelines
 02/2025 on processing of personal data through blockchain technologies, version 2.0], para. 51).
 
 === Person entries as files outside every repository
 
-The default provider keeps the entries as plain files on the application's volume, never versioned, so that erasure
-leaves no history.
+The default provider keeps the entries as plain files on the application's volume, never versioned, so erasure leaves
+no history.
 
-*Rejected because* it adds a store of its own beside Git, with its own backup. An operator who needs erasure without
-history plugs in a provider for a source that offers it.
+*Rejected because* it adds a second store, with its own backup. An operator who needs erasure without history plugs
+in a provider for a source that offers it.
 
 === Names in commits and documents
 
-Commits carry the person's name as author, as Git does by default, and documents name persons.
+Commits name the author by name, as Git does by default, and documents name persons.
 
-*Rejected because* the name would then lie in every repository, in every commit and every clone. With pseudonyms the
-names lie in the person entries of one repository only, whose readers can be restricted.
+*Rejected because* the name would lie in every repository, commit and clone. With pseudonyms, names lie only in one
+repository's person entries, whose readers can be restricted.
 
 === Authority and subject in clear text in the entry
 
-The entry stores authority and subject, as the mapping needs them.
-
-*Rejected because* the subject is a personal identifier that would stay in the history after an erasure. The hash
-suffices to find the entry at login. A subject an attacker can guess, such as an e-mail address, can still be found by
-hashing candidates; a random subject cannot.
+*Rejected because* the subject is a personal identifier that would outlive an erasure in the history; the hash
+suffices for login. A guessable subject, such as an e-mail address, can still be found by hashing candidates; a random
+one cannot.
 
 === Rewriting the history on erasure
 
-Erasure rewrites every commit that contains the person's entry.
-
-*Rejected because* a rewrite breaks every clone, every signature and every anchor proof.
+*Rejected because* a rewrite breaks every clone, signature and anchor proof.
 
 == Consequences
 
 === Properties of the design
 
-* No further store and no encryption: the default directory is a repository like the others, with its rights, reviews
-  and backup.
-* References keep working after an erasure: the pseudonym stays in the history and resolves to the team and role the
-  person held, without a name.
-* An operator with an existing user directory keeps names, and their erasure, where they already are.
+* No further store and no encryption: the default directory is a repository like the others, with its rights,
+  reviews and backup.
+* After an erasure, references keep working: the pseudonym resolves to the person's former team and role, without a
+  name.
+* An operator's existing user directory keeps names and their erasure.
 
 === Accepted costs
 
-* With the default provider, the history of the persons' repository keeps earlier versions of an erased entry, as
-  comparable systems keep theirs. The erasure removes the entry from the current state and from every view of the
-  application; it does not remove it from the history.
-* Who may read the persons' repository may read its history; an organisation that wants a smaller circle gives the
-  person entries a repository of their own with restricted readers.
-* Documents cannot hold personal details; a report that needs them refers to the system that holds them.
+* With the default provider, earlier versions of an erased entry stay in the history, as in comparable systems.
+  Erasure removes the entry only from the current state and every application view.
+* Readers of the persons' repository read its history. A smaller circle needs a separate repository for the person
+  entries with restricted readers.
+* Documents hold no personal details; a report refers to the system holding them.
 
 === When this is revisited
 
-When a regulator or an organisation's data protection officer requires erasure from the history of the default
-provider, or when a document kind must hold personal details itself.
+When a regulator or data protection officer requires erasure from the default provider's history, or a document kind
+must hold personal details itself.
 
 == Links
 

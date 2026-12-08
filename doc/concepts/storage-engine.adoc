@@ -5,168 +5,171 @@
 :sectnums:
 :source-highlighter: highlight.js
 
-Git is usually explained through a working tree: check out, edit files, commit. The store is designed for hundreds to
-a few thousand documents and dozens of users; one checked-out directory per user and document would multiply disk use
-and file-system work by both numbers. This concept
-describes how the store reads and writes documents in Git without any working tree: one remote per repository, drafts
-and saving, multiple users, and the in-memory index.
+The store reads and writes documents in Git without any working tree. It serves hundreds to a few thousand documents
+and dozens of users; one checked-out directory per user and document would multiply disk use and file-system work by
+both numbers.
 
 == Overview
 
 image::../resources/diagrams/storage-engine-overview.svg["The application server writes through the in-process repository layer into a local bare clone that synchronises with the remote, the source of truth",align=center]
 
-The application server calls the repository layer in process. The layer holds a bare clone of each repository and
-builds an in-memory index from its references. The remote is the source of truth and the backup.
+The application server calls the repository layer in process, which holds a bare clone per repository and builds an
+in-memory index from its references. The remote is the source of truth and the backup.
 
 [[_one_remote_one_code_path]]
 == One Remote, One Code Path
 
-Every repository has a remote: the organisation's Git server or, on a single server without one, a local bare
-repository addressed by its path. The store works on a bare clone of it
-(xref:../adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]).
+Every repository has a remote, and the store works on a bare clone of it
+(xref:../adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]). The
+remote is the organisation's Git server or, without one, a local bare repository addressed by its path.
 
-* Every explicit save fetches and pushes; intermediate saves stay in the clone. A commit lands on the clone's branch
-  only after the remote accepted it, so the clone never holds a saved state the remote lacks.
-* The clone is a cache: a new clone restores every pushed state. Beyond that it holds only the drafts, which the
-  remote never secures: they are lost with the clone unless the operator backs up its storage.
+* Every explicit save fetches and pushes; intermediate saves stay in the clone. A commit reaches the clone's branch
+  only after the remote accepted it.
+* The clone is a cache: a new clone restores every pushed state. Its drafts are lost with it unless the operator
+  backs up its storage.
 * When the remote cannot be reached, a save fails and the draft keeps the work.
 
 JGit creates and clones the repositories; no `git` installation is needed.
 
 == No Working Trees
 
-A Git branch is no working area; it is a *reference*, a pointer to a commit. Any number of references can exist for
-any number of users at the same time. A working tree is a checked-out state on disk, and by default Git refuses to
-check a branch out in a second working tree; `git worktree add --force` overrides this
-(link:https://git-scm.com/docs/git-worktree[git-worktree(1)], option `--force`).
-JGit 7.0 added read support for linked working trees; JGit 7.8.1 still has no command that creates one
-(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
-7.8.1.202611041320-r, `api` package], checked on 2026-12-04). The document
-store holds the content in memory anyway, so it writes blobs, trees and commits directly into the object database and
-then moves the reference
+The store writes blobs, trees and commits directly into the object database and then moves the reference
 (xref:../adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]).
+A branch is a *reference*, a pointer to a commit, and any number of them can exist for any number of users.
+
+Git refuses to check a branch out in a second working tree unless
+`git worktree add --force` is used (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). JGit 7.0 added read
+support for linked working trees; 7.8.1 has none that creates one
+(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
+7.8.1.202611041320-r, `api` package], checked on 2026-12-04).
 
 The new tree is built from the parent's tree in an in-core index: `DirCache.read(ObjectReader, AnyObjectId)` returns
 "a new cache which has no backing store file"
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[`DirCache.java`],
-JGit 7.8.1.202611041320-r, checked on 2026-12-04). Blob, tree and the signed commit are inserted through one `ObjectInserter`; author, committer, trailers
-and signature are described in xref:identity-and-signing.adoc[Identity and Signing].
+JGit 7.8.1.202611041320-r, checked on 2026-12-04). One `ObjectInserter` inserts blob, tree and the signed commit.
+Author, committer, trailers and signature: see xref:identity-and-signing.adoc[Identity and Signing].
 
 === Compare-and-Swap
 
-A reference moves only if it still points to the commit the change was built on: `RefUpdate.update(RevWalk)` takes
-the lock, reads the reference again and returns `LOCK_FAILURE` when it no longer equals the expected old id
+A reference moves only if it still points to the commit the change was built on. `RefUpdate.update(RevWalk)` takes
+the lock, reads the reference again and returns `LOCK_FAILURE` when it differs from the expected old id
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[`RefUpdate.updateImpl`],
-JGit 7.8.1.202611041320-r, checked on 2026-12-04).
-On the remote the push with lease plays the same role. Of two concurrent writers one wins. The other fetches and
-re-applies its *operation* ("set file X to content Y") onto the new state, without a textual merge. Without a
-remembered blob id (`expectedBlobId`, see <<_when_others_see_a_change>>) the re-applied edit overwrites a concurrent
-change to the same file; with it, the edit fails with a conflict for that path.
+JGit 7.8.1.202611041320-r, checked on 2026-12-04). On the remote the push with lease does the same.
 
-Within one process the writers of a clone are also serialised by in-process locks: a lock per draft reference orders
-the saves of one draft, a transport lock keeps the fetch, apply and push of one save attempt or release attempt from
-interleaving with another, and a maintenance lock keeps every write out while the draft expiry deletes references and
-objects (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]). The locks give order inside the
-process only; the compare-and-swap and the push with lease carry the correctness against a writer in another process
-or on another server.
+Of two concurrent writers the loser fetches and re-applies its *operation* ("set file X to content Y") onto
+the new state, without a textual merge. A remembered blob id turns a concurrent change of the same file into a
+conflict instead of an overwrite (see <<_when_others_see_a_change>>,
+xref:../requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5]).
+
+In-process locks also order the writers of a clone: per draft, per transport attempt, and for the draft expiry
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]). Against another process or
+server, only compare-and-swap and the push with lease ensure correctness.
 
 == Two Levels of Saving
+
+An intermediate save stays on the server; an explicit save reaches the remote.
 
 [cols="1,2,1,1"]
 |===
 |Level |What happens |Where it lives |Secured
 
 |Intermediate save (automatic)
-|Commit on `refs/drafts/<pseudonym>/<collection>/<id>`, where `<pseudonym>` is the user's pseudonym
+|Commit on `refs/drafts/<pseudonym>/<collection>/<id>`
 |The server's clone only
 |Only by a backup of the clone's storage
 
 |Save (explicit)
-|Fetch; apply the draft's changes onto the tip of the branch the save targets as one commit whose only parent is that
-tip (the draft's path-level edits replayed in core, no merge; a target branch that does not exist yet starts at the tip
-of `main`, and at nothing when `main` is absent too, a root commit); push with lease, and on rejection fetch and
-re-apply; delete the draft reference if no newer draft commit arrived meanwhile
-|The branch the save targets on the remote: the working branch of a document, the collection branch of a numbered
-collection, `main` for a collection of kind `MAIN` (see <<_when_others_see_a_change>>)
+|Fetch; apply the draft's path-level edits in core onto the target tip as one commit with that tip as only parent;
+push with lease; delete the draft reference unless a newer draft commit arrived. A missing target branch starts at
+`main`, or as a root commit without `main`
+|The target branch on the remote (see <<_when_others_see_a_change>>)
 |Yes
 |===
 
 image::../resources/diagrams/save-sequence.svg["Sequence of an explicit save: fetch, apply the draft's changes in core, push with lease, re-apply on rejection",align=center]
 
-Draft references are never pushed
-(xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]):
-the push refspec carries `refs/heads/*`, the tags and `refs/notes/*` only. A user who logs in again finds the drafts
-under `refs/drafts/<pseudonym>/` and continues. Beside each draft the clone may hold a second reference,
-`refs/applied/<pseudonym>/<collection>/<id>`: when a newer draft commit arrived during a save, it points at the draft
-commit that save applied, so the next save applies only what the draft changed since then. It lives in the clone only,
-never pushed and never fetched. When writing it fails, the failure is logged and the save is still reported as saved;
-the next save then applies the draft's changes since its merge base again, so a path without an expected blob id can
-overwrite a later change to it (xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]).
-Conditions:
+The push of an explicit save ends in one of three ways
+(xref:../requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]):
 
-* *Persistent storage and a backup.* The clone needs persistent storage, for example a persistent volume in a container
-  platform. Without it every restart loses all unsaved drafts; without a backup of that storage a lost volume loses
-  them.
-* *One instance.* One application instance serves a repository; the drafts live in its clone. A second instance would
-  not see them.
-* *Expiry.* Abandoned drafts expire after a configured period (`drafts.expiry`) when the application calls the
-  draft expiry of the store, which then runs a garbage collection that removes their objects; the store schedules no
-  expiry of its own. The draft references are deleted before the collection runs: when the collection fails, or when
-  another collection holds `gc.pid`, the expiry answers `FAILED` or `CONFLICT` and the objects stay until a later
-  collection succeeds, so the application checks the result and retries the expiry.
-* *Real conflicts.* A conflict is detected per path: the same file changed in parallel. On a conflict nothing is
-  pushed and the draft is kept; the user resolves it and saves again.
+* *Accepted*: the local branch moves to the commit; the draft reference is deleted by compare-and-delete.
+* *Lease refused*: pause, then the next attempt from the fetch, up to `save.max-attempts`; after the last one
+  `REJECTED`.
+* *Any other rejection* (protected branch, hook): `REJECTED` at once.
+
+An unreachable remote or invalid credentials (`CREDENTIALS_INVALID`) also end the save at once. Unless saved, nothing
+is pushed, and the draft reference and the branch are unchanged.
+
+Draft references are never pushed
+(xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]): the push refspec carries
+`refs/heads/*`, the tags and `refs/notes/*` only. A returning user continues from
+`refs/drafts/<pseudonym>/`.
+
+When a newer draft commit arrived during a save, the clone-only reference `refs/applied/<pseudonym>/<collection>/<id>`
+records the draft commit that save applied, so the next save applies only later changes. If writing it fails, only a
+debug line records it and the save still counts as saved. The next save then re-applies the changes since the merge
+base, and a path without an expected blob id can overwrite a later change to it.
+
+Drafts need:
+
+* *Persistent, backed-up storage* for the clone, for example a persistent volume. Without it a restart loses all
+  unsaved drafts; without a backup a lost volume does.
+* *One instance* per repository; a second instance would not see the drafts.
+* *Expiry* by the application: it calls the draft expiry (`drafts.expiry`), which deletes abandoned drafts and runs a
+  garbage collection; the store schedules none. A failed collection, or one blocked by `gc.pid`, answers `FAILED` or
+  `CONFLICT` and the objects stay, so the application retries
+  (xref:../requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]).
+* *Per-path conflicts*: on a parallel change of the same file nothing is pushed, the draft is kept, and the user
+  resolves and saves again (xref:../requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]).
 
 == When Others See a Change
 
-Every document has one working branch (`refs/heads/<collection>/<id>`), shared by all its editors; the entries of a
-numbered collection share one collection branch `refs/heads/<collection>` instead (see
-xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]); and a collection of the third kind,
-`MAIN`, holds content without release, which a save writes onto `main` itself, such as the person entries of the
-directory (xref:../../git-store/doc/design.adoc#GDR-STORE-2[`git-store`, Drafts per User and Document]). The draft reference of each user lies
-above the branch a save targets. Others see a change when it is saved: a user who saves often shares each step at once, one who saves once
-shares the result. The client remembers the blob id it loaded, like an ETag, to detect a concurrent change of the same
-file.
+Others see a change when it is saved. Each user's draft lies above the branch a save targets
+(xref:../../git-store/doc/design.adoc#GDR-STORE-2[`git-store`, Drafts per User and Document]):
 
-*Release* is a merge of the working branch into `main` and a tag `<collection>/<id>/v<n>`, where `n` counts the
-releases of the document; no release tag ever moves. The release of an entry of a numbered collection merges that
-entry's path from the collection branch into `main` (a path-level merge in core). The store merges every release
-itself and pushes it as the technical user, the only one allowed to push to the protected `main` (see
-xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]). An approval is a transition of the document's
-workflow (see xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). The library enforces no four-eyes
-rule; an organisation that wants one gives the right to approve to other people than the right to edit.
+* *Document*: one working branch `refs/heads/<collection>/<id>`, shared by all its editors.
+* *Numbered collection*: one collection branch `refs/heads/<collection>` for all entries (see
+  xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]).
+* *`MAIN`*: content without release, such as the directory's person entries, saved onto `main`.
+
+The client remembers the blob id it loaded, like an ETag, to detect a concurrent change of the same file.
+
+*Release* merges the working branch into `main` and sets the never-moved tag `<collection>/<id>/v<n>`, `n` counting
+the document's releases. For a numbered collection it merges only the entry's path, in core
+(xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The store pushes every release as the technical user,
+the only one allowed to push to the protected `main` (see
+xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]).
+
+An approval is a workflow transition (see xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). The
+library enforces no four-eyes rule; an organisation that wants one gives the right to approve to other people than
+the right to edit.
 
 == Reading and Queries
 
-At start and after every fetch the store reads `main`, every working branch and the collection branches into an
-*in-memory index*. Its size is bounded: the index of 500 documents with 90 fields each must retain less than 16 MB
-of heap (xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]), which `IndexFootprintTest` measures
-(xref:../../git-store/doc/design.adoc#GDR-NFR-1[`git-store`, GDR-NFR-1]). Dashboards, deadlines and evaluations are computed from it. Every save or release updates it at
-once; a periodic fetch brings changes made on the Git server itself.
+Dashboards, deadlines and evaluations are computed from an *in-memory index* of `main`, every working branch and the
+collection branches. It is rebuilt at start and after every fetch, save and release; a periodic fetch brings changes
+made on the Git server (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). For 500 documents of 90 fields
+it retains less than 16 MB of heap (xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1], measured by
+`IndexFootprintTest`).
 
-* *Reporting dates.* "The register as of the audit on 1 March" is a tag or the commit of that date; the index is built
-  from that snapshot instead of from the tip.
-* *No database.* A database would need provisioning, backup and upgrades and would duplicate history Git keeps. If
-  one is ever wanted, it is a disposable cache (for example embedded SQLite, H2 or Lucene), rebuilt from Git.
+* *Reporting dates.* A view "as of 1 March" builds the index from that tag or commit.
+* *No database.* It would need provisioning, backup and upgrades and duplicate Git's history. If ever wanted, it is a
+  disposable cache rebuilt from Git, for example embedded SQLite, H2 or Lucene.
 
 [CAUTION]
 ====
 Compare-and-swap makes concurrent writers safe, not fast. Many writers on one branch produce retries, and every save
-pays a fetch and a push. The store is built for documents maintained by few people over days, not for a stream of
-transactions.
+pays a fetch and a push. The store suits documents maintained by few people over days, not a stream of transactions.
 ====
 
 == Open Questions
 
-. Prototype concurrent saves against one branch, measuring conflicts and retries. Closed: ten writers saving
-  different files of one working branch all succeed with retries only, and two writers of the same file yield one
-  saved result and one conflict (xref:../requirements/general.adoc#GDR-NFR-2[GDR-NFR-2], covered by
-  `ConcurrentWritersTest`, xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2]).
-. Push and fetch with the technical user's token credentials against GitHub, GitLab, Gitea and Forgejo; determine
-  the token lifetimes each host grants and how a token is refreshed. Still open: `StoreWriter.open` takes the
-  technical user with its `CredentialsProvider` and the writer keeps that provider for every later fetch and push; no
-  call of the store takes credentials, so the store offers no token refresh of its own. Its tests run against local remotes only, so no host has been tried
-  and no lifetime is known.
+. Prototype concurrent saves against one branch. Closed: ten writers saving different files of one branch all
+  succeed with retries only; two writers of one file yield one save and one conflict
+  (xref:../requirements/general.adoc#GDR-NFR-2[GDR-NFR-2], `ConcurrentWritersTest`).
+. Push and fetch with the technical user's tokens against GitHub, GitLab, Gitea and Forgejo; determine their token
+  lifetimes and refresh. Still open: the writer keeps the `CredentialsProvider` given to `StoreWriter.open` for every
+  fetch and push, and no call takes credentials, so the store has no token refresh. Tests run against local remotes
+  only; no host or lifetime is known.
 
 == Related
 

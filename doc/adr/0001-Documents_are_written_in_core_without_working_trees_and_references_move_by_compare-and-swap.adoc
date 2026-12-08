@@ -18,83 +18,78 @@ Accepted
 
 == Decision
 
-A server holds documents for many users at once. Each user edits a draft of a document, and several users edit the
-same document. The question is how the server turns an edit into a commit.
+A server holds documents for many users, several of whom edit drafts of the same document. How does an edit become
+a commit?
 
-*The decision:* the store keeps no working tree. It writes blobs, trees and commits directly into the object database
-through an in-core index. It then moves the reference with a compare-and-swap: the reference moves only if it still
-points to the commit the change was built on. A save applies the draft's changes onto the current branch tip as one
-commit whose only parent is that tip: it replays the draft's path-level edits in core through `InCoreWriter`, without
-a merge. A target branch that does not exist yet starts at the tip of `main`, and at nothing when `main` is absent
-too, so that save writes a root commit (`ExplicitSave` of `git-store`); the push then expects the remote branch to be
-absent. Only the release merges, through `InCoreMerger` (in `DocumentRelease` of `git-store`). A writer that loses
-the race re-applies its operation onto the new tip (re-apply).
+*The decision:* the store keeps no working tree.
 
-NOTE: Corrected on 2026-12-04: this passage called the save "a squash merge in core". The code never merged on a
-save: `ExplicitSave` replays the draft's edits per path through `InCoreWriter`, and `InCoreMerger` is called by the
-release alone. The decision is unchanged.
+* It writes blobs, trees and commits directly into the object database through an in-core index.
+* It moves a reference by compare-and-swap: only if it still points to the commit the change was built on.
+* A save replays the draft's path-level edits in core through `InCoreWriter`, without a merge, as one commit whose
+  only parent is the current branch tip.
+* A missing target branch starts at the tip of `main`, or at nothing when `main` is absent too: the save then writes
+  a root commit (`ExplicitSave` of `git-store`), and the push expects the remote branch to be absent.
+* Only the release merges, through `InCoreMerger` (`DocumentRelease` of `git-store`).
+* A writer that loses the race re-applies its operation onto the new tip (re-apply).
 
-The mechanism is described in xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working
-Trees].
+NOTE: Corrected on 2026-12-04: the save was called "a squash merge in core"; it never merged, only the release calls
+`InCoreMerger`. The decision is unchanged.
+
+See xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees].
 
 == Alternatives rejected
 
 === One working tree per user and document
 
-Each user and document gets a working tree of its own. By default Git checks a branch out in only one working tree
-at a time: `git worktree add` refuses a branch that is already checked out in another working tree unless `--force`
-is given (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). A working tree per user and document multiplies
-disk use and file-system work. It also forces a checkout
-before every read.
+Git checks a branch out in only one working tree by default; `git worktree add` refuses one checked out elsewhere
+without `--force` (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). A tree per user and document
+multiplies disk use and file-system work and forces a checkout before every read.
 
-*Rejected because* the content is already in memory. Writing it to disk only to read it back into a commit adds cost
-and failure modes and gains nothing.
+*Rejected because* the content is already in memory; writing it to disk to read it back adds cost and failure modes.
 
 === Linked working trees
 
-The document store writes through linked working trees, like clients whose agents and build tools work on files.
+The store writes through linked working trees, like clients whose agents and build tools work on files.
 
-*Rejected because* no tool of the document store works on files, and JGit can read linked working trees but has no
-command that creates one (see xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working
-Trees]). The working-tree operations of `git-core` (package `de.cuioss.git.document.core.worktrees`) stay available
-for consumers that need files.
+*Rejected because* no tool of the store works on files, and JGit cannot create a linked working tree, only read one
+(see xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees]). The package
+`de.cuioss.git.document.core.worktrees` of `git-core` stays available for consumers that need files.
 
 === A lock per document instead of compare-and-swap
 
 A lock serialises writers before they build a commit.
 
-*Rejected because* a lock must be held across a remote fetch and push and must be released after a crash. The
-compare-and-swap needs no lock state. It needs only the expected old commit, which the writer already has.
+*Rejected because* the lock must be held across a remote fetch and push and released after a crash. Compare-and-swap
+needs only the expected old commit, which the writer already has.
 
 === Textual merge of concurrent writers
 
-The losing writer could merge its commit textually into the winner's commit instead of re-applying its operation.
+The losing writer merges its commit textually into the winner's.
 
-*Rejected because* a textual merge of YAML produces conflicts where none exist in the data. Re-applying the operation
-("set file X to content Y") on the new state is exact. A real conflict is still reported per path.
+*Rejected because* a textual merge of YAML reports conflicts the data does not have. Re-applying the operation ("set
+file X to content Y") is exact; a real conflict is still reported per path.
 
 == Consequences
 
 === Properties of the design
 
-* Any number of users and drafts exist at the same time without any disk state per user.
-* Concurrent writers in different processes or on different servers are safe without a shared lock: the
-  compare-and-swap and the push with lease carry their correctness. Within one process the writers of a clone are in
-  addition serialised by in-process locks of `git-store` (a lock per draft reference, a transport lock per save or
-  release attempt, a maintenance lock for the draft expiry), which give order, not correctness across processes.
+* Any number of users and drafts coexist with no disk state per user.
+* Writers in different processes or on different servers need no shared lock: compare-and-swap and the push with
+  lease carry correctness. In-process locks of `git-store` (per draft reference, per save or release attempt, and for
+  the draft expiry) only order the writers of one clone
+  (xref:../../git-store/doc/design.adoc#GDR-NFR-2[design of GDR-NFR-2]).
 
-NOTE: Corrected on 2026-12-04: this point read "Concurrent writers are safe without application-level locks". The
-store does hold in-process locks; what it needs no lock for is the correctness against other processes, which is what
-the rejected alternative "A lock per document" was about. The decision is unchanged.
+NOTE: Corrected on 2026-12-04: this point claimed no application-level locks; the store holds in-process locks, and
+only correctness across processes needs none. The decision is unchanged.
 
 === Accepted costs
 
 * Many writers on one branch cause retries.
-* The JGit API used for in-core writing must be verified against the JGit version in use.
+* The JGit API for in-core writing must be verified against the JGit version in use.
 
 === When this is revisited
 
-When a consumer needs files on disk for a tool, or when retries dominate the write latency in measurement.
+When a consumer needs files on disk for a tool, or when retries dominate the measured write latency.
 
 == Links
 
