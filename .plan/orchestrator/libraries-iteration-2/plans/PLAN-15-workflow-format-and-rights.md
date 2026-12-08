@@ -1,0 +1,120 @@
+# PLAN-15: Workflow format and rights — one file for library and application
+
+epic: libraries-iteration-2
+workstream: WS-06
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+The Audit-Notary UI defines the workflow features; both sides are unreleased, so the library adopts what belongs to it
+(operator, 2026-12-08). Today the application's `workflow.yaml` (`initial`, `states`,
+`transitions{id, from, to, right, step-up}`, mock: `~/git/Audit-Notary/web-mock/src/main/resources/scenarios/data/admin-category-test-note.json`,
+`files[3].content`) is refused by `Workflow.parse` (unknown keys, no `mechanism`). This plan makes one format that the
+library parses and the application uses unchanged, and adds the rights the library declares but never decides.
+
+Placement (WS-06 rule): the library owns the format, the state machine, the list of transitions possible in a state
+and the evidence in the commit; the application owns who holds a right and how a step-up is performed.
+
+## Deliverables
+
+1. **One workflow format.** Converge `Workflow.parse` with the application's file. Put to the owner, each with a
+   proposal: transition key `id` (UI) versus `name` (proposal: `id`, prefixed per kind as the UI does, e.g.
+   `test-note.submit`); explicit `initial` (proposal: accept it, default the first state); `step-up` versus
+   `verify-identity` (proposal: `step-up`, the UI's term); `mechanism` optional with a derived default (a transition
+   into a state marked `released: true` is `release`, every other `save`) so the UI file needs no store vocabulary;
+   unknown keys under `x-` kept for the application, every other unknown key still `MALFORMED`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+2. **Rights declared, decided by the application.** A transition and a stage operation (`complete`, `reopen`) may
+   declare `right: <name>`, an opaque string the library never interprets. `DocumentTransitions` calls an application
+   callback (proposed `AccessCheck`, shaped like `IdentityVerifier`: request with the pseudonym, the document key and
+   the right; result `GRANTED`, `DENIED`, `UNAVAILABLE`) before the identity check and before anything is written;
+   `DENIED` ends it as a new outcome `ACCESS_DENIED`, `UNAVAILABLE` passes the store's unavailable on. Without a
+   callback, a workflow that declares rights is refused at build time, as for the verifier.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+3. **Possible transitions of a document.** A query returning, for a document and a user, the transitions whose `from`
+   is the current state, each with `{id, to, right, stepUp, release, granted}` — `granted` from the callback — so the
+   application's `transitions[]` (`web-app/src/lib/api/types.ts:934-941` in Audit-Notary) comes from the library and
+   the UI shows a refused one with its reason.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+4. **The transition in the commit.** Every save and release commit of a transition or stage operation carries the
+   trailer `Transition: <id>` (or `Stage: <stage> complete|reopen`), written by the library beside `Actor`, so the
+   history kinds of the UI (`create`, `save`, `submit`, `release`, `complete`, `reopen`) and the four-eyes check of
+   PLAN-16 are derived from the repository, not from a caller's message. Reserved like `Actor` in `Attestation`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+5. **Decision and documentation.** ADR (next number) "Workflow features are defined by the application, placed by the
+   WS-06 rule", with the placement table of `.plan/orchestrator/libraries-iteration-2/handover-audit-notary.md`;
+   GDR-FORMS-5 and GDR-FORMS-7 extended; design, usage (the format with the UI's example), extending (`AccessCheck`).
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
+   - Persona: documenter
+
+## Standing Constraints
+
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. State on the callback
+  what an implementation may throw.
+- **ADR-0009 holds:** the library records and calls; it never interprets a right or decides which proof is enough.
+- **Owner decisions are asked, not taken:** the names in deliverable 1 go to the owner through the question tool,
+  one at a time, with the proposal as recommendation.
+- **Conventions of `AGENTS.md`:** results instead of exceptions for expected outcomes, `CuiLogger` with the module's
+  `LogRecord` holder, JUnit 5, `cui-test-generator`, EasyMock (HO-12), Javadoc on every public type and method.
+- **No test verifies a document** (owner, 2026-12-04). Design and guides written to the rules of PLAN-01.
+  `AGENTS.md`: only the `git-forms` paragraph of "Current state".
+- No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
+  in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- A test parses the application's test-note workflow (copied as a test resource, its source named) and fails on the
+  current parser; a test per deliverable 2 to 4 fails without the change.
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: the UI's workflow file shape (`admin-category-test-note.json`) and `WORKFLOW_STATES`
+  (`web-app/src/lib/api/types.ts:434`) in Audit-Notary at `f40fd89`; `Workflow`'s public API
+  (`git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java`) and the caller-supplied commit message
+  (`TransitionSave.java:76`) at `e7dfc32`.
+- HYPOTHESIS: PLAN-11 deliverable 3 placed `state` in the reserved `gdr:` block.
+
+## Expected Surface
+
+- HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-forms/src/test/java/de/cuioss/git/document/forms/`
+- HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/`
+- HYPOTHESIS: `git-forms/doc/`
+- HYPOTHESIS: `doc/adr/`
+- OBSERVED: `doc/requirements/git-forms.adoc`
+- HYPOTHESIS: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-14
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-15-workflow-format-and-rights.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.

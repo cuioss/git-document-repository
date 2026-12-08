@@ -113,7 +113,9 @@ an optional image per person and assigns every person unique initials of 2 or 3 
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-06
+- Depends on: PLAN-06, PLAN-11
+- The profile image (deliverable 4) uses the attachment slot `files/` of PLAN-11 (operator, 2026-12-08) instead of
+  the ad-hoc `persons/<pseudonym>.<ext>`; the persons' collection stays pseudonymous.
 
 ## Hand-Off Command
 
