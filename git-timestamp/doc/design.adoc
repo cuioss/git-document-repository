@@ -213,8 +213,10 @@ An interrupt of the waiting thread, in the wait for the headers or in the body r
 [#debug-logging]
 ==== No credentialed request under debug logging
 
-A request with the bearer token is refused before the authority is contacted while a JDK debug setting would write the
-token to a log: `REFUSED`, logged as `GIT_TIMESTAMP-101`. A request without a token is sent as usual.
+A request with the bearer token is refused before the authority is contacted while a JDK debug setting it reads would
+write the token to a log: `REFUSED`, logged as `GIT_TIMESTAMP-101`. A request without a token is sent as usual. The
+guard is best effort: it reads the current settings, not the JDK's cached state, and leaves the switches named below
+unread.
 
 [cols="1,2,2"]
 |===

@@ -247,7 +247,8 @@ at `anchor.retry-interval` or after a save, a release or a fetch.
 |As `UNAVAILABLE`. A refusal under debug logging repeats while the switch that caused it is set: restart the
 application without it. Clearing the property at run time is no remedy: the JDK caches the setting, so the request
 would pass while the JDK may still log it (Javadoc of `TimestampTransport`). A refusal of the unconfigured instance
-repeats until the provider is built by `from`.
+repeats until the application builds the provider by `from`, selects that instance and reopens the writer: `from`
+does not configure the instance an open writer holds.
 |`SIGNATURE_INVALID` |`verify`: the token breaks a rule of GDR-TSA-2, or the unconfigured instance
 |`AnchorVerification.verifyAnchors` reports the proof as a `PROOF_REJECTED` finding with this outcome and goes on. No
 due check replaces a stored proof.

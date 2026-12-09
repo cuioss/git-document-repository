@@ -1267,8 +1267,9 @@ A checkpoint is a signed commit that lists the pushed references, chained to the
   `Checkpoint <n>`.
 
 Only its tag reaches the commit. The tag is pushed on its own, expected absent on the remote, before the proof is
-requested. A due check runs after every save, release and fetch and every `anchor.retry-interval`
-(<<anchoring-implementation>>).
+requested. A due check runs on `anchor()`, every `anchor.retry-interval`, and, with an executor registered by
+`anchorPeriodically` and an active provider, after a save that saved, a release that is `OK` or `INCOMPLETE` and a
+successful fetch (<<anchoring-implementation>>).
 
 *Closing the writer.* `StoreWriter.close()` sets the closed flag and releases the clone under the anchoring lock,
 which every due check holds while it runs. A running due check ends before the release; a later one does nothing.
@@ -1378,7 +1379,8 @@ anchors. Without one, a due check fetches, writes and pushes nothing.
   `StoreWriter.Anchoring`: the commits whose note it pushed and those left pending, oldest first.
 * `StoreWriter.anchorPeriodically(executor)` runs one every `anchor.retry-interval` on the caller's
   `ScheduledExecutorService`, returning an `AnchorSchedule` to cancel it. It also registers the executor for a due
-  check after every save, release and fetch, handed over once the operation released every lock and coalesced while
+  check after a save that saved, a release that is `OK` or `INCOMPLETE` and a successful fetch, while a provider is
+  active, handed over once the operation released every lock and coalesced while
   one waits, so a slow or failing provider never delays or fails the operation.
 
 *The due check.* `AnchorEngine` (package-private) runs it under the clone's anchoring lock, so two due checks never
@@ -1392,7 +1394,8 @@ request a proof for one subject. Saves, releases and fetches take no anchoring l
 . *Preparation*, under the shared side of the maintenance lock and the transport lock (`RepositoryGuard`): fetch with
   prune; repair and push the checkpoints an earlier due check kept; make a due checkpoint; derive the subjects; push
   the proofs an earlier due check kept. The pending subjects are the rest, oldest commit time first.
-. *Proof.* For each pending subject, `obtain` is called without any lock of the clone.
+. *Proof.* For each pending subject, `obtain` is called without the maintenance and transport locks. The anchoring
+  lock stays held, so a second due check waits, while saves, releases and fetches go on.
 . *Publication*, under those locks again: keep the proof, write its note, push the notes reference with a lease.
 
 The first failure ends the due check; its subject and every later one stay pending:

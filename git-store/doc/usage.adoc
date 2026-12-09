@@ -100,10 +100,12 @@ tree.put("save", Map.of("max-attempts", 5));
 tree.put("drafts", Map.of("expiry", "P30D"));
 tree.put("fetch", Map.of("interval", "PT5M"));
 tree.put("signing", Map.of("key", signingKeyPath));
+tree.put("repositories", List.of(Map.of("alias", alias, "remote", remote, "confidentiality", "internal")));
 var configuration = value(StoreConfiguration.from(tree, policy));
 ----
 +
-Source: `ConcurrentWritersTest.configuration`, with `RemotePolicy.localOnly()` as `policy`. An application passes
+Source: `ConcurrentWritersTest.configuration`, with `RemotePolicy.localOnly()` as `policy`; the `repositories`
+section as in `StoreConfigurationTest`. An application passes
 `RemotePolicy.httpsOrigin(URI)` for its Git server.
 . Select the providers. `StoreProviders.load(configuration)` finds the candidates through `ServiceLoader`;
   `StoreProviders.select` takes candidate instances:
@@ -324,8 +326,8 @@ AnchorSchedule schedule = writer.anchorPeriodically(executor);
 Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 
 * `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
-* `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval` and after every save, release
-  and fetch.
+* `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
+  also runs one after a save that saved, a release that is `OK` or `INCOMPLETE` and a successful fetch.
 
 A refusing or throwing provider never fails a save, release or fetch: their due checks run on the executor. A
 provider's exception propagates out of `anchor()`. On the executor it ends the periodic anchoring when the periodic
