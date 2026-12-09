@@ -188,7 +188,8 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * @return {@link StoreOutcome#OK} with the DER encoding of the {@code TimeStampToken};
      *         {@link StoreOutcome#UNAVAILABLE} when the authority cannot be reached, or with
      *         {@value TimestampTransport#CLIENT_UNAVAILABLE} when the shared HTTPS client cannot be built (the JVM
-     *         default TLS context is not available), then without contacting the authority;
+     *         default TLS context is not available, or the builder of the HTTPS client refuses an argument), then
+     *         without contacting the authority;
      *         {@link StoreOutcome#REFUSED} for
      *         an error response, another HTTP status than 200, another media type, a reply that cannot be read, a
      *         token whose nonce or imprint differs from the request, a token that does not verify against
