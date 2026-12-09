@@ -48,45 +48,76 @@ import org.jspecify.annotations.Nullable;
  * turn off the check of the host name.
  * <p>
  * The builder of cui-http 3.2 requires a URI, which the shared client never uses: each request names its own. The
- * handler is built with the {@code timestamp.url} of the first configured provider. Two first calls racing publish
- * exactly one handler through a single compare-and-set; the loser closes the handler it built. The shared handler
- * lives for the JVM and is never closed.
+ * handler is built with the {@code timestamp.url} of the first request a configured provider sends. Two first calls
+ * racing publish exactly one handler through a single compare-and-set; the loser closes the handler it built. The
+ * shared handler lives for the JVM and is never closed.
  * <p>
- * The JVM-wide holder is one instance of this class; the tests create holders of their own to race first calls
- * without touching the JVM-wide one.
+ * A first build that fails publishes nothing: the exception reaches the caller, the holder stays empty, and the next
+ * call tries again. {@link SSLContext#getDefault()} reports a default context that cannot be initialised, a key store
+ * or trust store that cannot be read included, as {@link NoSuchAlgorithmException}: the constructor of
+ * {@code SSLContextImpl.DefaultSSLContext} throws the {@code KeyManagementException} its holder kept, and
+ * {@code Provider.Service.newInstance} wraps it in a {@link NoSuchAlgorithmException} that {@code GetInstance} and
+ * {@code SSLContext.getInstance("Default")} pass on (checked against the sources of OpenJDK 21, {@code jdk21u}). This
+ * holder wraps it in an {@link IllegalStateException}. The JDK keeps that failure for the life of the JVM, so a retry
+ * of the JVM-wide holder fails the same way; a holder with another context source can succeed.
+ * <p>
+ * The JVM-wide holder is one instance of this class; the tests create holders of their own, with the JVM default
+ * context or a context source of their own, to race first calls without touching the JVM-wide one.
  */
 final class SharedHttpClient {
 
     /** The time to establish a connection, in seconds. */
     static final int CONNECT_TIMEOUT_SECONDS = 10;
 
+    /** The source of the TLS context of a holder's client. */
+    @FunctionalInterface
+    interface ContextSource {
+
+        /**
+         * Returns the context.
+         *
+         * @return the context
+         * @throws NoSuchAlgorithmException if the context is not available
+         */
+        SSLContext context() throws NoSuchAlgorithmException;
+    }
+
     private static final SharedHttpClient JVM = new SharedHttpClient();
 
     private final AtomicReference<@Nullable HttpHandler> shared = new AtomicReference<>();
+    private final ContextSource contexts;
 
-    /** Creates an empty holder; production code uses the JVM-wide holder through {@link #client(URI)}. */
+    /** Creates an empty holder on the JVM default context; production code uses the JVM-wide holder. */
     SharedHttpClient() {
-        // holder of one shared client
+        this(SSLContext::getDefault);
     }
 
     /**
-     * Returns the client the JVM shares, building its handler on the first call.
+     * Creates an empty holder on a given context source, for the tests to stand in for the JVM default context.
      *
-     * @param url an {@code https} URL the builder of the handler requires; only the first call's URL is used, and
-     *            the client never sends to it on its own
-     * @return the shared client
-     * @throws IllegalArgumentException if the first call names a URL that is not {@code https}
+     * @param contexts the source of the context
      */
-    static HttpClient client(URI url) {
-        return JVM.get(url);
+    SharedHttpClient(ContextSource contexts) {
+        this.contexts = Objects.requireNonNull(contexts, "contexts");
     }
 
     /**
-     * Returns the client of this holder, building its handler on the first call.
+     * Returns the JVM-wide holder.
+     *
+     * @return the holder every configured provider shares
+     */
+    static SharedHttpClient jvm() {
+        return JVM;
+    }
+
+    /**
+     * Returns the client of this holder, building its handler on the first call. A build that fails publishes
+     * nothing, so the next call builds again.
      *
      * @param url an {@code https} URL the builder of the handler requires; only the first call's URL is used
      * @return the client of this holder
-     * @throws IllegalArgumentException if the first call names a URL that is not {@code https}
+     * @throws IllegalStateException    if the context source reports the context as not available
+     * @throws IllegalArgumentException if the builder of the handler refuses, as for a URL that is not {@code https}
      */
     HttpClient get(URI url) {
         Objects.requireNonNull(url, "url");
@@ -94,7 +125,7 @@ final class SharedHttpClient {
         if (handler == null) {
             HttpHandler built = HttpHandler.builder()
                     .uri(url)
-                    .sslContext(defaultContext())
+                    .sslContext(context())
                     .verifyHostname(true)
                     .connectionTimeoutSeconds(CONNECT_TIMEOUT_SECONDS)
                     .build();
@@ -110,15 +141,18 @@ final class SharedHttpClient {
     }
 
     /**
-     * Returns the JVM default context, with the JVM default trust and key material.
+     * Returns the context of this holder, for the JVM-wide holder the JVM default context with the JVM default trust
+     * and key material.
      *
-     * @return the context {@link SSLContext#getDefault()} returns
+     * @return the context of the source
+     * @throws IllegalStateException if the source reports the context as not available
      */
-    private static SSLContext defaultContext() {
+    private SSLContext context() {
         try {
-            return SSLContext.getDefault();
+            return contexts.context();
         } catch (NoSuchAlgorithmException e) {
-            // the default context is part of every JSSE provider configuration; without it no HTTPS is possible
+            // SSLContext.getDefault reports a default context that cannot be initialised, an unreadable key store
+            // included, this way (OpenJDK 21); without a context no HTTPS is possible
             throw new IllegalStateException("the default SSL context is not available", e);
         }
     }

@@ -16,6 +16,10 @@
 package de.cuioss.git.document.timestamp;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static org.easymock.EasyMock.createMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -38,6 +42,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +52,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -724,7 +730,8 @@ class Rfc3161ObtainTest {
         assertNotNull(firstTransport, "the first provider is configured");
         assertNotNull(secondTransport, "the second provider is configured");
         assertSame(firstTransport.client(), secondTransport.client(), "one client instance");
-        assertSame(firstTransport.client(), SharedHttpClient.client(authority.url()), "the JVM-wide shared client");
+        assertSame(firstTransport.client(), SharedHttpClient.jvm().get(authority.url()),
+                "the JVM-wide shared client");
     }
 
     @Test
@@ -768,6 +775,46 @@ class Rfc3161ObtainTest {
 
         try (HttpClient published = holder.get(authority.url())) {
             assertSame(SSLContext.getDefault(), published.sslContext(), "the JVM default context, not a derived one");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: without a TLS context from builds the provider, obtain is UNAVAILABLE until a context exists")
+    void shouldReportUnavailableClientAtObtainNotAtFrom() throws Exception {
+        // a holder of the test's own stands in for a JVM whose default context cannot be initialised, as
+        // SSLContext.getDefault reports it; the JVM-wide holder and the JVM default context stay untouched. The first
+        // request finds no context, the second one does
+        SharedHttpClient.ContextSource contexts = createMock(SharedHttpClient.ContextSource.class);
+        expect(contexts.context()).andThrow(new NoSuchAlgorithmException("no default context in this test"))
+                .andReturn(TestCertificates.clientContext(ca));
+        replay(contexts);
+        var holder = new SharedHttpClient(contexts);
+        long before = authority.calls();
+
+        var built = Rfc3161AnchorProvider.from(configuration(authority.url(), null), holder);
+
+        assertTrue(built.isOk(), () -> "the provider is built without a client: " + built.detail());
+        var provider = built.value();
+        var unavailable = provider.obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+        long afterUnavailable = authority.calls();
+        var obtained = provider.obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+        try {
+            assertAll(
+                    // exactly two context requests: from asked for none, and the failed build published nothing, so
+                    // the second request built again
+                    () -> verify(contexts),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, unavailable.outcome(), "outcome without a context"),
+                    () -> assertEquals(TimestampTransport.CLIENT_UNAVAILABLE, unavailable.detail(),
+                            "detail without a context"),
+                    () -> assertEquals(before, afterUnavailable, "the authority is not contacted"),
+                    () -> assertTrue(logTexts().stream().anyMatch(text -> text.startsWith("GIT_TIMESTAMP-100:")),
+                            () -> "unavailable client logged: " + logTexts()),
+                    () -> assertTrue(obtained.isOk(),
+                            () -> "a token once the context exists, the failed build published nothing: "
+                                    + obtained.detail()));
+        } finally {
+            // the holder is the test's own; its client is closed, the JVM-wide holder stays open
+            Objects.requireNonNull(provider.transport(), "transport").client().close();
         }
     }
 

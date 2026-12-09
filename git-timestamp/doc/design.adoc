@@ -116,6 +116,12 @@ returns `OK` with the provider, or `MALFORMED` with a detail naming the missing 
 application passes the provider to `StoreProviders.select` as a candidate anchor provider; `anchor.provider = rfc3161`
 selects it.
 
+`from` builds no HTTPS client: the transport keeps the URL and takes the shared client (<<shared-client>>) when it
+sends its first request. A client that cannot be built, because the JVM default TLS context is not available or the
+builder of cui-http refuses, makes that request `UNAVAILABLE` with the fixed detail
+`rfc3161: the HTTPS client cannot be built`, without contacting the authority; `git-store` keeps the subject pending.
+`from` therefore never throws for it and keeps its result contract of `OK` or `MALFORMED`.
+
 `module-info.java` also provides `Rfc3161AnchorProvider` to `ServiceLoader`. That instance, created through the public
 no-argument constructor, has no configuration and never reaches the network: `obtain` answers `REFUSED` and `verify`
 `SIGNATURE_INVALID`, each with the detail `rfc3161: the section timestamp is not configured`. Handing it to `select`
@@ -157,11 +163,18 @@ A `TimeStampReq` of version 1 (link:{rfc}/rfc3161[RFC 3161], 2.4 defines `TimeSt
 ==== The shared client
 
 Every provider built by `from` sends on one JDK `HttpClient`, which `SharedHttpClient` shares across the JVM: the
-client of one `HttpHandler` of cui-http 3.2, built on the first call.
+client of one `HttpHandler` of cui-http 3.2, built by the first request any provider sends.
 
-* The handler's builder requires a URI, so it gets the `timestamp.url` of the first configured provider. The client
-  never uses it on its own: each request names its own URL.
+* The handler's builder requires a URI, so it gets the `timestamp.url` of the provider that sends the first request.
+  The client never uses it on its own: each request names its own URL.
 * Two racing first calls publish exactly one handler through a single compare-and-set; the loser closes its own.
+* A first build that fails publishes nothing, so the next request builds again. `SSLContext.getDefault()` reports a
+  default context that cannot be initialised, a key store or trust store that cannot be read included, as
+  `NoSuchAlgorithmException`, which `SharedHttpClient` wraps in an `IllegalStateException`: the constructor of
+  `SSLContextImpl.DefaultSSLContext` throws the `KeyManagementException` its holder kept, `Provider.Service.newInstance`
+  wraps it, and `GetInstance` and `SSLContext.getInstance("Default")` pass it on (checked against the sources of
+  OpenJDK 21, `jdk21u`, on 2026-12-09). The JDK keeps that failure in a static holder, so in the same JVM every retry
+  fails the same way until it restarts with a readable store.
 * The handler is never closed. Like the deadline scheduler (<<transport>>) it lives for the JVM; its idle connections
   are the JDK client's own pool.
 * It is built for HTTPS only, with `verifyHostname(true)`, a connect timeout of 10 seconds and the JVM default context
@@ -287,7 +300,8 @@ catalogue].
 |Outcome |When |Logged as
 
 |`OK` |a token is obtained |`GIT_TIMESTAMP-1`: alias, object id, the time the token states
-|`UNAVAILABLE` |the authority cannot be reached: connection refused, timeout or another I/O failure
+|`UNAVAILABLE` |the authority cannot be reached: connection refused, timeout or another I/O failure; or the shared
+HTTPS client cannot be built, without contacting the authority
 |`GIT_TIMESTAMP-100`: alias, object id, fixed detail
 |`REFUSED` |an error status, another HTTP status than 200, another media type, a reply larger than the limit or
 unreadable, a token with another nonce or imprint, a token that does not verify against `timestamp.trust`
@@ -320,6 +334,9 @@ from an `HttpHandler` of cui-http with an SSL context that trusts the test CA.
 ** a granted token whose `tsa` names no name of its signer: `REFUSED` with the detail of a token that does not verify;
 ** two providers built by `from` sending on the JVM-wide client; concurrent first calls of a holder publishing exactly
    one client, closed after each round; a holder's client carrying the JVM default `SSLContext` itself;
+** a provider built on a holder of the test's own whose context source reports no context: `OK` from `from`, then
+   `UNAVAILABLE` with `rfc3161: the HTTPS client cannot be built` from `obtain` without contacting the authority, and a
+   token once the source yields a context, since the failed build published nothing;
 ** a redirect `REFUSED` with HTTP status 302 while the authority sees no second request.
 * `TimestampConfigurationTest`: the keys and refusals of the section `timestamp`. `DerTest`: the bounds of the DER
   reader.
@@ -548,8 +565,13 @@ A `tsa` that names no name of the signer is refused with the detail
 ** the subject distinguished name, also as `PrintableString`, or the `dNSName`, also in upper case, verifies like a
    token without `tsa`; another distinguished name or DNS name is `SIGNATURE_INVALID`, and no log record carries it;
 ** an `iPAddress` alternative name with a mask that is not contiguous, which the platform cannot render, is
-   `SIGNATURE_INVALID` (`shouldRejectWhenAlternativeNamesUnrenderable`); one with a contiguous mask beside the
-   `dNSName` verifies (`shouldAcceptContiguousMaskBesideTsaName`);
+   `SIGNATURE_INVALID` (`shouldRejectWhenAlternativeNamesUnrenderable`) on every JDK, whether it renders the name or
+   not: the test asserts no behaviour of the platform; one with a contiguous mask beside the `dNSName` verifies
+   (`shouldAcceptContiguousMaskBesideTsaName`);
+** alternative names the platform refuses with `CertificateParsingException` name no `tsa`, while the subject still does
+   (`shouldRejectTsaWhenAlternativeNamesUnparseable`); an extension value `Der` cannot read names no `tsa` although the
+   platform renders the names behind it (`shouldRejectTsaWhenAlternativeNameExtensionUnreadable`). Each fails when the
+   `return false` of its branch in `TimeStampTokens` is changed to `return true`;
 ** `SIGNATURE_INVALID`: an empty `directoryName` against a directly trusted signer whose subject is empty; an
    `rfc822Name` whose local-part differs in case; a `uniformResourceIdentifier` whose path, port, user information,
    query, fragment or scheme differs; a URI with an empty port against one without a port; against a signer URI with
@@ -577,13 +599,54 @@ Besides `org.jspecify:jspecify`, which every module declares
 * `cui-http` 3.2, the HTTPS client of the transport, approved by the owner on 2026-11-30 for `git-timestamp` only
   (<<decisions>>);
 * in test scope: `git-testing`, JUnit Jupiter (6.1.3 resolved, `dependency:tree` of 2026-12-06),
-  `cui-test-generator`, `cui-test-juli-logger`, and ArchUnit for the check of the domain terms. The owner approved
-  ArchUnit on 2026-12-04.
+  `cui-test-generator`, `cui-test-juli-logger`, ArchUnit for the check of the domain terms, and EasyMock for the
+  test doubles (<<test-doubles>>). The owner approved ArchUnit on 2026-12-04 and EasyMock for `git-timestamp` on
+  2026-12-07. The version of ArchUnit comes from `cui-java-bom`, that of EasyMock from `cui-java-parent`; neither
+reaches a consumer.
 
 It requires `git-store` transitively. RFC 3161 adds no dependency: by the owner's decision of 2026-11-24 it is, like
 SSHSIG in `git-store`, an own DER/CMS reader and writer on the JDK, and Bouncy Castle is not used. cui-http adds no
 further artifact to the compile or runtime closure of `git-timestamp`: its compile dependencies `cui-java-tools` and
 JSpecify are already in it, and Lombok is not passed on. Alternative, reasons, versions and sources: <<decisions>>.
+
+[#test-doubles]
+=== Test doubles
+
+A double of an interface or a simple functional contract is an EasyMock mock:
+
+* the person directory of the anchoring test, `TestStoreProviders.directory()`, a mock that answers only its
+  `id()`, by which `StoreProviders.select` picks it. Any other call throws an `AssertionError`, so a store path that
+  started to consult the directory fails the test instead of passing on a scripted answer;
+* the context source of the holder in `Rfc3161ObtainTest.shouldReportUnavailableClientAtObtainNotAtFrom`, which
+  throws `NoSuchAlgorithmException` on the first call and returns a context on the second; the verification of the
+  mock shows that `from` asked for no context and that the failed build published nothing.
+
+These stay written by hand, each for the reason given:
+
+* `TestStoreProviders.Ed25519Source`: a real `SigningKeySource` that signs with a JDK Ed25519 key pair, which the
+  signature verification of `git-store` checks; it is an implementation, not a scripted answer;
+* `TestTimestampAuthority`: the in-process authority on the JDK `HttpsServer`, so the transport runs a real TLS and
+  HTTP exchange (owner's decision of 2026-12-07);
+* the `X509Certificate` views of `TestCertificates` (`withAlternativeNames`, `withUnparseableAlternativeNames`,
+  `withAlternativeNameExtension`): they delegate every call to a real certificate and replace one or two answers; a
+  class mock would have to re-implement that delegation;
+* the body of `Rfc3161ObtainTest.bodyEndingAfter`, an `InputStream` whose read returns only once a given instant has
+  passed: its behaviour is the passing of time, which a scripted answer cannot express;
+* the HTTP handler of `AiaRetrievalProbe`, part of the server that the child JVM of `Rfc3161VerifyTest` runs.
+
+`ClosingFixtures` is a teardown helper and no double.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging in `git-timestamp`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]. Shared design:
+xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, GDR-GEN-4].
+
+The `LogRecord` holder is `GitTimestampLogMessages`; its catalogue is xref:LogMessages.adoc[]. The test
+`GitTimestampLogMessagesTest` reads the holder by reflection over its nested classes `INFO`, `WARN` and `ERROR`, should
+one appear. It fails when a record lacks the prefix `GIT_TIMESTAMP`, when an identifier lies outside the range of its
+level (INFO 1-99, WARN 100-199, ERROR 200-299), when a record is declared under another nested class, or when an
+identifier is used twice. It reads no document.
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets in `git-timestamp`
@@ -642,9 +705,29 @@ with `Rfc3161AnchorProvider.from` and passes it to `StoreProviders.select` direc
 
 The main code of `git-timestamp` catches no `Throwable`, `Exception`, `RuntimeException` or `Error`, as the owner's
 rule of 2026-12-07 (`AGENTS.md`, _Conventions_) requires outside framework code: an expected failure is caught by its
-specific type and returned as a result, every other exception propagates and is documented. It handles an exception of
-the platform at one site: `TimeStampTokens.namesSigner`, the call of `X509Certificate.getSubjectAlternativeNames()` for
-the check of a `tsa` that is not a `directoryName`.
+specific type and returned as a result, every other exception propagates and is documented. It handles an exception
+of the platform or of cui-http at two sites: the building of the shared HTTPS client (an unchecked exception), and
+`TimeStampTokens.namesSigner` (a checked one).
+
+=== Building the shared client
+
+*What can go wrong.* `TimestampTransport.post` takes the client from `SharedHttpClient` before it sends a request.
+
+* The JVM default TLS context is not available: `SSLContext.getDefault()` throws `NoSuchAlgorithmException`, also for a
+  key store that cannot be read (<<shared-client>>), and `SharedHttpClient` wraps it in an `IllegalStateException`.
+* The builder of cui-http 3.2 refuses its arguments: `IllegalArgumentException`, as for a URL that is not `https`,
+  which the configuration already refuses.
+
+*Handling.* `post` catches exactly these two types, `IllegalStateException` and `IllegalArgumentException`, and returns
+`UNAVAILABLE` with `rfc3161: the HTTPS client cannot be built`; the message of the exception is not kept, since it may
+name the URL (GDR-NFR-3). `obtain` passes the result on and logs it as `GIT_TIMESTAMP-100`. Any other exception of
+building the client propagates. `Rfc3161AnchorProvider.from` builds no client, so neither reaches it. The constructors of
+the transport that take a client, which the tests use, build nothing either.
+
+=== The alternative names of the signer
+
+The second site is `TimeStampTokens.namesSigner`, the call of `X509Certificate.getSubjectAlternativeNames()` for the
+check of a `tsa` that is not a `directoryName`.
 
 *What can go wrong.*
 
@@ -672,6 +755,8 @@ the check of a `tsa` that is not a `directoryName`.
   rejected proof and checks the remaining proofs (GDR-STORE-17).
 * The `tsa` check runs before the check of the certification path, so the case can be reached with a token whose
   signer is not trusted.
+
+=== Suppressed warnings
 
 The main code holds two `@SuppressWarnings("java:S2143")`, both in `TimeStampTokens`, on the `java.util.Date` of the
 time a token states: the local variable of the path check and the parameter of the PKIX parameters.

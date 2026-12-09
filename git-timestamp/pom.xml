@@ -69,6 +69,13 @@
             <artifactId>cui-test-juli-logger</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Test doubles of the tests of this module (AGENTS.md conventions, owner's approval of 2026-12-07 for
+             git-timestamp); the version comes from cui-java-parent. -->
+        <dependency>
+            <groupId>org.easymock</groupId>
+            <artifactId>easymock</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- GDR-GEN-1: the rule of DomainTermAbsenceTest; approved by the owner on 2026-12-04. The version comes from
              cui-java-bom. -->
         <dependency>
