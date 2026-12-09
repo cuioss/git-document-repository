@@ -240,11 +240,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Watches
 
-- **Reply to Audit Notary is owed** (`audit-notary-ui-extensibility-001` and `-002`): tell the sender which requirements the
-  libraries take and in which plan (R1 PLAN-20; R2 to R5 PLAN-19; all written down by PLAN-18; R6 PLAN-23; R7 PLAN-24;
-  the rotation note D15 in PLAN-18) so its REST rows can turn `SPECIFIED`. Its rollover ADR waits on PLAN-24's
-  deliverable 1. Not sent: the operator decides the channel. Retire when sent.
-  [keep: open_item — the reply is owed and not sent]
+- **Reply to Audit Notary is written but not delivered** (`audit-notary-ui-extensibility-001` and `-002`): the message
+  `inbox/libraries-iteration-2-001.md` of epic `ui-extensibility` answers R1 to R7 and the rotation note (R1 PLAN-20;
+  R2 to R5 PLAN-19; R6 PLAN-23; R7 PLAN-24; D15 in PLAN-18). It is committed locally in `~/git/Audit-Notary` as `af20f51` on
+  the branch `chore/libraries-iteration-2-reply` (cut from `origin/main` at `7a0a92f`), and the push was refused with
+  403: the signed-in account has no push right to `cuioss/Audit-Notary`. Someone with the right pushes the branch and
+  opens the PR, or Audit Notary's orchestrator reads the file from the checkout. Retire when it is on that repository's
+  `main`. Its rollover ADR waits on PLAN-24's deliverable 1.
+  [keep: open_item — the reply is not delivered]
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
