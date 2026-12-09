@@ -73,7 +73,7 @@ class GitTimestampLogMessagesTest {
 
     @Test
     @DisplayName("GDR-GEN-4: every record carries the prefix and an identifier in the range of its level")
-    void shouldKeepEveryIdentifierInRangeOfItsLevel() throws IllegalAccessException {
+    void shouldKeepEveryIdentifierInRangeOfItsLevel() throws Exception {
         var records = declared();
 
         assertFalse(records.isEmpty(), "the holder declares records");
@@ -90,7 +90,7 @@ class GitTimestampLogMessagesTest {
 
     @Test
     @DisplayName("GDR-GEN-4: no identifier is used twice within the module")
-    void shouldKeepIdentifiersUnique() throws IllegalAccessException {
+    void shouldKeepIdentifiersUnique() throws Exception {
         var records = declared();
 
         var byIdentifier = records.stream().collect(Collectors.groupingBy(entry -> entry.logRecord().getIdentifier(),

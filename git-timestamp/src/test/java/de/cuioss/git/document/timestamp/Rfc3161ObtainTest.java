@@ -780,7 +780,7 @@ class Rfc3161ObtainTest {
 
     @Test
     @DisplayName("GDR-TSA-1: without a TLS context from builds the provider, obtain is UNAVAILABLE until a context exists")
-    void shouldReportUnavailableClientAtObtainNotAtFrom() throws NoSuchAlgorithmException {
+    void shouldReportUnavailableClientAtObtainNotAtFrom() throws Exception {
         // a holder of the test's own stands in for a JVM whose default context cannot be initialised, as
         // SSLContext.getDefault reports it; the JVM-wide holder and the JVM default context stay untouched. The first
         // request finds no context, the second one does
