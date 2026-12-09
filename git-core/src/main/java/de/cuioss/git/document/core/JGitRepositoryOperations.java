@@ -85,7 +85,7 @@ import org.eclipse.jgit.util.FileUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The repository operations on JGit (checked against JGit 7.8.0).
+ * The repository operations on JGit (checked against JGit 7.8.1).
  * <p>
  * Every repository is opened or created with a {@link RefusingFS}, so no operation starts a process through the
  * repository's {@code FS}; an operation that would run a present hook or a filter driver ends
@@ -99,7 +99,7 @@ import org.jspecify.annotations.Nullable;
  * Details and log messages render a URL without user information and never carry a credential or a JGit message that
  * may carry one (GDR-NFR-3).
  * <p>
- * The operations change no process-wide JGit state. JGit 7.8.0 reads the user and system configuration of every
+ * The operations change no process-wide JGit state. JGit 7.8.1 reads the user and system configuration of every
  * repository it constructs through the process-wide {@code SystemReader}, whose default locates the system
  * configuration by running {@code git} once per JVM; JGit offers no per-repository configuration source to avoid it.
  * That process is outside what {@link RefusingFS} can refuse, so an embedding application installs
@@ -122,7 +122,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * The fetch reference specifications of a clone, unmodifiable: branches, tags and notes are mirrored. A caller that
      * prunes a clone passes them to {@link #fetch(FetchInput)} explicitly, so that the prune deletes only references
      * below the mirrored namespaces whatever fetch reference specifications the clone's configuration holds: JGit
-     * 7.8.0 {@code Transport.fetch} falls back to the configured ones only for an empty list, and
+     * 7.8.1 {@code Transport.fetch} falls back to the configured ones only for an empty list, and
      * {@code FetchProcess.deleteStaleTrackingRefs} deletes only references matching the destination of a fetched
      * reference specification.
      *
@@ -146,7 +146,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /**
      * The compiled transport timeout of every transport operation, in seconds: the fetch of
      * {@link #cloneIfMissing(CloneInput)}, {@link #fetch(FetchInput)}, {@link #push(PushInput)} and
-     * {@link #fetchCommit(FetchCommitInput)} (JGit 7.8.0 {@code TransportCommand.setTimeout} and
+     * {@link #fetchCommit(FetchCommitInput)} (JGit 7.8.1 {@code TransportCommand.setTimeout} and
      * {@code Transport.setTimeout}). A remote that stops answering must not block a caller thread forever. The value
      * bounds the connect and every single read, not the total duration of the operation.
      */
@@ -195,7 +195,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     private static final String NOT_OUR_REF = "not our ref";
 
     /**
-     * The message of a reference update a remote could not make because the reference moved or was locked: JGit 7.8.0
+     * The message of a reference update a remote could not make because the reference moved or was locked: JGit 7.8.1
      * {@code ReceivePack} reports a {@code LOCK_FAILURE} with exactly this text.
      */
     private static final String REMOTE_LOCK_FAILURE = "failed to lock";
@@ -205,7 +205,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * matches the reference: the status text of the {@code ng} line of {@code receive-pack}, observed with Git 2.56.1
      * ({@code ! [remote rejected] <ref> (incorrect old value provided)}, the files backend), while the reason with
      * both ids ({@code cannot lock ref ...: is at ... but expected ...}) reaches the client as a sideband error line
-     * only. JGit 7.8.0 {@code BasePackPushConnection.readStatusReport} turns the {@code ng} line into
+     * only. JGit 7.8.1 {@code BasePackPushConnection.readStatusReport} turns the {@code ng} line into
      * {@code REJECTED_OTHER_REASON} with exactly this text as {@code RemoteRefUpdate.getMessage()}.
      */
     private static final String REMOTE_STALE_OLD_VALUE = "incorrect old value provided";
@@ -332,7 +332,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * <p>
      * The URL is refused as {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL} before anything is
      * created when it cannot be stored as an origin ({@link #storedOrigin(URIish)}): among them the two shapes JGit
-     * 7.8.0 {@link URIish} parses as a local path although they start like an authority, an upper-case scheme followed
+     * 7.8.1 {@link URIish} parses as a local path although they start like an authority, an upper-case scheme followed
      * by {@code //} ({@code HTTPS://user:secret@host/repo.git}) and a value starting with {@code //} (the POSIX or UNC
      * form {@code //server/share/repo.git}). Both are refused under a local-only {@link RemotePolicy} as well, which
      * admits local paths; the refusal of the {@code //} form is the owner's decision.
@@ -357,7 +357,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             uri = origin.get();
         } catch (URISyntaxException | IllegalArgumentException e) {
-            // JGit 7.8.0 URIish parses a port with Integer.parseInt, so a port beyond int range is a
+            // JGit 7.8.1 URIish parses a port with Integer.parseInt, so a port beyond int range is a
             // NumberFormatException, not a URISyntaxException
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
         }
@@ -399,7 +399,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Maps a push reference specification of a clone to the one configured, and refuses one the clone cannot restore
-     * (GDR-CORE-3). A source-only specification, wildcard or not, pushes to the reference of the same name: JGit 7.8.0
+     * (GDR-CORE-3). A source-only specification, wildcard or not, pushes to the reference of the same name: JGit 7.8.1
      * {@code new RefSpec("refs/heads/*")} rejects a source-only wildcard, so {@code refs/heads/*} is configured as
      * {@code refs/heads/*:refs/heads/*}. The destination must lie in a namespace the clone mirrors
      * ({@link #MIRROR_FETCH_REF_SPECS}), otherwise a fresh clone would not fetch what was pushed, and it must be a
@@ -433,15 +433,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * The origin a clone is created with, stores in its configuration and fetches from, built from an allowlist of the
      * caller's URL as {@link #display(URIish)} builds its rendering: scheme, host, port and path. User information is
      * dropped, the credentials of a clone are the caller's provider only, and so are query data and a fragment, which
-     * JGit 7.8.0 {@link URIish} keeps in its path and would write into the clone's configuration with it. The raw path
+     * JGit 7.8.1 {@link URIish} keeps in its path and would write into the clone's configuration with it. The raw path
      * is kept, so the escaping of the path the transport uses is unchanged.
      * <p>
-     * A local path without a scheme and without a host is stored as JGit 7.8.0 {@link URIish} parsed it: its
+     * A local path without a scheme and without a host is stored as JGit 7.8.1 {@link URIish} parsed it: its
      * local-file pattern keeps the whole value literally as the path, so a {@code #}, a {@code ?} or a {@code %} is part
      * of a file name there, and cutting at the first {@code #} or {@code ?} or percent-decoding the path through
      * {@link URIish#setRawPath(String)} would store and clone another directory.
      * <p>
-     * Two shapes that JGit 7.8.0 {@link URIish} parses as a local path without a host are no origin, so
+     * Two shapes that JGit 7.8.1 {@link URIish} parses as a local path without a host are no origin, so
      * {@link #cloneIfMissing(CloneInput)} ends them {@link GitOutcome#REFUSED_BY_POLICY} with the detail {@code not a URL}
      * even under a local-only {@link RemotePolicy}, which would admit a local path: an upper-case scheme followed by
      * {@code //}, such as {@code HTTPS://user:secret@host/repo.git} (any scheme that is not all lower case), and a value
@@ -453,7 +453,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * @return the origin; empty for a URL that JGit parsed as a local path although it starts like an authority, an
      *         upper-case scheme followed by {@code //} or a value starting with {@code //} (see
      *         {@link #display(URIish)}), whose user information is part of the path and cannot be told apart from it,
-     *         and empty for an explicit port {@code 0}, which JGit 7.8.0 {@link URIish#setPort(int)} would turn into
+     *         and empty for an explicit port {@code 0}, which JGit 7.8.1 {@link URIish#setPort(int)} would turn into
      *         the default port, a port the caller did not give
      * @throws URISyntaxException if the raw path without its query data cannot be parsed
      */
@@ -464,7 +464,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (parsed.getScheme() == null && parsed.getHost() == null) {
             return Optional.of(parsed);
         }
-        // JGit 7.8.0 URIish parses an explicit port of digits only, so 0 is the one explicit port setPort maps to -1
+        // JGit 7.8.1 URIish parses an explicit port of digits only, so 0 is the one explicit port setPort maps to -1
         if (parsed.getPort() == 0) {
             return Optional.empty();
         }
@@ -560,7 +560,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Requires every mirrored reference of a fetch to be written. JGit 7.8.0 {@code FetchProcess} downloads the objects
+     * Requires every mirrored reference of a fetch to be written. JGit 7.8.1 {@code FetchProcess} downloads the objects
      * and returns the {@link FetchResult} even when a reference update failed, for example with {@code LOCK_FAILURE}
      * on the packed references lock, so a clone published without that check could lack its references and a retry
      * would open it without fetching again. A remote without references has no updates and is a complete clone.
@@ -576,13 +576,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Checks one reference update of {@link #fetch(FetchInput)} (GDR-CORE-7). JGit 7.8.0 {@code FetchProcess} returns
+     * Checks one reference update of {@link #fetch(FetchInput)} (GDR-CORE-7). JGit 7.8.1 {@code FetchProcess} returns
      * the {@link FetchResult} even when a reference update was not written, so every update is checked:
      * {@code NEW}, {@code FORCED}, {@code FAST_FORWARD} and {@code NO_CHANGE} are written; {@code REJECTED},
      * {@code REJECTED_CURRENT_BRANCH}, {@code REJECTED_MISSING_OBJECT} and {@code REJECTED_OTHER_REASON} end
      * {@link GitOutcome#REJECTED}; {@code LOCK_FAILURE}, {@code IO_FAILURE} and every other result end
      * {@link GitOutcome#FAILED}. The detail names the local reference and the result. An update without a result is
-     * {@link GitOutcome#FAILED} as well: JGit 7.8.0 {@code TrackingRefUpdate} holds no result until its command was
+     * {@link GitOutcome#FAILED} as well: JGit 7.8.1 {@code TrackingRefUpdate} holds no result until its command was
      * applied, and nothing says it was written.
      *
      * @return the result of a reference update that was not written, empty when it was written
@@ -626,7 +626,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
             int limit = Math.max(1, maxCount);
             var commits = new ArrayList<CommitInfo>();
-            // walk.next(), not the iterator: JGit 7.8.0 RevWalk.iterator() reads one commit ahead of the one it
+            // walk.next(), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit ahead of the one it
             // returns and rethrows a read failure as the unchecked RevWalkException, so it would read past the limit
             // and let a missing commit there escape
             while (commits.size() < limit) {
@@ -658,7 +658,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     .setRemote(input.remote())
                     .setRefSpecs(input.refSpecs().stream().map(RefSpec::new).toList())
                     .setRemoveDeletedRefs(input.prune())
-                    // JGit 7.8.0 FetchCommand fetches submodules of a working tree on demand, each from its own
+                    // JGit 7.8.1 FetchCommand fetches submodules of a working tree on demand, each from its own
                     // remote that the policy check above never saw
                     .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
                     .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
@@ -697,7 +697,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             target = describeRemote(repository, input.remote(), true);
             if (remoteUris(repository, input.remote(), true).size() > 1) {
-                // JGit 7.8.0 PushCommand pushes to every push URL and reports one PushResult each, so destinations
+                // JGit 7.8.1 PushCommand pushes to every push URL and reports one PushResult each, so destinations
                 // could disagree; a push is refused before contact instead
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, target + ": more than one push destination");
             }
@@ -712,10 +712,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             String expectedRemoteHead = input.expectedRemoteHead();
             if (expectedRemoteHead != null && !ObjectId.isId(expectedRemoteHead)) {
-                // JGit 7.8.0 resolves a lease that names nothing to no lease, which would push without one
+                // JGit 7.8.1 resolves a lease that names nothing to no lease, which would push without one
                 return GitResult.of(GitOutcome.NOT_FOUND, EXPECTED_REMOTE_HEAD + NOT_A_FULL_COMMIT_ID);
             }
-            // JGit 7.8.0 Transport.findRemoteRefUpdatesFor looks a source up as a reference name first, so the id of
+            // JGit 7.8.1 Transport.findRemoteRefUpdatesFor looks a source up as a reference name first, so the id of
             // a reference is not passed: a reference named like that id would take its place. The full name of the
             // reference is looked up exactly; a full commit id that names no reference is passed as itself.
             String source = lookup.resolution() == GitIdentity.Resolution.REF ? lookup.target().orElseThrow()
@@ -773,7 +773,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             // the fetch is anonymous: user information in the URL is removed before the transport sees it
             uri = new URIish(input.url()).setUser(null).setPass(null);
         } catch (URISyntaxException | IllegalArgumentException e) {
-            // a port beyond int range is a NumberFormatException of JGit 7.8.0 URIish, see cloneIfMissing
+            // a port beyond int range is a NumberFormatException of JGit 7.8.1 URIish, see cloneIfMissing
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
         }
         if (!input.policy().permits(uri)) {
@@ -798,7 +798,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     return GitResult.of(GitOutcome.REFUSED_BY_POLICY,
                             display(transport.getURI()) + ": user information in an anonymous fetch");
                 }
-                // JGit 7.8.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider
+                // JGit 7.8.1 Transport starts with CredentialsProvider.getDefault(), the process-wide provider
                 transport.setCredentialsProvider(null);
                 transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
                 transport.setTagOpt(TagOpt.NO_TAGS);
@@ -868,9 +868,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Reads a blob of at most {@link #READ_FILE_LIMIT_BYTES}. The size is asked first, through
-     * {@link ObjectReader#getObjectSize(org.eclipse.jgit.lib.AnyObjectId, int)}, which JGit 7.8.0 reads from the header
+     * {@link ObjectReader#getObjectSize(org.eclipse.jgit.lib.AnyObjectId, int)}, which JGit 7.8.1 reads from the header
      * of a loose object or from the pack entry without inflating the content; the loader is opened only for a blob
-     * within the limit, because JGit 7.8.0 {@code Repository.open} reads a blob below its streaming threshold
+     * within the limit, because JGit 7.8.1 {@code Repository.open} reads a blob below its streaming threshold
      * completely into memory before it returns the loader.
      *
      * @return the content, or {@link GitOutcome#REFUSED_BY_POLICY} for a blob above the limit
@@ -889,7 +889,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Points {@code refs/pinned/<id>} at a fetched commit, so it stays reachable. JGit 7.8.0 ignores the destination
+     * Points {@code refs/pinned/<id>} at a fetched commit, so it stays reachable. JGit 7.8.1 ignores the destination
      * of a fetch reference specification whose source is an object id ({@code FetchProcess.expandSingle} only wants
      * the object), so the reference is written here. The reference is written without being dereferenced
      * ({@code updateRef(name, true)}), so a symbolic {@code refs/pinned/<id>} in a cache something else modified is
@@ -907,7 +907,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Opens a cache repository as its configuration describes it. JGit 7.8.0 {@code BaseRepositoryBuilder.setBare()}
+     * Opens a cache repository as its configuration describes it. JGit 7.8.1 {@code BaseRepositoryBuilder.setBare()}
      * would override {@code core.bare} and open the git directory of a working tree as bare, so the caller checks
      * {@link Repository#isBare()} instead.
      */
@@ -972,7 +972,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Resolves a supported identity to its commit. A full commit id whose object is absent from the repository is not
-     * found: JGit 7.8.0 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it.
+     * found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it.
      *
      * @return the commit, or empty when the identity names no commit of the repository
      */
@@ -992,7 +992,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /**
      * Reads the object a supported identity selects. A reference is read by its exact full name, never searched: a
      * reference that no longer exists is not replaced by a prefixed one, such as {@code refs/tags/refs/heads/main} for
-     * {@code refs/heads/main} (JGit 7.8.0 {@code Repository.resolve} of a name goes through {@code findRef}, which
+     * {@code refs/heads/main} (JGit 7.8.1 {@code Repository.resolve} of a name goes through {@code findRef}, which
      * searches prefixes). A full commit id selects itself.
      *
      * @return the object id, empty when the reference no longer exists
@@ -1035,14 +1035,14 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /**
      * Maps the update of the pushed reference to the result.
      * <p>
-     * JGit 7.8.0 {@code PushProcess} reports {@code UP_TO_DATE} as soon as the advertised id equals the new id, before
+     * JGit 7.8.1 {@code PushProcess} reports {@code UP_TO_DATE} as soon as the advertised id equals the new id, before
      * it compares the lease and before it sets the expected old id. An up-to-date update is therefore checked here
      * against the lease, from the advertised reference of the same push, and its old id is the advertised id: the
      * reference existed and was not created.
      * <p>
      * A leased update the remote refuses with {@link #REMOTE_LOCK_FAILURE} lost a race on the remote reference: the
      * lease held when the advertisement was read, and the reference moved, or another writer held its lock, before the
-     * remote updated it. JGit 7.8.0 {@code ReceivePack} updates the reference against the advertised id, which equals
+     * remote updated it. JGit 7.8.1 {@code ReceivePack} updates the reference against the advertised id, which equals
      * the lease, and answers both cases, a {@code LOCK_FAILURE} of {@code RefUpdate}, with {@code ng <ref> failed to
      * lock}; {@code BasePackPushConnection.readStatusReport} turns every {@code ng} into {@code REJECTED_OTHER_REASON}
      * with that text as the message. A native Git remote words the same lost race as {@link #REMOTE_STALE_OLD_VALUE}:
@@ -1271,7 +1271,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /**
      * Parses a commit by its full id; empty when the id names no commit of the repository.
      * <p>
-     * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.0
+     * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag to the commit it points at, so a caller that must act on the
      * addressed commit alone would act on the tagged commit.
      *
@@ -1316,11 +1316,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Renders a URL for a detail or a log message from an allowlist of its components: scheme, host, port and path.
-     * User information is omitted, and so are query data and a fragment, which JGit 7.8.0 {@link URIish} keeps in its
+     * User information is omitted, and so are query data and a fragment, which JGit 7.8.1 {@link URIish} keeps in its
      * path and renders. The URL the transport uses is not changed.
      * <p>
      * A URL that JGit parsed as a local path although it carries an authority is rendered as {@link #NOT_A_URL}: JGit
-     * 7.8.0 {@code URIish} matches its scheme pattern {@code [a-z][a-z0-9+-]+://} in lower case only, so
+     * 7.8.1 {@code URIish} matches its scheme pattern {@code [a-z][a-z0-9+-]+://} in lower case only, so
      * {@code HTTPS://user:secret@host/repo.git} falls through to its local-file pattern, the whole string, user
      * information included, becomes the path, and the host stays {@code null}. Such a value is recognised by a path
      * that starts like an authority, with a scheme and {@code //} or with {@code //} alone.
@@ -1363,10 +1363,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * The configuration of every transport a named-remote command opens, applied before it connects.
      * <p>
      * It checks the transport's actual destination against the policy and refuses it with a
-     * {@link RemoteRefusedException}: JGit 7.8.0 {@code FetchCommand} and {@code PushCommand} resolve the remote name
+     * {@link RemoteRefusedException}: JGit 7.8.1 {@code FetchCommand} and {@code PushCommand} resolve the remote name
      * again, and {@code FileRepository.getConfig()} reloads a configuration saved after
      * {@link #checkRemote(Repository, String, boolean)} read it, so only the transport's own URL is the destination the
-     * command uses. It then sets exactly the caller's credentials, none when the caller supplies none: JGit 7.8.0
+     * command uses. It then sets exactly the caller's credentials, none when the caller supplies none: JGit 7.8.1
      * {@code TransportCommand} starts with {@code CredentialsProvider.getDefault()} and keeps it when given
      * {@code null}.
      */
@@ -1382,7 +1382,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * destination must be admitted, and an HTTP transport opens every connection, a redirect target included, through
      * a {@link PolicyCheckedConnectionFactory}.
      * <p>
-     * JGit 7.8.0 {@code TransportHttp} follows a redirect of the first request ({@code http.followRedirects},
+     * JGit 7.8.1 {@code TransportHttp} follows a redirect of the first request ({@code http.followRedirects},
      * default {@code initial}) and its {@code isValidRedirect} accepts any host of the same scheme, so an admitted
      * remote could send the request on to a host the policy refuses. The check sits in the connection factory of this
      * one transport ({@code TransportHttp.setHttpConnectionFactory}), not in the process-wide
@@ -1529,7 +1529,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * Classifies a transport failure (GDR-CORE-7): a refused authentication is
      * {@link GitOutcome#CREDENTIALS_INVALID}, every other transport failure {@link GitOutcome#UNREACHABLE}.
      * <p>
-     * The refused authentication is recognised by the wordings JGit 7.8.0 uses for it (checked against
+     * The refused authentication is recognised by the wordings JGit 7.8.1 uses for it (checked against
      * {@code JGitText.properties} and {@code TransportHttp}); the test ignores case:
      * <ul>
      * <li>{@code not authorized}: HTTP 401 after the credentials were tried ({@code notAuthorized}).</li>

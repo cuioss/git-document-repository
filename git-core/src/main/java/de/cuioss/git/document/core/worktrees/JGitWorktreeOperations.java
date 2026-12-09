@@ -79,7 +79,7 @@ import org.eclipse.jgit.util.FS;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The working-tree operations on JGit (checked against JGit 7.8.0), in process and without a {@code git}
+ * The working-tree operations on JGit (checked against JGit 7.8.1), in process and without a {@code git}
  * installation.
  * <p>
  * JGit has no command that adds or removes a linked working tree, so the administration files are read and written
@@ -96,7 +96,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Before an addition claims anything, it is guarded in this order: the root must be the main working tree, not a
  * linked one ({@link GitOutcome#PATH_REFUSED}); the branch, new or existing, must form a valid reference name
- * {@code refs/heads/<branch>} by JGit 7.8.0 {@link Repository#isValidRefName(String)} and be a branch name git
+ * {@code refs/heads/<branch>} by JGit 7.8.1 {@link Repository#isValidRefName(String)} and be a branch name git
  * accepts, so not {@code HEAD}, not {@code @}, without a leading {@code -}, without a component ending {@code .lock}
  * and not starting {@code refs/} ({@link GitOutcome#REFUSED_BY_POLICY}, the detail naming the field, never the
  * string); the target must lie inside the root, outside the git directory with its administration area and outside
@@ -158,7 +158,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /** The refused capability of a present hook, as {@link RefusingFS} names it. */
     private static final String REPOSITORY_HOOK = "repository_hook";
 
-    /** The hooks JGit 7.8.0 {@code CommitCommand} runs, the post-commit hook after the branch is updated. */
+    /** The hooks JGit 7.8.1 {@code CommitCommand} runs, the post-commit hook after the branch is updated. */
     private static final List<String> COMMIT_HOOKS =
             List.of(PreCommitHook.NAME, CommitMsgHook.NAME, PostCommitHook.NAME);
 
@@ -464,7 +464,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
          * Deletes the branch this attempt created, only while it still points at the commit it was created at, so a
          * branch another writer advanced in the meantime is kept. The result of the deletion is read: a forced
          * update or no change is the deleted branch; after a lock failure or a rejection the branch is read again
-         * (JGit 7.8.0 {@code RefUpdate.delete} returns {@code LOCK_FAILURE} both for a held reference lock and for an
+         * (JGit 7.8.1 {@code RefUpdate.delete} returns {@code LOCK_FAILURE} both for a held reference lock and for an
          * expected id the branch is no longer at), and every other result, an I/O failure among them, is raised so the
          * rollback reports it.
          */
@@ -636,7 +636,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Refuses a branch name whose full reference {@code refs/heads/<branch>} is no valid reference name by JGit 7.8.0
+     * Refuses a branch name whose full reference {@code refs/heads/<branch>} is no valid reference name by JGit 7.8.1
      * {@link Repository#isValidRefName(String)}, which rejects among others a {@code ..} component, a leading
      * {@code /} and the characters git forbids, so no caller string reaches a reference update or a file name of the
      * repository. The detail names the field only, never the string (GDR-NFR-3).
@@ -649,7 +649,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * The branch-name rules JGit 7.8.0 {@link Repository#isValidRefName(String)} does not apply to the short name: it
+     * The branch-name rules JGit 7.8.1 {@link Repository#isValidRefName(String)} does not apply to the short name: it
      * refuses {@code .lock} only at the end of the whole reference and accepts {@code HEAD}, a leading {@code -}, a
      * component {@code @} and a name starting {@code refs/} under {@code refs/heads/}. Refused are the names git refuses
      * as a branch name, {@code HEAD}, a leading {@code -} and a component ending {@code .lock}, the name {@code @}, which
@@ -705,7 +705,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /**
      * Resolves a supported identity to its commit: a reference by its exact full name, a full commit id as itself. A
-     * full commit id whose object is absent is not found: JGit 7.8.0 {@code Repository.resolve("<id>^{commit}")}
+     * full commit id whose object is absent is not found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")}
      * throws {@link MissingObjectException} for it.
      */
     private static Optional<ObjectId> resolveCommit(Repository repository, GitIdentity.Lookup lookup)
@@ -881,7 +881,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Removes from the index of a working tree the root of every registered linked working tree inside it: JGit 7.8.0
+     * Removes from the index of a working tree the root of every registered linked working tree inside it: JGit 7.8.1
      * {@code FileTreeIterator} reports a directory holding a {@code .git} entry as a gitlink, which {@code AddCommand}
      * stages, so without this the main working tree would commit its linked working trees. The registered roots are
      * compared as real paths, so a root registered through a symbolic link is found as well.
@@ -914,7 +914,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Writes the reflog entries of a commit in a linked working tree where git writes them: JGit 7.8.0
+     * Writes the reflog entries of a commit in a linked working tree where git writes them: JGit 7.8.1
      * {@code RefDirectory.logFor("HEAD")} resolves to the {@code logs/HEAD} of the common directory, the reflog of the
      * main working tree's {@code HEAD}, so the commit runs without a reflog and its {@code HEAD} entry goes to the
      * linked working tree's own {@code logs/HEAD}, its branch entry to the branch's log in the common directory. As in
@@ -947,7 +947,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * {@inheritDoc}
      * <p>
      * The status is JGit's {@code StatusCommand}, mapped by the definitions of {@link Status} (checked against the
-     * JGit 7.8.0 sources): {@link Status#getAdded() added} (in the index, not in {@code HEAD}),
+     * JGit 7.8.1 sources): {@link Status#getAdded() added} (in the index, not in {@code HEAD}),
      * {@link Status#getChanged() changed} (changed from {@code HEAD} to the index), {@link Status#getModified()
      * modified} (modified on disk relative to the index) and {@link Status#getConflicting() conflicting} are changed;
      * {@link Status#getRemoved() removed} (in {@code HEAD}, not in the index) and {@link Status#getMissing() missing}
@@ -982,7 +982,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * {@inheritDoc}
      * <p>
      * The branch name is guarded before any path is derived from it: {@code refs/heads/<branch>} must be a valid
-     * reference name by JGit 7.8.0 {@link Repository#isValidRefName(String)}, else the release ends
+     * reference name by JGit 7.8.1 {@link Repository#isValidRefName(String)}, else the release ends
      * {@link GitOutcome#REFUSED_BY_POLICY}. The add-only rules of {@code isBranchName} ({@code HEAD}, {@code @}, a
      * leading {@code -}, a component ending {@code .lock}, a name starting {@code refs/}) do not apply here, so a
      * reservation left for such a name can be released; JGit itself refuses {@code .lock} at the end of the whole name
@@ -996,7 +996,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Objects.requireNonNull(root, ROOT);
         Objects.requireNonNull(branch, BRANCH);
         try (Repository repository = openRepository(root)) {
-            // a repository without a working tree has no addition to release: JGit 7.8.0 getWorkTree() throws
+            // a repository without a working tree has no addition to release: JGit 7.8.1 getWorkTree() throws
             // NoWorkTreeException for it, which ends FAILED
             repository.getWorkTree();
             String branchRef = Constants.R_HEADS + branch;

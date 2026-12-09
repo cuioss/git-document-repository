@@ -541,7 +541,7 @@ class InCoreMergerTest {
 
     /**
      * Writes a loose tree object whose header announces {@link Integer#MAX_VALUE} bytes, followed by a few bytes only.
-     * JGit 7.8.0 {@code UnpackedObject.open} returns a loose object of a file-backed repository at or above the
+     * JGit 7.8.1 {@code UnpackedObject.open} returns a loose object of a file-backed repository at or above the
      * streaming threshold as a {@code LargeObject} without reading its content, and its {@code getCachedBytes()} throws
      * a {@code LargeObjectException}; no threshold is above {@code Integer.MAX_VALUE}, so the object is large whatever
      * the process-wide {@code WindowCacheConfig} says.

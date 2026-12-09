@@ -44,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * A name that resolves both as a reference and as an object id, or as two references, is ambiguous and is reported
  * as {@link GitOutcome#AMBIGUOUS}, with the {@link #candidates(Repository, String)} in the detail. Only a
  * {@linkplain Lookup#isSupported() supported identity} is resolved: exactly one reference or a full commit id. JGit
- * 7.8.0 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
+ * 7.8.1 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
  * abbreviated base ({@code <prefix>~0}), so everything else is refused before it reaches JGit.
  *
  * @since 0.1
@@ -139,7 +139,7 @@ public final class GitIdentity {
 
     /**
      * Produces the shortest unique abbreviation of an object id in the repository, through JGit's
-     * {@link ObjectReader#abbreviate(AnyObjectId)} (checked against JGit 7.8.0). The abbreviation is for display; it
+     * {@link ObjectReader#abbreviate(AnyObjectId)} (checked against JGit 7.8.1). The abbreviation is for display; it
      * is never resolved back as an identity.
      *
      * @param repository the repository the abbreviation must be unique in

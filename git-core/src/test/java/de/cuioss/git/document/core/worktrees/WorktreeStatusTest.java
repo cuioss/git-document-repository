@@ -49,7 +49,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The status of a working tree mapped from JGit's {@code Status} (JGit 7.8.0, GDR-CORE-14): one scenario per JGit
+ * The status of a working tree mapped from JGit's {@code Status} (JGit 7.8.1, GDR-CORE-14): one scenario per JGit
  * category on a main working tree cloned from a {@code git-testing} fixture repository, each asserting the exact
  * three sets, and the union of the three sets against the path union of the seven JGit categories the source
  * {@code worktreeSha} reads. The working trees are prepared with JGit's porcelain API in the test, never through the
@@ -251,7 +251,7 @@ class WorktreeStatusTest {
     }
 
     /**
-     * Settles a hypothesis on JGit 7.8.0 by observation: a linked working tree registered inside the main working tree.
+     * Settles a hypothesis on JGit 7.8.1 by observation: a linked working tree registered inside the main working tree.
      * {@code FileTreeIterator} reports its root, a directory holding a {@code .git} file, as a gitlink, so the status of
      * the main working tree lists that root as untracked, while {@code commit} unstages every registered linked root
      * and therefore has nothing to commit. The two operations deliberately disagree on that one path.
@@ -280,7 +280,7 @@ class WorktreeStatusTest {
     }
 
     /**
-     * Settles a hypothesis on JGit 7.8.0 by observation: a clean filter driver configured through the repository's own
+     * Settles a hypothesis on JGit 7.8.1 by observation: a clean filter driver configured through the repository's own
      * {@code .gitattributes}. When the modification time of a tracked file no longer matches the index,
      * {@code StatusCommand} compares its content through the clean filter, which starts the driver's process; the
      * {@code RefusingFS} refuses it, so the status ends {@link GitOutcome#REFUSED_BY_POLICY} with

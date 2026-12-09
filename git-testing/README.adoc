@@ -1,52 +1,40 @@
 = `git-testing`
 
-Test support for consumers of the reactor `git-document-repository`: JUnit 5 fixtures for a local repository, an
-in-memory repository and a local remote, the hermetic Git configuration, and `cui-test-generator` generators. Module
-`de.cuioss.git.document.testing`, consumed in test scope.
+`git-testing` gives a JUnit 5 test the Git repositories and test data it needs, and cleans the repositories up when
+the test ends. It provides three repository fixtures, the hermetic Git configuration and `cui-test-generator`
+generators. A consumer adds it in test scope; it depends on no other module, so `git-core` and every module above it
+test against it. Module `de.cuioss.git.document.testing`.
 
-== What it is and what it is not
+Each fixture is a parameter annotation; the test receives a new repository and the fixture cleans it up:
 
-`git-testing` gives a JUnit 5 test the Git repositories it works on and the test data it needs, and cleans them up when
-the test ends. It is a regular artifact that a consumer adds in test scope; it depends on no other module of the
-reactor, so `git-core` and every module above it test against it.
+image::../doc/resources/diagrams/git-testing-fixtures.svg["The three fixtures of git-testing: @LocalRepository and @Remote give a bare file repository in a temporary directory, @InMemory an in-memory repository",align=center]
 
-It is not a test of any module and holds no assertion helpers, and its remote is a local repository reached by a
-`file:` URL, never a network remote.
-
-== Coordinates and dependencies
-
-[source,xml]
-----
-<dependency>
-    <groupId>de.cuioss</groupId>
-    <artifactId>git-testing</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-    <scope>test</scope>
-</dependency>
-----
-
-It declares JGit, `cui-test-generator` and `junit-jupiter-api` in compile scope, so a consumer receives them with it,
-and JSpecify as every module of the reactor does.
+It holds no assertion helpers and tests no module. Its remote is a local repository reached by a `file:` URL, never a
+network remote. It ships JGit, `cui-test-generator` and `junit-jupiter-api` in compile scope, so a consumer receives
+them with it (xref:doc/design.adoc#GDR-GEN-1[GDR-GEN-1]).
 
 == Packages and entry types
+
+All public types are in the package `de.cuioss.git.document.testing`.
 
 [cols="1,3"]
 |===
 |Type |Role
 
-|`@LocalRepository` |A bare repository in a temporary directory, per annotated `Repository` parameter
-|`@InMemory` |A JGit in-memory repository, per annotated `Repository` parameter
-|`@Remote` |A `LocalRemote`: a second bare repository with the `file:` URL it is reached by
-|`GitGenerators` |The factory of the generators: `credentials()` and `distinctTexts()`
-|`GitCredentialGenerator` |Transport credentials (`GitCredential`: user name and a `char[]` token, masked in
-`toString()`)
-|`DistinctTextGenerator` |Text values distinct by construction, for a value asserted absent from a text or two values
-that must differ
-|`@HermeticGitConfiguration` |Registers `HermeticGitConfigurationExtension`, which isolates a test from the Git
-configuration of the host
+|`@LocalRepository` |Selects a new bare repository in a temporary directory for a `Repository` parameter
+|`LocalRepositoryExtension` |The resolver `@LocalRepository` registers
+|`@InMemory` |Selects a new JGit in-memory repository for a `Repository` parameter
+|`InMemoryRepositoryExtension` |The resolver `@InMemory` registers
+|`@Remote` |Selects a `LocalRemote` for a `LocalRemote` parameter
+|`LocalRemote` |A second bare repository with the `file:` URL it is reached by
+|`LocalRemoteExtension` |The resolver `@Remote` registers
+|`@HermeticGitConfiguration` |Isolates a test class or method from the host's Git configuration
+|`HermeticGitConfigurationExtension` |The extension `@HermeticGitConfiguration` registers
+|`GitGenerators` |Factory of the generators: `credentials()` and `distinctTexts()`
+|`GitCredentialGenerator` |Generates a `GitCredential`
+|`GitCredential` |A user name and a `char[]` token, masked in `toString()`
+|`DistinctTextGenerator` |Text values distinct by construction
 |===
-
-All types are in the package `de.cuioss.git.document.testing`.
 
 == Documentation
 
@@ -55,4 +43,4 @@ All types are in the package `de.cuioss.git.document.testing`.
 * Usage: xref:doc/usage.adoc[Using `git-testing`]
 * Extending: xref:doc/extending.adoc[Extending `git-testing`]
 * Log messages: none; the module logs nothing.
-* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
+* Documentation index: xref:../doc/README.adoc[Documentation]

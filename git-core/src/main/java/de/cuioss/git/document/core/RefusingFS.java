@@ -75,10 +75,10 @@ public class RefusingFS extends FS_POSIX {
      * Wraps a JGit {@link SystemReader} so that it locates and reads the system, user and JGit configuration through a
      * {@code RefusingFS}, in process.
      * <p>
-     * JGit 7.8.0 reads the user configuration, and with it the system configuration, through the process-wide
+     * JGit 7.8.1 reads the user configuration, and with it the system configuration, through the process-wide
      * {@link SystemReader#getInstance()} whenever it constructs a {@code FileRepository} or runs {@code InitCommand};
      * the default reader locates the system configuration with {@code FS.DETECTED}, which runs
-     * {@code git --version} and {@code git config --system} once per JVM. JGit 7.8.0 offers no way to pass another
+     * {@code git --version} and {@code git config --system} once per JVM. JGit 7.8.1 offers no way to pass another
      * configuration source to a single repository, so {@link JGitRepositoryOperations} cannot prevent that process for
      * the repositories it opens without changing the process-wide reader, and it does not change it. An application
      * that needs the guarantee for its whole JVM installs the returned reader itself, before any JGit use:
@@ -145,7 +145,7 @@ public class RefusingFS extends FS_POSIX {
     /**
      * Sets or clears the execute permission of a file without starting a process.
      * <p>
-     * JGit 7.8.0 {@code FS_POSIX.setExecute(file, true)} derives the group and others execute bits from the umask,
+     * JGit 7.8.1 {@code FS_POSIX.setExecute(file, true)} derives the group and others execute bits from the umask,
      * which it reads on first use by running {@code sh -c umask} through {@code Runtime.exec}, bypassing every process
      * entry point of {@link FS}. This file system derives them in process instead: the owner may always execute, and
      * the group and others may execute exactly when they may read. That is a rule of this file system, not the

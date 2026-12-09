@@ -35,7 +35,7 @@ import org.eclipse.jgit.transport.ReceiveCommand;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Moves a reference by compare-and-swap (GDR-CORE-5; checked against JGit 7.8.0).
+ * Moves a reference by compare-and-swap (GDR-CORE-5; checked against JGit 7.8.1).
  * <p>
  * An attempt reads the reference exactly ({@code Repository.exactRef(String)}), hands the tree of its commit to the
  * {@link TreeOperation}, writes the next commit through the {@link InCoreWriter} with the reference's commit as the
@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  * expects the id it read ({@code setExpectedOldObjectId}, {@link ObjectId#zeroId()} for a reference that must not
  * exist), never forces ({@code setForceUpdate} is never called) and writes no reflog ({@code disableRefLog()}).
  * <p>
- * The window between reading the reference and moving it is closed by JGit, not by a check of this class: JGit 7.8.0
+ * The window between reading the reference and moving it is closed by JGit, not by a check of this class: JGit 7.8.1
  * {@code RefUpdate.updateImpl} compares the expected old id with the reference's id while it holds the reference's
  * lock, and reports a mismatch, like a lock held by another writer, as {@link RefUpdate.Result#LOCK_FAILURE}. Such a
  * lost race starts the next attempt, which reads the reference again and runs the operation again on the tree the
@@ -54,7 +54,7 @@ import org.jspecify.annotations.Nullable;
  * instead of moving the reference it points at ({@code Repository.updateRef(refName, true)}).
  * <p>
  * For a symbolic reference replaced or deleted itself, which check decides depends on the backend: the file backend
- * (JGit 7.8.0 {@code RefDirectoryUpdate}) compares the expected id with the resolved id under the reference's lock as
+ * (JGit 7.8.1 {@code RefDirectoryUpdate}) compares the expected id with the resolved id under the reference's lock as
  * for any other reference; the in-memory DFS backend ({@code DfsRefUpdate}) compares the expected id with no id at all
  * and always reports {@link RefUpdate.Result#LOCK_FAILURE}, so the updater then decides through one atomic
  * {@link BatchRefUpdate} that replaces or deletes the symbolic reference only while every link of its chain still
@@ -67,14 +67,14 @@ import org.jspecify.annotations.Nullable;
  * {@link #compareAndDelete(Repository, String, String, int)} deletes a reference under the same lock-held comparison;
  * there the force flag is set, because JGit rejects a delete without it, and the expected id alone guards the delete.
  * <p>
- * Every entry point checks the reference name before it reads or writes anything: a name that JGit 7.8.0
+ * Every entry point checks the reference name before it reads or writes anything: a name that JGit 7.8.1
  * {@code Repository.isValidRefName} rejects (a component {@code ..}, a name of one component such as {@code HEAD}, a
  * name ending {@code .lock}, among others) is {@link GitOutcome#REFUSED_BY_POLICY} before any file is touched. A name
  * read as absent that overlaps an existing reference ({@code RefDatabase.isNameConflicting}: {@code refs/heads/a/b}
  * while {@code refs/heads/a} exists, or the reverse) is {@link GitOutcome#REJECTED} with the detail
  * {@code refName: name conflict}: a compare-and-swap decides it after it read the reference and before the operation
  * runs, a compare-and-delete in the re-read that follows its {@link RefUpdate.Result#LOCK_FAILURE}. Without that
- * decision JGit 7.8.0 {@code RefUpdate.updateImpl} answers a name conflict with {@code LOCK_FAILURE} (lines 714-718),
+ * decision JGit 7.8.1 {@code RefUpdate.updateImpl} answers a name conflict with {@code LOCK_FAILURE} (lines 714-718),
  * which the loop would retry as a lost race.
  * <p>
  * Code of the caller runs on the caller's contract: an exception the {@link TreeOperation} throws, and a
@@ -110,7 +110,7 @@ public final class ReferenceUpdater {
      * Writes the next commit of a reference and moves the reference to it, provided no other writer moved the
      * reference in between; a lost race is retried until the attempts are used up.
      * <p>
-     * A symbolic {@code refName} is followed, as git follows {@code HEAD} when it commits: JGit 7.8.0
+     * A symbolic {@code refName} is followed, as git follows {@code HEAD} when it commits: JGit 7.8.1
      * {@code Repository.updateRef(refName)} locks and moves the base reference, compares the expected id with that base
      * reference's id, and keeps the symbolic reference pointing at it. The named reference thus reads as the new
      * commit afterwards, which is what the result reports.
@@ -119,7 +119,7 @@ public final class ReferenceUpdater {
      * <ul>
      * <li>{@link GitOutcome#OK}: the reference was created ({@link RefUpdate.Result#NEW}) or moved
      * ({@link RefUpdate.Result#FAST_FORWARD}); the value is the full id of the new commit;</li>
-     * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code refName} is no valid reference name (JGit 7.8.0
+     * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code refName} is no valid reference name (JGit 7.8.1
      * {@code Repository.isValidRefName}); detail {@code refName: not a valid reference name}. Nothing is read or
      * written;</li>
      * <li>{@link GitOutcome#CONFLICT}: every attempt lost its race ({@link RefUpdate.Result#LOCK_FAILURE}); the reference
@@ -160,7 +160,7 @@ public final class ReferenceUpdater {
     /**
      * Writes the next commit of a reference from a finished tree and moves the reference to it, provided no other
      * writer moved the reference in between; a lost race is retried until the attempts are used up (GDR-CORE-5;
-     * checked against JGit 7.8.0).
+     * checked against JGit 7.8.1).
      * <p>
      * The tree-level variant of {@link #compareAndSwap(Repository, String, CommitMetadata, TreeOperation, int)} for a
      * caller that builds the whole tree itself, such as the notes of GDR-CORE-10, whose {@code NoteMap} decides its own
@@ -170,11 +170,11 @@ public final class ReferenceUpdater {
      * concurrent writer left.
      * <p>
      * The reference itself is moved, never the reference a symbolic one points at: the update is created with
-     * {@code Repository.updateRef(refName, true)}; with {@code detach} set JGit 7.8.0
+     * {@code Repository.updateRef(refName, true)}; with {@code detach} set JGit 7.8.1
      * {@code RefDirectory.newUpdate} and {@code DfsRefDatabase.newUpdate} mark the update as detaching a symbolic
      * reference, which replaces the symbolic reference by one that points at the new commit and leaves its former
      * target as it is. The expected id is the id the named reference resolves to. On the file backend JGit compares it
-     * under the reference's lock as for {@code compareAndSwap}. On the in-memory DFS backend JGit 7.8.0
+     * under the reference's lock as for {@code compareAndSwap}. On the in-memory DFS backend JGit 7.8.1
      * {@code DfsRefUpdate.tryLock(false)} drops the resolved id of a symbolic reference, so {@code RefUpdate} reports
      * {@link RefUpdate.Result#LOCK_FAILURE} for every expected id; the updater then replaces the symbolic reference
      * through one atomic {@link BatchRefUpdate} that also requires every link of the symbolic chain to still point where
@@ -300,10 +300,10 @@ public final class ReferenceUpdater {
     }
 
     /**
-     * Deletes a reference, provided it still points at the expected commit (GDR-CORE-5; checked against JGit 7.8.0).
+     * Deletes a reference, provided it still points at the expected commit (GDR-CORE-5; checked against JGit 7.8.1).
      * <p>
      * An attempt deletes through a {@link RefUpdate} that expects the given id ({@code setExpectedOldObjectId}), sets
-     * the force flag ({@code setForceUpdate(true)}: JGit 7.8.0 rejects a delete without it) and writes no reflog
+     * the force flag ({@code setForceUpdate(true)}: JGit 7.8.1 rejects a delete without it) and writes no reflog
      * ({@code disableRefLog()}). JGit compares the expected id with the reference's id while it holds the reference's
      * lock; a mismatch, like a lock held by another writer, ends the attempt in {@link RefUpdate.Result#LOCK_FAILURE}.
      * The updater then re-reads the reference ({@code Repository.exactRef(String)}) only to tell the two apart: a
@@ -311,9 +311,9 @@ public final class ReferenceUpdater {
      * again, and a reference that moved or is gone ends the call at once; the id it moved to is never adopted.
      * <p>
      * A symbolic reference is deleted itself, never the reference it points at: the update is created with
-     * {@code Repository.updateRef(refName, true)}, because without {@code detach} JGit 7.8.0 resolves the symbolic
+     * {@code Repository.updateRef(refName, true)}, because without {@code detach} JGit 7.8.1 resolves the symbolic
      * reference and deletes its base reference instead. The expected id is the id the symbolic reference resolves to.
-     * On the file backend JGit compares it under the lock; on the in-memory DFS backend, where JGit 7.8.0
+     * On the file backend JGit compares it under the lock; on the in-memory DFS backend, where JGit 7.8.1
      * {@code DfsRefUpdate} compares it with no id and reports {@link RefUpdate.Result#LOCK_FAILURE}, the updater deletes
      * the symbolic reference through one atomic {@link BatchRefUpdate} that also requires every link of its chain to
      * still point where it did and its base reference to still point at the expected id. A batch that lost a race is
@@ -324,7 +324,7 @@ public final class ReferenceUpdater {
      * <ul>
      * <li>{@link GitOutcome#OK}: the reference was deleted ({@link RefUpdate.Result#FORCED}); the value is the deleted
      * id, the expected id;</li>
-     * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code refName} is no valid reference name (JGit 7.8.0
+     * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code refName} is no valid reference name (JGit 7.8.1
      * {@code Repository.isValidRefName}); detail {@code refName: not a valid reference name}. Nothing is read or
      * written;</li>
      * <li>{@link GitOutcome#NOT_FOUND}: {@code expectedOldId} is no full commit id; the detail names the field. Nothing
@@ -396,11 +396,11 @@ public final class ReferenceUpdater {
 
     /**
      * Deletes the named reference itself. The update is created without dereferencing ({@code updateRef(name, true)}):
-     * JGit 7.8.0 {@code RefDirectory.newUpdate(name, false)} resolves a symbolic reference, and {@code RefUpdate.delete}
+     * JGit 7.8.1 {@code RefDirectory.newUpdate(name, false)} resolves a symbolic reference, and {@code RefUpdate.delete}
      * then deletes its leaf, the base reference, and leaves the symbolic one; with {@code detach} set it locks and
      * deletes the symbolic reference and leaves its target as it is. The expected id is still compared with the
      * resolved id of the named reference: under the lock on the file backend, through the guarded batch of
-     * {@code guardedUnlink} on the in-memory DFS backend (JGit 7.8.0).
+     * {@code guardedUnlink} on the in-memory DFS backend (JGit 7.8.1).
      */
     private static RefUpdate.Result delete(Repository repository, String refName, ObjectId expected)
             throws IOException {
@@ -417,7 +417,7 @@ public final class ReferenceUpdater {
     }
 
     /**
-     * Parses the object a reference points at as it is; empty when it is no commit. JGit 7.8.0
+     * Parses the object a reference points at as it is; empty when it is no commit. JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag ({@code peel(parseAny(id))}), so it would write the next commit
      * on the tagged commit and move the reference away from the tag; {@code parseAny} does not peel.
      */
@@ -428,7 +428,7 @@ public final class ReferenceUpdater {
     }
 
     /**
-     * Whether the name of a reference read as absent overlaps an existing reference. JGit 7.8.0
+     * Whether the name of a reference read as absent overlaps an existing reference. JGit 7.8.1
      * {@code RefUpdate.updateImpl} answers such a name with {@link RefUpdate.Result#LOCK_FAILURE}, which the loop could
      * not tell from a lost race, so the caller asks before it runs the operation or after the delete it re-reads.
      */
@@ -436,7 +436,7 @@ public final class ReferenceUpdater {
         return repository.getRefDatabase().isNameConflicting(refName);
     }
 
-    /** The refusal of a reference name JGit 7.8.0 {@code Repository.isValidRefName} rejects; names the field only. */
+    /** The refusal of a reference name JGit 7.8.1 {@code Repository.isValidRefName} rejects; names the field only. */
     private static GitResult<String> invalidName() {
         return GitResult.of(GitOutcome.REFUSED_BY_POLICY, REF_NAME + ": not a valid reference name");
     }
@@ -451,7 +451,7 @@ public final class ReferenceUpdater {
      * <p>
      * For a dangling symbolic reference replaced itself, the guarded batch decides first; a backend that refuses the
      * batch, the file backend ({@code PackedBatchRefUpdate} refuses a symbolic command in an atomic batch, JGit
-     * 7.8.0), falls through to {@code update.update()}, where {@code RefDirectoryUpdate} compares the zero expected id
+     * 7.8.1), falls through to {@code update.update()}, where {@code RefDirectoryUpdate} compares the zero expected id
      * with the id it reads under the reference's lock. That fall-through is kept on purpose: the file backend decides
      * there under its own lock, so no comparison is dropped.
      */
@@ -492,7 +492,7 @@ public final class ReferenceUpdater {
 
     /**
      * Whether a detaching update of a symbolic reference ended in {@link RefUpdate.Result#LOCK_FAILURE} with no old id,
-     * so that the guarded batch has to decide. JGit 7.8.0 {@code DfsRefUpdate.tryLock(false)} sets the old id of a
+     * so that the guarded batch has to decide. JGit 7.8.1 {@code DfsRefUpdate.tryLock(false)} sets the old id of a
      * symbolic reference to {@code null}, so {@code RefUpdate.updateImpl} compares the expected id with
      * {@link ObjectId#zeroId()} and reports {@code LOCK_FAILURE} whatever the reference points at.
      * {@code RefDirectoryUpdate.tryLock} re-reads the reference under its lock and keeps the resolved id, so on the file
@@ -523,7 +523,7 @@ public final class ReferenceUpdater {
     }
 
     /**
-     * The message JGit 7.8.0 {@code ReftableBatchRefUpdate.execute} sets, with {@link ReceiveCommand.Result#LOCK_FAILURE},
+     * The message JGit 7.8.1 {@code ReftableBatchRefUpdate.execute} sets, with {@link ReceiveCommand.Result#LOCK_FAILURE},
      * on the first command when it catches an {@link IOException}. A mismatch of an expected value sets the same result
      * with no message, so the message is the only way to tell a storage failure from a lost race. Should a later JGit
      * change the text, an I/O failure is classified as {@link BatchOutcome#LOST_RACE}, as it was before.
@@ -532,12 +532,12 @@ public final class ReferenceUpdater {
 
     /**
      * Replaces or deletes a symbolic reference in one atomic {@link BatchRefUpdate} that also requires everything the
-     * symbolic reference resolves through to still hold (checked against JGit 7.8.0): an unlink command that expects
+     * symbolic reference resolves through to still hold (checked against JGit 7.8.1): an unlink command that expects
      * the symbolic reference's target ({@code ReceiveCommand.unlink}), a no-op {@code ReceiveCommand.link} on each
      * further symbolic reference of the chain that holds only while it still points at the same target, and a command
      * on the base reference. For an {@code expected} id that command goes from the id to the same id, which changes
      * nothing and holds only while the base reference is still at it; for no expected id (a dangling symbolic
-     * reference) it holds only while the base reference is still absent. JGit 7.8.0 {@code ReftableBatchRefUpdate}
+     * reference) it holds only while the base reference is still absent. JGit 7.8.1 {@code ReftableBatchRefUpdate}
      * compares a symbolic command with its immediate target name only, so without the commands on the chain's links a
      * writer that retargeted one of them while the base reference stayed at the expected id would go unseen. It also
      * compares every command under one lock before it writes any, so a writer that changed any of them makes the

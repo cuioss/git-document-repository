@@ -1,23 +1,25 @@
 = Using `git-testing`
 :toc: macro
 
-How a test of a consumer uses `git-testing`. The behaviour behind every statement is in the
-xref:design.adoc[`git-testing` Design]; the requirements are in
-xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements].
+How a consumer's test uses `git-testing`. The behaviour is in the xref:design.adoc[`git-testing` Design], the
+requirements in xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements].
 
 toc::[]
 
 == Overview
 
-A test takes a repository by annotating a parameter: `@LocalRepository Repository`, `@InMemory Repository` or
-`@Remote LocalRemote`. Each annotated parameter receives a fixture of its own, created for the test and closed and
-deleted when it ends. Test data comes from the generators of `GitGenerators`. A test that opens a repository on disk
-carries `@HermeticGitConfiguration`, so the Git configuration of the machine that runs the build cannot change what it
-observes.
+A test receives a repository through an annotated parameter:
+
+* `@LocalRepository Repository`
+* `@InMemory Repository`
+* `@Remote LocalRemote`
+
+Each such parameter receives its own fixture, cleaned up when the test ends. Test data comes from
+`GitGenerators`. `@HermeticGitConfiguration` keeps the build machine's Git configuration out of a test.
 
 == Setup
 
-Dependency, in test scope:
+Add one dependency in test scope:
 
 [source,xml]
 ----
@@ -29,29 +31,24 @@ Dependency, in test scope:
 </dependency>
 ----
 
-Extension registration: none. Each fixture annotation and `@HermeticGitConfiguration` register their extension
-through `@ExtendWith`, so a test needs no `@ExtendWith` of its own.
-
-`module-info`: a consumer's main descriptor does not name `git-testing`, because it is a test-scope dependency. Run the
-tests on the class path, as every module of this reactor does (`useModulePath` set to `false` in the Surefire
-configuration). A consumer that tests on the module path needs the options described in
-xref:design.adoc#_module_descriptor_and_module_path[`git-testing` Design, Module Descriptor and Module Path]; no module
-of this reactor has run that way.
-
-Configuration keys: none.
+* Extension registration: none; each annotation registers its own.
+* `module-info`: the consumer's main descriptor does not name `git-testing`, a test-scope dependency.
+* Tests run on the class path, as in every module here (Surefire `useModulePath` set to `false`). The module path
+  needs the options in xref:design.adoc#_module_descriptor_and_module_path[`git-testing` Design, Module Descriptor and
+  Module Path]; no module here has run that way.
+* Configuration keys: none.
 
 == Wiring order
 
 . Add the dependency in test scope.
-. Annotate the test class with `@HermeticGitConfiguration` when any of its tests opens a repository on disk
-  (`@LocalRepository`, `@Remote`, `Git.init`, a clone, a `FileRepositoryBuilder`, or an operation that opens one).
+. Annotate the test class with `@HermeticGitConfiguration` when any of its tests opens a repository on disk: through
+  `@LocalRepository`, `@Remote`, `Git.init`, a clone, a `FileRepositoryBuilder` or an operation that opens one.
 . Annotate the test class with `@EnableGeneratorController` of `cui-test-generator` when it draws generated values.
-. Take the fixtures as parameters of the test method, or of the constructor.
+. Take the fixtures as parameters of the test method or of the constructor.
 
 == Tasks
 
-The examples are copied from existing tests. Names and contents there come from generators; no example holds a
-secret, an e-mail address or a person name.
+The examples are copied from existing tests.
 
 === Take all three fixtures in one test
 
@@ -71,11 +68,12 @@ void shouldCombineFixtures(@LocalRepository Repository local, @InMemory Reposito
 }
 ----
 
-Source: `CombinedFixturesTest.shouldCombineFixtures` of `git-testing`. The local repository and the remote are bare
-repositories in temporary directories; the in-memory repository has no directory (`getDirectory()` is `null`). The
-remote is reached by `remote.uri()`, a `file:` URL. `LocalRemoteExtensionTest.BRANCH` (the value `refs/heads/main`) and
-`LocalRemoteExtensionTest.commitOnBranch` are package-private members of the test class of `git-testing`, not API of the
-module: a consumer names its own branch and commits to it itself.
+Source: `CombinedFixturesTest.shouldCombineFixtures` of `git-testing`.
+
+The local repository and the remote are bare, in temporary directories; the in-memory repository has none
+(`getDirectory()` is `null`). `remote.uri()` is the remote's `file:` URL. `LocalRemoteExtensionTest.BRANCH`
+(`refs/heads/main`) and `commitOnBranch` are package-private test members, not module API: a consumer names its own
+branch and commits to it.
 
 === Isolate a test class from the host's Git configuration
 
@@ -87,9 +85,8 @@ module: a consumer names its own branch and commits to it itself.
 class InCoreWriterTest {
 ----
 
-Source: `InCoreWriterTest` of `git-core`. Every test method, its `@BeforeEach` and `@AfterEach` methods and, under the
-default per-method lifecycle, the construction of the test instance read an empty user, system and JGit
-configuration. The configuration of the repository itself is read as before.
+Source: `InCoreWriterTest` of `git-core`. Its tests read an empty user, system and JGit configuration; the
+repository's own configuration is read as before. Scope of the isolation: xref:design.adoc#GDR-TEST-4[GDR-TEST-4].
 
 === Draw distinct values
 
@@ -99,9 +96,9 @@ configuration. The configuration of the repository itself is read as before.
 private static final TypedGenerator<String> DISTINCT_CONTENTS = GitGenerators.distinctTexts();
 ----
 
-Source: `InCoreWriterTest` of `git-core`. A value has the shape `gdrdistinct<n>-<letters>`; draw the values a test
-compares from one generator instance, since the numbering belongs to the instance. Use it in place of a letters-only
-generator whenever a value is asserted absent from a text or two values must differ.
+Source: `InCoreWriterTest` of `git-core`. A value has the shape `gdrdistinct<n>-<letters>`. Use the generator instead
+of a letters-only one whenever a value is asserted absent from a text or two values must differ. Draw the values a
+test compares from one instance: the numbering belongs to the instance.
 
 === Draw a transport credential
 
@@ -110,37 +107,39 @@ generator whenever a value is asserted absent from a text or two values must dif
 credential = GitGenerators.credentials().next();
 ----
 
-and turn it into the JGit credentials of a transport:
+Turn it into JGit transport credentials:
 
 [source,java]
 ----
 return new UsernamePasswordCredentialsProvider(credential.username(), token.toCharArray());
 ----
 
-Source: `JGitRepositoryOperationsTest`, nested secrets tests of `git-core`, `credential()` and `provider()`; the test
-takes the token from the distinct generator so that a token found in a detail or log record is the one it put there.
-`GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
+Source: `credential()` and `provider()` of the nested secrets tests of `JGitRepositoryOperationsTest` in `git-core`.
+The test takes the token from the distinct generator, so a token found in a detail or log record is the one it put
+there. `GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
 
 == Outcomes and how to handle them
 
-The fixtures return no results. A fixture that cannot be created, or an annotated parameter of the wrong type, fails
-the test with a JUnit `ParameterResolutionException`.
-A failure of the cleanup fails the test after it ran: when closing a repository and deleting its directory both fail,
-the closing failure is thrown with the deletion failure suppressed in it.
+The fixtures return no results.
+
+* A fixture that cannot be created, or a parameter of the wrong type, fails the test with a JUnit
+  `ParameterResolutionException`.
+* A failed cleanup fails the test after it ran. When closing and deleting both fail, the closing failure is thrown
+  with the deletion failure suppressed in it.
 
 == Limits
 
-* `@HermeticGitConfiguration` replaces the JVM-wide JGit `SystemReader`, so it must not be used by tests that run
-  concurrently in one JVM. The reactor configures no concurrent run.
-* `@BeforeAll` and `@AfterAll` methods run outside the isolation, and under `Lifecycle.PER_CLASS` so do the constructor
-  fixtures.
-* Under `Lifecycle.PER_CLASS` a constructor fixture lives for the whole class and is cleaned up when the class ends.
-* A `git` process a test starts itself reads the configuration of the host; the isolation covers JGit only.
+* `@HermeticGitConfiguration` replaces the JVM-wide JGit `SystemReader`, so tests that run concurrently in one JVM must
+  not use it. This project configures no concurrent run.
+* `@BeforeAll` and `@AfterAll` methods run outside the isolation.
+* Under `Lifecycle.PER_CLASS` a constructor fixture is created outside the isolation, lives for the class and is
+  cleaned up when the class ends.
+* A `git` process a test starts reads the host's configuration; the isolation covers JGit only.
 
 == Known gaps
 
-* No test of this reactor runs against `git-testing` on the module path, so the module descriptor is not exercised by
-  any test run.
-* The Javadoc of `GitGenerators` names it as the factory class of the `cui-test-generator` annotation
-  `@TypeGeneratorFactorySource` for a parameterised test. No test of this reactor registers it that way, so this guide
-  gives no example; the tests call the factory methods directly.
+* No test of this project runs against `git-testing` on the module path, so no test run exercises its module
+  descriptor.
+* The Javadoc of `GitGenerators` names it as the factory class for `@TypeGeneratorFactorySource` of
+  `cui-test-generator`. No test registers it that way, so this guide gives no example; the tests call the factory
+  methods directly.

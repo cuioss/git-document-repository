@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * refuses every network remote.
  * <p>
  * A port is either omitted, which means 443, or explicit within 1 to 65535. An explicit port outside that range is
- * refused on the origin and on the remote: JGit 7.8.0 {@link URIish} keeps a parsed port 0 but omits it when it formats
+ * refused on the origin and on the remote: JGit 7.8.1 {@link URIish} keeps a parsed port 0 but omits it when it formats
  * the transport URL, so the request would go to 443 although the policy compared port 0.
  *
  * @param origin the permitted HTTPS origin; {@code null} for local repositories only

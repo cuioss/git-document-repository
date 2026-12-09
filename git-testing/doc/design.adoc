@@ -4,140 +4,156 @@
 :toc-title: Table of Contents
 :source-highlighter: highlight.js
 
-`git-testing` (module `de.cuioss.git.document.testing`) provides test support for consumers of the reactor. It is a
-regular artifact consumed in test scope and depends on no other module of the reactor. It declares JGit,
-`cui-test-generator` and JUnit Jupiter in compile scope, so that a consumer that adds `git-testing` in test scope
-receives them with it; the third-party dependencies are listed in <<GDR-GEN-1>>. Requirements:
-xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]. Rationale:
-xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules].
-The JGit citations of this document name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the release the reactor manages;
-every source file they cite is unchanged from 7.8.0, compared between the source jars of both releases on 2026-12-04.
-How a test uses the module is in xref:usage.adoc[Using `git-testing`], how it is extended in
-xref:extending.adoc[Extending `git-testing`].
+`git-testing` (module `de.cuioss.git.document.testing`) is the test support of all modules: an artifact in test
+scope that depends on no other module and passes its compile dependencies on (<<GDR-GEN-1>>).
+
+* Requirements: xref:../../doc/requirements/git-testing.adoc[`git-testing` Requirements]
+* Rationale: xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation
+  Modules]
+* xref:usage.adoc[Using `git-testing`], xref:extending.adoc[Extending `git-testing`]
+
+The JGit citations name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the managed release. Every cited source file is
+unchanged from 7.8.0 (source jars compared on 2026-12-04).
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures
 
 Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-1[GDR-TEST-1].
 
-Each fixture is a JUnit Jupiter `ParameterResolver` registered by a qualifier annotation. A fixture is selected by
-its annotation on the test parameter, never by the parameter type alone, so the fixtures combine in one test: a test
-method can take a `@LocalRepository Repository`, an `@InMemory Repository` and a `@Remote LocalRemote` side by side,
-and each annotated parameter receives a fixture of its own. The annotation registers its extension, so no
-`@ExtendWith` is needed.
+Each fixture is a JUnit Jupiter `ParameterResolver` registered by a qualifier annotation, so no `@ExtendWith` is
+needed. The annotation, never the parameter type alone, selects the fixture, so fixtures combine in one test and each
+annotated parameter receives its own.
 
 [cols="1,1,1,3"]
 |===
 |Fixture |Annotation |Extension |Contract
 
-|local repository |`@LocalRepository` |`LocalRepositoryExtension` |A bare repository in a temporary directory, created
-per annotated parameter, closed and deleted when the test ends, also when it fails
-|in-memory repository |`@InMemory` |`InMemoryRepositoryExtension` |A JGit in-memory repository of JGit's DFS
-(distributed file system) storage
+|local repository |`@LocalRepository` |`LocalRepositoryExtension` |A bare repository in a temporary directory, per
+annotated parameter, closed and deleted when the test ends, also when it fails
+|in-memory repository |`@InMemory` |`InMemoryRepositoryExtension` |A repository of JGit's DFS (distributed file
+system) storage
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/package-info.java[JGit 7.8.1, package `dfs`]: "Distributed file system based repository storage").
-JGit's `org.eclipse.jgit.internal.storage.dfs.InMemoryRepository` lives in that internal package: the fixture wraps
-it and exposes only `org.eclipse.jgit.lib.Repository`, so no consumer depends on the internal type. The fixture
-initialises the repository with `create(true)`, so it starts like the bare fixtures, with `HEAD` linked to the unborn
-branch `refs/heads/master`
+JGit's `InMemoryRepository` is internal, so the fixture exposes only `org.eclipse.jgit.lib.Repository`. `create(true)`
+initialises it like the bare fixtures, with `HEAD` linked to the unborn branch `refs/heads/master`
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit 7.8.1, `DfsRepository#create`]).
 No directory is created; the repository is closed when the test ends
-|local remote |`@Remote` |`LocalRemoteExtension` |A `LocalRemote` record holding a second bare repository and the
-`file:` URL (`URIish`) it is reached by, which the remote policy local only admits; closed and deleted when the test
-ends, also when it fails
+|local remote |`@Remote` |`LocalRemoteExtension` |A `LocalRemote` record: a second bare repository and its `file:` URL
+(`URIish`), the form the local-only remote policy admits; cleaned up like the local repository
 |===
 
-A constructor parameter of a test class with the default per-method lifecycle receives a fixture per test method; a
-test class with `Lifecycle.PER_CLASS` has one instance, so its constructor fixture lives for the whole class and is
-cleaned up when the class has run (see <<_tests_of_the_module>>). The directory of a local repository or remote is
-deleted also when closing its repository fails; when both fail, the closing failure is the one thrown and the deletion
-failure is added to it as a suppressed exception, so the first failure is never replaced by the second.
+A constructor parameter receives a fixture per test method under the default lifecycle. Under `Lifecycle.PER_CLASS`
+the one instance keeps its constructor fixture until the class has run (<<_tests_of_the_module>>). A directory is
+deleted also when closing its repository fails; the first failure is never replaced (<<failure-analysis>>).
 
 [#GDR-TEST-2]
 == GDR-TEST-2: Credential Generator
 
 Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-2[GDR-TEST-2].
 
-`GitCredentialGenerator` produces `GitCredential` values for tests. `GitCredential` is a record holding a user name
-and a token as plain values; the token is a `char[]`, so a caller can clear it after use. Equality compares the user
-name and the content of the token, and `toString()` masks the token and never renders it. `GitGenerators` registers
-the generators of the module in one place: the factory method `GitGenerators.credentials()` returns a fresh
-`GitCredentialGenerator` and is the method that
-`@TypeGeneratorFactorySource(factoryClass = GitGenerators.class, factoryMethod = "credentials")` names.
+`GitCredentialGenerator` produces `GitCredential` records of a user name and a token:
+
+* The token is a `char[]`, so a caller can clear it after use.
+* Equality compares the user name and the content of the token.
+* `toString()` masks the token and never renders it.
+
+`GitGenerators` registers the module's generators. Its factory method `credentials()` returns a new
+`GitCredentialGenerator`, named by `@TypeGeneratorFactorySource(factoryClass = GitGenerators.class, factoryMethod =
+"credentials")`.
 
 [#GDR-TEST-3]
 == GDR-TEST-3: Distinct Text Generator
 
 Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-3[GDR-TEST-3].
 
-A test that asserts a generated value absent from a text the code under test produced, or that relies on two generated
-values differing, must not draw the value from a letters-only generator (`Generators.letterStrings`,
-`Generators.nonEmptyStrings`): a short value of letters occurs by chance in free text, and two such values can be equal.
-Three plans met a flake of that kind, a letters-only value found in an unrelated message and two generated fixture
-contents that were equal. Such a test draws its values from `DistinctTextGenerator` instead, through
-`GitGenerators.distinctTexts()` (`factoryMethod = "distinctTexts"`).
+A test that asserts a generated value absent from output, or relies on two values differing, must not use a
+letters-only generator (`Generators.letterStrings`, `Generators.nonEmptyStrings`). A short letter value occurs by
+chance in free text, and two can be equal. Three plans met such a flake: a value found in an unrelated message, and two
+equal fixture contents. These tests use `DistinctTextGenerator`, through `GitGenerators.distinctTexts()`
+(`factoryMethod = "distinctTexts"`).
 
-Every value is the fixed marker `gdrdistinct` (`DistinctTextGenerator.MARKER`), the number of the value within its
-generator instance, the separator `-` and three to eight generated lower-case letters, for example
-`gdrdistinct7-kqp`. The marker makes a value found in a text one the test put there; the number makes two values of one
-instance differ; the separator keeps one value from being the start of another (value 1 is no prefix of value 12). A
-value consists of lower-case letters, digits and `-`, so it is a valid reference name component and file name and
-never reads as a commit id. The numbering belongs to the instance, so a test draws the values it compares from one
-instance; the generator is safe for use by several threads.
+A value has four parts, for example `gdrdistinct7-kqp`:
+
+[cols="1,3"]
+|===
+|Part |Purpose
+
+|The marker `gdrdistinct` (`DistinctTextGenerator.MARKER`) |A value found in a text is one the test put there
+|The number of the value within its generator instance |Two values of one instance differ
+|The separator `-` |No value is the start of another (value 1 is no prefix of value 12)
+|Three to eight generated lower-case letters |Random content
+|===
+
+A value holds only lower-case letters, digits and `-`: a valid reference name component and file name that never
+reads as a commit id. The numbering belongs to the instance, so a test draws the values it compares from one instance.
+The generator is thread-safe.
 
 [#GDR-TEST-4]
 == GDR-TEST-4: Hermetic Git Configuration
 
 Requirement: xref:../../doc/requirements/git-testing.adoc#GDR-TEST-4[GDR-TEST-4].
 
-JGit reads the user, system and JGit configuration through the JVM-wide `SystemReader`, so a setting of the machine
-that runs the build, such as `http.followRedirects` in `~/.gitconfig`, reaches every repository a test opens. The
-annotation `@HermeticGitConfiguration`, on a test class or method, registers `HermeticGitConfigurationExtension`, which
-installs before each test method a `SystemReader.Delegate` that delegates to the reader installed before but opens an
-empty user, system and JGit configuration, backed by no file, and restores the previous reader after the test method
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-7.8.1 `SystemReader`]). The configuration of a repository itself is read as before. `@BeforeEach` and `@AfterEach`
-methods run inside the isolation, `@BeforeAll` and `@AfterAll` methods outside it. The previous reader is restored only
-when the extension stored one: Jupiter calls its `afterEach` also when an earlier `BeforeEachCallback` failed and its
-own `beforeEach` never ran, and `SystemReader.setInstance(null)` would then install JGit's default reader in place of
-one an enclosing fixture installed, so without a stored reader the installed one is left as it is.
+JGit reads the user, system and JGit configuration through the JVM-wide `SystemReader`, so a build-machine setting
+such as `http.followRedirects` in `~/.gitconfig` reaches every repository a test opens. `@HermeticGitConfiguration`,
+on a test class or method, registers `HermeticGitConfigurationExtension`:
 
-For a test class with the default per-method lifecycle the isolation also covers the construction of the test
-instance, so a fixture a constructor parameter receives is created inside it. The extension is a
-`TestInstancePreConstructCallback` as well and asks for the context of the test method while an instance is
-constructed (`ExtensionContextScope.TEST_METHOD`); checked against the sources of JUnit Jupiter 6.1.3, the release the
-reactor resolves: `TestMethodTestDescriptor.prepare` constructs the instance with the `MethodExtensionContext` that
-`beforeEach` and `afterEach` receive later, and `ClassBasedTestDescriptor.instantiateTestClass` calls the callback
-before it resolves the constructor parameters and invokes the constructor. The callback installs the reader and stores
-the previous one in that context; `beforeEach` then installs no second reader, and `afterEach` restores the stored one
-once. A nested class constructs the instances of its enclosing classes first, in the same context and with the
-extensions registered for the enclosing class (`NestedClassTestDescriptor.instantiateTestClass`), so their
-construction is isolated when the annotation is on the enclosing class, not when it is on the nested class alone. When
-the test method ends without its `afterEach`, because the construction failed or the test was skipped after it,
-Jupiter closes the store of the method context and the stored reader is restored then: it is kept as an
-`AutoCloseable` that is also a `CloseableResource`, the one type Jupiter closes while
-`junit.jupiter.extensions.store.close.autocloseable.enabled` is `false`.
+* Before each test method it installs a `SystemReader.Delegate` that delegates to the previous reader but opens an
+  empty user, system and JGit configuration, backed by no file
+  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+  7.8.1 `SystemReader`]).
+* After the test method it restores the previous reader.
+* A repository's own configuration is read as before.
+* `@BeforeEach` and `@AfterEach` methods run inside the isolation, `@BeforeAll` and `@AfterAll` methods outside it.
 
-Usage limit: the `SystemReader` is one per JVM, so the fixture must not be used by tests that run concurrently in one
-JVM; a concurrent test would read the empty configuration as well, and the reader one test restores could end the
-isolation of another. The reactor configures no concurrent run: neither a `junit.jupiter.execution.parallel` setting
-nor a Surefire `parallel` or `forkCount` setting is declared in this repository.
+The previous reader is restored only when stored. Jupiter calls `afterEach` also when an earlier
+`BeforeEachCallback` failed and this `beforeEach` never ran. `SystemReader.setInstance(null)` would then replace a
+reader an enclosing fixture installed with JGit's default, so the installed reader is left as it is.
+
+=== Isolation of the test instance construction
+
+Under the default per-method lifecycle the isolation also covers constructing the test instance, so constructor
+fixtures are created inside it (checked against the sources of JUnit Jupiter 6.1.3, the resolved release):
+
+* The extension is also a `TestInstancePreConstructCallback` and asks for the test method's context during
+  construction (`ExtensionContextScope.TEST_METHOD`).
+* `TestMethodTestDescriptor.prepare` constructs the instance with the `MethodExtensionContext` that `beforeEach` and
+  `afterEach` receive later.
+* `ClassBasedTestDescriptor.instantiateTestClass` calls the callback before it resolves the constructor parameters and
+  invokes the constructor.
+
+The callback installs the reader and stores the previous one in that context; `beforeEach` installs no second
+reader, and `afterEach` restores the stored one once.
+
+A nested class first constructs its enclosing instances, in the same context and with the enclosing class's
+extensions (`NestedClassTestDescriptor.instantiateTestClass`). Their construction is isolated only when the annotation
+is on the enclosing class.
+
+A test method ends without `afterEach` when the construction failed or the test was skipped after it. Jupiter then
+closes the method context's store, which restores the reader. It is kept as an `AutoCloseable` that is also a
+`CloseableResource`, the one type Jupiter closes while `junit.jupiter.extensions.store.close.autocloseable.enabled` is
+`false`.
+
+=== Usage limit
+
+The `SystemReader` is one per JVM, so concurrent tests in one JVM must not use the annotation: they would read the
+empty configuration too, and one test's restore could end another's isolation. This repository sets no
+`junit.jupiter.execution.parallel`, nor Surefire `parallel` or `forkCount`.
 
 === Tests that Carry the Hermetic Configuration
 
-A test reads the configuration of the host when it opens a repository on disk: JGit's `FileRepository` takes the user
-configuration from `SystemReader.getInstance().getUserConfig()` as the base of the repository configuration, in its
-constructor and again in `getConfig()`, and the user configuration itself has the system configuration as its base
+A test reads the host's configuration when it opens a repository on disk. JGit's `FileRepository` bases the
+repository configuration on `SystemReader.getInstance().getUserConfig()`, in its constructor and in `getConfig()`; the
+user configuration is based on the system configuration
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
-7.8.1, `FileRepository`]). The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a
-`FileRepositoryBuilder` and the operations of `git-core` that open a repository on disk all construct one. An in-memory
-repository does not: JGit's `DfsRepository` holds a `DfsConfig` without a base configuration, and no `SystemReader`
-call
+7.8.1, `FileRepository`]).
+
+The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a `FileRepositoryBuilder` and the `git-core`
+operations that open a repository on disk construct one. JGit's `DfsRepository` does not: it holds a `DfsConfig`
+without a base configuration and makes no `SystemReader` call
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
-7.8.1, `DfsRepository`]), so a test on `@InMemory` alone reads nothing of the host.
+7.8.1, `DfsRepository`]). A test on `@InMemory` alone reads nothing of the host.
 
 Every test class of `git-core` and `git-testing` that opens a repository on disk carries `@HermeticGitConfiguration`,
-so that a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedirects` of the machine that runs
-the build cannot change what it observes:
+so a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedirects` cannot change what it observes:
 
 * `git-core`, package `de.cuioss.git.document.core`: `AbsenceContractsTest`, `GitNotesTest`, `InCoreMergerTest`,
   `InCoreWriterTest`, `JGitCacheRepositoryTest`, `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`,
@@ -147,56 +163,59 @@ the build cannot change what it observes:
 * `git-testing`: `CombinedFixturesTest`, `InMemoryRepositoryExtensionTest` (its comparison with a bare local
   repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest` and `PerClassLifecycleTest`.
 
-`HermeticGitConfigurationTest`, the test of the extension itself, carries no class annotation: it drives the extension
-directly around a reader standing in for the host, and only its nested classes `Annotated` and `AnnotatedConstructor`
-carry the annotation, to show what a test under it observes, the second with a constructor fixture created inside the
-isolation. The other test classes of both modules open no repository on disk and carry none.
-A test that replaces the `SystemReader` itself (`JGitRepositoryOperationsTest`, `LocalRepositoryExtensionTest`)
-wraps the reader installed when it runs, the isolating one, and restores it afterwards. The isolation covers test
-methods, their `@BeforeEach` and `@AfterEach` methods and, under the per-method lifecycle, the construction of their
-test instance, so the constructor fixtures of `LocalRepositoryExtensionTest` and `LocalRemoteExtensionTest` are
-created inside it. Under `Lifecycle.PER_CLASS` the callback receives the context of the test class and installs
-nothing: the constructor fixtures of `PerClassLifecycleTest` are created in the context of the test class, before the
-first test method, and so with the reader installed before. A JGit reader reaches no other process: the installed `git` that
-`GitWorktreeListCompatibilityTest` starts reads the configuration of the host itself.
+The other test classes of both modules open none and carry none. Special cases:
+
+* `HermeticGitConfigurationTest` carries no class annotation: it drives the extension directly around a stand-in host
+  reader. Its nested classes `Annotated` and `AnnotatedConstructor` carry it to show what a test under it observes,
+  the second with a constructor fixture.
+* `JGitRepositoryOperationsTest` and `LocalRepositoryExtensionTest` wrap the isolating `SystemReader` in their own
+  and restore it afterwards.
+* The constructor fixtures of `LocalRepositoryExtensionTest` and `LocalRemoteExtensionTest` (per-method lifecycle)
+  are created inside the isolation.
+* Under `Lifecycle.PER_CLASS` the callback receives the class context and installs nothing, so the constructor
+  fixtures of `PerClassLifecycleTest` are created before the first test method, with the previous reader.
+* A JGit reader reaches no other process: the `git` that `GitWorktreeListCompatibilityTest` starts reads the host's
+  configuration.
 
 [#failure-analysis]
 == Failure Analysis
 
-The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_): a catch or throw of `Throwable`, `Exception`,
-`RuntimeException` or `Error` outside framework code is a bug. `LocalRepositoryExtension` is framework code by the
-owner's decision of 2026-12-07: it is JUnit Jupiter infrastructure whose cleanup runs after an `IOException` or an
-unchecked exception of JGit, so for those a temporary directory is not left behind and the first failure is not
-replaced. It holds three catches of `RuntimeException`, each carrying a comment naming that decision. The guarantee
-covers no more than those catches take: an `Error` of `Repository.close` skips the deletion in `rollBack` and in
-`TemporaryRepository.close`, so the directory is left behind, and an unchecked exception of the deletion itself
-(`TemporaryDirectories.delete`, whose handlers take an `IOException` only) propagates in place of the failure being
-propagated, the closing failure of `TemporaryRepository.close` or the `ParameterResolutionException` of
-`createBareRepository`:
+The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) makes a catch or throw of `Throwable`, `Exception`,
+`RuntimeException` or `Error` outside framework code a bug. By the owner's decision of the same day
+`LocalRepositoryExtension` is framework code: JUnit infrastructure whose cleanup also runs after an unchecked JGit
+exception, leaving no temporary directory behind and not replacing the first failure. Each of its three catches of
+`RuntimeException` carries a comment naming that decision.
 
 [cols="2,3,3"]
 |===
 |Site |What can go wrong |Handling
 
-|`createBareRepository`, building and creating the bare repository
-|`FileRepositoryBuilder.build` and `Repository.create` raise an `IOException` or an unchecked exception of JGit
-|Wrapped in a `ParameterResolutionException` naming the annotation and the directory; the repository is closed and the
-directory deleted before it is thrown
-|`rollBack`, closing the repository created before a failure
-|`Repository.close` declares no exception and may raise an unchecked one
-|Added as suppressed to the failure being propagated, so the directory is still deleted
-|`TemporaryRepository.close`, closing the repository after the test
+|`createBareRepository`: building and creating the bare repository
+|`FileRepositoryBuilder.build` or `Repository.create` raises an `IOException` or an unchecked JGit exception
+|Wrapped in a `ParameterResolutionException` naming the annotation and the directory, thrown after the repository is
+closed and the directory deleted
+|`rollBack`: closing the repository created before a failure
+|`Repository.close` declares no exception but may raise an unchecked one
+|Suppressed in the propagated failure; the directory is still deleted
+|`TemporaryRepository.close`: closing the repository after the test
 |As above
-|Kept as the first failure; the directory is still deleted, a failure of the deletion added as suppressed, then the
-closing failure is thrown
+|Kept as the first failure; the directory is still deleted, a deletion failure suppressed in it, then it is thrown
 |===
+
+The guarantee covers no more than those catches take:
+
+* An `Error` of `Repository.close` skips the deletion in `rollBack` and in `TemporaryRepository.close`, so the
+  directory is left behind.
+* An unchecked exception of the deletion (`TemporaryDirectories.delete`, whose handlers take an `IOException` only)
+  propagates in place of the failure being propagated: the closing failure of `TemporaryRepository.close` or the
+  `ParameterResolutionException` of `createBareRepository`.
 
 Every other catch of `git-testing` names a specific type.
 
 == Module Descriptor and Module Path
 
-The module descriptor `git-testing/src/main/java/module-info.java` requires the third-party modules transitively, so
-that a consumer module that reads `de.cuioss.git.document.testing` also reads the types of its signatures:
+`git-testing/src/main/java/module-info.java` requires the third-party modules transitively, so a consumer module
+reading `de.cuioss.git.document.testing` also reads the types of its signatures:
 
 [source,java]
 ----
@@ -206,123 +225,122 @@ requires transitive org.junit.jupiter.api;
 requires static org.jspecify;
 ----
 
-JGit and `cui-test-generator` ship no module descriptor; both are automatic modules, named by the
-`Automatic-Module-Name` entry of their manifests: the manifest of `org.eclipse.jgit-7.8.1.202611041320-r.jar` names
-`org.eclipse.jgit` and the jar holds no `module-info.class` (read from the jar on 2026-12-04), and
-`cui-test-generator-3.0.2.jar` describes as `de.cuioss.test.generator@3.0.2 automatic` (`jar --describe-module` of
-JDK 25.0.3). A JAR becomes an automatic module only
-on the module path; on the class path its types belong to the unnamed module, and a named module cannot declare a
-dependence on the unnamed module
-(link:https://openjdk.org/jeps/261[JEP 261: Module System], sections _Automatic modules_ and _The unnamed module_).
-`requires transitive org.eclipse.jgit` therefore resolves only where the JGit JAR is on the module path.
+JGit and `cui-test-generator` ship no descriptor; both are automatic modules named by their manifest's
+`Automatic-Module-Name`:
 
-The module's own tests run on the class path: `git-testing/pom.xml` sets the Surefire parameter `useModulePath` to
-`false`. Surefire's default is `true`, which runs the tests on the module path when the project has a module
-descriptor and the JVM is module-aware
+* The manifest of `org.eclipse.jgit-7.8.1.202611041320-r.jar` names `org.eclipse.jgit`, and the jar holds no
+  `module-info.class` (read from the jar on 2026-12-04).
+* `cui-test-generator-3.0.2.jar` describes as `de.cuioss.test.generator@3.0.2 automatic` (`jar --describe-module` of
+  JDK 25.0.3).
+
+A JAR is an automatic module only on the module path. On the class path its types belong to the unnamed module,
+which a named module cannot depend on (link:https://openjdk.org/jeps/261[JEP 261: Module System], sections _Automatic
+modules_ and _The unnamed module_). Their two `requires transitive` directives therefore resolve only where these JARs
+are on the module path.
+
+The module's tests run on the class path: `git-testing/pom.xml` sets Surefire's `useModulePath` to `false`. The
+default `true` uses the module path for a project with a descriptor on a module-aware JVM
 (link:https://maven.apache.org/surefire/maven-surefire-plugin/test-mojo.html#useModulePath[Surefire, `test` goal,
-parameter `useModulePath`]). The reason is recorded in the pom: `junit-jupiter-api` is a compile dependency of this
-module, so on the module path Surefire places `org.junit.platform.commons` in a named module while its launcher stays
-in the unnamed module, and the launcher fails with `IllegalAccessError` on `org.junit.platform.commons.util`. On the
-class path every class of the module belongs to the unnamed module (JEP 261, section _The unnamed module_), so *no test
-of this module exercises the descriptor*: neither the `requires` directives above nor the `exports` directive are
-resolved by any test run of `git-testing`.
+parameter `useModulePath`]).
 
-A consumer module that tests on the module path has to do two things, because `git-testing` is a
-test-scope dependency and so appears in no `requires` directive of the consumer's descriptor:
+The pom records why: with `junit-jupiter-api` a compile dependency, Surefire places `org.junit.platform.commons` in a
+named module on the module path while its launcher stays unnamed; the launcher fails with `IllegalAccessError`
+on `org.junit.platform.commons.util`.
 
-* Make its tests read `de.cuioss.git.document.testing` in its test configuration, with the option
-  `--add-reads <consumer-module>=de.cuioss.git.document.testing`, together with
-  `--add-modules de.cuioss.git.document.testing` where nothing else resolves the module (the options: JEP 261,
-  sections _Breaking encapsulation_ and _Root modules_), for example in Surefire's `argLine`.
-* Keep the automatic modules JGit (`org.eclipse.jgit`) and `cui-test-generator` (`de.cuioss.test.generator`) on the
-  module path. On the class path they are no modules at all, and the `requires transitive` directives of
-  `de.cuioss.git.document.testing` fail to resolve (JEP 261, section _Automatic modules_).
+On the class path every class belongs to the unnamed module (JEP 261, section _The unnamed module_), so *no test of
+this module exercises the descriptor*: no test run resolves its `requires` or `exports` directives.
 
-The class-path workaround of `git-testing/pom.xml` applies to the consumer as well: the consumer receives
-`junit-jupiter-api` through `git-testing` in the same way, so its tests on the module path are expected to fail with
-the same `IllegalAccessError` and to need `useModulePath` set to `false`, unless the consumer's own run on the module
-path shows otherwise.
-The five other modules of the reactor test against `git-testing`, each on the class path, so no consumer run on the
-module path has observed this expectation yet.
+A consumer testing on the module path, whose descriptor cannot require a test-scope `git-testing`, needs two things:
+
+* Its tests read the module through `--add-reads <consumer-module>=de.cuioss.git.document.testing`, for example in
+  Surefire's `argLine`, plus `--add-modules de.cuioss.git.document.testing` where nothing else resolves it (JEP 261,
+  sections _Breaking encapsulation_ and _Root modules_).
+* JGit (`org.eclipse.jgit`) and `cui-test-generator` (`de.cuioss.test.generator`) stay on the module path, where
+  the `requires transitive` directives resolve.
+
+The workaround applies to the consumer too, which receives `junit-jupiter-api` through `git-testing`: its module-path
+tests are expected to fail with the same `IllegalAccessError` and need `useModulePath` `false`, unless its own run
+shows otherwise. The five other modules test on the class path, so no run has observed this yet.
 
 [#_tests_of_the_module]
 == Tests of the Module
 
-Two cleanup cases are covered by tests of their own. `PerClassLifecycleTest` takes all three fixtures under
-`@TestInstance(PER_CLASS)`, as constructor and as method parameters, in one repeated test whose two invocations run
-in method contexts of their own. It asserts that the constructor fixtures are shared by both invocations and cleaned
-up when the class ends: the directories of the local repository and the remote are deleted then, and the in-memory
-repository is closed exactly once then and not before. No directory shows that closing, so the test counts it on the
-closing the resolver stored for the repository. The method-parameter fixtures stay per invocation: the second invocation asserts that the local repository
-and the remote of the first are already deleted. The resolvers ask for the extension context of the test method when they resolve a constructor parameter
-(`ExtensionContextScope.TEST_METHOD`); under the per-class lifecycle Jupiter hands them the context of the test class
-instead, observed with junit-jupiter-api 6.1.3. For a per-class test class, "when the test ends" in
-<<GDR-TEST-1>> therefore reads "when the test class ends" for a constructor fixture; no resolver change is needed,
-because one instance serves every test of such a class.
+Two cleanup cases, the per-class lifecycle and a dangling symbolic link, have tests of their own.
 
-`TemporaryDirectoriesTest` asserts that a tree holding a dangling symbolic link is deleted as a whole: JGit's
-`FileUtils#delete` with `SKIP_MISSING` returns early only for a path its existence check reports missing, and that
-check does not follow symbolic links
+`PerClassLifecycleTest` takes all three fixtures under `@TestInstance(PER_CLASS)`, as constructor and method
+parameters, in one repeated test whose two invocations each run in their own method context. It asserts:
+
+* The constructor fixtures are shared by both invocations.
+* They are cleaned up when the class ends, not before: the local repository's and the remote's directories are
+  deleted, and the in-memory repository is closed exactly once. No directory shows that closing, so the test counts
+  closings on the cleanup the resolver stored.
+* The method-parameter fixtures stay per invocation: the second invocation asserts that the local repository and the
+  remote of the first are already deleted.
+
+The resolvers ask for the method context for a constructor parameter (`ExtensionContextScope.TEST_METHOD`), but under
+the per-class lifecycle Jupiter hands them the class context (observed with junit-jupiter-api 6.1.3). For such a
+constructor fixture, "when the test ends" in <<GDR-TEST-1>> reads "when the test class ends". No resolver change is
+needed, since one instance serves the class.
+
+`TemporaryDirectoriesTest` asserts that a tree holding a dangling symbolic link is deleted completely. JGit's
+`FileUtils#delete` with `SKIP_MISSING` returns early only for a path reported missing by an existence check that does
+not follow symbolic links
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FileUtils.java[JGit
-7.8.1, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]); the test confirms it on
-Linux. It is skipped only where the platform refuses to create a symbolic link.
+7.8.1, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]). The test confirms it on
+Linux and is skipped only where the platform refuses to create a symbolic link.
 
 === Accepted Exceptions to EasyMock
 
-The test approach names EasyMock for test doubles
-(xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]), and the tests of
-`git-testing` use it, in test scope, for the doubles of a repository: a class mock of JGit's `InMemoryRepository` that
-expects exactly one `close()` (and throws a given failure from it), and, where the real repository must stay in use, a
-partial mock whose `close()` is mocked and expected never to be called. The failure of
-`InMemoryRepositoryExtension.initialise` is a mock whose `create(true)` throws. The following doubles remain
-hand-written; each is an accepted exception, for the reason given:
+The test approach names EasyMock for test doubles (xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]).
+The tests of `git-testing` use it for repository doubles:
+
+* A class mock of JGit's `InMemoryRepository` that expects exactly one `close()` and throws a given failure from it.
+* Where the real repository must stay in use, a partial mock whose `close()` is expected never to be called.
+* For the failure of `InMemoryRepositoryExtension.initialise`, a mock whose `create(true)` throws.
+
+These hand-written doubles are accepted exceptions:
 
 [cols="1,3"]
 |===
 |Double |Reason
 
 |`FailingListingFileSystem`
-|A stateful NIO file system: one directory whose listing fails with a given exception, which records its own
-deletion. `TemporaryDirectoriesTest` walks it through `TemporaryDirectories.delete`. With EasyMock the same behaviour
-needs separate mocks for the `FileSystemProvider`, the `Path`, the `DirectoryStream` and its iterator, which is more
-code and less clear.
+|A stateful NIO file system: one directory whose listing fails with a given exception and which records its deletion,
+for `TemporaryDirectoriesTest` through `TemporaryDirectories.delete`. EasyMock would need mocks for
+`FileSystemProvider`, `Path`, `DirectoryStream` and its iterator: more code, less clear.
 
 |`UnreadableUserConfiguration`, `FailingPlatformQuery` (in `LocalRepositoryExtensionTest`)
 |Both replace JGit's global `SystemReader` through `SystemReader.Delegate`. `FailingPlatformQuery` must stay silent
-while `SystemReader.setInstance` queries the platform itself and fail only afterwards; a strict EasyMock mock could
-express that only by pinning the number of platform queries JGit makes internally
+while `SystemReader.setInstance` queries the platform and fail only afterwards. A strict EasyMock mock could express
+that only by pinning the number of platform queries JGit makes internally
 (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
 7.8.1, `SystemReader#setInstance`, which initialises the new reader, and `#setPlatformChecker`, which asks
-`isWindows()` and `isMacOS()`]), which would tie the test to one JGit release.
+`isWindows()` and `isMacOS()`]). That would tie the test to one JGit release.
 
 |`InMemoryClosingObserver`, `CountingClosing` (in `PerClassLifecycleTest`)
-|A JUnit extension that, once the per-class instance exists, replaces the closing the in-memory resolver stored in the
-class context with a record that counts its closings and delegates to the stored one. The resolver creates the
-repository itself, so no mock can be handed to it, and the stored closing, `ClosingRepository`, is a record and so
-cannot be subclassed. The observed object is the stored closing that Jupiter closes.
+|Once the per-class instance exists, a JUnit extension replaces the in-memory resolver's stored closing in the class
+context with a record that counts closings and delegates; Jupiter closes that record. No mock can be handed to the
+resolver, which creates the repository itself, and the stored `ClosingRepository` is a record, so no subclass.
 
 |`ReflectedParameter` (in `LocalRepositoryExtensionTest`)
 |A record implementing JUnit's `ParameterContext` over a reflected method parameter, for calling an extension
-directly. `ParameterContext` is an interface, so EasyMock could mock it; the record is kept because about ten call
-sites build one from a reflected parameter and an index, and a record of three methods is shorter than the same
-expectations repeated or hidden in a helper.
+directly. EasyMock could mock the interface, but about ten call sites build one from a reflected parameter and an
+index, and a three-method record is shorter than repeated expectations or a helper.
 |===
 
 `GitCredentialGeneratorTest` holds no test double.
 
-EasyMock is declared in `git-testing` in test scope; the owner approved it on 2026-11-17 (<<GDR-GEN-1>>), and its
-version is managed by `cui-java-parent`.
+EasyMock (test scope, approved by the owner on 2026-11-17) is versioned by `cui-java-parent`; see <<GDR-GEN-1>>.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-testing`
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 
-Besides `org.jspecify:jspecify`, which every module declares
-(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the Reactor]), the
-third-party dependencies declared in `git-testing` are JGit, declared directly because `git-testing` depends on no
-module of the reactor, `cui-test-generator` and JUnit Jupiter (`junit-jupiter-api` 6.1.3 resolved, `dependency:tree` of
-the reactor on 2026-12-06), each in scope `compile`, with EasyMock for the test doubles
-and ArchUnit for the check of the domain terms in its test scope; their approvals of 2026-11-17 and 2026-12-04 are
-recorded in xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of the
-Reactor].
+Besides `org.jspecify:jspecify`, which every module declares, `git-testing` declares these third-party dependencies.
+Their approvals of 2026-11-17 and 2026-12-04 are recorded in
+xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies].
+
+* Compile scope: JGit, declared directly because `git-testing` depends on no other module; `cui-test-generator`;
+  JUnit Jupiter (`junit-jupiter-api` 6.1.3 resolved, `dependency:tree` of all modules on 2026-12-06).
+* Test scope: EasyMock for the test doubles, ArchUnit for the check of the domain terms.

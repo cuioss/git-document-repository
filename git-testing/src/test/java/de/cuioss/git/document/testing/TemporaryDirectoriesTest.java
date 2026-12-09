@@ -76,7 +76,7 @@ class TemporaryDirectoriesTest {
     /**
      * A dangling symbolic link is deleted like any other entry: JGit's {@code FileUtils#delete} with
      * {@code SKIP_MISSING} returns early only for a path its existence check reports missing, and that check does not
-     * follow links (JGit 7.8.0, {@code FileUtils#exists} with {@code NOFOLLOW_LINKS}). The test is skipped only where
+     * follow links (JGit 7.8.1, {@code FileUtils#exists} with {@code NOFOLLOW_LINKS}). The test is skipped only where
      * a probe link in an empty directory cannot be created, so the platform is known to refuse symbolic links; any
      * other failure fails the test. The tree lives below an invocation-scoped {@code @TempDir}, which removes what
      * remains if the explicit deletion under test fails part-way.

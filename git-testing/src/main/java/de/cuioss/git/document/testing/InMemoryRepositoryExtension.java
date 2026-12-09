@@ -114,7 +114,7 @@ public final class InMemoryRepositoryExtension implements ParameterResolver {
      */
     static void initialise(Repository repository) {
         try {
-            // links HEAD to refs/heads/master, as FileRepository#create does for the bare fixtures (JGit 7.8.0)
+            // links HEAD to refs/heads/master, as FileRepository#create does for the bare fixtures (JGit 7.8.1)
             repository.create(true);
         } catch (IOException e) {
             repository.close();

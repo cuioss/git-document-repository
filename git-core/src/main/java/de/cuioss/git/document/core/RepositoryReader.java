@@ -36,7 +36,7 @@ import org.eclipse.jgit.treewalk.filter.TreeFilter;
 
 /**
  * Reads a repository without a working tree: the files of a commit, the history of a path and the paths changed
- * between two commits (GDR-CORE-9; checked against JGit 7.8.0).
+ * between two commits (GDR-CORE-9; checked against JGit 7.8.1).
  * <p>
  * The reader takes a JGit {@link Repository}, so it reads an in-memory repository as well as one on disk, and changes
  * nothing: it writes no object and no reference.
@@ -47,7 +47,7 @@ import org.eclipse.jgit.treewalk.filter.TreeFilter;
  * share ({@code JGitRepositoryOperations.resolveRevision}): an ambiguous revision is {@link GitOutcome#AMBIGUOUS}, an
  * abbreviated commit id or a revision expression {@link GitOutcome#NOT_FOUND}, a full commit id that reaches another
  * commit {@link GitOutcome#IDENTITY_MISMATCH}, and an annotated tag is peeled to its commit. The commits of
- * {@link #changes(Repository, String, String)} are full commit ids, parsed as they are with JGit 7.8.0
+ * {@link #changes(Repository, String, String)} are full commit ids, parsed as they are with JGit 7.8.1
  * {@code RevWalk.parseAny} and required to be commits.
  * <p>
  * A detail names the input field and the reason, never a path or content (GDR-NFR-3); a failure detail names the
@@ -228,10 +228,10 @@ public final class RepositoryReader {
      * <p>
      * The walk starts at the revision's commit and visits its whole ancestry, with no tree filter on the
      * {@code RevWalk}, and keeps a commit whose tree differs at the path from the tree of at least one of its parents,
-     * compared per parent by a {@code TreeWalk} with {@code PathFilter} and {@code TreeFilter.ANY_DIFF} (JGit 7.8.0); a
+     * compared per parent by a {@code TreeWalk} with {@code PathFilter} and {@code TreeFilter.ANY_DIFF} (JGit 7.8.1); a
      * root commit that holds the path counts as a change, and a merge that equals every parent at the path does not. A
      * merge that equals one parent at the path and differs from another is kept: a {@code RevWalk} tree filter would
-     * drop it, because JGit 7.8.0 {@code TreeRevFilter} follows only the parent the merge equals. The path names a
+     * drop it, because JGit 7.8.1 {@code TreeRevFilter} follows only the parent the merge equals. The path names a
      * file or a directory; a directory changes when a path below it changes. No rename is followed. The parents of a
      * returned commit are its real parents: without a tree filter, the walk rewrites no parent. The walk stops once
      * {@code maxCount} commits are found ({@code RevWalk.next()}, which reads no commit ahead).
@@ -266,7 +266,7 @@ public final class RepositoryReader {
             if (!start.isOk()) {
                 return JGitRepositoryOperations.withoutValue(start);
             }
-            // no tree filter on the walk: JGit 7.8.0 TreeRevFilter drops a merge that equals one parent at the path,
+            // no tree filter on the walk: JGit 7.8.1 TreeRevFilter drops a merge that equals one parent at the path,
             // so the walk visits the whole ancestry and changesPath decides per commit
             walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
             PathFilter filter = PathFilter.create(path);
@@ -322,7 +322,7 @@ public final class RepositoryReader {
      * Reads the paths changed between two commits.
      * <p>
      * The trees of both commits are compared recursively ({@code TreeWalk} with {@code TreeFilter.ANY_DIFF}, JGit
-     * 7.8.0), path by path and without rename detection: a path in the newer commit only is {@link ChangeType#ADDED},
+     * 7.8.1), path by path and without rename detection: a path in the newer commit only is {@link ChangeType#ADDED},
      * in the older one only {@link ChangeType#DELETED}, and in both with another content or file mode
      * {@link ChangeType#MODIFIED}. A file replaced by a directory of the same name is the file deleted and the files
      * below the directory added.

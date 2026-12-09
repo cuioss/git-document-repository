@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Sequence diagram: four actors, dashed lifelines, solid requests, dashed returns,
+  activation bars; a dotted frame marks the retry loop.
+  theme-handling: A (theme-neutral)
+  see pm-documents:ref-svg-diagrams/standards/theme-handling.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 590"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">In-core write with compare-and-swap</title>
+  <desc  id="desc">The caller asks ReferenceUpdater.compareAndSwap to write the next commit of a reference. An invalid reference name is refused by policy before anything is read. In each attempt the updater reads the reference exactly, calls the caller's operation with the tree of the commit it points at, and passes the returned edits to InCoreWriter, which reads that tree in core, applies the edits, inserts the tree and the signed commit and flushes once. A writer outcome other than OK, such as not found for an invalid path, ends the call with the reference untouched. The updater then moves the reference to the new commit only if it still points at the expected id: NEW or FAST_FORWARD is OK, LOCK_FAILURE is a lost race and starts the next attempt, IO_FAILURE is FAILED and any other result is REJECTED. When every attempt lost its race the outcome is CONFLICT. A lost race leaves its commit in the object database, unreferenced.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .col-header   { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .col-sub      { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .arrow-lbl    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .note-lbl     { font-size: 11px; fill: #6e7681; font-style: italic; }
+      .caption      { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .stroke       { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .sep          { stroke: #6e7681; stroke-width: 0.6; stroke-dasharray: 3 3; fill: none; }
+      .arrow        { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-return { stroke: #6e7681; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .arrow-fill   { fill: #6e7681; }
+      .activation   { stroke: #6e7681; stroke-width: 0.8; fill: #6e7681; fill-opacity: 0.15; }
+    </style>
+  </defs>
+
+  <!-- actors and lifelines -->
+  <text x="100" y="30" class="col-header">caller</text>
+  <rect class="stroke" x="24" y="42" width="152" height="36" rx="6"/>
+  <text x="100" y="64" class="col-sub">its operation</text>
+  <line class="sep" x1="100" y1="78" x2="100" y2="530"/>
+
+  <text x="340" y="30" class="col-header">ReferenceUpdater</text>
+  <rect class="stroke" x="264" y="42" width="152" height="36" rx="6"/>
+  <text x="340" y="64" class="col-sub">compareAndSwap</text>
+  <line class="sep" x1="340" y1="78" x2="340" y2="530"/>
+
+  <text x="580" y="30" class="col-header">InCoreWriter</text>
+  <rect class="stroke" x="504" y="42" width="152" height="36" rx="6"/>
+  <text x="580" y="64" class="col-sub">write</text>
+  <line class="sep" x1="580" y1="78" x2="580" y2="530"/>
+
+  <text x="820" y="30" class="col-header">repository</text>
+  <rect class="stroke" x="744" y="42" width="152" height="36" rx="6"/>
+  <text x="820" y="64" class="col-sub">objects and references</text>
+  <line class="sep" x1="820" y1="78" x2="820" y2="530"/>
+
+  <!-- activations -->
+  <rect class="activation" x="335" y="112" width="10" height="398"/>
+  <rect class="activation" x="95" y="260" width="10" height="28"/>
+  <rect class="activation" x="575" y="322" width="10" height="68"/>
+
+  <!-- call -->
+  <line class="arrow" x1="100" y1="112" x2="335" y2="112" marker-end="url(#arrow)"/>
+  <text x="210" y="102" class="arrow-lbl">compareAndSwap(ref, operation, attempts)</text>
+  <text x="355" y="138" class="note-lbl">invalid reference name: REFUSED_BY_POLICY, nothing read</text>
+
+  <!-- loop -->
+  <rect class="sep" x="40" y="150" width="860" height="320" rx="4" ry="4"/>
+  <text x="50" y="168" class="note-lbl">loop up to attempts, while the race is lost</text>
+
+  <line class="arrow" x1="345" y1="198" x2="820" y2="198" marker-end="url(#arrow)"/>
+  <text x="700" y="190" class="arrow-lbl">read the reference exactly</text>
+  <line class="arrow-return" x1="820" y1="226" x2="345" y2="226" marker-end="url(#arrow)"/>
+  <text x="700" y="218" class="arrow-lbl">expected id and its commit</text>
+
+  <line class="arrow" x1="335" y1="260" x2="105" y2="260" marker-end="url(#arrow)"/>
+  <text x="220" y="252" class="arrow-lbl">operation(tree of that commit)</text>
+  <line class="arrow-return" x1="105" y1="288" x2="335" y2="288" marker-end="url(#arrow)"/>
+  <text x="220" y="280" class="arrow-lbl">edits</text>
+
+  <line class="arrow" x1="345" y1="322" x2="575" y2="322" marker-end="url(#arrow)"/>
+  <text x="460" y="314" class="arrow-lbl">write(that commit, edits)</text>
+  <line class="arrow" x1="585" y1="356" x2="820" y2="356" marker-end="url(#arrow)"/>
+  <text x="702" y="348" class="arrow-lbl">insert tree and signed commit, flush</text>
+  <line class="arrow-return" x1="575" y1="390" x2="345" y2="390" marker-end="url(#arrow)"/>
+  <text x="460" y="382" class="arrow-lbl">commit id | other outcome: stop</text>
+
+  <line class="arrow" x1="345" y1="424" x2="820" y2="424" marker-end="url(#arrow)"/>
+  <text x="700" y="416" class="arrow-lbl">move if still at expected id</text>
+  <line class="arrow-return" x1="820" y1="452" x2="345" y2="452" marker-end="url(#arrow)"/>
+  <text x="582" y="444" class="arrow-lbl">NEW, FAST_FORWARD | LOCK_FAILURE: next attempt | IO_FAILURE | other</text>
+
+  <!-- result -->
+  <line class="arrow-return" x1="335" y1="506" x2="100" y2="506" marker-end="url(#arrow)"/>
+  <text x="218" y="484" class="arrow-lbl">OK | CONFLICT (every attempt lost)</text>
+  <text x="218" y="498" class="arrow-lbl">FAILED | REJECTED | writer's outcome</text>
+
+  <text x="460" y="566" class="caption">A lost race leaves its commit in the object database, unreferenced; the reference stays where the winner moved it.</text>
+</svg>

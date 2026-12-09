@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Block diagram: three columns, one per git-testing fixture; four rows from the test
+  parameter to the cleanup, labelled in a left gutter.
+  theme-handling: A (theme-neutral)
+  see pm-documents:ref-svg-diagrams/standards/theme-handling.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">The three fixtures of git-testing</title>
+  <desc  id="desc">Three parameter annotations, each resolved by its own JUnit extension. @LocalRepository, resolved by LocalRepositoryExtension, gives a Repository: a new bare file repository in a fresh temporary directory with the prefix git-testing-, rwx------ on POSIX file systems; afterwards the repository is closed and the directory deleted, also when the test fails. @InMemory, resolved by InMemoryRepositoryExtension, gives a Repository: a JGit InMemoryRepository named in-memory- plus a UUID, with HEAD at the unborn refs/heads/master, without a directory; afterwards it is closed. @Remote, resolved by LocalRemoteExtension, gives a LocalRemote: the same bare file repository as @LocalRepository plus its file: URI, cleaned up the same way. Each annotated parameter gets its own fixture per test method; under Lifecycle.PER_CLASS a constructor parameter's fixture lives for the class.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .col-header { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .col-sub    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .row-lbl    { font-size: 12px; font-weight: 600; fill: #6e7681; }
+      .box-main   { font-size: 13px; fill: #6e7681; text-anchor: middle; }
+      .box-sub    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .arrow      { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-fill { fill: #6e7681; }
+    </style>
+  </defs>
+
+  <!-- row labels -->
+  <text x="20" y="94"  class="row-lbl">parameter</text>
+  <text x="20" y="194" class="row-lbl">creates</text>
+  <text x="20" y="294" class="row-lbl">where</text>
+  <text x="20" y="394" class="row-lbl">afterwards</text>
+
+  <!-- column 1: @LocalRepository -->
+  <text x="235" y="30" class="col-header">@LocalRepository</text>
+  <text x="235" y="48" class="col-sub">LocalRepositoryExtension</text>
+  <rect class="stroke" x="115" y="68" width="240" height="44" rx="6"/>
+  <text x="235" y="95" class="box-main">Repository</text>
+  <line class="arrow" x1="235" y1="112" x2="235" y2="166" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="115" y="168" width="240" height="48" rx="6"/>
+  <text x="235" y="188" class="box-main">bare file repository</text>
+  <text x="235" y="205" class="box-sub">built, then create(true)</text>
+  <line class="arrow" x1="235" y1="216" x2="235" y2="266" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="115" y="268" width="240" height="48" rx="6"/>
+  <text x="235" y="288" class="box-main">fresh temporary directory</text>
+  <text x="235" y="305" class="box-sub">prefix git-testing-, rwx------ on POSIX</text>
+  <line class="arrow" x1="235" y1="316" x2="235" y2="366" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="115" y="368" width="240" height="48" rx="6"/>
+  <text x="235" y="388" class="box-main">closed, directory deleted</text>
+  <text x="235" y="405" class="box-sub">also when the test fails</text>
+
+  <!-- column 2: @InMemory -->
+  <text x="510" y="30" class="col-header">@InMemory</text>
+  <text x="510" y="48" class="col-sub">InMemoryRepositoryExtension</text>
+  <rect class="stroke" x="390" y="68" width="240" height="44" rx="6"/>
+  <text x="510" y="95" class="box-main">Repository</text>
+  <line class="arrow" x1="510" y1="112" x2="510" y2="166" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="390" y="168" width="240" height="48" rx="6"/>
+  <text x="510" y="188" class="box-main">InMemoryRepository (DFS)</text>
+  <text x="510" y="205" class="box-sub">HEAD at the unborn master</text>
+  <line class="arrow" x1="510" y1="216" x2="510" y2="266" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="390" y="268" width="240" height="48" rx="6"/>
+  <text x="510" y="288" class="box-main">no directory</text>
+  <text x="510" y="305" class="box-sub">objects and references in memory</text>
+  <line class="arrow" x1="510" y1="316" x2="510" y2="366" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="390" y="368" width="240" height="48" rx="6"/>
+  <text x="510" y="396" class="box-main">closed</text>
+
+  <!-- column 3: @Remote -->
+  <text x="765" y="30" class="col-header">@Remote</text>
+  <text x="765" y="48" class="col-sub">LocalRemoteExtension</text>
+  <rect class="stroke" x="645" y="68" width="240" height="44" rx="6"/>
+  <text x="765" y="95" class="box-main">LocalRemote(repository, uri)</text>
+  <line class="arrow" x1="765" y1="112" x2="765" y2="166" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="645" y="168" width="240" height="48" rx="6"/>
+  <text x="765" y="188" class="box-main">bare file repository</text>
+  <text x="765" y="205" class="box-sub">as @LocalRepository, plus its file: URI</text>
+  <line class="arrow" x1="765" y1="216" x2="765" y2="266" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="645" y="268" width="240" height="48" rx="6"/>
+  <text x="765" y="288" class="box-main">fresh temporary directory</text>
+  <text x="765" y="305" class="box-sub">as @LocalRepository</text>
+  <line class="arrow" x1="765" y1="316" x2="765" y2="366" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="645" y="368" width="240" height="48" rx="6"/>
+  <text x="765" y="388" class="box-main">closed, directory deleted</text>
+  <text x="765" y="405" class="box-sub">also when the test fails</text>
+
+  <text x="450" y="452" class="caption">One fixture per annotated parameter and test method; under Lifecycle.PER_CLASS a constructor fixture lives for the class.</text>
+</svg>

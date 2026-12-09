@@ -111,7 +111,7 @@ class InCoreWriterTest {
     static Signer failingSigner(String message) throws Exception {
         var failure = new IOException(message);
         Signer signer = EasyMock.niceMock(Signer.class);
-        // EasyMock mocks the default method signObject as well, which JGit 7.8.0 calls to sign an object
+        // EasyMock mocks the default method signObject as well, which JGit 7.8.1 calls to sign an object
         signer.signObject(EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(),
                 EasyMock.anyObject(), EasyMock.anyObject());
         EasyMock.expectLastCall().andStubThrow(failure);
