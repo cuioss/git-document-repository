@@ -269,7 +269,7 @@ class DraftExpiryTest {
 
     /**
      * A repository in which another process takes {@value DraftExpiry#GC_PID} after the expiry has written its
-     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 7.8.0
+     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 7.8.1
      * {@code GarbageCollectCommand} reads the configuration in its constructor, before {@code GC.doGc} takes its
      * {@code GC.PidLock}.
      */

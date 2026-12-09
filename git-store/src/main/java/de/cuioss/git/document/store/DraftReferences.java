@@ -51,7 +51,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * draft reference published by a {@link RefUpdate} that expects it to be absent (the zero id) and writes no reflog, so
  * a refused first write, for example two edits of one path, leaves no draft behind. That update's
  * {@link RefUpdate.Result#LOCK_FAILURE} means that another writer published the draft first or that its lock could not
- * be acquired (JGit 7.8.0 reports both alike): the next attempt reads the draft again and writes on top of the
+ * be acquired (JGit 7.8.1 reports both alike): the next attempt reads the draft again and writes on top of the
  * published one, or publishes again.
  * <p>
  * Every later draft commit is written by {@link ReferenceUpdater#compareAndSwap}, unsigned and without trailers, with
@@ -171,7 +171,7 @@ final class DraftReferences {
      * first write that is refused publishes nothing, so no draft is listed that holds no change of the user.
      *
      * @return the result of the write, or empty when the publication met a held lock or a draft another writer
-     *         published first; JGit 7.8.0 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
+     *         published first; JGit 7.8.1 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
      */
     private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, List<TreeEdit> edits,
             String message) throws IOException {

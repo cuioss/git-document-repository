@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
  * pseudonym ({@code [A-Za-z0-9-]+}). A collection is either per-document or numbered, never both, because JGit refuses a
  * reference nested below an existing one and one that would contain an existing one ({@code RefDatabase
- * .isNameConflicting}, JGit 7.8.0), so {@code refs/heads/<collection>} and {@code refs/heads/<collection>/<id>} cannot
+ * .isNameConflicting}, JGit 7.8.1), so {@code refs/heads/<collection>} and {@code refs/heads/<collection>/<id>} cannot
  * exist side by side; {@link #collections(List)} refuses a name declared twice.
  *
  * @since 0.1

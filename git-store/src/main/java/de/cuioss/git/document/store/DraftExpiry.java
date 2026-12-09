@@ -45,7 +45,7 @@ import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.revwalk.RevWalk;
 
 /**
- * The expiry of the drafts of one bare clone (GDR-STORE-7; checked against JGit 7.8.0).
+ * The expiry of the drafts of one bare clone (GDR-STORE-7; checked against JGit 7.8.1).
  * <p>
  * Every draft below {@code refs/drafts/} whose tip has a committer time at or before {@code now} minus
  * {@code drafts.expiry}, computed in UTC, is deleted by {@link ReferenceUpdater#compareAndDelete} expecting the tip
@@ -58,14 +58,14 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, a
  * garbage collection removes the objects reachable only from deleted references: {@code Git.wrap(repository).gc()}, JGit's
  * {@code GarbageCollectCommand}, with {@code gc.pruneExpire} and {@code gc.prunePackExpire} set to {@code now} in the
- * clone's configuration in memory. JGit 7.8.0 {@code GarbageCollectCommand.call} runs {@code GC.gc().get()}, which is
+ * clone's configuration in memory. JGit 7.8.1 {@code GarbageCollectCommand.call} runs {@code GC.gc().get()}, which is
  * synchronous unless {@code GC.setBackground(true)}; {@code GC.doGc} packs the references, repacks the reachable
  * objects into a new pack, deletes the old packs older than the pack expiry, and prunes the unreferenced loose objects
  * older than the expiry ({@code GC.prune}), both read from that configuration ({@code GC.getExpireDate},
  * {@code GC.getPackExpireDate}); with the expiry {@code now} it loosens no object of an old pack
  * ({@code GC.deleteOldPacks}), so nothing unreachable survives in a fresh loose object. It runs no hook and starts no
  * process: the repository's {@code FS} is asked for file times only. Every reference update of the store disables the
- * reflog, so no reflog keeps an object of a deleted draft alive. JGit 7.8.0 {@code GC.doGc} returns without collecting
+ * reflog, so no reflog keeps an object of a deleted draft alive. JGit 7.8.1 {@code GC.doGc} returns without collecting
  * and without an error while another collection holds {@code gc.pid} ({@code GC.PidLock}), and calls
  * {@code ProgressMonitor.start} only after it took that file; the expiry gives the command a progress monitor
  * ({@code GarbageCollectCommand.setProgressMonitor}, passed on to {@code GC.setProgressMonitor}) and, when that monitor
@@ -73,7 +73,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * reported as a successful expiry, however late the other collection took {@code gc.pid}. The drafts it deleted stay
  * deleted.
  * <p>
- * The expiry {@code now} is kept, with no grace period (decision recorded in GDR-STORE-7, checked against JGit 7.8.0
+ * The expiry {@code now} is kept, with no grace period (decision recorded in GDR-STORE-7, checked against JGit 7.8.1
  * {@code GC.prune}, {@code GC.getExpireDate} and {@code GC.PidLock}). {@code GC.prune} deletes a loose object only when
  * it is unreferenced and its file time lies before the expiry instant, and checks the file time once more right before
  * the delete, so an object written after the collection started is never pruned. An unreferenced older object belongs
@@ -109,7 +109,7 @@ final class DraftExpiry {
     /** The expiry of the garbage collection: every unreferenced object and old pack, git's own word. */
     private static final String NOW = "now";
 
-    /** The file a running JGit garbage collection holds in the git directory (JGit 7.8.0 {@code GC.PidLock}). */
+    /** The file a running JGit garbage collection holds in the git directory (JGit 7.8.1 {@code GC.PidLock}). */
     static final String GC_PID = "gc.pid";
 
     /** The detail of a skipped garbage collection. */
@@ -307,7 +307,7 @@ final class DraftExpiry {
     }
 
     /**
-     * A progress monitor that records whether the collection started: JGit 7.8.0 {@code GC.doGc} calls
+     * A progress monitor that records whether the collection started: JGit 7.8.1 {@code GC.doGc} calls
      * {@link #start(int)} only after it took {@value #GC_PID}, so a monitor never started marks a skipped collection.
      */
     private static final class StartRecordingMonitor implements ProgressMonitor {

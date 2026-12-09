@@ -1,26 +1,25 @@
 = Extending `git-store`
 :toc: macro
 
-Where a caller of `git-store` plugs in its own code, and where it cannot. The behaviour behind every statement is in
-the xref:design.adoc[`git-store` Design]; how the module is used is in xref:usage.adoc[Using `git-store`].
+Where a caller of `git-store` plugs in its own code, and where it cannot. Behaviour:
+xref:design.adoc[`git-store` Design]; use of the module: xref:usage.adoc[Using `git-store`].
 
 toc::[]
 
 == Overview
 
-`git-store` has two kinds of extension points. The three service interfaces `SigningKeySource`, `AnchorProvider` and
-`PersonDirectory` are providers: the configuration names one by its id, and `StoreProviders` selects it among the
-candidates `ServiceLoader` finds or the caller passes. The other points are the caller's code the store calls during
-one operation or for its whole life, passed as an argument: the `IndexContributor` of an index, the `SaveStep` of a
-save, the `CommitListener` of a subscription, the `Attestation` of a save or release, and the `RepositoryOperations`
-of `git-core` the writer works through. `Codec` is an interface `git-store` defines and never calls; the modules
-above it implement and call it.
+`git-store` has two kinds of extension points:
 
-A listener, an index contributor, a save step, an attestation, an anchor provider and a signing key source are not
-isolated: each reports an expected failure as a result where its contract has one, and what it throws propagates
-unchanged to the caller of the operation that called it; on the caller's executor it ends the periodic fetch or the
-periodic anchoring. The one exception the store turns into a result is the `UncheckedIOException` of a save step
-(xref:design.adoc#failure-analysis[`git-store` Design, Failure analysis]).
+* *Providers*: the service interfaces `SigningKeySource`, `AnchorProvider` and `PersonDirectory`. The configuration
+  names one by id; `StoreProviders` selects it among the candidates `ServiceLoader` finds or the caller passes.
+* *Arguments*: the caller's code the store calls during one operation or for the life of the writer (see the table).
+
+`Codec` is defined by `git-store` but never called by it; the modules above implement and call it.
+
+Listeners, index contributors, save steps, attestations, anchor providers and signing key sources are not isolated:
+each reports an expected failure as a result where its contract has one, and what it throws propagates unchanged to
+the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
+`UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]).
 
 == Extension points
 
@@ -32,8 +31,8 @@ periodic anchoring. The one exception the store turns into a result is the `Unch
 notes commit, to read the public key and to sign
 |`AnchorProvider` |a provider selected by `anchor.provider`, none by default |the due check, to obtain a proof;
 `AnchorVerification`, to verify one
-|`PersonDirectory` |a provider selected by `directory.persons.provider`, default `git` |the selection only (see
-<<_persondirectory>>)
+|`PersonDirectory` |a provider selected by `directory.persons.provider`, default `git` |the selection only
+(<<_persondirectory>>)
 |`IndexContributor` |argument of `StoreIndex.open`, one per collection |every refresh and snapshot of the index, once
 per document read
 |`SaveStep` |argument of `StoreWriter.save` |every attempt of that save
@@ -47,137 +46,159 @@ once per new commit
 === `SigningKeySource`
 
 *Contract.* `String id()` is the value `signing.key-source` names. `sign(keyReference, data)` returns the raw
-signature of the bytes, `publicKey(keyReference)` the public key as an OpenSSH public key line; the key reference is
-the configured `signing.key` (or `anchor.signed.key` for the anchor key of the provider `signed`). A non-success is
-`UNAVAILABLE` (the source cannot be reached) or `REFUSED`. The store signs with Ed25519 only: a key of another type is
-refused. The private key never leaves the source, so a KMS or HSM keeps it.
+signature of the bytes, `publicKey(keyReference)` the OpenSSH public key line. The key reference is `signing.key`, or
+`anchor.signed.key` for the anchor key of the provider `signed`. A non-success is `UNAVAILABLE` (unreachable) or
+`REFUSED`. The store signs with Ed25519 only and refuses other key types. The private key never leaves the source, so
+a KMS or HSM keeps it.
 
-*How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The tests register one that
-signs nothing:
+*How to implement.* A class with a public no-argument constructor for `ServiceLoader`, such as this one:
 
 [source,java]
 ----
-@Override
-public StoreResult<byte[]> sign(String keyReference, byte[] data) {
-    return StoreResult.of(StoreOutcome.REFUSED, "the test source signs nothing");
-}
+public final class RefusingSigningKeySource implements SigningKeySource {
 
-@Override
-public StoreResult<String> publicKey(String keyReference) {
-    return StoreResult.of(StoreOutcome.REFUSED, "the test source hands out no key");
+    @Override
+    public String id() {
+        return "refusing";
+    }
+
+    @Override
+    public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+        return StoreResult.of(StoreOutcome.REFUSED, "the test source signs nothing");
+    }
+
+    @Override
+    public StoreResult<String> publicKey(String keyReference) {
+        return StoreResult.of(StoreOutcome.REFUSED, "the test source hands out no key");
+    }
 }
 ----
 
-Source: `TestSigningKeySource`. The built-in source `file` is `FileSigningKeySource`, reading an unencrypted OpenSSH
-Ed25519 key at `signing.key` on every call.
+Source: `TestSigningKeySource`, which takes its id as a constructor argument. The built-in source `file`,
+`FileSigningKeySource`, reads an unencrypted OpenSSH Ed25519 key at `signing.key` on every call.
 
 *Registration.* `provides de.cuioss.git.document.store.SigningKeySource with <class>;` in the provider's
-`module-info.java` and, for the class path, the file `META-INF/services/de.cuioss.git.document.store.SigningKeySource`
-naming the class; or an instance passed to `StoreProviders.select` as a candidate.
+`module-info.java` and, for the class path, `META-INF/services/de.cuioss.git.document.store.SigningKeySource` naming
+the class; or an instance passed to `StoreProviders.select` as a candidate.
 
-*Failure behaviour.* A failure ends the save or release; nothing is pushed and the draft is kept. The source's own
-detail is never passed on. `UNAVAILABLE` ends the operation as `UNAVAILABLE`, every other non-success as `REFUSED`, and
-the detail depends on the method that failed:
+*Failure behaviour.* A failure ends the save or release; nothing is pushed and the draft is kept. `UNAVAILABLE` ends
+the operation as `UNAVAILABLE`, any other non-success as `REFUSED`; the source's own detail is never passed on, and
+no detail names the key reference or key material. The detail depends on the method:
 
-* `publicKey`, read once for an operation, when its first attempt writes a commit, and not at all by an operation that
-  writes none: the detail `signing: key source unavailable` or `signing: key source refused`, and a public key of a
-  type that is not supported ends as `REFUSED` with `signing: key type not supported` (`CommitSignatures.prepare`).
-* `sign`, called per commit: a non-success or a signature that does not verify with the public key read for the
-  operation is captured by the signer (`SourceSigner`) and ends the operation with the outcome of the source,
-  `REFUSED` for the mismatch, and the detail `<reference>: signing: not signed` (`CommitSignatures.outcomeOf`). For a
-  release the reference is the working or collection branch released from (`CommitSignatureTest`).
+* `publicKey`, read once per operation when its first attempt writes a commit (never by one that writes none):
+  `signing: key source unavailable` or `signing: key source refused`; an unsupported key type is `REFUSED` with
+  `signing: key type not supported` (`CommitSignatures.prepare`).
+* `sign`, called per commit: the signer `SourceSigner` captures a non-success or a signature that does not verify
+  with the operation's public key. The operation ends with the source's outcome (`REFUSED` for the mismatch) and
+  `<reference>: signing: not signed` (`CommitSignatures.outcomeOf`); for a release, the reference is the working or
+  collection branch released from (`CommitSignatureTest`).
 
-An exception of `publicKey` or `sign` is not caught: it propagates unchanged to the caller of the save or release, or
-of `anchor()` and the executor of a due check that writes a checkpoint or a notes commit, before the commit being
-signed is pushed. Nothing of a save or release is pushed then; a due check keeps
-on the remote what it pushed before, its checkpoint and the notes of the subjects it anchored earlier, which stay
-valid, and the next due check resumes with the subject still pending. One exception of `sign` does not propagate when
-`InCoreWriter` of `git-core` signs a commit, a save or release commit or a checkpoint commit: a
-`JGitInternalException` ends the write of that commit as the passed-on `FAILED` naming its class, since `InCoreWriter`
-catches it (`CommitSigning`). The provider `signed` calls `sign` directly for its anchor statement
-(`SignedAnchorProvider.obtain`), so a `JGitInternalException` there propagates out of `anchor()` like every other
-exception of the source. Do not throw it for a failure you expect. Report every expected failure as a result, and keep the key reference and key
-material out of the message of an exception, since the store does not wrap it. No detail names the key reference or key
-material.
+An exception of `publicKey` or `sign` is not caught. It propagates before the commit being signed is pushed: to the
+caller of the save, release or `anchor()`, or to the executor of a due check writing a checkpoint or notes commit.
+Nothing of a save or release is pushed. A due check keeps on the remote what it pushed before, its checkpoint and the
+still valid notes of earlier subjects; the next due check resumes with the subject still pending.
+
+One exception: `InCoreWriter` of `git-core` catches a `JGitInternalException` of `sign` while signing a save, release
+or checkpoint commit, and ends that write as the passed-on `FAILED` naming its class (`CommitSigning`). The provider
+`signed` calls `sign` directly for its anchor statement (`SignedAnchorProvider.obtain`), so there it propagates out of
+`anchor()` like any other exception of the source.
+
+Report every expected failure as a result, not an exception. The store does not wrap an exception, so keep the key
+reference and key material out of its message.
 
 === `AnchorProvider`
 
-*Contract.* `String id()` of the form `[a-z0-9-]+`, which names the notes reference `refs/notes/anchors/<id>`; a
-provider whose id lies outside that form can never be selected. `obtain(repository, subject, commitTime, previous)`
-returns the proof that the object `subject` of the repository with that alias existed, given the provider's previous
-proof (empty for the first) and the committer time of the subject; non-success `UNAVAILABLE` or `REFUSED`.
-`verify(subject, proof, previous)` returns the time the proof establishes; non-success `IMPRINT_MISMATCH`,
-`SIGNATURE_INVALID` (also for a proof that cannot be read) or `CHAIN_BROKEN`. A proof is bytes the store does not
-interpret. Which subjects are anchored the store decides.
+*Contract.*
 
-*How to implement.* A class with a public no-argument constructor for `ServiceLoader` when it needs no configuration.
-The tests register one that is never reachable:
+* `String id()` of the form `[a-z0-9-]+` names the notes reference `refs/notes/anchors/<id>`; a provider with another
+  id can never be selected.
+* `obtain(repository, subject, commitTime, previous)` returns the proof that the object `subject` of the repository
+  with that alias existed, given its committer time and the provider's previous proof (empty for the first).
+  Non-success: `UNAVAILABLE` or `REFUSED`.
+* `verify(subject, proof, previous)` returns the time the proof establishes. Non-success: `IMPRINT_MISMATCH`,
+  `SIGNATURE_INVALID` (also for an unreadable proof) or `CHAIN_BROKEN`.
+
+A proof is bytes the store does not interpret; the store decides which subjects are anchored.
+
+*How to implement.* Without configuration, a class with a public no-argument constructor for `ServiceLoader`:
 
 [source,java]
 ----
-@Override
-public StoreResult<byte[]> obtain(String repository, ObjectId subject, Instant commitTime, byte[] previous) {
-    return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test provider is never reachable");
-}
+public final class UnreachableAnchorProvider implements AnchorProvider {
 
-@Override
-public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
-    return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, "the test provider verifies no proof");
+    @Override
+    public String id() {
+        return "unreachable";
+    }
+
+    @Override
+    public StoreResult<byte[]> obtain(String repository, ObjectId subject, Instant commitTime, byte[] previous) {
+        return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test provider is never reachable");
+    }
+
+    @Override
+    public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+        return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, "the test provider verifies no proof");
+    }
 }
 ----
 
-Source: `TestAnchorProvider`. A provider that needs configuration is built by the application and passed as a
-candidate, as `Rfc3161AnchorProvider.from` of `git-timestamp` is; the instance `ServiceLoader` creates of it is
-unconfigured (xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design]). The built-in provider `signed` is
-`SignedAnchorProvider`, built by the selection itself from `anchor.signed.*`.
+Source: `TestAnchorProvider`, which takes its id as a constructor argument. A provider that needs configuration is
+built by the application and passed as a candidate, like `Rfc3161AnchorProvider.from` of `git-timestamp`; the
+`ServiceLoader` instance stays unconfigured (xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design]). The
+built-in provider `signed` is `SignedAnchorProvider`, built by the selection from `anchor.signed.*`.
 
 *Registration.* `provides de.cuioss.git.document.store.AnchorProvider with <class>;` and the file
 `META-INF/services/de.cuioss.git.document.store.AnchorProvider`, or a candidate passed to `StoreProviders.select`.
 `StoreProviders.load` instantiates the `ServiceLoader` candidates only when `anchor.provider` names an id other than
 `signed`, so a provider that cannot be loaded does not stop a start that does not need it.
 
-*Failure behaviour.* A non-success of `obtain`, an empty proof and a proof larger than three quarters of the 16 MiB
-read bound leave the subject pending and end the due check, logged as `GIT_STORE-111`; the next due check retries. An
-exception `obtain` throws is not caught: the subject stays pending and the exception propagates out of `anchor()`, or
-reaches the caller's executor, where it ends the periodic anchoring. A refusing or throwing provider never fails a
-save, release or fetch, because their due checks run on the executor. An exception of `id()` or `verify` ends the
-anchor verification and propagates out of `AnchorVerification.verifyAnchors`; a non-success of `verify` is a
-`PROOF_REJECTED` finding, and the verification goes on.
+*Failure behaviour.*
+
+* A non-success of `obtain`, an empty proof, or a proof over three quarters of the 16 MiB read bound leaves the subject
+  pending and ends the due check, logged as `GIT_STORE-111`; the next due check retries.
+* An exception of `obtain` is not caught: the subject stays pending, and the exception propagates out of `anchor()`
+  or ends the periodic anchoring on the caller's executor.
+* A refusing or throwing provider never fails a save, release or fetch: their due checks run on the executor.
+* An exception of `id()` or `verify` ends the anchor verification and propagates out of
+  `AnchorVerification.verifyAnchors`. A non-success of `verify` is a `PROOF_REJECTED` finding; the verification goes
+  on.
 
 [#_persondirectory]
 === `PersonDirectory`
 
-*Contract.* `String id()`, the value `directory.persons.provider` names. `pseudonym(authority, subject)`,
+*Contract.* `String id()` is the value `directory.persons.provider` names. `pseudonym(authority, subject)`,
 `entry(pseudonym)` (a `PersonEntry`: `Member` or `FormerMember`), `holders(team, role)`, `save(member)`,
 `saveUnbound(name, memberships)`, `unbound(memberships)`, `bind(pseudonym, authority, subject)` and
-`erase(pseudonym)`, each returning a `StoreResult`. A provider over the operator's own source of persons returns
-`NOT_SUPPORTED` for saving an entry, an unbound entry or a binding, and `MANAGED_BY_SOURCE` for an erasure. No detail
-carries a name, a subject or an e-mail address.
+`erase(pseudonym)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail address.
+
+A provider over the operator's own source of persons returns `NOT_SUPPORTED` for saving an entry, an unbound entry or
+a binding, and `MANAGED_BY_SOURCE` for an erasure.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is
-`GitPersonDirectory` of `git-directory`; the instance `ServiceLoader` creates of it is unconfigured, and the
-application passes the configured one as a candidate
-(xref:../../git-directory/doc/design.adoc[`git-directory` Design]). The tests of `git-store` register
-`TestPersonDirectory`.
+`GitPersonDirectory` of `git-directory`; `ServiceLoader` creates it unconfigured, so the application passes the
+configured instance as a candidate (xref:../../git-directory/doc/design.adoc[`git-directory` Design]). The tests
+register `TestPersonDirectory`.
 
 *Registration.* `provides de.cuioss.git.document.store.PersonDirectory with <class>;` and the file
 `META-INF/services/de.cuioss.git.document.store.PersonDirectory`, or a candidate passed to `StoreProviders.select`.
-Exactly one candidate must carry the configured id, otherwise the selection ends as `MALFORMED`, naming the service
-interface and the configuration key; the same holds for an anchor provider.
+Exactly one candidate must carry the configured id, as for an anchor provider; otherwise the selection ends as
+`MALFORMED`, naming the service interface and the configuration key.
 
-*Failure behaviour.* A provider reports every failure it expects as a `StoreResult`. `git-store` reads only `id()`: an
-`id()` that returns `null` ends the selection as `MALFORMED` with the detail `PersonDirectory: a provider id cannot be
-read`; an exception `id()` throws is not caught and propagates out of the selection
-(`StoreProviders.IdSnapshot.readId`). A provider that `ServiceLoader` cannot load or instantiate
-(`ServiceConfigurationError`) ends the selection as `MALFORMED` naming the interface. The store calls no other method; the author of a save comes from the caller (see <<_known_gaps>>).
+*Failure behaviour.* A provider reports every failure it expects as a `StoreResult`. `git-store` calls `id()` only;
+the author of a save comes from the caller (<<_known_gaps>>).
+
+* `id()` returning `null` ends the selection as `MALFORMED` with `PersonDirectory: a provider id cannot be read`.
+* An exception of `id()` propagates out of the selection (`StoreProviders.IdSnapshot.readId`).
+* A provider `ServiceLoader` cannot load or instantiate (`ServiceConfigurationError`) ends the selection as
+  `MALFORMED` naming the interface.
 
 === `IndexContributor`
 
-*Contract.* `@Nullable E contribute(Document document)`: for one document (its `DocumentKey`, the source branch it
-was read from, and the content of each of its files by path) it returns the value the index keeps, or `null` to leave
-the document out. The index keeps only that value, never the files. A contributor runs on the thread of the refresh,
-under the lock of the index, and is expected to return within milliseconds, decoding the files it is given and
-calling no remote service.
+*Contract.* `@Nullable E contribute(Document document)` gets one document: its `DocumentKey`, its source branch and
+the content of each file by path. It returns the value the index keeps, never the files, or `null` to leave the
+document out. It runs on the refresh thread under the index lock, so it returns within milliseconds, decoding the
+files it is given and calling no remote service.
 
 *How to implement.* A lambda or a class. The footprint test keeps a field map per document:
 
@@ -200,137 +221,140 @@ private static final IndexContributor<Map<String, String>> FIELD_MAP = document 
 Source: `IndexFootprintTest`, constant `FIELD_MAP`.
 
 *Registration.* None; one contributor per `DocumentCollection` in the map passed to `StoreIndex.open`. A collection
-without a contributor is not indexed.
+without one is not indexed.
 
-*Failure behaviour.* `null` leaves the document out. An exception the contributor throws is not caught: it ends the
-read and propagates out of `StoreIndex.open` (which closes the index it began), `snapshot`, or the save, release or
-fetch whose refresh called it; that operation keeps what it pushed or mirrored, the remaining indexes and listeners of
-it are not called, and the index keeps its previous entries and is marked stale, so the next operation retries it. On
-a periodic fetch the exception ends the schedule.
+*Failure behaviour.* An exception of the contributor is not caught. It ends the read and propagates out of
+`StoreIndex.open` (which closes the index it began), `snapshot`, or the save, release or fetch whose refresh called
+it. That operation keeps what it pushed or mirrored, and its remaining indexes and listeners are not called. The index
+keeps its previous entries and is marked stale, so the next operation retries it. On a periodic fetch the exception
+ends the schedule.
 
 === `SaveStep`
 
-*Contract.* `Outcome apply(Attempt attempt)`, called on every attempt of a save, the first and each re-application onto
-a new tip, after the conflict check and before the save commit is written. The read-only `SaveStep.Attempt` offers
-`tip()`, `tipContent(path)`, `content(path)`, `mode(path)` and `paths(directory)`, valid only during the call. The step
-returns `SaveStep.Edits` (possibly empty), which land in the one save commit, or `SaveStep.Refusal`. It runs under the
-locks of the save, so it reads its view only and calls no remote service.
+*Contract.* `Outcome apply(Attempt attempt)`, called on every attempt of a save (the first and each re-application
+onto a new tip), after the conflict check and before the save commit is written. The read-only `SaveStep.Attempt`
+offers `tip()`, `tipContent(path)`, `content(path)`, `mode(path)` and `paths(directory)` during the call. The step
+returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal`. It runs under the save's
+locks, so it reads its view only and calls no remote service.
 
 *How to implement.* A lambda:
 
 [source,java]
 ----
-attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(replaced, bytes(stepReplaced)),
-        new TreeEdit.Put(stepped, bytes(stepAdded))))
+SaveStep step = attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(path, content)));
 ----
 
-Source: `SaveStepTest.editsLandInTheSaveCommit`. `git-forms` uses a step to write the state and regenerate the output
-on every attempt. An external implementor of `SaveStep.Attempt`, for example a test double, implements every method
-of it, `mode` included.
+Source: `SaveStepTest.editsLandInTheSaveCommit`; `path` and `content` stand for the file the step writes. `git-forms`
+uses a step to write the state and regenerate the output on every attempt. An external implementor of
+`SaveStep.Attempt`, such as a test double, implements every method, `mode` included.
 
 *Registration.* None; the step is the last argument of the six-argument `StoreWriter.save`.
 
-*Failure behaviour.* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`. An
-`UncheckedIOException`, thrown by the `Attempt` view for a blob it cannot read or by the step for an I/O failure of its
-own, ends it as the passed-on `FAILED` with the detail `<target>: step: java.io.UncheckedIOException`, without a
-further attempt. Every other exception of the step, a `null` returned included, is not caught and propagates out of
-`save`. Nothing is written or pushed and the draft is kept in each case. Step edits that overlap the tip as file and directory end the save as
-`Conflicting`.
+*Failure behaviour.* Nothing is written or pushed and the draft is kept in each case:
+
+* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`.
+* An `UncheckedIOException`, from the `Attempt` view for an unreadable blob or from the step for its own I/O failure,
+  ends it as the passed-on `FAILED` with `<target>: step: java.io.UncheckedIOException`, without a further attempt.
+* Every other exception of the step, a returned `null` included, is not caught and propagates out of `save`.
+* Step edits that overlap the tip as file and directory end the save as `Conflicting`.
 
 === `CommitListener`
 
-*Contract.* `void committed(String branch, String commitId)`, called with the full branch name and the full id of each
-new commit of the subscribed branch, oldest first, exactly once per subscription. It runs on the thread of the
-operation that moved the branch, or on the thread of a concurrent trigger of the same subscription that was already
-delivering, after every lock of the store was released. The calls of one subscription never overlap, so a listener
-must not rely on thread-local state or on the identity of the thread; it may call the store, a save included, on its
-own thread. A listener runs with the lock of its subscription held: a save, release or fetch on another thread that
-moves the subscribed branch waits at its return for that lock until the running listener returns, so a listener must not
-wait for such an operation of another thread (`ListenerDispatch`, `StoreEvents`).
+*Contract.* `void committed(String branch, String commitId)`, called with the full branch name and full id of each new
+commit of the subscribed branch, oldest first, exactly once per subscription.
 
-*How to implement.* A lambda or a class:
+* It runs after every store lock was released, on the thread of the operation that moved the branch, or of a
+  concurrent trigger of the same subscription that was already delivering.
+* Calls of one subscription never overlap, so a listener must not rely on thread-local state or thread identity. It
+  may call the store, a save included, on its own thread.
+* It runs holding its subscription's lock: a save, release or fetch on another thread that moves the branch waits at
+  its return for the listener. So a listener must not wait for such an operation (`ListenerDispatch`, `StoreEvents`).
+
+*How to implement.* A lambda or a class. This listener fails on purpose:
 
 [source,java]
 ----
 CommitListener throwing = (branch, commitId) -> {
-    throw new IllegalStateException(secret);
+    throw new IllegalStateException("listener failed");
 };
 ----
 
-Source: `CommitListenerTest.throwingListenerPropagatesToTheSave`, a listener that fails on purpose.
+Source: `CommitListenerTest.throwingListenerPropagatesToTheSave`, whose message is a generated value.
 
-*Registration.* `StoreWriter.subscribe(branch, listener)` returns a `CommitListener.Subscription`; its `close()`
-unsubscribes. Nothing about a subscription is kept: work that must not be lost is derived from the Git state at
-start.
+*Registration.* `StoreWriter.subscribe(branch, listener)` returns a `CommitListener.Subscription`; `close()`
+unsubscribes. Nothing about a subscription is kept, so derive work that must not be lost from the Git state at start.
 
-*Failure behaviour.* A listener handles its own failures. An exception it throws is not caught: it propagates out of
-the save, release or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it
-starts. The commit stays pushed and counts as delivered, the remaining listeners of that commit are not called, and
-the later commits of the same move stay queued and are delivered by the next delivery of the subscription, with the
-next move of the branch, also when that move no longer reaches them; a subscription closed because its listener threw
-inside `subscribe` delivers them never. On a periodic fetch the exception ends the schedule.
+*Failure behaviour.* A listener handles its own failures. An exception it throws propagates out of the save, release
+or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it starts.
+
+* The commit stays pushed and counts as delivered; the remaining listeners of that commit are not called.
+* The later commits of the same move stay queued for the next delivery, with the next move of the branch, even when
+  that move no longer reaches them. A subscription closed because its listener threw inside `subscribe` never
+  delivers them.
+* On a periodic fetch the exception ends the schedule.
 
 === `Attestation`
 
 *Contract.* `List<Trailer> trailers()`, read exactly once per save or release, before anything is read from or
 written to the clone. The store writes the trailers verbatim after `Actor` and never reads them back.
 
-*How to implement.* Usually `Attestation.of(trailers...)`, which checks the syntax and returns a violation as
-`MALFORMED`. An application may implement the interface with its own type, for example to read typed values back in
-its identity verifier; the store checks every attestation on every call, so an own type cannot bypass the check.
+*How to implement.* Usually `Attestation.of(trailers...)`, which returns a syntax violation as `MALFORMED`. An own
+type, for example to read typed values back in an identity verifier, cannot bypass the check: the store checks every
+attestation on every call.
 
 *Registration.* None; an argument of every save and release.
 
-*Failure behaviour.* An exception `trailers()` throws is not caught: it propagates out of the save or release before
-anything is read or written. `null` is `MALFORMED` with `attestation: no trailers`; a violation of the syntax or a missing key of
-`commit.required-trailers` is `MALFORMED` naming the position and the rule. Nothing is written in each case.
+*Failure behaviour.* Nothing is written. An exception of `trailers()` propagates out of the save or release before
+anything is read. `null` is `MALFORMED` with `attestation: no trailers`; a syntax violation or a missing key of
+`commit.required-trailers` is `MALFORMED` naming the position and the rule.
 
 === `Codec`
 
-*Contract.* `byte[] encode(V value)` and `StoreResult<V> decode(byte[] content)`: the round trip is byte-identical,
-equal values encode identically, and a content the codec cannot read is `MALFORMED` with a detail that does not repeat
-the content, never an exception.
+*Contract.* `byte[] encode(V value)` and `StoreResult<V> decode(byte[] content)`:
 
-*How to implement.* `git-store` ships no codec; the YAML codec is in `git-forms`. `CodecTest` is the contract test,
-asserted with its own canonical test codec `KeyValueCodec`; an implementation is checked against the same three
-properties.
+* the round trip is byte-identical;
+* equal values encode identically;
+* an unreadable content is `MALFORMED`, never an exception, with a detail that does not repeat the content.
+
+*How to implement.* `git-store` ships no codec; the YAML codec is in `git-forms`. The contract test `CodecTest` runs
+against its own canonical test codec `KeyValueCodec`; check an implementation against the same three properties.
 
 *Registration.* None; the caller uses its codec when it builds the edits of a draft.
 
 *Failure behaviour.* Defined by the caller, since `git-store` never calls a codec. A codec throws nothing beyond the
-`NullPointerException` of a `null` argument; nothing in the store or in its callers' contract catches around it, so an
-exception it throws propagates to the caller of the operation that called it.
+`NullPointerException` of a `null` argument; nothing catches around it, so any exception reaches the caller of the
+operation.
 
 === `RepositoryOperations` of `git-core`
 
 *Contract.* The interface of `git-core` (xref:../../git-core/doc/extending.adoc[Extending `git-core`]).
 
 *How to implement.* An application passes `new JGitRepositoryOperations(policy)`; the tests pass
-`ScriptedRepositoryOperations`, which records the transport inputs and scripts refusals.
+`ScriptedRepositoryOperations`, which records transport inputs and scripts refusals.
 
 *Registration.* None; an argument of `StoreWriter.open`.
 
-*Failure behaviour.* Its outcomes are passed on as `StoreResult.PassedOn`. The guarantees of the design, the remote
-policy and the refusing file system among them, hold for the JGit implementation only.
+*Failure behaviour.* Its outcomes are passed on as `StoreResult.PassedOn`. The guarantees of the design, among them
+the remote policy and the refusing file system, hold for the JGit implementation only.
 
 == What is not an extension point
 
-* `StoreOutcome` is a closed list; a module above `git-store` defines its own outcome list and passes a store outcome
-  on, as `git-forms` and `git-directory` do.
-* The reference layout of `StoreReferences` (working and collection branches, drafts, release and checkpoint tags,
-  notes) is fixed, and the push reference specifications never carry `refs/drafts/*`.
-* The signature format is SSHSIG with Ed25519, made by the own encoder of `git-store`; another format or key type
-  needs a change of the store.
+* `StoreOutcome` is a closed list. A module above defines its own and passes a store outcome on, as `git-forms` and
+  `git-directory` do.
+* The reference layout of `StoreReferences` is fixed: working and collection branches, drafts, release and checkpoint
+  tags, notes. The push reference specifications never carry `refs/drafts/*`.
+* The signature format is SSHSIG with Ed25519, made by the store's own encoder; another format or key type needs a
+  change of the store.
 * The pause between lost leases, the blob read bound `ExplicitSave.BLOB_LIMIT` and the bounds of an allowed-signers
   file are compiled in and not configurable.
-* `StoreWriter`, `StoreIndex` and the verification classes are final; their behaviour is changed through their
-  arguments and the configuration only.
+* `StoreWriter`, `StoreIndex` and the verification classes are final; only their arguments and the configuration
+  change their behaviour.
 
 [#_known_gaps]
 == Known gaps
 
-* The person directory is selected but not used for the author of a save: the caller passes the `Author`, so the
-  statement of xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19] that the author pseudonym comes
-  from the active provider is an open defect.
-* The tests of the provider selection run on the class path only: the lookup through the `provides` directive of a
-  provider module is that of `ServiceLoader` itself and is not exercised by a test of `git-store`.
+* The person directory is selected but not used for the author of a save; the caller passes the `Author`. That the
+  author pseudonym comes from the active provider
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]) is an open defect.
+* The provider selection is tested on the class path only. The lookup through a provider module's `provides`
+  directive is `ServiceLoader`'s own; no test of `git-store` exercises it.

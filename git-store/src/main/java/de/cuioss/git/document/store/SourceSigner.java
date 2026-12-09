@@ -31,7 +31,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The JGit {@link Signer} of the store (checked against JGit 7.8.0): it signs a commit in the SSH signature format of
+ * The JGit {@link Signer} of the store (checked against JGit 7.8.1): it signs a commit in the SSH signature format of
  * <a href="https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig">PROTOCOL.sshsig</a> through the
  * active {@link SigningKeySource} (GDR-STORE-12).
  * <p>

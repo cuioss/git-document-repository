@@ -584,7 +584,7 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.0
+     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.1
      * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
      */
     private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {

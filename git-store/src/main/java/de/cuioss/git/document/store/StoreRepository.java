@@ -72,7 +72,7 @@ public record StoreRepository(String alias, String remote, String confidentialit
     /**
      * Renders a remote as scheme, host, port and path only.
      * <p>
-     * JGit 7.8.0 {@link URIish} knows no query and no fragment: it keeps both in its path, and in its host when no
+     * JGit 7.8.1 {@link URIish} knows no query and no fragment: it keeps both in its path, and in its host when no
      * {@code /} precedes them ({@code https://host?token=secret}). A remote with a scheme is therefore reduced before it
      * is parsed ({@link #withoutSecrets}), and one whose {@code ?} or {@code #} precedes an {@code @} before the first
      * {@code /} is ambiguous and rendered as {@code (malformed)}; the path of any other remote is cut at its first
@@ -90,7 +90,7 @@ public record StoreRepository(String alias, String remote, String confidentialit
             String path = parsed.getScheme() != null ? parsed.getRawPath() : parsed.getPath();
             return parsed.setUser(null).setPass(null).setPath(withoutQueryAndFragment(path)).toString();
         } catch (URISyntaxException | NumberFormatException e) {
-            // JGit 7.8.0 throws NumberFormatException, not URISyntaxException, for a port beyond int
+            // JGit 7.8.1 throws NumberFormatException, not URISyntaxException, for a port beyond int
             return "(malformed)";
         }
     }

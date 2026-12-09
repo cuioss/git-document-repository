@@ -51,7 +51,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The anchor verification of GDR-STORE-17 and GDR-STORE-18: checks the checkpoints, the release tags and the stored
- * proofs of one anchor provider in a repository, read only (checked against JGit 7.8.0).
+ * proofs of one anchor provider in a repository, read only (checked against JGit 7.8.1).
  * <p>
  * {@link #verifyAnchors(Repository, AnchorProvider)} walks the checkpoint tags from {@code refs/tags/checkpoints/1}
  * upward and every release tag, and reports, as {@link Finding}s:
@@ -74,7 +74,7 @@ import org.jspecify.annotations.Nullable;
  * unchecked {@link ArrayIndexOutOfBoundsException} converted into a {@link CorruptObjectException}, is such a tree, once
  * by its tag and once by its file {@value Checkpoints#REFS_FILE}.</li>
  * </ul>
- * A repository with a shallow boundary (JGit 7.8.0 {@code ObjectDatabase.getShallowCommits}) is
+ * A repository with a shallow boundary (JGit 7.8.1 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
  * beyond it. A release-shaped tag on a blob or a tree is no subject, as the due check of the anchoring skips it. A
  * checkpoint or release tag that points at a missing object cannot be verified and ends the verification as a
@@ -613,7 +613,7 @@ public final class AnchorVerification {
         if (target == null) {
             throw new MissingObjectException(ObjectId.zeroId(), "tag target");
         }
-        // JGit 7.8.0 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
+        // JGit 7.8.1 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
         // tree, MissingObjectException for an absent object; CommitParsing adds CorruptObjectException for a
         // malformed commit
         return CommitParsing.parseCommit(walk, target);

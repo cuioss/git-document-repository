@@ -4,17 +4,17 @@
 
 == Overview
 
-The log-message catalogue of `git-timestamp`
-(xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). Every message at level INFO, WARN or ERROR carries a
-stable identifier of the form `GIT_TIMESTAMP-<identifier>`, rendered by `LogRecord#resolveIdentifierString()` without
-leading zeros; the identifiers follow the CUI `LogRecord` ranges (INFO 1-99,
-WARN 100-199, ERROR 200-299). The messages are declared in
-`de.cuioss.git.document.timestamp.GitTimestampLogMessages`.
+The log-message catalogue of `git-timestamp` (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The
+messages are declared in `de.cuioss.git.document.timestamp.GitTimestampLogMessages`.
 
-No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids: a message names a
+* Every message at level INFO, WARN or ERROR carries a stable identifier `GIT_TIMESTAMP-<identifier>`, rendered by
+  `LogRecord#resolveIdentifierString()` without leading zeros.
+* The identifiers follow the CUI `LogRecord` ranges: INFO 1-99, WARN 100-199, ERROR 200-299.
+* Debug and trace messages carry no identifier and are not listed.
+
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids. A message names a
 repository alias, an object id, a time or the fixed detail of an outcome, never the URL of the authority, the bearer
 token of `timestamp.credentials`, the body of a reply or the content of a certificate file.
-Debug and trace messages carry no identifier and are not listed.
 
 == INFO Level (1-99)
 

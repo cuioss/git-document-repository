@@ -1,63 +1,78 @@
 = `git-store`
 
-The document store of the reactor `git-document-repository` on top of `git-core`: the repository registry, the typed
-configuration, drafts, the explicit save with lease, the release with its tag, the draft expiry, the signature and the
-identity trailers of every commit with their verification, the in-memory index, post-commit listeners, the anchoring
-with the own timestamp `signed`, and the person directory interface. Module `de.cuioss.git.document.store`, depending
-on `git-core` only.
+`git-store` turns a server-side Git repository into the persistence of versioned documents. It works on a local bare
+clone of the repository's remote, writes commits in core without a working tree and pushes with lease. Every save and
+release commit is signed in the SSH signature format and carries identity trailers. Module
+`de.cuioss.git.document.store`; it depends on `git-core` only.
 
-== What it is and what it is not
+The store keeps drafts in its bare clone and pushes branches, tags and notes:
 
-`git-store` turns a server-side Git repository into the persistence of versioned documents. Every repository has a
-remote; the store works on a local bare clone of it, writes commits in core without a working tree, pushes with lease,
-signs every save and release commit in the SSH signature format and keeps an in-memory index the consumer fills.
-Every expected outcome is returned as a `StoreResult` (or a `SaveResult` for a save), never as an exception.
+image::../doc/resources/diagrams/store-reference-layout.svg["Reference layout of git-store: drafts and retained anchoring results stay in the bare clone; branches, release and checkpoint tags and anchor notes are pushed",align=center]
 
-It is not a forms or workflow engine: it knows collections, documents and files, but no schema, no YAML, no state and
-no transition; those are `git-forms`. It ships no person directory and no RFC 3161 provider: the person directory
-`git` is in `git-directory`, the anchor provider `rfc3161` in `git-timestamp`. It reads no configuration file itself;
-the caller parses the configuration and passes the tree.
+== Scope
 
-== Coordinates and dependencies
+The module provides:
 
-[source,xml]
-----
-<dependency>
-    <groupId>de.cuioss</groupId>
-    <artifactId>git-store</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
-----
+* the repository registry and the typed configuration;
+* drafts, the explicit save with lease, the release with its tag and the draft expiry;
+* the signature and the identity trailers of every save and release commit, with their verification;
+* the in-memory index the consumer fills, and post-commit listeners;
+* the anchoring, with `signed`, the store's own timestamp provider;
+* the person directory interface.
 
-[cols="1,3"]
-|===
-|Dependency |Scope and reason
+Every expected outcome is returned as a `StoreResult`, or a `SaveResult` for a save, never as an exception.
 
-|`de.cuioss:git-core` |`compile`; `requires transitive`, since `GitOutcome`, `GitResult`, `RemotePolicy`,
-`RepositoryOperations`, `TreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
-|`de.cuioss:cui-java-tools` |`compile`; `requires transitive`, logging through `CuiLogger`, and the public holder
-`GitStoreLogMessages` exposes its `LogRecord`
-|`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
-|Lombok |`provided`, `requires static`
-|===
+`git-store` is not a forms or workflow engine. It knows collections, documents and files, but no schema, YAML, state
+or transition; those are in `git-forms`. It ships no person directory and no RFC 3161 provider: the person directory
+`git` is in `git-directory`, the anchor provider `rfc3161` in `git-timestamp`. It reads no configuration file; the
+caller parses the configuration and passes the tree.
 
-The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit and JOL
-(`org.openjdk.jol:jol-core`, for the index footprint test only). A consumer receives none of them.
+== Public types
 
-== Packages and entry types
+The top-level public types, all in one package. Coordinates, dependencies and setup are in
+xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 
 [cols="1,3"]
 |===
-|Package |Entry types
+|Type |What it is
 
-|`de.cuioss.git.document.store` |`StoreConfiguration` and `RepositoryRegistry` with `StoreRepository`;
-`StoreProviders` with the service interfaces `SigningKeySource` (built-in `FileSigningKeySource`), `AnchorProvider`
-(built-in `SignedAnchorProvider`) and `PersonDirectory` with `PersonEntry` and `Membership`; `StoreWriter` with
-`DocumentCollection`, `DocumentKey`, `Ulid`, `Author`, `TechnicalUser`, `Attestation` with `Trailer`, `SaveStep`,
-`SaveResult`, `Release`, `Draft`, `FetchSchedule` and `AnchorSchedule`; `StoreIndex` with `IndexContributor`;
-`CommitListener`; `Codec`; `StoreReferences`; `StoreResult` and `StoreOutcome`; the verification `AllowedSigners`,
-`SignatureVerification` and `AnchorVerification` with the CI main classes `VerifySignatures` and `VerifyAnchors`;
-`GitStoreLogMessages`
+2+|*`de.cuioss.git.document.store`*
+|`StoreConfiguration` |The typed configuration, read from a parsed configuration tree
+|`RepositoryRegistry` |The repositories the store manages, addressed by alias
+|`StoreRepository` |One repository of the registry: alias, remote, confidentiality class, retention
+|`StoreProviders` |Selects the signing key source, the person directory and the anchor provider
+|`SigningKeySource` |Service interface: signs with a private key it holds
+|`FileSigningKeySource` |The built-in signing key source `file`: an OpenSSH Ed25519 key file
+|`AnchorProvider` |Service interface: obtains a proof that an object existed at a time, and verifies it
+|`SignedAnchorProvider` |The built-in anchor provider `signed`, the store's own timestamp
+|`PersonDirectory` |Service interface of the person directory
+|`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
+|`Membership` |A pair of team and role of a person entry
+|`StoreWriter` |The write path of one repository: drafts, save, release, expiry, fetch, anchoring, listeners
+|`DocumentCollection` |A collection and the way its documents are kept on branches
+|`DocumentKey` |A collection and the id of a document or entry within it
+|`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
+|`Author` |The author of a draft or save, named by pseudonym
+|`TechnicalUser` |The committer of every commit and holder of the transport credentials
+|`Attestation` |The trailers an application attests for a save or release
+|`Trailer` |One key and value of an attestation
+|`Draft` |One draft of a user, as listed
+|`SaveStep` |The optional per-attempt step of a save: adds edits or refuses
+|`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
+|`Release` |A completed release: tag, commit, version, `branchMovedOn`
+|`FetchSchedule` |The periodic fetch on the caller's executor
+|`AnchorSchedule` |The periodic anchoring due check on the caller's executor
+|`StoreIndex` |The in-memory index of one repository
+|`IndexContributor` |The consumer's code that turns one document into the value the index keeps
+|`CommitListener` |A listener of the new commits of one branch
+|`Codec` |Converts a value to the content of a file and back; implemented above `git-store`
+|`StoreReferences` |The reference layout: branches, drafts, release and checkpoint tags, notes
+|`StoreResult`, `StoreOutcome` |The result of an operation; the closed list of outcomes
+|`AllowedSigners` |The keys a signature verification trusts
+|`SignatureVerification` |Lists the commits without a signature valid at their committer time
+|`AnchorVerification` |Checks the checkpoints, release tags and stored proofs of one anchor provider
+|`VerifySignatures`, `VerifyAnchors` |The CI main classes of the two verifications
+|`GitStoreLogMessages` |The log records of the module
 |===
 
 == Documentation
@@ -67,4 +82,4 @@ The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli
 * Usage: xref:doc/usage.adoc[Using `git-store`]
 * Extending: xref:doc/extending.adoc[Extending `git-store`]
 * Log messages: xref:doc/LogMessages.adoc[Log Messages for git-store]
-* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
+* Documentation index: xref:../doc/README.adoc[Documentation]
