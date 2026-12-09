@@ -1343,10 +1343,10 @@ failure
 propagated; suppressed I/O failures are covered by `GIT_CORE-104` (`suppressedUnexpectedOfRollbackAfterExpectedLogged`,
 `suppressedUnexpectedOfRollbackAfterRefusalLogged`, `suppressedUnexpectedOfRollbackBeforeUnexpectedLogged`,
 `suppressedIoFailuresOfRollbackNotLogged`)
-|`attempt`, one rollback step
-|As above
-|Returned as the first failure or added to it as suppressed, so the next step runs; any other exception propagates
-and ends the rollback
+|`AddAttempt.rollBack`, one rollback step
+|Nothing: the steps are the resources of one try-with-resources statement (`Step`)
+|Every step runs, whatever an earlier one threw; the first exception propagates unchanged, with those of the later
+steps added to it as suppressed (`rollBackRunsEveryStep`, `unexpectedRollbackStepContinues`)
 |`releaseCompletedReservation`, after a complete addition
 |`Files.deleteIfExists` of the reservation file: an `IOException` only
 |Logged as `GIT_CORE-105`; the addition stays `OK` (<<GDR-CORE-12>>)
