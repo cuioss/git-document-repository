@@ -227,6 +227,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 - 2026-12-09 — **Audit Notary's five requirements are taken** (`audit-notary-ui-extensibility-001`, epic `ui-extensibility`; operator: fold all five, `anyMembership` names the team only with an option `includeSubTeams`). Every cited fact was checked against `main` and holds. Not a defect, so the profile's severity rule did not apply. Folded: PLAN-18 records D14 and writes R1 to R5 into the concept and requirements; PLAN-19 deliverable 6 takes R2 to R5 (6 of 6); PLAN-20 deliverable 5 takes R1 (5 of 6). Expected Surface unchanged in all three: every path was already declared. PLAN-20 asks the owner for the keyword name (Audit Notary uses `x-catalog`). The reply to Audit Notary is not sent yet. The same day, at the operator's word, PLAN-01's minor L3-1 became deliverable 5 of PLAN-06.
 
+- 2026-12-09 — **Audit Notary's R6 and R7 are staged** (`audit-notary-ui-extensibility-002`, revision 2, amended 2026-12-09; operator: stage the plans). Checked against `main`: the link forms, the registry alias, the allowed-signers file and its lack of a path option all exist as described; the line numbers it cites are older (read at `0f7c7f8`, before PLAN-01's documents) and its statements about its own repository are leads. Not foldable: R6 changes the verification of `git-store`, R7 the registry, the link grammar and the rollover across three modules. Staged in WS-06: **PLAN-23** signers scoped by path (4 deliverables; depends on PLAN-03, PLAN-22) and **PLAN-24** logical aliases, path links and rollover (5; depends on PLAN-20, PLAN-23); both put their open design questions to the owner in their first deliverable (the store's reaction to an offending commit; whether the old link form is dropped, the grammar of a nested link, the resolution across a rollover). The rotation note is folded into PLAN-18's third ADR as D15 (expected surface unchanged: adds no file surface).
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -238,9 +240,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Watches
 
-- **Reply to Audit Notary is owed** (`audit-notary-ui-extensibility-001`): tell the sender which requirements the
-  libraries take and in which plan (R1 PLAN-20; R2 to R5 PLAN-19; all written down by PLAN-18) so its REST rows can turn
-  `SPECIFIED`. Not sent: the operator decides the channel. Retire when sent.
+- **Reply to Audit Notary is owed** (`audit-notary-ui-extensibility-001` and `-002`): tell the sender which requirements the
+  libraries take and in which plan (R1 PLAN-20; R2 to R5 PLAN-19; all written down by PLAN-18; R6 PLAN-23; R7 PLAN-24;
+  the rotation note D15 in PLAN-18) so its REST rows can turn `SPECIFIED`. Its rollover ADR waits on PLAN-24's
+  deliverable 1. Not sent: the operator decides the channel. Retire when sent.
   [keep: open_item — the reply is owed and not sent]
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.

@@ -66,7 +66,9 @@ requirements. PLAN-19
    `directory.repository`). The rotation is designed here, not implemented: what it keeps (the current `persons/`,
    `erasures.yaml`, open inbox items), what it drops (the history), how signatures and anchoring restart (a new root
    commit, a new checkpoint chain) and how a running writer switches to the new remote; its implementation is a later
-   plan outside this epic. The concepts follow: `data-protection.adoc` (the typical cut becomes the two-repository
+   plan outside this epic. **The design leaves room (D15)** for a repository that holds person entries and is not
+   rotated: an application may place personal data in the repository of the documents, rotating it would rewrite their
+   signed history, and an erased entry then stays in that history, which the application tells its administrator. The concepts follow: `data-protection.adoc` (the typical cut becomes the two-repository
    default; rotation), `git-as-document-persistence.adoc` (repositories), `directory-and-catalogs.adoc` (catalogs in
    `content`, persons in `persons`). Each module's usage guide shows the two-repository configuration as its example
    when its plan next touches it.
@@ -140,6 +142,10 @@ requirements. PLAN-19
   initials of PLAN-07) and `CatalogQuery` (name), never logged (PLAN-19); R5 `anyMembership` matches the named team
   only, and the option `includeSubTeams` widens it along the `parent` chain (PLAN-19). This plan writes them into the
   concept and the requirements; PLAN-19 and PLAN-20 carry one added deliverable each.
+- D15. **The rotation design leaves room for a persons repository that is not rotated** (operator, 2026-12-09; Audit
+  Notary finding `audit-notary-ui-extensibility-002`, the note on rotation; no change to D10 to D13). Its other two
+  requirements, R6 (allowed signers scoped by path) and R7 (logical aliases, links in a path form, rollover of an
+  alias), are PLAN-23 and PLAN-24.
 
 ## Standing Constraints
 
