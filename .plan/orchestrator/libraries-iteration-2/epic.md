@@ -219,18 +219,35 @@ Done when every staged plan has landed and nothing the first epic left open is u
   implementation is a later plan outside this epic (Q10 to Q14). Deadline messages: the library sends none;
   `dueNotifications(since, until)` of `git-messaging-inbox`, sent by the application's scheduler (Q15).
 
+- 2026-12-09 — **PLAN-01 shipped** (six PRs #124 to #130, merge commits `7a24435` to `89445b3`; landings/PLAN-01.md).
+  Inline three-layer reading (the leaf was stopped by the operator): Java hunks comment-only, no anchor removed, 68
+  requirement ids before and after. Findings are minors and infos, kept in the landing record by the `consolidating`
+  profile; nothing appended to a staged plan. Next: PLAN-02 and PLAN-05 (scope 2, disjoint modules). PLAN-18 is held
+  until the queued Audit Notary finding is dispositioned.
+
 ## Open Defects
 
-- None open. The findings carried from the first epic are deliverables of the container plans, not defects of this
-  epic (history.md:223-226).
+- None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
+- **PLAN-01's landing is incomplete** (`plan-01-docs-readable-001.md`, `landing-check`: `complete: false`, all 17
+  required keys missing): it is a prose report with no `landing-facts` block, as expected for a direct Claude Code run.
+  Reconciled as far as git and CI bear it out (landings/PLAN-01.md); tokens, review numbers and Sonar are unknown.
+  Recurs for any plan not run through plan-marshall; fold further recurrences here.
+- **Queued on `main`, not yet drained: `audit-notary-ui-extensibility-001`** (kind finding, from the Audit Notary
+  orchestrator: five library requirements R1 to R5 that extend PLAN-18 to PLAN-20). It reached `main` through ledger PR
+  #126 and is absent from the ledger worktree until `land` resyncs it. It must be dispositioned (fold into PLAN-18 to
+  PLAN-20 or stage) before PLAN-18 is emitted.
 
 ## Watches
 
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
 - **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
-  to plan-marshall's lessons-routing inbox if it hurts at `next`. — at PLAN-01's emit.
+  to plan-marshall's lessons-routing inbox if it hurts at `next`. — retired 2026-12-09: PLAN-01 shipped, `next` ran
+  without trouble over its terminal row, and no other plan of this epic is a direct run.
+- **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
+  `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-1
+  to L3-4, the JGit 7.8.1 lock-directory race. Nothing staged; asked at the next operator turn.
 
-(Both watches still armed; history.md:227-232.)
+(The `-Ppre-commit` watch is still armed; PLAN-01 changed comments only and reported no rewrite outside its footprint.)
 
 <!-- condensed: history.md -->
