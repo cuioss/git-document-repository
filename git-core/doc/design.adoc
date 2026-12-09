@@ -1574,6 +1574,13 @@ INFO 1–99, WARN 100–199, ERROR 200–299, FATAL 300–399
 logging standards, LogMessages DSL constants]). Each module documents its messages in a log-message catalogue beside its
 code. Debug and trace messages use `CuiLogger` directly, without identifiers.
 
+`GitCoreLogMessagesTest` checks the holder of `git-core` in code. It collects every `LogRecord` constant of each
+nested level class of `GitCoreLogMessages` (`INFO` and `WARN` today, any level class added later included) by
+reflection and asserts that every identifier is unique, lies within the range of its level class (INFO 1–99, WARN
+100–199, ERROR 200–299, FATAL 300–399), and that every record carries the prefix `GIT_CORE`. It fails for a nested
+class named after no level and for a holder without records. It reads no document. `git-testing` logs nothing and has
+no holder.
+
 [#GDR-NFR-3]
 === GDR-NFR-3: Secrets
 
