@@ -243,10 +243,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. An I/O failure of
-     * the rollback ({@link IOException}, {@link UncheckedIOException}) is added to the expected failure as suppressed;
-     * {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is not caught: it
-     * propagates unchanged, as {@link AddAttempt#rollBack()} lets it pass, and the expected failure is dropped.
+     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. Every rollback step
+     * runs (see {@link AddAttempt#rollBack()}). When the first step that failed failed with an I/O failure
+     * ({@link IOException}, {@link UncheckedIOException}), that failure, carrying the later ones as suppressed, is
+     * added to the expected failure as suppressed; {@link AddAttempt#rollBack()} has logged it already. When it failed
+     * with any other exception, that exception is not caught: it propagates unchanged after every step ran, and the
+     * expected failure is dropped.
      *
      * @param attempt the attempt to roll back
      * @param failure the expected failure that ended it
@@ -261,12 +263,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /**
      * Rolls back an attempt that an unexpected exception is leaving, so the exception propagates without the claimed
-     * target, the created branch or the reservation left behind. Only an I/O failure of the rollback
-     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged, so it does not replace the exception
-     * being rolled back; {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is
-     * not caught: it propagates and replaces the exception being rolled back.
+     * target, the created branch or the reservation left behind. Every rollback step runs (see
+     * {@link AddAttempt#rollBack()}). Only an I/O failure of the rollback ({@link IOException},
+     * {@link UncheckedIOException}) is caught and logged at debug level, so it does not replace the exception being
+     * rolled back; {@link AddAttempt#rollBack()} has logged the incomplete rollback already. Any other exception of the
+     * first failed rollback step is not caught: it propagates after every step ran and replaces the exception being
+     * rolled back. Package-private for the test of its I/O-failure path, as {@link #rollBackAfterExpected} is.
+     *
+     * @param attempt the attempt to roll back
      */
-    private static void rollBackBeforeUnexpected(AddAttempt attempt) {
+    static void rollBackBeforeUnexpected(AddAttempt attempt) {
         try {
             attempt.rollBack();
         } catch (IOException | UncheckedIOException cleanup) {
@@ -505,64 +511,52 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
 
         /**
-         * Undoes the attempt in reverse order; every step runs, also after a step failed with an
-         * {@link IOException} or an {@link UncheckedIOException} (the stream of {@link Files#list} in
-         * {@link #releaseTarget()}), and the first such failure is thrown with the later ones suppressed. Any other
-         * exception of a step propagates at once. The created branch is deleted before the reservation is released, so
-         * no other addition registers the branch while this attempt may still delete it. An incomplete rollback is
-         * logged without an argument.
+         * Undoes the attempt in reverse order: the administration directory, the target, the created branch, the
+         * reservation. Every step runs, whatever an earlier one threw: the later steps are the resources of one
+         * try-with-resources statement, so they are closed in that order also while the exception of an earlier step
+         * propagates. The first exception propagates unchanged, with the exceptions of the later steps added as
+         * suppressed, in order; the rollback catches nothing. The created branch is deleted before the reservation is
+         * released, so no other addition registers the branch while this attempt may still delete it. An incomplete
+         * rollback is logged without an argument.
+         * <p>
+         * What propagates is the exception of the first step that failed: an {@link IOException} of a file or
+         * reference operation, the {@link UncheckedIOException} of a directory stream ({@link Files#list} in
+         * {@link #releaseTarget()}), or an unexpected unchecked exception of JGit or the JDK, unchanged.
          *
-         * @throws IOException          if a step failed with an I/O failure, the first one
-         * @throws UncheckedIOException if the first failed step failed with an unchecked I/O failure
+         * @throws IOException if the first step that failed failed with an {@link IOException}
          */
+        // the resources are the steps themselves and are never referenced in the body (javac lint "try")
+        @SuppressWarnings("try")
         void rollBack() throws IOException {
-            Exception failure = null;
             Path written = admin;
             admin = null;
-            if (written != null) {
-                failure = attempt(failure, () -> LinkedWorktrees.deleteTree(written));
-            }
-            failure = attempt(failure, this::releaseTarget);
-            failure = attempt(failure, this::deleteCreatedBranch);
-            failure = attempt(failure, this::releaseReservation);
-            if (failure != null) {
-                LOGGER.warn(WARN.ROLLBACK_INCOMPLETE);
-                if (failure instanceof IOException checked) {
-                    throw checked;
+            boolean complete = false;
+            try {
+                try (Step reservationRelease = this::releaseReservation;
+                        Step branchDeletion = this::deleteCreatedBranch;
+                        Step targetRelease = this::releaseTarget) {
+                    if (written != null) {
+                        LinkedWorktrees.deleteTree(written);
+                    }
                 }
-                throw (UncheckedIOException) failure;
+                complete = true;
+            } finally {
+                if (!complete) {
+                    LOGGER.warn(WARN.ROLLBACK_INCOMPLETE);
+                }
             }
         }
-    }
-
-    /** A rollback step; package-private for the test of {@link #attempt}. */
-    @FunctionalInterface
-    interface Step {
-
-        void run() throws IOException;
     }
 
     /**
-     * Runs one rollback step: its I/O failure, an {@link IOException} of a file or reference operation or the
-     * {@link UncheckedIOException} of a directory stream, is returned as the first failure or added to it as
-     * suppressed, so the next step still runs. Any other exception of the step propagates. Package-private for its
-     * test: no file-system condition makes a step of a real rollback fail with an {@link UncheckedIOException}.
-     *
-     * @param failure the first failure of the earlier steps, {@code null} if none failed
-     * @param step    the step to run
-     * @return the first failure of the steps run so far, {@code null} if none failed
+     * A rollback step, run when it is closed: as a resource of a try-with-resources statement it runs also while the
+     * exception of an earlier step propagates, and its own exception is added to that one as suppressed.
      */
-    static @Nullable Exception attempt(@Nullable Exception failure, Step step) {
-        try {
-            step.run();
-            return failure;
-        } catch (IOException | UncheckedIOException e) {
-            if (failure == null) {
-                return e;
-            }
-            failure.addSuppressed(e);
-            return failure;
-        }
+    @FunctionalInterface
+    interface Step extends AutoCloseable {
+
+        @Override
+        void close() throws IOException;
     }
 
     /** The commit a new working tree starts at, or the refusal that ends the operation. */

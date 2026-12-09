@@ -970,10 +970,18 @@ held lock and for a branch no longer at the expected commit, so after a lock fai
 again. An absent branch was deleted; a branch at another commit was advanced by another writer and is kept; a branch
 still at the start commit is left behind and logged as an incomplete rollback, `GIT_CORE-104`, never silently.
 
-Every rollback step runs, also after an earlier one failed with an `IOException` or `UncheckedIOException`; the first
-failure is reported with the later ones suppressed, and the branch is deleted before the reservation is released. An
-expected exception during an addition (<<failure-analysis>>) is rolled back the same way and ends `FAILED` with the
-failure class. Any other exception is rolled back as well, then propagates unchanged.
+Every rollback step runs, whatever an earlier one threw: the steps after the first are the resources of one
+try-with-resources statement, so they run also while the exception of an earlier step propagates, and the rollback
+catches nothing. The exception of the first step that failed propagates unchanged, with those of the later steps
+suppressed in order; the branch is deleted before the reservation is released. What propagates is an `IOException` of
+a file or reference operation, the `UncheckedIOException` of a directory stream, or an unexpected unchecked exception
+of JGit or the JDK.
+
+An expected exception during an addition (<<failure-analysis>>) is rolled back the same way and ends `FAILED` with the
+failure class; an I/O failure of the rollback is added to it as suppressed. Any other exception is rolled back as well,
+then propagates unchanged; an I/O failure of that rollback is logged at debug level and does not replace it. An
+unexpected exception of the rollback itself is never caught: it propagates after every step ran, in place of the
+exception being rolled back.
 
 An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
 reads `core.autocrlf` and the other `WorkingTreeOptions` keys with `Config.getEnum`, which throws
@@ -1029,8 +1037,8 @@ the deletion cannot be one atomic step, so a change written in between is delete
 * reservation of new and existing branches: `reservedBranchCheckedOut`, `concurrentAdditions`;
 * comparison by real paths: `removeThroughSymlink`, `replacedRepositoryAndReusedPath`;
 * the result contract: `bareRepositoryFails`, `expectedFailureRolledBack`, `unexpectedFailurePropagatesRolledBack`,
-  `branchDeletionResultRead`, `reservationOutlivesRollback`, `heldRefLockReported`, `uncheckedRollbackStepContinues`,
-  `unexpectedRollbackStepPropagates`, `rollBackRunsEveryStep`, `failedReservationReleaseKeepsWorktree`,
+  `branchDeletionResultRead`, `reservationOutlivesRollback`, `heldRefLockReported`, `unexpectedRollbackStepContinues`,
+  `rollBackRunsEveryStep`, `ioFailureOfRollbackBeforeUnexpectedLogged`, `failedReservationReleaseKeepsWorktree`,
   `unexpectedReservationReleaseFailurePropagates`, `invalidAutoCrlfFails`.
 
 `GitWorktreeListCompatibilityTest` asserts that `git worktree list --porcelain` of an installed Git lists the added

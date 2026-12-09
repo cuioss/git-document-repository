@@ -17,6 +17,7 @@ package de.cuioss.git.document.core.worktrees;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -2238,45 +2239,48 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-12: an unchecked failure of one rollback step does not skip the steps after it")
-        void uncheckedRollbackStepContinues() {
-            // the rollback's order: releasing the target fails unchecked, the branch deletion and the release of
-            // the reservation after it must still run
-            var unchecked = new UncheckedIOException(new IOException(name()));
-            var checked = new IOException(name());
-            var branchDeleted = new AtomicBoolean();
-
-            var failure = JGitWorktreeOperations.attempt(null, () -> {
-                throw unchecked;
-            });
-            failure = JGitWorktreeOperations.attempt(failure, () -> branchDeleted.set(true));
-            failure = JGitWorktreeOperations.attempt(failure, () -> {
-                throw checked;
-            });
-
-            var reported = failure;
-            assertAll(
-                    () -> assertTrue(branchDeleted.get(), "the step after the unchecked failure runs"),
-                    () -> assertSame(unchecked, reported, "the first failure is reported"),
-                    () -> assertArrayEquals(new Throwable[]{checked}, Objects.requireNonNull(reported).getSuppressed(),
-                            "the later failure is added as suppressed"));
-        }
-
-        @Test
-        @DisplayName("GDR-CORE-12: an unexpected exception of a rollback step propagates and is not collected")
-        void unexpectedRollbackStepPropagates() {
-            var earlier = new IOException(name());
+        @DisplayName("GDR-CORE-12: an unexpected exception of one rollback step does not skip the steps after it")
+        void unexpectedRollbackStepContinues(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var calls = new ArrayList<String>();
             var unexpected = new IllegalStateException(name());
+            var branchFailure = new UncheckedIOException(new IOException(name()));
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            IllegalStateException thrown;
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
 
-            var thrown = assertThrows(IllegalStateException.class,
-                    () -> JGitWorktreeOperations.attempt(earlier, () -> {
+                    @Override
+                    void releaseTarget() {
+                        calls.add("releaseTarget");
                         throw unexpected;
-                    }), "the unexpected exception is not collected as a failure");
+                    }
 
+                    @Override
+                    void deleteCreatedBranch() {
+                        calls.add("deleteCreatedBranch");
+                        throw branchFailure;
+                    }
+
+                    @Override
+                    void releaseReservation() {
+                        calls.add("releaseReservation");
+                    }
+                };
+                thrown = assertThrows(IllegalStateException.class, attempt::rollBack,
+                        "the unexpected exception of the first failed step propagates");
+            }
+
+            var reported = thrown;
             assertAll(
-                    () -> assertSame(unexpected, thrown, "the exception reaches the caller unchanged"),
-                    () -> assertArrayEquals(new Throwable[0], earlier.getSuppressed(),
-                            "the unexpected exception is not added to the earlier failure"));
+                    () -> assertEquals(List.of("releaseTarget", "deleteCreatedBranch", "releaseReservation"), calls,
+                            "every step runs, in order, although an earlier one threw an unexpected exception"),
+                    () -> assertSame(unexpected, reported, "the exception reaches the caller unchanged"),
+                    () -> assertArrayEquals(new Throwable[]{branchFailure}, reported.getSuppressed(),
+                            "the failure of the later step is added as suppressed"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_INCOMPLETE.resolveIdentifierString());
         }
 
         @Test
@@ -2330,6 +2334,45 @@ class JGitWorktreeOperationsTest {
                     () -> assertSame(unexpected, thrown, "the exception reaches the caller unchanged"),
                     () -> assertArrayEquals(new Throwable[0], expected.getSuppressed(),
                             "the unexpected exception is not added to the expected failure"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an I/O failure of the rollback before an unexpected exception is caught, every step "
+                + "runs")
+        void ioFailureOfRollbackBeforeUnexpectedLogged(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var calls = new ArrayList<String>();
+            var checked = new IOException(name());
+            var unchecked = new UncheckedIOException(new IOException(name()));
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var attempt = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseTarget() throws IOException {
+                        calls.add("releaseTarget");
+                        throw checked;
+                    }
+
+                    @Override
+                    void releaseReservation() {
+                        calls.add("releaseReservation");
+                        throw unchecked;
+                    }
+                };
+
+                assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackBeforeUnexpected(attempt),
+                        "the I/O failures of the rollback do not replace the exception being rolled back");
+            }
+
+            assertAll(
+                    () -> assertEquals(List.of("releaseTarget", "releaseReservation"), calls,
+                            "the reservation is released although the target release failed"),
+                    () -> assertArrayEquals(new Throwable[]{unchecked}, checked.getSuppressed(),
+                            "the later I/O failure is kept with the first one"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_INCOMPLETE.resolveIdentifierString());
         }
 
         @Test
