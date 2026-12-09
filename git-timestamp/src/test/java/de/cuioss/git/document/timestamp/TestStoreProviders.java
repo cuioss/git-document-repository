@@ -17,7 +17,7 @@ package de.cuioss.git.document.timestamp;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.easymock.EasyMock.expect;
-import static org.easymock.EasyMock.niceMock;
+import static org.easymock.EasyMock.mock;
 import static org.easymock.EasyMock.replay;
 
 import java.io.ByteArrayOutputStream;
@@ -72,15 +72,15 @@ final class TestStoreProviders {
     }
 
     /**
-     * Creates a person directory that knows nobody: an EasyMock nice mock that answers its {@link PersonDirectory#id()}
-     * and nothing else. The anchoring test reads only the id, by which {@code StoreProviders.select} picks the
-     * directory; any other call answers {@code null}, so a store path that started to consult the directory would fail
+     * Creates a person directory that knows nobody: an EasyMock mock that answers its {@link PersonDirectory#id()} and
+     * nothing else. The anchoring test reads only the id, by which {@code StoreProviders.select} picks the directory;
+     * any other call throws an {@link AssertionError}, so a store path that started to consult the directory would fail
      * the test instead of passing on a scripted answer.
      *
      * @return the directory
      */
     static PersonDirectory directory() {
-        PersonDirectory directory = niceMock(PersonDirectory.class);
+        PersonDirectory directory = mock(PersonDirectory.class);
         expect(directory.id()).andStubReturn(DIRECTORY_ID);
         replay(directory);
         return directory;
