@@ -812,6 +812,18 @@ half. A name names a reference when it is its full or short name, `HEAD` include
 reference and a full commit id, is `AMBIGUOUS`; the detail lists the full reference names, and the id if the name is a
 full commit id.
 
+`abbreviate`, `lookup`, `resolution` and `candidates` read the repository and return a `GitResult`
+(xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]): `abbreviate` a `GitResult<String>`, `lookup` a
+`GitResult<Lookup>`, `resolution` a `GitResult<Resolution>` and `candidates` a `GitResult<List<String>>`. None declares a
+checked exception. An `IOException` of the object reader (`abbreviate`) or of the reference or object database
+(`lookup`, and through it `resolution` and `candidates`) is `FAILED`, with the detail `object database not readable:
+<class>` or `repository not readable: <class>`, the failure class without its message, which may carry a path
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Every unchecked exception of JGit propagates unchanged.
+`log` and `push` return a `FAILED` lookup as their own result, with its outcome and detail, before anything is
+resolved. `worktreeAdd` does so for its start point before it claims anything, and for an existing branch as the refusal
+of the start, which rolls the addition back (<<GDR-CORE-12>>). `GitIdentityTest` checks the `FAILED` outcome of each method against a repository whose
+reference database, or object reader, fails.
+
 `log` (its start revision) and `push` (its local reference) resolve only exactly one reference or a full commit id, by
 the full reference name or the id itself. Everything else is `NOT_FOUND`: an abbreviated id (detail `revision:
 abbreviated commit id` or `localRef: abbreviated commit id`), a shorter prefix, and a revision expression such as
@@ -1496,6 +1508,9 @@ own list, so adding an aspect module changes nothing in `git-core`.
 
 `GitResult` carries a value for a success only, so the merge of <<GDR-CORE-6>>, whose conflict must name its paths,
 returns `MergeResult`, which carries them as data.
+
+The methods of `GitIdentity` that read the repository, `abbreviate`, `lookup`, `resolution` and `candidates`, return a
+`GitResult` as well and declare no checked exception; an I/O failure of the repository is `FAILED` (<<GDR-CORE-11>>).
 
 [#GDR-GEN-4]
 === GDR-GEN-4: Logging

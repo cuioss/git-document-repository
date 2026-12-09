@@ -46,6 +46,10 @@ import org.jspecify.annotations.Nullable;
  * {@linkplain Lookup#isSupported() supported identity} is resolved: exactly one reference or a full commit id. JGit
  * 7.8.1 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
  * abbreviated base ({@code <prefix>~0}), so everything else is refused before it reaches JGit.
+ * <p>
+ * The methods that read the repository return a {@link GitResult} (GDR-GEN-3) and declare no checked exception: an
+ * {@link IOException} of the reference or object database is {@link GitOutcome#FAILED}, with a detail that names the
+ * part of the repository and the failure class only.
  *
  * @since 0.1
  */
@@ -54,6 +58,9 @@ public final class GitIdentity {
 
     /** The name of the repository argument, reported by the null checks. */
     private static final String REPOSITORY = "repository";
+
+    /** The part of the repository the object reader of {@link #abbreviate(Repository, AnyObjectId)} reads. */
+    private static final String OBJECT_DATABASE = "object database";
 
     /** A full commit id: 40 hexadecimal digits, in either case. */
     private static final Pattern FULL_COMMIT_ID = Pattern.compile("[0-9a-f]{40}", Pattern.CASE_INSENSITIVE);
@@ -141,17 +148,24 @@ public final class GitIdentity {
      * Produces the shortest unique abbreviation of an object id in the repository, through JGit's
      * {@link ObjectReader#abbreviate(AnyObjectId)} (checked against JGit 7.8.1). The abbreviation is for display; it
      * is never resolved back as an identity.
+     * <p>
+     * An {@link IOException} of the object reader is {@link GitOutcome#FAILED}; its detail names the object database
+     * and the failure class only, never a path or the failure's message (GDR-NFR-3). Every unchecked exception of
+     * JGit propagates unchanged.
      *
      * @param repository the repository the abbreviation must be unique in
      * @param id         the object id
-     * @return the abbreviation, at least 7 hexadecimal digits
-     * @throws IOException if the object database cannot be read
+     * @return {@link GitOutcome#OK} with the abbreviation, at least 7 hexadecimal digits, or {@link GitOutcome#FAILED}
+     *         when the object database cannot be read
+     * @throws NullPointerException if an argument is {@code null}
      */
-    public static String abbreviate(Repository repository, AnyObjectId id) throws IOException {
+    public static GitResult<String> abbreviate(Repository repository, AnyObjectId id) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(id, "id");
         try (ObjectReader reader = repository.newObjectReader()) {
-            return reader.abbreviate(id).name();
+            return GitResult.ok(reader.abbreviate(id).name());
+        } catch (IOException e) {
+            return unreadable(OBJECT_DATABASE, e);
         }
     }
 
@@ -209,15 +223,29 @@ public final class GitIdentity {
      * Classifies a revision string against the repository and lists its candidates, from one read of the reference
      * database. A string names a reference when it is the reference's full name or its short name; {@code HEAD} is
      * such a reference.
+     * <p>
+     * An {@link IOException} of the reference database, or of the object database while a hexadecimal prefix is
+     * checked, is {@link GitOutcome#FAILED}; its detail names the repository and the failure class only, never a path
+     * or the failure's message (GDR-NFR-3). Every unchecked exception of JGit propagates unchanged.
      *
      * @param repository the repository
      * @param name       the revision string
-     * @return how the string is addressed and what it may name
-     * @throws IOException if the reference database cannot be read
+     * @return {@link GitOutcome#OK} with how the string is addressed and what it may name, or
+     *         {@link GitOutcome#FAILED} when the repository cannot be read
+     * @throws NullPointerException if an argument is {@code null}
      */
-    public static Lookup lookup(Repository repository, String name) throws IOException {
+    public static GitResult<Lookup> lookup(Repository repository, String name) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(name, "name");
+        try {
+            return GitResult.ok(read(repository, name));
+        } catch (IOException e) {
+            return unreadable(REPOSITORY, e);
+        }
+    }
+
+    /** Reads the lookup of a revision string; the I/O failure is turned into a result by the caller. */
+    private static Lookup read(Repository repository, String name) throws IOException {
         List<String> refs = matchingRefs(repository, name);
         // A full 40-character id is an identity by its syntax: a reference of the same name is ambiguous whether or
         // not the object is present in this clone (a shallow clone or a GC must not turn the pin back into a name).
@@ -250,30 +278,37 @@ public final class GitIdentity {
     }
 
     /**
-     * Classifies a revision string against the repository.
+     * Classifies a revision string against the repository, as {@link #lookup(Repository, String)} does, with the same
+     * outcomes.
      *
      * @param repository the repository
      * @param name       the revision string
-     * @return how the string is addressed
-     * @throws IOException if the reference database cannot be read
+     * @return {@link GitOutcome#OK} with how the string is addressed, or {@link GitOutcome#FAILED} when the repository
+     *         cannot be read
+     * @throws NullPointerException if an argument is {@code null}
      */
-    public static Resolution resolution(Repository repository, String name) throws IOException {
-        return lookup(repository, name).resolution();
+    public static GitResult<Resolution> resolution(Repository repository, String name) {
+        GitResult<Lookup> lookup = lookup(repository, name);
+        return lookup.isOk() ? GitResult.ok(Objects.requireNonNull(lookup.value()).resolution())
+                : JGitRepositoryOperations.withoutValue(lookup);
     }
 
     /**
      * Lists what a revision string may name: the full name of every reference whose full or short name is the string,
      * in the order of the reference database, followed by the string itself when it is a full commit id. The list is
      * the detail of {@link GitOutcome#AMBIGUOUS}; a caller that also needs the resolution takes both from
-     * {@link #lookup(Repository, String)}.
+     * {@link #lookup(Repository, String)}, which has the same outcomes.
      *
      * @param repository the repository
      * @param name       the revision string
-     * @return the candidates, empty when the string names nothing
-     * @throws IOException if the reference database cannot be read
+     * @return {@link GitOutcome#OK} with the candidates, empty when the string names nothing, or
+     *         {@link GitOutcome#FAILED} when the repository cannot be read
+     * @throws NullPointerException if an argument is {@code null}
      */
-    public static List<String> candidates(Repository repository, String name) throws IOException {
-        return lookup(repository, name).candidates();
+    public static GitResult<List<String>> candidates(Repository repository, String name) {
+        GitResult<Lookup> lookup = lookup(repository, name);
+        return lookup.isOk() ? GitResult.ok(Objects.requireNonNull(lookup.value()).candidates())
+                : JGitRepositoryOperations.withoutValue(lookup);
     }
 
     /**
@@ -284,6 +319,14 @@ public final class GitIdentity {
      */
     public static boolean isAmbiguous(Resolution resolution) {
         return resolution == Resolution.REF_AND_COMMIT_ID || resolution == Resolution.TWO_REFS;
+    }
+
+    /**
+     * The {@link GitOutcome#FAILED} result of a read that failed: the part of the repository that could not be read
+     * and the failure class only, since the failure's message may carry a path (GDR-NFR-3).
+     */
+    private static <V> GitResult<V> unreadable(String part, IOException failure) {
+        return GitResult.of(GitOutcome.FAILED, part + " not readable: " + JGitRepositoryOperations.failureName(failure));
     }
 
     private static List<String> matchingRefs(Repository repository, String name) throws IOException {

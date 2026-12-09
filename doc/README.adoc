@@ -184,8 +184,8 @@ names the open defects and limits, each explained in a note under its requiremen
 
 |xref:requirements/general.adoc[General]
 |Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
-a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: two open defects. No `git-forms` code checks a person field
-for a known pseudonym; `GitIdentity` declares `throws IOException` instead of returning `FAILED`.
+a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: one open defect. No `git-forms` code checks a person field
+for a known pseudonym.
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
 * xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; `git-store`, `git-forms`,
 `git-timestamp` and `git-directory` declare no EasyMock and write doubles of simple functional contracts, such as

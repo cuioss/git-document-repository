@@ -2428,7 +2428,8 @@ class JGitWorktreeOperationsTest {
                         throw unexpected;
                     }
                 };
-                var startLookup = GitIdentity.lookup(repository, Constants.HEAD);
+                var looked = GitIdentity.lookup(repository, Constants.HEAD);
+                var startLookup = Objects.requireNonNull(looked.value(), "HEAD is read: " + looked.detail());
                 thrown = assertThrows(IllegalStateException.class, () -> attempt.run(startLookup),
                         "the unexpected exception is not logged as an unreleased reservation");
             }

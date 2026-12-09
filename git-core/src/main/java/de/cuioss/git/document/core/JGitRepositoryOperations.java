@@ -701,7 +701,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 // could disagree; a push is refused before contact instead
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, target + ": more than one push destination");
             }
-            var lookup = GitIdentity.lookup(repository, input.localRef());
+            GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(repository, input.localRef());
+            if (!looked.isOk()) {
+                return withoutValue(looked);
+            }
+            var lookup = Objects.requireNonNull(looked.value());
             Optional<GitResult<RefUpdate>> unsupported = refuseUnsupported(lookup, LOCAL_REF);
             if (unsupported.isPresent()) {
                 return unsupported.get();
@@ -1234,12 +1238,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * @param revision   a reference, short or full name, or a full commit id
      * @param field      the name of the input field that carries the revision
      * @return {@link GitOutcome#OK} with the commit; {@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND} or
-     *         {@link GitOutcome#IDENTITY_MISMATCH} with a detail naming the field
-     * @throws IOException if the repository cannot be read
+     *         {@link GitOutcome#IDENTITY_MISMATCH} with a detail naming the field; {@link GitOutcome#FAILED} when
+     *         {@link GitIdentity#lookup(Repository, String)} could not read the repository
+     * @throws IOException if the repository cannot be read while the identity is resolved to its commit
      */
     static GitResult<ObjectId> resolveRevision(Repository repository, String revision, String field)
             throws IOException {
-        var lookup = GitIdentity.lookup(repository, revision);
+        GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(repository, revision);
+        if (!looked.isOk()) {
+            return withoutValue(looked);
+        }
+        var lookup = Objects.requireNonNull(looked.value());
         Optional<GitResult<ObjectId>> refused = refuseUnsupported(lookup, field);
         if (refused.isPresent()) {
             return refused.get();

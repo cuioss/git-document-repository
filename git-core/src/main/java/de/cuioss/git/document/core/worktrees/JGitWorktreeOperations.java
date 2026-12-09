@@ -212,7 +212,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         if (refusedTarget.isPresent()) {
             return refusedTarget.get();
         }
-        var startLookup = GitIdentity.lookup(main, input.startPoint());
+        GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(main, input.startPoint());
+        if (!looked.isOk()) {
+            return withoutValue(looked);
+        }
+        var startLookup = Objects.requireNonNull(looked.value(), "value");
         Optional<GitResult<Worktree>> refused = refuseStartPoint(startLookup);
         if (refused.isPresent()) {
             return refused.get();
@@ -576,11 +580,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * The start of a working tree on an existing branch: the branch is classified by {@link GitIdentity} by its full
      * name, so a second reference of that name is ambiguous, and it must not be checked out elsewhere. The caller
-     * holds the branch's reservation, so no other addition registers the branch between this check and its own.
+     * holds the branch's reservation, so no other addition registers the branch between this check and its own. A
+     * lookup that could not read the repository is the refusal, with its own outcome and detail.
      */
     private static StartPoint existingBranchStart(Repository main, Path commonDir, String branch, String branchRef)
             throws IOException {
-        var lookup = GitIdentity.lookup(main, branchRef);
+        GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(main, branchRef);
+        if (!looked.isOk()) {
+            return StartPoint.refused(looked.outcome(), Objects.requireNonNull(looked.detail(), "detail"));
+        }
+        var lookup = Objects.requireNonNull(looked.value(), "value");
         if (GitIdentity.isAmbiguous(lookup.resolution())) {
             return StartPoint.refused(GitOutcome.AMBIGUOUS, candidates(BRANCH, lookup));
         }
@@ -772,7 +781,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Objects.requireNonNull(worktree, "worktree");
         GitResult<List<Worktree>> listed = worktreeList(root);
         if (!listed.isOk()) {
-            return GitResult.of(listed.outcome(), Objects.requireNonNull(listed.detail(), "detail"));
+            return withoutValue(listed);
         }
         try {
             Path target = worktree.toAbsolutePath().normalize();
@@ -1117,6 +1126,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         try (var entries = Files.list(path)) {
             return entries.findAny().isEmpty();
         }
+    }
+
+    /** Carries a non-success over to a result of another value type, with the same outcome and detail. */
+    private static <V> GitResult<V> withoutValue(GitResult<?> nonSuccess) {
+        return GitResult.of(nonSuccess.outcome(), Objects.requireNonNull(nonSuccess.detail(), "detail"));
     }
 
     /**
