@@ -222,8 +222,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - 2026-12-09 — **PLAN-01 shipped** (six PRs #124 to #130, merge commits `7a24435` to `89445b3`; landings/PLAN-01.md).
   Inline three-layer reading (the leaf was stopped by the operator): Java hunks comment-only, no anchor removed, 68
   requirement ids before and after. Findings are minors and infos, kept in the landing record by the `consolidating`
-  profile; nothing appended to a staged plan. Next: PLAN-02 and PLAN-05 (scope 2, disjoint modules). PLAN-18 is held
-  until the queued Audit Notary finding is dispositioned.
+  profile; nothing appended to a staged plan. Next: PLAN-02 and PLAN-05 (scope 2, disjoint modules). PLAN-18 was held
+  until the queued Audit Notary finding was dispositioned (done the same day, next entry).
+
+- 2026-12-09 — **Audit Notary's five requirements are taken** (`audit-notary-ui-extensibility-001`, epic `ui-extensibility`; operator: fold all five, `anyMembership` names the team only with an option `includeSubTeams`). Every cited fact was checked against `main` and holds. Not a defect, so the profile's severity rule did not apply. Folded: PLAN-18 records D14 and writes R1 to R5 into the concept and requirements; PLAN-19 deliverable 6 takes R2 to R5 (6 of 6); PLAN-20 deliverable 5 takes R1 (5 of 6). Expected Surface unchanged in all three: every path was already declared. PLAN-20 asks the owner for the keyword name (Audit Notary uses `x-catalog`). The reply to Audit Notary is not sent yet. The same day, at the operator's word, PLAN-01's minor L3-1 became deliverable 5 of PLAN-06.
 
 ## Open Defects
 
@@ -232,21 +234,21 @@ Done when every staged plan has landed and nothing the first epic left open is u
   required keys missing): it is a prose report with no `landing-facts` block, as expected for a direct Claude Code run.
   Reconciled as far as git and CI bear it out (landings/PLAN-01.md); tokens, review numbers and Sonar are unknown.
   Recurs for any plan not run through plan-marshall; fold further recurrences here.
-- **Queued on `main`, not yet drained: `audit-notary-ui-extensibility-001`** (kind finding, from the Audit Notary
-  orchestrator: five library requirements R1 to R5 that extend PLAN-18 to PLAN-20). It reached `main` through ledger PR
-  #126 and is absent from the ledger worktree until `land` resyncs it. It must be dispositioned (fold into PLAN-18 to
-  PLAN-20 or stage) before PLAN-18 is emitted.
+  [keep: open_item — a recurring defect class: any later plan not run through plan-marshall folds into it]
 
 ## Watches
 
+- **Reply to Audit Notary is owed** (`audit-notary-ui-extensibility-001`): tell the sender which requirements the
+  libraries take and in which plan (R1 PLAN-20; R2 to R5 PLAN-19; all written down by PLAN-18) so its REST rows can turn
+  `SPECIFIED`. Not sent: the operator decides the channel. Retire when sent.
+  [keep: open_item — the reply is owed and not sent]
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
-- **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
-  to plan-marshall's lessons-routing inbox if it hurts at `next`. — retired 2026-12-09: PLAN-01 shipped, `next` ran
-  without trouble over its terminal row, and no other plan of this epic is a direct run.
+> ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
 - **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
-  `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-1
-  to L3-4, the JGit 7.8.1 lock-directory race. Nothing staged; asked at the next operator turn.
+  `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
+  is unstaged and asked at the next operator turn.
+  [keep: open_item — owner questions remain unanswered]
 
 (The `-Ppre-commit` watch is still armed; PLAN-01 changed comments only and reported no rewrite outside its footprint.)
 

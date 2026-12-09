@@ -48,6 +48,9 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
    test), `extending.adoc`, the README, and the `AGENTS.md` paragraph; the requirements of PLAN-18 cited.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+5. Audit Notary requirement R1 (D14): a link field restricted to named catalogs, checked on every save
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -84,7 +87,7 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
 - `Deadlines.Entry` and `Stages.Entry` no longer exist; the deadline and stage tests pass over the library entry.
 - A tag of a catalog that does not apply to documents, a second tag of a `one` catalog, an unknown tag and a newly
   assigned retired tag are results, not exceptions.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test shows a save refused with a field error naming the field path, never the value, when the target of a catalog reference belongs to none of the catalogs named in the schema, accepted when it belongs to one of them (one catalog or several), a retired target that was already held staying valid and a newly assigned retired target refused; the schema keyword is not settled by this spec, so the plan asks the owner through the question tool (Audit Notary uses `x-catalog` today) and documents the choice in the documents of deliverable 4.
 
 ## Expected Surface
 

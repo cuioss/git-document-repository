@@ -89,6 +89,12 @@ requirements. PLAN-19
    tag on a person is personal data (with team it narrows who someone is); it never appears in a commit message,
    trailer, log line or exception message; an erasure drops it and `erasures.yaml` records none.
    `doc/concepts/schema-driven-documents.adoc`: the `gdr-tag` format and the document query in a short paragraph.
+   **Also from D14 (Audit Notary's requirements R1 to R5):** the section "Catalogs" of
+   `doc/concepts/directory-and-catalogs.adoc` states the optional per-language `name` and `description` of an entry and
+   of a catalog (the plain `name` stays the fallback; the library validates the shape and never chooses the language)
+   and the optional declared order of a catalog's entries (id order as the fallback); the search paragraph states the
+   text criterion of `PersonQuery` and `CatalogQuery` (never written to a log line, GDR-NFR-3) and the sub-team
+   option of `anyMembership`; `schema-driven-documents.adoc` states the link field restricted to named catalogs.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-narrative-styles, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 3. **Requirements**, "must" statements only, each at the next free number at the PR: in
@@ -96,6 +102,9 @@ requirements. PLAN-19
    `PersonDirectory` search every provider must answer); in `doc/requirements/git-directory.adoc` tag catalogs, tags
    on persons, the person search and the catalog search, and GDR-DIR-2 amended to allow the field `tags`; in
    `doc/requirements/git-forms.adoc` the `gdr-tag` format, the library index entry and the document search.
+   **D14 adds:** in `git-directory.adoc` the per-language texts (R2), the declared order (R3), the text criterion of
+   `PersonQuery` and `CatalogQuery` (R4) and the sub-team option (R5); in `git-forms.adoc` the link field restricted
+   to named catalogs, checked on every save with a field error naming the path (R1).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -123,6 +132,14 @@ requirements. PLAN-19
 - D11. **Catalogs live in `content`**, not in `persons`, so a rotation keeps their audit history (Q11).
 - D12. **The inbox of PLAN-10 lives in `persons`** (Q12).
 - D13. **The rotation of `persons` is designed in the ADR now** and implemented by a later plan (Q13, Q14).
+- D14. **Audit Notary's five requirements are taken** (operator, 2026-12-09; finding
+  `audit-notary-ui-extensibility-001` of the epic `ui-extensibility` in `cuioss/Audit-Notary`; no change to D1 to D13):
+  R1 a link field restricted to named catalogs, checked on save (PLAN-20); R2 optional per-language `name` and
+  `description` of a catalog entry and of a catalog, the plain `name` as fallback (PLAN-19); R3 an optional declared
+  order of a catalog's entries, id order as fallback (PLAN-19); R4 a text criterion in `PersonQuery` (name and the
+  initials of PLAN-07) and `CatalogQuery` (name), never logged (PLAN-19); R5 `anyMembership` matches the named team
+  only, and the option `includeSubTeams` widens it along the `parent` chain (PLAN-19). This plan writes them into the
+  concept and the requirements; PLAN-19 and PLAN-20 carry one added deliverable each.
 
 ## Standing Constraints
 

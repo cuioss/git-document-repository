@@ -231,3 +231,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
   to plan-marshall's lessons-routing inbox if it hurts at `next`. — at PLAN-01's emit.
 <!-- end-condense-generation: 1 -->
+
+## PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)
+
+- **The `lane` vocabulary has no value for a Claude-Code-direct plan** (PLAN-01): a plan-marshall tooling gap; route
+  to plan-marshall's lessons-routing inbox if it hurts at `next`. — retired 2026-12-09: PLAN-01 shipped, `next` ran
+  without trouble over its terminal row, and no other plan of this epic is a direct run.

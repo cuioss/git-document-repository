@@ -65,6 +65,9 @@ without migration (owner, 2026-12-08, Q36).
    data-structure diagram of the `git-directory` README extended by tags; `AGENTS.md` paragraphs of both modules.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+6. Audit Notary requirements R2 to R5 (D14): per-language catalog texts, declared catalog order, text criterion, sub-team membership
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -109,7 +112,7 @@ without migration (owner, 2026-12-08, Q36).
 - An unknown tag in a query, a tag of a catalog that does not apply to persons, a second tag of a `one`
   catalog and a newly assigned retired tag are results, not exceptions.
 - An erasure test shows the tags gone from the current record and absent from `erasures.yaml`.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; Tests show: an entry and a catalog carrying `name` and `description` in two languages, the plain `name` as fallback, and a malformed language tag making the catalog unreadable; `Catalogs.find` listing entries in the declared `order` with id order as the fallback; a text criterion in `PersonQuery` (name and the initials of PLAN-07) and in `CatalogQuery` (entry name), case- and diacritics-insensitive, combined with a tag criterion, with the query text absent from every log record, exception message and result detail and a blank or over-long text refused as MALFORMED naming the position; `anyMembership` matching the named team only, and with `includeSubTeams` also the teams below it along the `parent` chain over three levels; each documented in the documents of deliverable 5.
 
 ## Claim Labels
 
