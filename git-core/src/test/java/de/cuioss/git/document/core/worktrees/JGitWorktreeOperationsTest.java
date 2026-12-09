@@ -2462,6 +2462,151 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception suppressed by the I/O failure of the rollback after an "
+                + "expected failure is logged, the I/O failure is kept as suppressed")
+        void suppressedUnexpectedOfRollbackAfterExpectedLogged(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var expected = new JGitInternalException(name());
+            var first = new IOException(name());
+            var unexpected = new IllegalStateException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var attempt = rollbackFailing(repository, main.root().resolve(Constants.DOT_GIT), input, first,
+                        () -> {
+                            throw unexpected;
+                        });
+
+                assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackAfterExpected(attempt, expected),
+                        "the suppressed unexpected exception does not propagate");
+            }
+
+            assertAll(
+                    () -> assertArrayEquals(new Throwable[]{first}, expected.getSuppressed(),
+                            "the I/O failure of the rollback is added to the expected failure"),
+                    () -> assertArrayEquals(new Throwable[]{unexpected}, first.getSuppressed(),
+                            "the unexpected exception travels as suppressed of the I/O failure"));
+            assertSuppressedFailureLogged(unexpected);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception suppressed by the I/O failure of the rollback of a refusal "
+                + "is logged, the I/O failure is caught")
+        void suppressedUnexpectedOfRollbackAfterRefusalLogged(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var first = new IOException(name());
+            var unexpected = new IllegalStateException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var attempt = rollbackFailing(repository, main.root().resolve(Constants.DOT_GIT), input, first,
+                        () -> {
+                            throw unexpected;
+                        });
+
+                assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackAfterRefusal(attempt),
+                        "neither the I/O failure nor the suppressed unexpected exception replaces the refusal");
+            }
+
+            assertSuppressedFailureLogged(unexpected);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: an unexpected exception suppressed by the I/O failure of the rollback before an "
+                + "unexpected exception is logged, the I/O failure is caught")
+        void suppressedUnexpectedOfRollbackBeforeUnexpectedLogged(@LocalRepository Repository source)
+                throws Exception {
+            var main = mainTree(source, temp);
+            var first = new IOException(name());
+            var unexpected = new IllegalStateException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var attempt = rollbackFailing(repository, main.root().resolve(Constants.DOT_GIT), input, first,
+                        () -> {
+                            throw unexpected;
+                        });
+
+                assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackBeforeUnexpected(attempt),
+                        "neither the I/O failure nor the suppressed unexpected exception replaces the exception "
+                                + "being rolled back");
+            }
+
+            assertSuppressedFailureLogged(unexpected);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a rollback whose suppressed exceptions are all I/O failures logs no suppressed "
+                + "failure in any caller")
+        void suppressedIoFailuresOfRollbackNotLogged(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var expected = new JGitInternalException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            try (Repository repository = open(main.root())) {
+                var commonDir = main.root().resolve(Constants.DOT_GIT);
+                var afterExpected = rollbackFailing(repository, commonDir, input, new IOException(name()),
+                        ioFailure());
+                var afterRefusal = rollbackFailing(repository, commonDir, input, new IOException(name()),
+                        ioFailure());
+                var beforeUnexpected = rollbackFailing(repository, commonDir, input, new IOException(name()),
+                        ioFailure());
+
+                assertAll(
+                        () -> assertDoesNotThrow(
+                                () -> JGitWorktreeOperations.rollBackAfterExpected(afterExpected, expected),
+                                "the rollback after an expected failure catches its I/O failure"),
+                        () -> assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackAfterRefusal(afterRefusal),
+                                "the rollback of a refusal catches its I/O failure"),
+                        () -> assertDoesNotThrow(
+                                () -> JGitWorktreeOperations.rollBackBeforeUnexpected(beforeUnexpected),
+                                "the rollback before an unexpected exception catches its I/O failure"));
+            }
+
+            assertEquals(1, expected.getSuppressed().length, "the I/O failure is added to the expected failure");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_SUPPRESSED_FAILURE.resolveIdentifierString());
+        }
+
+        /**
+         * An attempt whose rollback fails first with the given I/O failure in the target release and then runs the
+         * given action in the branch deletion, a later step.
+         */
+        private JGitWorktreeOperations.AddAttempt rollbackFailing(Repository repository, Path commonDir,
+                WorktreeAddInput input, IOException first, Runnable laterStep) {
+            return operations.new AddAttempt(repository, commonDir, input, input.path()) {
+
+                @Override
+                void releaseTarget() throws IOException {
+                    throw first;
+                }
+
+                @Override
+                void deleteCreatedBranch() {
+                    laterStep.run();
+                }
+            };
+        }
+
+        /** A later rollback step that fails with an I/O failure of a directory stream. */
+        private Runnable ioFailure() {
+            var failure = new UncheckedIOException(new IOException(name()));
+            return () -> {
+                throw failure;
+            };
+        }
+
+        /** The suppressed unexpected exception is logged once, with its class name and never its message. */
+        private void assertSuppressedFailureLogged(IllegalStateException unexpected) {
+            var logs = TestLoggerFactory.getTestHandler().getRecordsAsString();
+            assertAll(
+                    () -> assertTrue(logs.contains(unexpected.getClass().getSimpleName()),
+                            "the log message names the class of the suppressed exception"),
+                    () -> assertFalse(logs.contains(Objects.requireNonNull(unexpected.getMessage())),
+                            "no log message carries the message of the suppressed exception"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_SUPPRESSED_FAILURE.resolveIdentifierString());
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.ROLLBACK_INCOMPLETE.resolveIdentifierString());
+        }
+
+        @Test
         @DisplayName("GDR-CORE-12: the rollback runs the target release, the branch deletion and the reservation release "
                 + "although each step before fails with an I/O failure")
         void rollBackRunsEveryStep(@LocalRepository Repository source) throws Exception {

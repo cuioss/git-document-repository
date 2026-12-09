@@ -136,5 +136,16 @@ public final class GitCoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(105)
                 .build();
+
+        /**
+         * A step of the rollback of a refused or failed addition threw an unexpected exception that was suppressed
+         * by an I/O failure of an earlier step; it is logged and not propagated. The message carries the simple class
+         * name of the suppressed exception, neither the branch name nor a path.
+         */
+        public static final LogRecord ROLLBACK_SUPPRESSED_FAILURE = LogRecordModel.builder()
+                .template("A rollback step of a failed working-tree addition failed unexpectedly with %s")
+                .prefix(PREFIX)
+                .identifier(106)
+                .build();
     }
 }

@@ -1026,6 +1026,13 @@ exception being rolled back. A refusal the attempt returned (such as the failed 
 rolled back the same way, and its own outcome and detail are returned: an I/O failure of that rollback is logged at
 debug level, as the incomplete rollback is logged at warn level (`GIT_CORE-104`), and does not replace the refusal.
 
+When the first failed step of a rollback failed with an I/O failure, an unexpected unchecked exception of a later step
+travels only as a suppressed exception of that I/O failure, which all three callers catch. So each of them logs every
+such suppressed exception that is neither an `IOException` nor an `UncheckedIOException` at warn level as
+`GIT_CORE-106` (`ROLLBACK_SUPPRESSED_FAILURE`), with the class name of the exception as its one argument and no path,
+branch name or message, and does not propagate it. Suppressed I/O failures are summarised by `GIT_CORE-104` and logged
+no further.
+
 An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
 reads `core.autocrlf` and the other `WorkingTreeOptions` keys with `Config.getEnum`, which throws
 `IllegalArgumentException` for a value naming no constant
@@ -1082,6 +1089,8 @@ the deletion cannot be one atomic step, so a change written in between is delete
 * the result contract: `bareRepositoryFails`, `expectedFailureRolledBack`, `unexpectedFailurePropagatesRolledBack`,
   `branchDeletionResultRead`, `reservationOutlivesRollback`, `heldRefLockReported`, `unexpectedRollbackStepContinues`,
   `rollBackRunsEveryStep`, `ioFailureOfRollbackBeforeUnexpectedLogged`, `ioFailureOfRollbackAfterRefusalCaught`,
+  `suppressedUnexpectedOfRollbackAfterExpectedLogged`, `suppressedUnexpectedOfRollbackAfterRefusalLogged`,
+  `suppressedUnexpectedOfRollbackBeforeUnexpectedLogged`, `suppressedIoFailuresOfRollbackNotLogged`,
   `failedReservationReleaseKeepsWorktree`,
   `unexpectedReservationReleaseFailurePropagates`, `invalidAutoCrlfFails`.
 
@@ -1317,8 +1326,8 @@ exceptions named here:
 `IllegalArgumentException` of an invalid configuration value or a revision string, a `NoWorkTreeException` and the
 `LargeObjectException` of the start commit
 |Rolled back, then `FAILED` with the failure class (`REFUSED_BY_POLICY` for a `CapabilityRefusedException`). Any other
-exception leaves the attempt through a `finally` that rolls it back as well, a failure of that rollback logged at
-DEBUG with its class only, and propagates unchanged
+exception leaves the attempt through a `finally` that rolls it back as well (`rollBackBeforeUnexpected`), an I/O
+failure of that rollback logged at DEBUG with its class only, and propagates unchanged
 |`worktreeAdd`, the rollback after a failed attempt (`rollBackAfterExpected`)
 |The rollback steps delete files and a reference: an `IOException` or an `UncheckedIOException`
 |Added to the failure being reported as suppressed; any other exception propagates
@@ -1327,6 +1336,13 @@ DEBUG with its class only, and propagates unchanged
 |The same steps: an `IOException` or an `UncheckedIOException`
 |Logged at DEBUG with its class only, so the refusal keeps its outcome and detail; any other exception propagates
 (`ioFailureOfRollbackAfterRefusalCaught`)
+|`worktreeAdd`, an I/O failure caught by any of the three rollback callers above
+|An unexpected unchecked exception of a later rollback step, carried only as a suppressed exception of that I/O
+failure
+|Logged as `GIT_CORE-106` with its class only, once per such suppressed exception that is no I/O failure, and not
+propagated; suppressed I/O failures are covered by `GIT_CORE-104` (`suppressedUnexpectedOfRollbackAfterExpectedLogged`,
+`suppressedUnexpectedOfRollbackAfterRefusalLogged`, `suppressedUnexpectedOfRollbackBeforeUnexpectedLogged`,
+`suppressedIoFailuresOfRollbackNotLogged`)
 |`attempt`, one rollback step
 |As above
 |Returned as the first failure or added to it as suppressed, so the next step runs; any other exception propagates
