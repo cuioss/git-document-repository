@@ -139,6 +139,20 @@ The `SystemReader` is one per JVM, so concurrent tests in one JVM must not use t
 empty configuration too, and one test's restore could end another's isolation. This repository sets no
 `junit.jupiter.execution.parallel`, nor Surefire `parallel` or `forkCount`.
 
+The restore puts back the reader that was installed before the test method, whatever was installed since. Another
+fixture or test code that installs its own `SystemReader` during the test method must restore it itself before this
+extension's `afterEach`; a reader it leaves installed is replaced by the restore, and one it restores after that
+replaces the restored reader in turn. `JGitRepositoryOperationsTest` and `LocalRepositoryExtensionTest` wrap the
+isolating reader and restore it within the test, so they keep that order.
+
+The extension needs a recent JUnit Jupiter at the consumer: it overrides
+`TestInstantiationAwareExtension.getTestInstantiationExtensionContextScope` and returns
+`ExtensionContextScope.TEST_METHOD`. In `junit-jupiter-api` 6.1.3 that method carries
+`@API(status = MAINTAINED, since = "5.13.3")` (read from the jar with `javap -v` on 2026-12-09), so 5.13.3 is the
+verified floor; an older Jupiter that lacks the type cannot load the extension. `git-testing` passes
+`junit-jupiter-api` 6.1.3 on as a compile dependency (<<GDR-GEN-1>>), so a consumer that resolves that version meets
+the requirement; one that pins an older Jupiter must check it.
+
 === Tests that Carry the Hermetic Configuration
 
 A test reads the host's configuration when it opens a repository on disk. JGit's `FileRepository` bases the

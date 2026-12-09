@@ -143,11 +143,17 @@ public interface RepositoryOperations {
      * again. The remote's message is recognised whole, as one of the set
      * {@code JGitRepositoryOperations.LOST_RACE_MESSAGES}: {@code failed to lock} (a JGit remote),
      * {@code incorrect old value provided}, {@code failed to update refs}, {@code reference already exists} and
-     * {@code reference does not exist} (native Git 2.56.1) and {@code failed to update ref} (native Git 2.49.0). A
-     * stale lock on the remote cannot be told from a live one by that text and is {@link GitOutcome#LEASE_REFUSED} as
-     * well. Every other refusal of the remote, for example a protected branch, a refusing hook or a push that is no
-     * fast-forward, is {@link GitOutcome#REJECTED} and does not go away on a retry; a plain push without a lease is
+     * {@code reference does not exist} (native Git 2.56.1) and {@code failed to update ref} (native Git 2.49.0). Every
+     * other refusal of the remote, for example a protected branch, a refusing hook or a push that is no fast-forward,
+     * is {@link GitOutcome#REJECTED} and does not go away on a retry; a plain push without a lease is
      * {@link GitOutcome#REJECTED} for a lost race as well.
+     * <p>
+     * The text is all there is to classify by, so three limits are accepted (owner's decision of 2026-12-09): a lost
+     * race the remote words otherwise than the set is {@link GitOutcome#REJECTED}; a stale lock on the remote cannot be
+     * told from a live one and is {@link GitOutcome#LEASE_REFUSED}; and a permanent failure the remote words
+     * {@code failed to update ref}, such as a reference name that conflicts with an existing one or a permission error,
+     * is {@link GitOutcome#LEASE_REFUSED} as well, because native Git answers a failed reference update with that text
+     * whatever its cause. A caller that retries on {@link GitOutcome#LEASE_REFUSED} bounds its attempts.
      * <p>
      * A refusal by the policy or by more than one push destination happens before any contact, so nothing is sent. A
      * refused pre-push hook is different: JGit 7.8.1 {@code PushProcess} runs the hook after it read the remote's

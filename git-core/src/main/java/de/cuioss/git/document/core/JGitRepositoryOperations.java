@@ -217,6 +217,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@code ng <ref> failed to update ref} ({@code execute_commands_non_atomic}, tag {@code v2.49.0}); Git 2.56.1
      * {@code update()} still answers a generic failure of {@code ref_transaction_update} with the same text (tag
      * {@code v2.56.1}).
+     * <p>
+     * The text names no cause, so a permanent failure worded so, such as a reference name that conflicts with an
+     * existing one or a permission error, is a lost race too and ends {@link GitOutcome#LEASE_REFUSED}: an accepted
+     * limit (owner's decision of 2026-12-09), the caller bounding its retries.
      */
     private static final String REMOTE_FAILED_TO_UPDATE_REF = "failed to update ref";
 
@@ -256,6 +260,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * the advertisement already refuses, because the remote reference differs from the lease, carries none of them and
      * is {@code LEASE_REFUSED} as well. A refusal with any other message, a non-fast-forward and a refused deletion are
      * {@link GitOutcome#REJECTED}. The set is immutable.
+     * <p>
+     * Classifying by the text has three accepted limits (owner's decision of 2026-12-09): a lost race worded otherwise
+     * is {@code REJECTED}; a stale lock is {@code LEASE_REFUSED} like a live one; and a permanent failure worded
+     * {@code failed to update ref} is {@code LEASE_REFUSED} as well.
      */
     static final Set<String> LOST_RACE_MESSAGES = Set.of(REMOTE_LOCK_FAILURE, REMOTE_STALE_OLD_VALUE,
             REMOTE_FAILED_TO_UPDATE_REF, REMOTE_FAILED_TO_UPDATE_REFS, REMOTE_REFERENCE_EXISTS,

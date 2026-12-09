@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
  * edit does not check it; {@link InCoreWriter} validates every path before it writes anything and reports an invalid
  * one as {@link GitOutcome#NOT_FOUND}: the path of a {@link Put}, the name it creates, against the rules of all three
  * platforms, Linux, Windows and macOS; the path of a {@link Delete} only against the rules JGit applies on every host.
- * There is no rename edit.
+ * There is no rename edit: a rename is a {@link Delete} of the old path with a {@link Put} of the new one, in one write
+ * also when the two differ only in case or composition.
  *
  * @since 0.1
  */

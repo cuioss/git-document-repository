@@ -273,12 +273,17 @@ The edits are also checked against each other and against the first parent's tre
 normalization to NFC and without case:
 
 * Two edits of one path are refused (`edits: duplicate path`).
+* One pair is allowed: a delete and a put whose paths reach one key in two spellings, such as a delete of `readme` with
+  a put of `README`, or of `é.txt` decomposed with a put of it composed. That is a rename that changes only case or
+  composition, done in one write; owner's decision of 2026-12-09. A delete and a put of the very same spelling stay
+  refused: `DirCacheEditor` applies the edits of one path in list order, so the result would depend on it. Two puts or
+  two deletes of one key stay refused.
 * Two edits where one names a directory of the other's path, such as puts of `a` and `a/b`, are refused (`edits:
   overlapping path`). JGit 7.8.1 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`), silently losing
   the other.
 * One overlap is allowed: a delete of a directory of a put's path, such as a delete of `a` with a put of `a/b`.
   `DirCacheEditor` applies both, the file replaced by the directory. Every other overlap stays refused, a put of `a`
-  with a put or delete of `a/b` included.
+  with a put or delete of `a/b` included, and so does a put below a key that the write both deletes and puts.
 * Puts must spell alike every directory of their path, and the path itself, that reaches the same comparison key. Puts
   of `Docs/x` and `docs/y` are refused (`edits: duplicate path`), also when a delete of the file `a` admits puts of
   `a/Docs/x` and `a/docs/y`; `a/x` and `a/y` stay valid. A delete creates no name, so its spelling is not compared.
@@ -286,11 +291,31 @@ normalization to NFC and without case:
   differently is refused (`edits: duplicate path`): a put of `README` onto a tree holding `readme`, or of `Docs/x` onto
   one holding `docs/y`. This runs on every write against the tree it reads; in a compare-and-swap (<<GDR-CORE-5>>) on
   every attempt.
+* An entry of the tree that a delete of the same write names in its exact spelling is left out of that comparison,
+  since the write removes it. So `readme` deleted with `README` put renames, and a delete of the file `a` with a put of
+  `A/b` replaces it by the directory `A`. A tree that holds two spellings of one key can be repaired the same way, by
+  deleting one spelling in the write that puts the other. A delete in another spelling than the entry's, such as a
+  delete of `A` over the file `a`, removes nothing: `DeletePath` matches the exact path. The entry then stays in the
+  comparison, so a put of `A/b` is refused, while a put of `a/b` passes and replaces the file `a` by the directory `a`
+  (`DirCacheEditor` replaces a file by a directory of the same name, `deleteOverlappingSubtree`).
 
 Normalization makes the composed and decomposed spelling of a name, such as `é.txt` as one code point and as `e` with a
 combining accent, one path. Git treats them as distinct, but HFS+ stores names decomposed, so a tree holding both cannot
 be checked out there. The edit keeps the caller's spelling. Case is folded simply, each code point mapped to upper and
 back to lower case; this is no full Unicode case folding, so `ß` against `ss` is not detected.
+
+The simple fold also joins names that a case-insensitive file system may keep apart. The dotless `ı` (U+0131) maps to
+upper-case `I` and back to `i`, so `ı.txt` and `i.txt` share one key and the second is refused as `edits: duplicate
+path`. The refusal errs on the safe side: it never writes two names one platform folds together, but it refuses a pair
+some platform keeps apart. The mapping is that of `Character.toUpperCase(int)` and `Character.toLowerCase(int)` on the
+running JDK, whose character data follows the Unicode version of that release
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Character.html[JDK 21 `Character`,
+_Unicode Conformance_]). A code point that a later Unicode version assigns or maps anew can thus fold differently on
+the JDKs CI builds with (21, 25 and 27).
+
+The comparison costs two normalizations and one fold per name. A write computes the key of every edit path, of every
+directory of a put's path and, when it holds a put, of every entry and directory of the first parent's tree; a
+compare-and-swap does so on every attempt. No measurement of that cost exists.
 
 With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before insertion through `Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String,
@@ -585,7 +610,8 @@ A leased update whose message is exactly one of `JGitRepositoryOperations.LOST_R
 its case, is `LEASE_REFUSED`: `failed to lock`, `incorrect old value provided`, `failed to update ref`, `failed to
 update refs`, `reference already exists` and `reference does not exist`. These messages on a push without a lease, and
 every other message of a leased push, stay `REJECTED`. The set replaces the limit the owner accepted on 2026-11-24,
-under which `failed to update ref` was not recognised. Two limits remain accepted:
+under which `failed to update ref` was not recognised. The text is all the classification has, so three limits are
+accepted (owner's decision of 2026-12-09):
 
 * A remote that words a lost race outside the set makes the leased push `REJECTED`. A save of `git-store` is then not
   retried; its draft remains and the caller saves again
@@ -594,6 +620,12 @@ under which `failed to update ref` was not recognised. Two limits remain accepte
   `reference already exists`, `failed to update ref` or `failed to update refs`). A leased push against it is
   `LEASE_REFUSED` and retried as a lost race until the caller's attempts run out; the text cannot tell the two apart. A
   pause between those retries is not part of `git-core`.
+* A permanent failure the remote words `failed to update ref` is `LEASE_REFUSED` as well. Git 2.49.0 answers every failed
+  commit of a command with that text and Git 2.56.1 `update()` a generic failure of `ref_transaction_update` (table
+  above), so a reference name that conflicts with an existing one (`refs/heads/a` against `refs/heads/a/b`) or a
+  permission error on the remote's reference store gets it too. A save of `git-store` retries such a push until
+  `save.max-attempts` runs out and then reports the lost lease; the failure does not go away on a retry. Recognising the
+  wording as a lost race is kept, because without it a real lost race on a Git 2.49.0 remote would not be retried.
 
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when an
 update was not written (link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). The detail names the local
@@ -740,7 +772,10 @@ because for such a merge JGit 7.8.1 `TreeRevFilter` reports no change and follow
 (link:{jgit-src}/revwalk/TreeRevFilter.java[`TreeRevFilter`]). Without a tree filter the walk rewrites no parent, so a
 returned commit's parents are its real parents.
 
-The walk advances with `RevWalk.next()` and stops after `maxCount` commits, reading none beyond them. An I/O failure of
+The walk advances with `RevWalk.next()` and stops after `maxCount` commits, reading none beyond them. That is the price
+of keeping such merges: a path changed fewer than `maxCount` times costs a walk over the whole ancestry, with up to one
+`TreeWalk` per parent of each commit, merges of other branches included. A caller that asks the history of many paths, or
+of one path on every request, pays that walk each time; the walk is not cached. An I/O failure of
 the walk, a missing tree included, is `FAILED`. A path that is blank, starts or ends with `/` or holds an empty segment
 is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit changed yields an empty list.
 
@@ -946,6 +981,12 @@ unstages linked roots (<<GDR-CORE-13>>). That `commit` has already staged the in
 creates no commit. Owner decision of 2026-11-30: such a path is a failure the caller must see, neither `PATH_REFUSED`
 nor a missing path to resolve past.
 
+The price is availability. The target guard of `worktreeAdd`, the search of `worktreeRemove` and the unstaging of
+`commit` resolve the paths of the registered linked working trees, not only the path of the one they act on. So one
+registered working tree below a directory the process cannot read, or behind a symbolic-link loop, makes every addition
+to the repository end `FAILED`, and a removal or a commit that resolves it on the way. This holds until its path is
+resolvable again or its administration directory is removed by hand.
+
 Concurrent additions on one repository do not interfere:
 
 * *Target.* It is claimed exclusively: a missing target directory is created with `Files.createDirectory`, then the
@@ -1065,7 +1106,9 @@ before anything is committed, such as `core.autocrlf` (<<GDR-CORE-12>>).
   `AddCommand` stages (link:{jgit-src}/treewalk/FileTreeIterator.java[`FileTreeIterator`]). So `commit` removes the root
   of every registered linked working tree inside the committing one from its index before committing. The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
-  ends the commit `FAILED` with the exception class.
+  ends the commit `FAILED` with the exception class. No commit is created and the branch does not move, but the
+  changes staged before the roots are resolved stay in the index: the staging is not rolled back, so a later `git
+  status` shows them staged (`commitWithLinkedRootThroughLoopFails`).
 * *Reflog.* JGit 7.8.1 `RefDirectory.logFor("HEAD")` resolves to `logs/HEAD` of the common directory, the main working
   tree's reflog (link:{jgit-src}/internal/storage/file/RefDirectory.java[`RefDirectory`]). A commit in a linked working
   tree therefore runs without JGit's reflog and writes its `HEAD` entry to `logs/HEAD` of the linked working tree's own

@@ -32,6 +32,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -1134,10 +1135,21 @@ class JGitWorktreeOperationsTest {
     class UnresolvableSegments {
 
         /**
-         * The exception class a symbolic-link loop (ELOOP) is reported as: a plain {@code FileSystemException} on
-         * JDK 25.0.3, the subclass {@code FileSystemLoopException} on JDK 27 (observed in CI run 46521514973).
+         * Whether a detail names {@link FileSystemException} or a subclass of it in {@code java.nio.file}, the type the
+         * JDK reports a symbolic-link loop (ELOOP) as. Which class it is differs between JDKs and platforms: a plain
+         * {@code FileSystemException} on JDK 25.0.3, the subclass {@code FileSystemLoopException} on JDK 27 (observed
+         * in CI run 46521514973), so the test checks the type, not a list of names.
          */
-        private static final List<String> LOOP_CLASSES = List.of("FileSystemException", "FileSystemLoopException");
+        private static boolean namesFileSystemException(@Nullable String detail) {
+            if (detail == null) {
+                return false;
+            }
+            try {
+                return FileSystemException.class.isAssignableFrom(Class.forName("java.nio.file." + detail));
+            } catch (ClassNotFoundException e) {
+                return false;
+            }
+        }
 
         /** Whether the default file system has POSIX permissions and symbolic links, as these tests need. */
         private static boolean posix() {
@@ -1166,9 +1178,8 @@ class JGitWorktreeOperationsTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure, not a missing path"),
-                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
-                            "the detail is the exception class, FileSystemException (JDK 25.0.3) or"
-                                    + " FileSystemLoopException (JDK 27), but was " + result.detail()),
+                    () -> assertTrue(namesFileSystemException(result.detail()),
+                            "the detail is the exception class, a FileSystemException, but was " + result.detail()),
                     () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
                     () -> assertTrue(Files.isDirectory(worktree.path()), "the linked working tree is kept"),
                     () -> assertEquals(2, listed(main).size(), "the linked working tree stays registered"));
@@ -1187,10 +1198,9 @@ class JGitWorktreeOperationsTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the loop is a failure"),
-                    () -> assertTrue(LOOP_CLASSES.contains(result.detail()),
-                            "the detail is the class of the unresolved segment, before any claim,"
-                                    + " FileSystemException (JDK 25.0.3) or FileSystemLoopException (JDK 27),"
-                                    + " but was " + result.detail()),
+                    () -> assertTrue(namesFileSystemException(result.detail()),
+                            "the detail is the class of the unresolved segment, before any claim, a"
+                                    + " FileSystemException, but was " + result.detail()),
                     () -> assertEquals(before, tree(main.root()), "nothing in the main working tree changes"),
                     () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
                     () -> assertEquals(List.of(), reservations(main), "no branch is reserved"));
@@ -1206,8 +1216,14 @@ class JGitWorktreeOperationsTest {
             var branch = name();
             Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
             try {
-                // the superuser bypasses the permissions, so the denial must actually take effect
-                assumeTrue(!Files.isExecutable(closed), "the permissions deny access to this user");
+                if (Files.isExecutable(closed)) {
+                    // the superuser bypasses the permissions: the path resolves, so the same removal is no failure
+                    // but a path no working tree is registered at, which shows the FAILED below comes from the denial
+                    var resolved = operations.worktreeRemove(main.root(), closed.resolve(name()));
+                    assertEquals(GitOutcome.WORKTREE_NOT_FOUND, resolved.outcome(),
+                            "where the permissions do not bind, the path resolves and is no registered working tree");
+                    return;
+                }
 
                 var removed = operations.worktreeRemove(main.root(), closed.resolve(name()));
                 var addedResult = operations.worktreeAdd(onNewBranch(main, closed.resolve(name()), branch));
@@ -1227,6 +1243,39 @@ class JGitWorktreeOperationsTest {
             }
             try (Stream<Path> entries = Files.list(closed)) {
                 assertEquals(0, entries.count(), "nothing is created in the directory without access");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: a commit whose registered linked root lies behind a symbolic-link loop fails, the "
+                + "index staged")
+        void commitWithLinkedRootThroughLoopFails(@LocalRepository Repository source) throws Exception {
+            assumeTrue(posix(), "symbolic links on a POSIX file system");
+            var main = mainTree(source, temp);
+            var linked = added(main, name());
+            // a link pointing at itself, outside the main working tree, so the commit does not stage it
+            var loop = temp.resolve(name());
+            symbolicLink(loop, loop);
+            // the administration directory records the linked root behind the loop, as a path that cannot resolve
+            Files.writeString(main.admin(Objects.requireNonNull(linked.name())).resolve(Constants.GITDIR_FILE),
+                    loop.resolve(name()).resolve(Constants.DOT_GIT) + "\n");
+            var file = name();
+            Files.writeString(main.root().resolve(file), content());
+
+            var result = operations.commit(commitInput(main.root()));
+
+            try (Repository repository = open(main.root())) {
+                var staged = repository.readDirCache().getEntry(file);
+                assertAll(
+                        () -> assertEquals(GitOutcome.FAILED, result.outcome(),
+                                "the unresolvable linked root is a failure the caller sees"),
+                        () -> assertTrue(namesFileSystemException(result.detail()),
+                                "the detail is the exception class, a FileSystemException, but was "
+                                        + result.detail()),
+                        () -> assertEquals(main.head(), refId(main.root(), Constants.R_HEADS + main.branch()),
+                                "no commit is created"),
+                        () -> assertNotNull(staged,
+                                "the staging is not rolled back, the change stays in the index"));
             }
         }
 

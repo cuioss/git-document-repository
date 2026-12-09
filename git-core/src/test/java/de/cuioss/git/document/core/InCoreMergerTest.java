@@ -59,6 +59,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * In-core merge at path level (GDR-CORE-6) against the in-memory and the local-repository fixtures of
@@ -484,16 +486,17 @@ class InCoreMergerTest {
                             "the detail names the merge base, no path"));
         }
 
-        @Test
+        @ParameterizedTest(name = "[{0}]")
+        @MethodSource("de.cuioss.git.document.core.InCoreMergerTest#namesRefusedInATree")
         @DisplayName("GDR-CORE-6: a tip whose tree holds a path JGit refuses is a failure naming the class only")
-        void refusedPathInATip(@InMemory Repository repository) throws Exception {
+        void refusedPathInATip(String refused, @InMemory Repository repository) throws Exception {
             var kept = TestCommits.name();
             var changed = TestCommits.name();
             var keptContent = DISTINCT_CONTENTS.next();
             var changedContent = DISTINCT_CONTENTS.next();
             var base = InCoreWriterTest.commitWithTree(repository, Map.of(kept, keptContent, changed, changedContent));
             var ours = InCoreWriterTest.commitWithTree(repository, Map.of(kept, keptContent, changed, changedContent,
-                    ".GIT", DISTINCT_CONTENTS.next()), base);
+                    refused, DISTINCT_CONTENTS.next()), base);
             var theirs = InCoreWriterTest.commitWithTree(repository, Map.of(kept, keptContent,
                     changed, DISTINCT_CONTENTS.next()), base);
 
@@ -537,6 +540,16 @@ class InCoreMergerTest {
                     () -> merger.merge(repository, commit, nullValue()))
                     .<Executable>map(call -> () -> assertThrows(NullPointerException.class, call, "null is rejected")));
         }
+    }
+
+    /**
+     * Names JGit's path check refuses on every host, which only another tool can have written into a tree: {@code .git}
+     * in another case and the 8.3 short name {@code git~1} in both cases.
+     *
+     * @return the names
+     */
+    static Stream<String> namesRefusedInATree() {
+        return Stream.of(".GIT", "git~1", "GIT~1");
     }
 
     /**
