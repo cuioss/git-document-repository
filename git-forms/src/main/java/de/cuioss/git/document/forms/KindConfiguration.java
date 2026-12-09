@@ -224,7 +224,7 @@ public final class KindConfiguration {
         byte[] content;
         try (ObjectReader reader = repository.newObjectReader()) {
             ObjectLoader loader = reader.open(ObjectId.fromString(file.get().blobId()), Constants.OBJ_BLOB);
-            // JGit 7.8.0 ObjectLoader.getBytes(int) refuses only a large object above the limit and returns a cached
+            // JGit 7.8.1 ObjectLoader.getBytes(int) refuses only a large object above the limit and returns a cached
             // one whole, so the size is checked first.
             if (loader.getSize() > MAX_FILE_BYTES) {
                 return malformed(TOO_LARGE);

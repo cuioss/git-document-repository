@@ -1,20 +1,17 @@
 = Extending `git-directory`
 :toc: macro
 
-Where a caller of `git-directory` plugs in its own code and data, and where it cannot. The behaviour behind every
-statement is in the xref:design.adoc[`git-directory` Design]; how the module is used is in xref:usage.adoc[Using
-`git-directory`]; the extension points of the store underneath are in xref:../../git-store/doc/extending.adoc[Extending
-`git-store`].
+Where a caller of `git-directory` plugs in its own code and data, and where it cannot. Behaviour:
+xref:design.adoc[`git-directory` Design]; use: xref:usage.adoc[Using `git-directory`]; the extension points of the
+store: xref:../../git-store/doc/extending.adoc[Extending `git-store`].
 
 toc::[]
 
 == Overview
 
-`git-directory` is itself an extension: `Catalogs` is a `CatalogResolver` of `git-forms`, and `GitPersonDirectory` is
-the person directory `git` of `git-store`. It defines no interface of its own and both public classes are final. What
-an application adds is data: a catalog of its own, declared in the configuration with a JSON Schema and kept in the
-directory's repository. What an application that keeps its persons elsewhere writes is another `PersonDirectory` of
-`git-store`, which replaces the provider `git`.
+`git-directory` is itself an extension: `Catalogs` is a `CatalogResolver` of `git-forms`, `GitPersonDirectory` the
+person directory `git` of `git-store`. It defines no interface, and both classes are final. An application adds data,
+a catalog of its own, or replaces `git` by another `PersonDirectory` when it keeps its persons elsewhere.
 
 == Extension points
 
@@ -30,14 +27,17 @@ by `directory.persons.provider` |the application; `git-store` reads only its `id
 
 === An application catalog
 
-*Contract.* A catalog of the application has a `name` (the prefix of its references, `[a-z0-9-]+`, neither `role`
-nor `team`, unique), exactly one of `file` (one list file of entries) and `directory` (one file `<id>.yaml` per entry),
-and a `schema`, a JSON Schema of Draft 2020-12 every entry is validated against. Every entry has an `id` matching
-`[A-Za-z0-9_-]+` and a `name`; the further fields the schema allows are returned in `CatalogEntry.fields()`. A
-reference to an entry is `<name>:<id>`.
+*Contract.* A catalog of the application has:
 
-*How to implement.* Declare the catalog in the section `directory` and commit the schema and the entries to `main` of
-the directory's repository. The schema of the catalog `system` of the tests requires an `owner`:
+* a `name`: the prefix of its references, `[a-z0-9-]+`, neither `role` nor `team`, unique;
+* exactly one of `file` (one list file of entries) and `directory` (one file `<id>.yaml` per entry);
+* a `schema`: a JSON Schema of Draft 2020-12 every entry is validated against.
+
+Every entry has an `id` matching `[A-Za-z0-9_-]+` and a `name`; `CatalogEntry.fields()` returns the further fields the
+schema allows. The reference is `<name>:<id>`.
+
+*Implementation.* Declare the catalog in the section `directory` and commit the schema and the entries to `main` of
+the directory's repository. The schema of the test catalog `system` requires an `owner`:
 
 [source,json]
 ----
@@ -46,83 +46,80 @@ the directory's repository. The schema of the catalog `system` of the tests requ
  "required": ["id", "name", "owner"]}
 ----
 
-Source: `CatalogsTest.SYSTEM_SCHEMA`; its list file holds the entry with `id: billing`, `name: Billing` and
-`owner: payments` (`CatalogsTest.SYSTEMS`), resolved as `system:billing`.
+Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing`, `name: Billing`, `owner: payments`
+(`CatalogsTest.SYSTEMS`), resolved as `system:billing`.
 
-*Registration.* The entry of `directory.catalogs` (see xref:usage.adoc#_setup[Using `git-directory`, Setup]). A
-schema or catalog file changes by a commit to `main`; the attached `Catalogs` reads it with that commit.
+*Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or
+catalog file changes by a commit to `main`; the attached `Catalogs` reads it with that commit.
 
-*Failure behaviour.* An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and
-logged as `GIT_DIRECTORY-100`; write such a value quoted. A file that breaks any other rule, an entry that violates the
-schema or a duplicate id included, makes its catalog unreadable and is logged as `GIT_DIRECTORY-101`, and a resolution
-in that catalog is `MALFORMED` until a later commit repairs it; the other catalogs stay served. An entry the schema
-validation refuses with its one declared exception, an `IllegalArgumentException` for data outside the JSON data
-model, makes its catalog unreadable the same way; any other exception of the validation propagates, out of `attach`
-or, for a read after a commit of `main`, to the caller of the `save`, `release` or `fetch` that delivered the commit.
-A read of `main` that fails as a result, the tip or a blob of it unreadable, marks the catalogs stale
-(`GIT_DIRECTORY-102`); see xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]. The id of an
-entry file reaches the log in its path, so an id must name no person.
+*Failure behaviour.*
+
+* An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and logged as
+  `GIT_DIRECTORY-100`; write such a value quoted.
+* A file that breaks any other rule, an entry violating the schema or a duplicate id included, makes its catalog
+  unreadable (`GIT_DIRECTORY-101`). A resolution in it is `MALFORMED` until a later commit repairs it; the other
+  catalogs stay served.
+* The schema validation's one declared exception, an `IllegalArgumentException` for data outside the JSON data model,
+  makes the catalog unreadable the same way. Any other exception of the validation propagates: out of `attach`, or
+  from a read after a commit of `main` to the caller of the `save`, `release` or `fetch` that delivered it.
+* An unreadable tip or blob of `main` marks the catalogs stale (`GIT_DIRECTORY-102`; see
+  xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
+* The id of an entry file reaches the log in its path, so an id must name no person.
 
 === A further `PersonDirectory`
 
-*Contract.* The SPI is that of `git-store`, described in
-xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]: `id()`, the
+*Contract.* The SPI is that of `git-store`
+(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()`, the
 resolution (`pseudonym`, `entry`, `holders`, `unbound`) and the writes (`save`, `saveUnbound`, `bind`, `erase`). The
-provider `git` shows what such a provider has to do beyond the interface:
+provider `git` shows what a provider must do beyond the interface:
 
 * *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
-  nothing, after an erasure
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+  nothing, after an erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
 * *Keep person data out of every detail, log message and `toString`*
-  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons' repository and its
-  index, never an entry.
-* *Answer from memory.* A resolution reads only the value published at the last read of `main`, never the
-  repository, so it is fit to run inside the save step of the store, as the catalog resolution of `git-forms` does.
-* *Return expected failures, let the rest propagate.* `git` returns a read of `main` that cannot read the tip or a
-  blob of it as a failed result and marks itself stale, and lets every other exception of a read propagate unchanged,
-  out of `attach` after a rollback and out of its `CommitListener` to the caller of the operation that delivered the
-  commit (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'
+  repository and its index, never an entry.
+* *Answer from memory.* A resolution reads only the value published at the last read of `main`, so it can run
+  inside the save step of the store, as the catalog resolution of `git-forms` does.
+* *Return expected failures, let the rest propagate.* `git` returns an unreadable tip or blob of `main` as a failed
+  result and marks itself stale. Every other exception of a read propagates unchanged, out of `attach` after a
+  rollback and out of its `CommitListener` to the caller that delivered the commit
+  (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 
-*How to implement.* A class implementing `de.cuioss.git.document.store.PersonDirectory`, in a module of its own that
-requires `de.cuioss.git.document.store`. `module-info.java` of `git-directory` shows the registration:
+*Implementation.* A class implementing `de.cuioss.git.document.store.PersonDirectory`, in a module of its own that
+requires `de.cuioss.git.document.store`. The `module-info.java` of `git-directory` shows the registration:
 
 [source,java]
 ----
 provides de.cuioss.git.document.store.PersonDirectory with de.cuioss.git.document.directory.GitPersonDirectory;
 ----
 
-Source: `git-directory/src/main/java/module-info.java`. On the class path the file
-`META-INF/services/de.cuioss.git.document.store.PersonDirectory` names the class as well.
+Source: `git-directory/src/main/java/module-info.java`. For the class path the file
+`META-INF/services/de.cuioss.git.document.store.PersonDirectory` names the class too.
 
 *Registration.* `directory.persons.provider` names the id; exactly one provider must carry it. The instance
-`ServiceLoader` creates is unconfigured: every read is `UNAVAILABLE` and its `attach` is `REFUSED` with
-`directory: not configured`. A configured instance, built by a factory over the shared configuration map as
-`GitPersonDirectory.from(tree)` is, is passed to `StoreProviders.select` as a candidate and replaces it.
+`ServiceLoader` creates is unconfigured: reads are `UNAVAILABLE`, `attach` is `REFUSED` (`directory: not
+configured`). Pass a configured instance, built from the shared configuration map as `GitPersonDirectory.from(tree)`
+is, to `StoreProviders.select` as a candidate to replace it.
 
-*Failure behaviour.* That of the store (see xref:../../git-store/doc/extending.adoc[Extending `git-store`]). An
-application that replaces `git` loses the operations of `GitPersonDirectory` that the interface does not hold: the
-first login `login` and `create`, the confirmation and the attested writes.
+*Failure behaviour.* That of the store (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). An
+application that replaces `git` loses the operations of `GitPersonDirectory` outside the interface: the first login
+`login` and `create`, the confirmation and the attested writes.
 
 == What is not an extension point
 
-* *The built-in catalogs.* `role` and `team` are read from `catalog/roles.yaml` and `catalog/teams.yaml`; their names
-  and paths are fixed.
-* *The layout of the persons' repository.* The entries are `persons/<pseudonym>.yaml` and the former members
-  `erasures.yaml`; the keys of an entry are fixed.
-* *The pseudonym and the subject hash.* A pseudonym is `p-` and 26 Crockford base32 characters drawn from
-  `SecureRandom`; the subject hash is the SHA-256 over authority, a line feed and subject. Neither generator nor hash
-  can be substituted.
-* *The YAML reader.* Lists and `erasures.yaml` are read by the module's bounded reader on `snakeyaml-engine`; no reader
-  can be passed.
-* *The bounds.* 10000 entry files per directory and 10000 held pseudonyms are constants.
+* *The built-in catalogs.* `role` and `team`, in `catalog/roles.yaml` and `catalog/teams.yaml`.
+* *The layout of the persons' repository.* Entries in `persons/<pseudonym>.yaml` with fixed keys, former members in
+  `erasures.yaml`.
+* *The pseudonym and the subject hash.* The generator and the hash cannot be substituted
+  (xref:design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
+* *The YAML reader.* The module's bounded reader on `snakeyaml-engine` reads lists and `erasures.yaml`.
+* *The bounds.* 10000 entry files per directory and 10000 held pseudonyms.
 
 [#_known_gaps]
 == Known gaps
 
-* `git-store` reads only the `id()` of the active person directory: the author of a save is passed by the caller and
-  not taken from the provider (open defect of
-  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
-* A catalog cannot be supplied from another source than the directory's repository: `Catalogs` has no provider
-  interface, so an application that keeps a catalog elsewhere writes a `CatalogResolver` of its own for
-  `git-forms` and loses `Catalogs.entry` for it.
+* `git-store` reads only the `id()` of the active person directory: the caller passes the author of a save, not the
+  provider (open defect of xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+* `Catalogs` has no provider interface, so a catalog comes only from the directory's repository. A catalog kept
+  elsewhere needs an own `CatalogResolver` for `git-forms` and has no `Catalogs.entry`.

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  State diagram: the three derived statuses of one stage of a document; solid edges are the
+  operations complete and reopen, dashed edges follow from the data through the stage's when.
+  theme-handling: A (theme-neutral)
+  see pm-documents:ref-svg-diagrams/standards/theme-handling.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">The lifecycle of a stage of a git-forms document</title>
+  <desc  id="desc">A stage has three statuses, derived from the data of the document joined with its parts and never stored apart from them. A stage whose when holds is open, or completed when its part holds the key completion. complete moves an open stage to completed; it is refused with STAGES_OPEN while a predecessor is open and with MANDATORY_FIELDS_MISSING while a mandatory field of the part is missing, and complete of a stage that does not apply or is already completed is TRANSITION_REFUSED. reopen removes the key and moves a completed stage back to open; reopen of a part without the key is TRANSITION_REFUSED. Both may require identity verification. A stage whose when does not hold does not apply; data that change the condition move a stage between open or completed and not applicable. The part and the narrative fragments of a completed stage are read-only until reopened, also while its when does not hold. An open applicable stage refuses the transition out of the initial state and every release with STAGES_OPEN.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .box-main   { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .box-sub    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .edge-lbl   { font-size: 12px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .edge-sub   { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .start      { fill: #6e7681; }
+      .arrow      { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .derived    { stroke: #6e7681; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .arrow-fill { fill: #6e7681; }
+    </style>
+  </defs>
+
+  <!-- start: derived from the data -->
+  <circle class="start" cx="30" cy="120" r="8"/>
+  <line class="arrow" x1="38" y1="120" x2="118" y2="120" marker-end="url(#arrow)"/>
+  <text x="70" y="100" class="edge-sub">from the data</text>
+
+  <!-- open -->
+  <rect class="stroke" x="120" y="88" width="200" height="64" rx="10"/>
+  <text x="220" y="114" class="box-main">open</text>
+  <text x="220" y="134" class="box-sub">when holds, no completion</text>
+
+  <!-- completed -->
+  <rect class="stroke" x="580" y="88" width="220" height="64" rx="10"/>
+  <text x="690" y="114" class="box-main">completed</text>
+  <text x="690" y="134" class="box-sub">part holds completion</text>
+
+  <!-- not applicable -->
+  <rect class="stroke" x="340" y="300" width="220" height="64" rx="10"/>
+  <text x="450" y="326" class="box-main">not applicable</text>
+  <text x="450" y="346" class="box-sub">when does not hold</text>
+
+  <!-- complete -->
+  <path class="arrow" d="M320,104 C420,60 480,60 578,104" marker-end="url(#arrow)"/>
+  <text x="450" y="52" class="edge-lbl">complete</text>
+  <text x="450" y="30" class="edge-sub">predecessors done, mandatory fields of the part present</text>
+
+  <!-- reopen -->
+  <path class="arrow" d="M580,140 C480,184 420,184 322,140" marker-end="url(#arrow)"/>
+  <text x="450" y="194" class="edge-lbl">reopen</text>
+  <text x="450" y="212" class="edge-sub">removes completion</text>
+
+  <!-- derived edges -->
+  <path class="derived" d="M200,154 C200,250 260,320 338,328" marker-end="url(#arrow)"/>
+  <path class="derived" d="M338,346 C230,346 160,260 160,156" marker-end="url(#arrow)"/>
+  <path class="derived" d="M720,154 C720,250 640,320 562,328" marker-end="url(#arrow)"/>
+  <path class="derived" d="M562,346 C680,346 760,260 760,156" marker-end="url(#arrow)"/>
+  <text x="110" y="270" class="edge-sub">a save changes</text>
+  <text x="110" y="286" class="edge-sub">the data of when</text>
+  <text x="810" y="270" class="edge-sub">a save changes</text>
+  <text x="810" y="286" class="edge-sub">the data of when</text>
+
+  <!-- notes -->
+  <text x="450" y="404" class="caption">An open stage that applies refuses the transition out of the initial state and every release: STAGES_OPEN.</text>
+  <text x="450" y="422" class="caption">A completed part and its fragments are read-only until reopened, also while when does not hold.</text>
+  <text x="450" y="440" class="caption">complete and reopen may require identity verification; refused: TRANSITION_REFUSED, STAGES_OPEN,</text>
+  <text x="450" y="458" class="caption">MANDATORY_FIELDS_MISSING.</text>
+</svg>
