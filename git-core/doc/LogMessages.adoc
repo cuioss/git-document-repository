@@ -60,6 +60,10 @@ addition ends `FAILED` or with the outcome of the failure it rolled back.
 `worktreeAdd` completed a linked working tree but could not release the reservation of its branch; the message carries
 no argument, neither the branch name nor a path. The working tree is kept and the result stays `OK`; the reservation
 left behind keeps later additions of the branch `BRANCH_CHECKED_OUT` until `releaseBranchReservation` releases it.
+|GIT_CORE-106 |GIT_CORE |A rollback step of a failed working-tree addition failed unexpectedly with %s |Logged when a step
+of the rollback of a refused or failed `worktreeAdd` threw an exception that is neither an `IOException` nor an
+`UncheckedIOException` and an I/O failure of an earlier step suppressed it; it is logged and not propagated. The message
+carries the simple class name of the suppressed exception, neither the branch name nor a path.
 |===
 
 == ERROR Level (200-299)
