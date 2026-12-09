@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
@@ -1099,7 +1100,7 @@ class InCoreWriterTest {
 
         @Test
         @DisplayName("GDR-CORE-4: a delete with a put of the same name in another case renames it in one write")
-        void caseOnlyRename(@InMemory Repository repository) throws Exception {
+        void caseOnlyRename(@InMemory Repository repository) {
             var existing = TestCommits.name();
             var renamed = existing.toUpperCase(Locale.ROOT);
             var kept = TestCommits.name() + "-" + TestCommits.name();
@@ -1193,6 +1194,22 @@ class InCoreWriterTest {
                     () -> NotFound.assertNothingWritten(repository, belowOtherCase, "edits: duplicate path", content),
                     () -> assertEquals(Map.of(file + "/" + name, belowFile), files(repository, commit),
                             "JGit replaces the file by the directory of the put, the delete removed nothing else"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a delete of the decoded name of a path that is no UTF-8 removes nothing and keeps it in the comparison")
+        void deleteOfDecodedNonUtf8NameRemovesNothing(@InMemory Repository repository) throws Exception {
+            var prefix = TestCommits.name().toLowerCase(Locale.ROOT) + "x";
+            // the byte 0xFF is no UTF-8: JGit 7.8.1 decodes the entry's path with the replacement character U+FFFD,
+            // which a delete encodes as the three bytes EF BF BD, so it removes nothing
+            var decoded = prefix + "�";
+            var parent = commitWithRawName(repository, prefix.getBytes(UTF_8), (byte) 0xFF);
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent.name()), metadata(),
+                    List.of(new TreeEdit.Delete(decoded), put(decoded.toUpperCase(Locale.ROOT), content)));
+
+            NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content);
         }
 
         @Test
@@ -1340,6 +1357,34 @@ class InCoreWriterTest {
             var commit = new CommitBuilder();
             commit.setTreeId(inserter.insert(tree));
             commit.setParentIds(parents);
+            commit.setAuthor(person());
+            commit.setCommitter(person());
+            commit.setMessage(message());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a commit whose tree holds one regular file named by the bytes {@code prefix} followed by {@code last},
+     * through a {@link TreeFormatter}, so a name that is no UTF-8 reaches the tree.
+     *
+     * @param repository the repository receiving the commit
+     * @param prefix     the first bytes of the name
+     * @param last       the last byte of the name
+     * @return the id of the commit
+     * @throws IOException if an object cannot be inserted
+     */
+    static ObjectId commitWithRawName(Repository repository, byte[] prefix, byte last) throws IOException {
+        var name = Arrays.copyOf(prefix, prefix.length + 1);
+        name[prefix.length] = last;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(name, 0, name.length, FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, content().getBytes(UTF_8)));
+            var commit = new CommitBuilder();
+            commit.setTreeId(inserter.insert(tree));
             commit.setAuthor(person());
             commit.setCommitter(person());
             commit.setMessage(message());

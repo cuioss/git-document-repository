@@ -344,6 +344,24 @@ class GitIdentityTest {
     }
 
     @Test
+    @DisplayName("GDR-GEN-3: a prefix check that cannot read the object database is FAILED naming the object database")
+    void unreadableObjectDatabaseFailsTheLookupOfAPrefix() throws Exception {
+        var message = unreadableMessage();
+        var prefix = "abcdef1";
+        Repository repository = EasyMock.createMock(Repository.class);
+        RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
+        EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase);
+        EasyMock.expect(refDatabase.getRefs()).andReturn(List.of());
+        EasyMock.expect(repository.resolve(prefix)).andThrow(new IOException(message));
+        EasyMock.replay(repository, refDatabase);
+
+        var lookup = GitIdentity.lookup(repository, prefix);
+
+        EasyMock.verify(repository, refDatabase);
+        assertFailed(lookup, "object database not readable: IOException", message);
+    }
+
+    @Test
     @DisplayName("GDR-GEN-3: an object reader that cannot read is FAILED for abbreviate, the reader closed")
     void unreadableObjectDatabaseFails(@InMemory Repository source) throws Exception {
         var id = commit(source);

@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -357,25 +358,30 @@ public final class InCoreWriter {
      * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
      * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link TreeEdit.Delete} of the
      * same write names in its exact spelling is left out, since JGit 7.8.1 {@code DirCacheEditor} removes it, so a
-     * case-only rename ({@code readme} deleted, {@code README} put) passes. A delete in another spelling removes
-     * nothing and leaves the entry in the comparison. A tree that keeps two spellings of one key refuses a put of either.
+     * case-only rename ({@code readme} deleted, {@code README} put) passes. The spelling is compared as the bytes the
+     * editor compares: the raw path of the entry with the UTF-8 bytes of the delete's path ({@code Constants.encode},
+     * as {@link DeletePath} encodes it), not with the entry's decoded string, which JGit 7.8.1 decodes with a
+     * replacement character for bytes that are no UTF-8, so a delete of that string removes nothing. A delete in
+     * another spelling removes nothing and leaves the entry in the comparison. A tree that keeps two spellings of one
+     * key refuses a put of either.
      */
     private static Optional<String> checkAgainstTree(DirCache tree, List<TreeEdit> edits) {
         if (tree.getEntryCount() == 0 || edits.stream().noneMatch(TreeEdit.Put.class::isInstance)) {
             return Optional.empty();
         }
-        Set<String> deleted = new HashSet<>();
+        Set<ByteBuffer> deleted = new HashSet<>();
         for (TreeEdit edit : edits) {
-            if (edit instanceof TreeEdit.Delete delete) {
-                deleted.add(delete.path());
+            if (edit instanceof TreeEdit.Delete(String path)) {
+                deleted.add(ByteBuffer.wrap(Constants.encode(path)));
             }
         }
         Map<String, Set<String>> spellingsByKey = new HashMap<>();
         for (int index = 0; index < tree.getEntryCount(); index++) {
-            String entry = tree.getEntry(index).getPathString();
-            if (deleted.contains(entry)) {
+            DirCacheEntry treeEntry = tree.getEntry(index);
+            if (deleted.contains(ByteBuffer.wrap(treeEntry.getRawPath()))) {
                 continue;
             }
+            String entry = treeEntry.getPathString();
             for (String name : prefixes(entry)) {
                 spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name);
             }

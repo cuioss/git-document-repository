@@ -131,6 +131,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /** The name of the input argument, reported by the null checks. */
     private static final String INPUT_ARGUMENT = "input";
 
+    /** The name of the value of a result, reported by the null check of an ok result. */
+    private static final String VALUE = "value";
+
+    /** The name of the detail of a result, reported by the null check of a result that is not ok. */
+    private static final String DETAIL = "detail";
+
     /** The input field of the start point. */
     private static final String START_POINT = "startPoint";
 
@@ -216,7 +222,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         if (!looked.isOk()) {
             return withoutValue(looked);
         }
-        var startLookup = Objects.requireNonNull(looked.value(), "value");
+        var startLookup = Objects.requireNonNull(looked.value(), VALUE);
         Optional<GitResult<Worktree>> refused = refuseStartPoint(startLookup);
         if (refused.isPresent()) {
             return refused.get();
@@ -227,7 +233,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             GitResult<Worktree> result = attempt.run(startLookup);
             settled = true;
             if (!result.isOk()) {
-                attempt.rollBack();
+                rollBackAfterRefusal(attempt);
             }
             return result;
         } catch (IOException | UncheckedIOException | JGitInternalException | IllegalArgumentException
@@ -258,6 +264,24 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             attempt.rollBack();
         } catch (IOException | UncheckedIOException cleanup) {
             failure.addSuppressed(cleanup);
+        }
+    }
+
+    /**
+     * Rolls back an attempt that ended with a refusal or a failed result, so the refusal is returned with its own outcome
+     * and detail. Every rollback step runs (see {@link AddAttempt#rollBack()}). Only an I/O failure of the rollback
+     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged at debug level, so it does not replace the
+     * refusal, whose cause the caller needs; {@link AddAttempt#rollBack()} has logged the incomplete rollback already.
+     * Any other exception of the first failed rollback step is not caught: it propagates after every step ran.
+     * Package-private for the test of its I/O-failure path, as {@link #rollBackAfterExpected} is.
+     *
+     * @param attempt the attempt to roll back
+     */
+    static void rollBackAfterRefusal(AddAttempt attempt) {
+        try {
+            attempt.rollBack();
+        } catch (IOException | UncheckedIOException cleanup) {
+            LOGGER.debug("Rollback of a refused addition failed: %s", cleanup.getClass().getSimpleName());
         }
     }
 
@@ -581,9 +605,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             throws IOException {
         GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(main, branchRef);
         if (!looked.isOk()) {
-            return StartPoint.refused(looked.outcome(), Objects.requireNonNull(looked.detail(), "detail"));
+            return StartPoint.refused(looked.outcome(), Objects.requireNonNull(looked.detail(), DETAIL));
         }
-        var lookup = Objects.requireNonNull(looked.value(), "value");
+        var lookup = Objects.requireNonNull(looked.value(), VALUE);
         if (GitIdentity.isAmbiguous(lookup.resolution())) {
             return StartPoint.refused(GitOutcome.AMBIGUOUS, candidates(BRANCH, lookup));
         }
@@ -781,7 +805,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             Path target = worktree.toAbsolutePath().normalize();
             Path real = canonical(target);
             Worktree found = null;
-            for (Worktree candidate : Objects.requireNonNull(listed.value(), "value")) {
+            for (Worktree candidate : Objects.requireNonNull(listed.value(), VALUE)) {
                 if (canonical(candidate.path()).equals(real) || candidate.path().equals(target)) {
                     found = candidate;
                     break;
@@ -1124,7 +1148,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /** Carries a non-success over to a result of another value type, with the same outcome and detail. */
     private static <V> GitResult<V> withoutValue(GitResult<?> nonSuccess) {
-        return GitResult.of(nonSuccess.outcome(), Objects.requireNonNull(nonSuccess.detail(), "detail"));
+        return GitResult.of(nonSuccess.outcome(), Objects.requireNonNull(nonSuccess.detail(), DETAIL));
     }
 
     /**

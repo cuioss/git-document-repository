@@ -586,10 +586,11 @@ final class ExplicitSave {
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit).remoteRef(request.target()).expectedRemoteHead(base.lease().name())
                 .credentials(user.credentials()).build());
-        // git-core reports a leased push that lost a race on the remote reference as LEASE_REFUSED: an advertisement
-        // that already shows another head, or a refusal worded as one of JGitRepositoryOperations.LOST_RACE_MESSAGES;
-        // a stale lock or a permanent failure worded "failed to update ref" is LEASE_REFUSED too and retried until the
-        // attempts run out (git-core design GDR-CORE-7); any other REJECTED ends the save at once
+        // git-core reports a leased push that lost a race on the remote reference as LEASE_REFUSED. That is an
+        // advertisement that already shows another head, or a refusal worded as one of the lost-race messages of
+        // JGitRepositoryOperations. A stale lock or a permanent failure worded "failed to update ref" is LEASE_REFUSED
+        // too and retried until the attempts run out (git-core design GDR-CORE-7). Any other REJECTED ends the save at
+        // once.
         if (pushed.outcome() == GitOutcome.LEASE_REFUSED) {
             return Optional.empty();
         }

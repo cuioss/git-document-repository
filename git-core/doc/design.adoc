@@ -1022,7 +1022,9 @@ An expected exception during an addition (<<failure-analysis>>) is rolled back t
 failure class; an I/O failure of the rollback is added to it as suppressed. Any other exception is rolled back as well,
 then propagates unchanged; an I/O failure of that rollback is logged at debug level and does not replace it. An
 unexpected exception of the rollback itself is never caught: it propagates after every step ran, in place of the
-exception being rolled back.
+exception being rolled back. A refusal the attempt returned (such as the failed lookup of an existing branch's start) is
+rolled back the same way, and its own outcome and detail are returned: an I/O failure of that rollback is logged at
+debug level, as the incomplete rollback is logged at warn level (`GIT_CORE-104`), and does not replace the refusal.
 
 An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
 reads `core.autocrlf` and the other `WorkingTreeOptions` keys with `Config.getEnum`, which throws
@@ -1079,7 +1081,8 @@ the deletion cannot be one atomic step, so a change written in between is delete
 * comparison by real paths: `removeThroughSymlink`, `replacedRepositoryAndReusedPath`;
 * the result contract: `bareRepositoryFails`, `expectedFailureRolledBack`, `unexpectedFailurePropagatesRolledBack`,
   `branchDeletionResultRead`, `reservationOutlivesRollback`, `heldRefLockReported`, `unexpectedRollbackStepContinues`,
-  `rollBackRunsEveryStep`, `ioFailureOfRollbackBeforeUnexpectedLogged`, `failedReservationReleaseKeepsWorktree`,
+  `rollBackRunsEveryStep`, `ioFailureOfRollbackBeforeUnexpectedLogged`, `ioFailureOfRollbackAfterRefusalCaught`,
+  `failedReservationReleaseKeepsWorktree`,
   `unexpectedReservationReleaseFailurePropagates`, `invalidAutoCrlfFails`.
 
 `GitWorktreeListCompatibilityTest` asserts that `git worktree list --porcelain` of an installed Git lists the added
@@ -1320,6 +1323,10 @@ DEBUG with its class only, and propagates unchanged
 |The rollback steps delete files and a reference: an `IOException` or an `UncheckedIOException`
 |Added to the failure being reported as suppressed; any other exception propagates
 (`ioFailureOfRollbackAfterExpectedSuppressed`, `unexpectedFailureOfRollbackAfterExpectedPropagates`)
+|`worktreeAdd`, the rollback after a refusal the attempt returned (`rollBackAfterRefusal`)
+|The same steps: an `IOException` or an `UncheckedIOException`
+|Logged at DEBUG with its class only, so the refusal keeps its outcome and detail; any other exception propagates
+(`ioFailureOfRollbackAfterRefusalCaught`)
 |`attempt`, one rollback step
 |As above
 |Returned as the first failure or added to it as suppressed, so the next step runs; any other exception propagates

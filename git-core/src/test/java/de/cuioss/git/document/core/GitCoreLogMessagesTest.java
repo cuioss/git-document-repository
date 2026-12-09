@@ -56,7 +56,7 @@ class GitCoreLogMessagesTest {
     void holderIsConsistent() {
         var found = records(GitCoreLogMessages.class);
 
-        var violations = violations(found, GitCoreLogMessages.PREFIX);
+        var violations = violations(GitCoreLogMessages.class, found, GitCoreLogMessages.PREFIX);
 
         assertAll(
                 () -> assertFalse(found.isEmpty(), "the holder carries records"),
@@ -72,7 +72,7 @@ class GitCoreLogMessagesTest {
     void violationsAreReported() {
         var found = records(BrokenHolder.class);
 
-        var violations = violations(found, GitCoreLogMessages.PREFIX);
+        var violations = violations(BrokenHolder.class, found, GitCoreLogMessages.PREFIX);
 
         assertAll(
                 () -> assertEquals(Set.of(
@@ -80,14 +80,14 @@ class GitCoreLogMessagesTest {
                                 "BrokenHolder.WARN.FIRST: identifier 100 is also used by another record",
                                 "BrokenHolder.WARN.OUT_OF_RANGE: identifier 5 lies outside WARN 100-199",
                                 "BrokenHolder.WARN.FOREIGN: prefix OTHER instead of GIT_CORE",
-                                "BrokenHolder.NOTICE.UNKNOWN_LEVEL: NOTICE is no level"),
-                        Set.copyOf(violations), "each broken rule is reported for its record"),
+                                "BrokenHolder.NOTICE: NOTICE is no level"),
+                        Set.copyOf(violations), "each broken rule is reported for its record or level class"),
                 () -> assertEquals(5, violations.size(), "each violation is reported once"));
     }
 
     /**
      * Collects every static {@link LogRecord} field of every nested class of a holder. A nested class named after no
-     * level is reported as a violation by {@link #violations(List, String)} through the level {@code ?}.
+     * level is reported as a violation by {@link #violations(Class, List, String)} whether or not it holds a record.
      */
     private static List<Found> records(Class<?> holder) {
         var found = new ArrayList<Found>();
@@ -111,25 +111,32 @@ class GitCoreLogMessagesTest {
         }
     }
 
-    /** Every broken rule of the records, one line per rule and record. */
-    private static List<String> violations(List<Found> found, String prefix) {
-        Map<Integer, Integer> uses = new HashMap<>();
-        found.forEach(record -> uses.merge(record.value().getIdentifier(), 1, Integer::sum));
+    /**
+     * Every broken rule: one line per nested class of the holder named after no level, checked whatever the class
+     * holds, so an empty class is reported too, and one line per rule and record.
+     */
+    private static List<String> violations(Class<?> holder, List<Found> found, String prefix) {
         var violations = new ArrayList<String>();
-        for (Found record : found) {
-            int identifier = record.value().getIdentifier();
-            int[] range = RANGES.get(record.level());
-            if (range == null) {
-                violations.add(record.name() + ": " + record.level() + " is no level");
-            } else if (identifier < range[0] || identifier > range[1]) {
-                violations.add(record.name() + ": identifier " + identifier + " lies outside " + record.level() + " "
+        for (Class<?> level : holder.getDeclaredClasses()) {
+            if (!RANGES.containsKey(level.getSimpleName())) {
+                violations.add(holder.getSimpleName() + "." + level.getSimpleName() + ": " + level.getSimpleName()
+                        + " is no level");
+            }
+        }
+        Map<Integer, Integer> uses = new HashMap<>();
+        found.forEach(entry -> uses.merge(entry.value().getIdentifier(), 1, Integer::sum));
+        for (Found entry : found) {
+            int identifier = entry.value().getIdentifier();
+            int[] range = RANGES.get(entry.level());
+            if (range != null && (identifier < range[0] || identifier > range[1])) {
+                violations.add(entry.name() + ": identifier " + identifier + " lies outside " + entry.level() + " "
                         + range[0] + "-" + range[1]);
             }
             if (uses.get(identifier) > 1) {
-                violations.add(record.name() + ": identifier " + identifier + " is also used by another record");
+                violations.add(entry.name() + ": identifier " + identifier + " is also used by another record");
             }
-            if (!prefix.equals(record.value().getPrefix())) {
-                violations.add(record.name() + ": prefix " + record.value().getPrefix() + " instead of " + prefix);
+            if (!prefix.equals(entry.value().getPrefix())) {
+                violations.add(entry.name() + ": prefix " + entry.value().getPrefix() + " instead of " + prefix);
             }
         }
         return violations;
@@ -140,18 +147,17 @@ class GitCoreLogMessagesTest {
 
         static final class WARN {
 
-            static final LogRecord DUPLICATE = record(GitCoreLogMessages.PREFIX, 100);
-            static final LogRecord OUT_OF_RANGE = record(GitCoreLogMessages.PREFIX, 5);
-            static final LogRecord FOREIGN = record("OTHER", 101);
-            static final LogRecord FIRST = record(GitCoreLogMessages.PREFIX, 100);
+            static final LogRecord DUPLICATE = logRecord(GitCoreLogMessages.PREFIX, 100);
+            static final LogRecord OUT_OF_RANGE = logRecord(GitCoreLogMessages.PREFIX, 5);
+            static final LogRecord FOREIGN = logRecord("OTHER", 101);
+            static final LogRecord FIRST = logRecord(GitCoreLogMessages.PREFIX, 100);
 
             private WARN() {
             }
         }
 
+        /** A level class named after no level that holds no record: only the check of the class name can report it. */
         static final class NOTICE {
-
-            static final LogRecord UNKNOWN_LEVEL = record(GitCoreLogMessages.PREFIX, 1);
 
             private NOTICE() {
             }
@@ -160,7 +166,7 @@ class GitCoreLogMessagesTest {
         private BrokenHolder() {
         }
 
-        private static LogRecord record(String prefix, int identifier) {
+        private static LogRecord logRecord(String prefix, int identifier) {
             return LogRecordModel.builder().template("broken").prefix(prefix).identifier(identifier).build();
         }
     }

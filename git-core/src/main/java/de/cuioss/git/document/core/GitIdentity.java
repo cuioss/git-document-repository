@@ -59,7 +59,10 @@ public final class GitIdentity {
     /** The name of the repository argument, reported by the null checks. */
     private static final String REPOSITORY = "repository";
 
-    /** The part of the repository the object reader of {@link #abbreviate(Repository, AnyObjectId)} reads. */
+    /**
+     * The part of the repository the object reader of {@link #abbreviate(Repository, AnyObjectId)} reads, and the
+     * object database that {@link #lookup(Repository, String)} checks a hexadecimal prefix against.
+     */
     private static final String OBJECT_DATABASE = "object database";
 
     /** A full commit id: 40 hexadecimal digits, in either case. */
@@ -225,7 +228,8 @@ public final class GitIdentity {
      * such a reference.
      * <p>
      * An {@link IOException} of the reference database, or of the object database while a hexadecimal prefix is
-     * checked, is {@link GitOutcome#FAILED}; its detail names the repository and the failure class only, never a path
+     * checked, is {@link GitOutcome#FAILED}; its detail names the part that could not be read ({@code repository} for
+     * the reference database, {@code object database} for the prefix check) and the failure class only, never a path
      * or the failure's message (GDR-NFR-3). Every unchecked exception of JGit propagates unchanged.
      *
      * @param repository the repository
@@ -237,16 +241,12 @@ public final class GitIdentity {
     public static GitResult<Lookup> lookup(Repository repository, String name) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(name, "name");
+        List<String> refs;
         try {
-            return GitResult.ok(read(repository, name));
+            refs = matchingRefs(repository, name);
         } catch (IOException e) {
             return unreadable(REPOSITORY, e);
         }
-    }
-
-    /** Reads the lookup of a revision string; the I/O failure is turned into a result by the caller. */
-    private static Lookup read(Repository repository, String name) throws IOException {
-        List<String> refs = matchingRefs(repository, name);
         // A full 40-character id is an identity by its syntax: a reference of the same name is ambiguous whether or
         // not the object is present in this clone (a shallow clone or a GC must not turn the pin back into a name).
         var fullCommitId = isFullCommitId(name);
@@ -254,7 +254,12 @@ public final class GitIdentity {
         if (fullCommitId) {
             candidates.add(name);
         }
-        return new Lookup(classify(repository, name, refs.size(), fullCommitId), candidates);
+        try {
+            return GitResult.ok(new Lookup(classify(repository, name, refs.size(), fullCommitId), candidates));
+        } catch (IOException e) {
+            // the only read of classify is the check of a hexadecimal prefix against the object database
+            return unreadable(OBJECT_DATABASE, e);
+        }
     }
 
     private static Resolution classify(Repository repository, String name, int refCount, boolean fullCommitId)

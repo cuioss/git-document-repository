@@ -2386,6 +2386,43 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-12: an I/O failure of the rollback of a refusal is caught so the refusal is returned, "
+                + "any other exception propagates")
+        void ioFailureOfRollbackAfterRefusalCaught(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var checked = new IOException(name());
+            var unexpected = new IllegalStateException(name());
+            var input = onNewBranch(main, main.root().resolve(name()), name());
+            IllegalStateException thrown;
+            try (Repository repository = open(main.root())) {
+                var ioFailing = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                        input.path()) {
+
+                    @Override
+                    void releaseTarget() throws IOException {
+                        throw checked;
+                    }
+                };
+                var unexpectedFailing = operations.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT),
+                        input, input.path()) {
+
+                    @Override
+                    void releaseTarget() {
+                        throw unexpected;
+                    }
+                };
+
+                assertDoesNotThrow(() -> JGitWorktreeOperations.rollBackAfterRefusal(ioFailing),
+                        "the I/O failure of the rollback does not replace the refusal");
+                thrown = assertThrows(IllegalStateException.class,
+                        () -> JGitWorktreeOperations.rollBackAfterRefusal(unexpectedFailing),
+                        "the unexpected exception of the rollback is not caught");
+            }
+
+            assertSame(unexpected, thrown, "the exception reaches the caller unchanged");
+        }
+
+        @Test
         @DisplayName("GDR-CORE-12: an I/O failure of the rollback before an unexpected exception is caught, every step "
                 + "runs")
         void ioFailureOfRollbackBeforeUnexpectedLogged(@LocalRepository Repository source) throws Exception {
