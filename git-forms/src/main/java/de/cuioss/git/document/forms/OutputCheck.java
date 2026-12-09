@@ -386,7 +386,7 @@ public final class OutputCheck {
             }
             try {
                 ObjectLoader loader = reader.open(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
-                // JGit 7.8.0 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
+                // JGit 7.8.1 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
                 if (loader.getSize() > MAX_FILE_BYTES) {
                     throw new Unreadable(path, tooLarge());
                 }

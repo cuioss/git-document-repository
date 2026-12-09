@@ -1,70 +1,69 @@
 = `git-forms`
 
-The layer of schema-driven documents of the reactor `git-document-repository` on top of `git-store`: the kinds of
-documents as configuration, schema validation, the data layout with its YAML codec, the generated output with its
-check, the workflow with its transitions over the mechanisms of the store and its stages within a document, the
-deadlines per state with the one condition language, the identity verification per transition, the typed links and the
-running numbers. Module `de.cuioss.git.document.forms`, depending on `git-store` only.
+`git-forms` adds schema-driven documents to `git-store`, its only module dependency. A kind of document is configured
+in `kinds.yaml` with its schema, template and workflow. A document is a YAML file validated against a JSON Schema of
+Draft 2020-12. Its output is generated from the data by a minimal template language. Every change of its state is
+a transition of the workflow, run over the draft, save and release of the store. Module `de.cuioss.git.document.forms`.
 
-== What it is and what it is not
+image::../doc/resources/diagrams/transition-run.svg["A transition run: the current state is read, the identity verified if required, the edits drafted and saved with a per-attempt step on the remote tip, and a release transition released, pinned to the saved commit",align=center]
 
-`git-forms` turns the collections and files of `git-store` into documents of a kind: a kind is configured in
-`kinds.yaml` with its schema, its template and its workflow, a document is a YAML file validated against a JSON Schema
-of Draft 2020-12, its output is generated from the data by a minimal template language, and every change of its state
-is a transition of the workflow carried out over the draft, save and release of the store. Every expected outcome is
-returned as a `FormsResult` (or a `DocumentTransitions.Result` for a transition), never as an exception.
+== Scope
 
-It is not a user interface, a person directory or a catalog: it never checks an identity itself but calls the
-`IdentityVerifier` of the application, and it resolves a catalog link through the `CatalogResolver` the application
-passes, for example the catalogs of `git-directory`. It holds no third-party template engine and no general expression
-language: the template language is a strict subset of Mustache and the condition language has four forms. Apart from
-`kinds.yaml` and the files named on the command line of `VerifyOutput`, it reads no configuration file itself: the
-application passes the content of the schema, template and workflow files as bytes.
+Every expected outcome is returned as a `FormsResult`, or a `DocumentTransitions.Result` for a transition, never as an
+exception.
 
-== Coordinates and dependencies
+`git-forms` is no user interface, person directory or catalog:
 
-[source,xml]
-----
-<dependency>
-    <groupId>de.cuioss</groupId>
-    <artifactId>git-forms</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
-----
+* It never checks an identity itself; it calls the application's `IdentityVerifier`.
+* It resolves a catalog link through the `CatalogResolver` the application passes, for example the catalogs of
+  `git-directory`.
+* It holds no third-party template engine and no general expression language. The template language is a strict subset
+  of Mustache; the condition language has four forms.
+* It reads no configuration file apart from `kinds.yaml` and the files named on the command line of `VerifyOutput`. The
+  application passes the schema, template and workflow files as bytes.
+
+== Public types
+
+The top-level public types, all in one package. Coordinates, dependencies and setup are in
+xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 
 [cols="1,3"]
 |===
-|Dependency |Scope and reason
+|Type |What it is
 
-|`de.cuioss:git-store` |`compile`; `requires transitive`, since `FormsResult` exposes `StoreResult.Outcome`, the public
-API takes `StoreWriter`, `StoreIndex`, `Author`, `Attestation` and `DocumentKey`, and `KindConfiguration` and
-`DocumentTransitions` read a JGit `Repository`; `git-core` and JGit come through it
-|`de.cuioss:cui-java-tools` |`compile`, declared in the POM; logging through `CuiLogger`; its module is read through
-the transitive requirement of `git-store`
-|`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`; reads every YAML file within the
-JSON data model; no type of it appears in the public API
-|`dev.harrel:json-schema` 1.9.1 |`compile`, `requires dev.harrel.jsonschema` (an automatic module); validates the data
-against the schema; no type of it appears in the public API, and none of its optional JSON providers is used
-|`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
-|Lombok |`provided`, `requires static`
-|===
-
-The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit. A consumer
-receives none of them.
-
-== Packages and entry types
-
-[cols="1,3"]
-|===
-|Package |Entry types
-
-|`de.cuioss.git.document.forms` |`KindConfiguration` with `Kind` and `Numbering`; `FormSchema`, `SchemaValidator`
-with `ValidationResult` and `Violation`; `DocumentLayout`, `YamlDocumentCodec` and `CounterCodec`;
-`DocumentTemplate`, `OutputCheck` and the CI main class `VerifyOutput`; `Workflow` with `Transition`, `Mechanism`,
-`Deadline`, `Stage` and `Condition`; `DocumentTransitions` with `DocumentTransitions.Definition`,
-`DocumentTransitions.Change` and `DocumentTransitions.Result`; `Stages` with `StageStatus`; `Deadlines`;
-`IdentityVerifier` with `VerificationRequest` and `VerificationResult`; `TypedLink`, `LinkTargets` and
-`CatalogResolver`; `RunningNumbers`; `FormsResult` and `FormsOutcome`; `GitFormsLogMessages`
+2+|*`de.cuioss.git.document.forms`*
+|`KindConfiguration` |Reads the kinds of `kinds.yaml` from a directory or a commit
+|`Kind` |One kind of document, defined by configuration
+|`Numbering` |Prefix and digits of the running numbers
+|`FormSchema` |A parsed and checked JSON Schema
+|`SchemaValidator` |Validates data; checks `required` alone
+|`ValidationResult` |`Valid`, `Invalid` or `MandatoryFieldsMissing`
+|`Violation` |A violation at a JSON Pointer
+|`DocumentLayout` |The file paths of a kind; splits and joins its data
+|`YamlDocumentCodec` |The codec of the YAML data files
+|`CounterCodec` |The codec of the counter file
+|`DocumentTemplate` |Renders the output from data and fragments
+|`OutputCheck` |Compares committed with regenerated output
+|`VerifyOutput` |The CI main class of the output check
+|`Workflow` |States, transitions, deadlines and stages; the default workflow
+|`Transition` |One transition of a workflow
+|`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `release`
+|`Stage` |A stage within a document, over one split part
+|`StageStatus` |`not-applicable`, `open` or `completed`
+|`Stages` |Derives the stage status; its index contributor
+|`Deadline` |A deadline per state
+|`Deadlines` |Lists the documents with a deadline due; its index contributor
+|`Condition` |The one condition language
+|`DocumentTransitions` |Runs transitions and stage operations over `StoreWriter`; nests `Definition`, `Change`, `Result`
+|`IdentityVerifier` |The application's identity check per transition
+|`VerificationRequest` |What the verifier decides on
+|`VerificationResult` |`VERIFIED`, `NOT_VERIFIED` or `UNAVAILABLE`
+|`TypedLink` |A link value: `DocumentLink` or `CatalogLink`
+|`LinkTargets` |Resolves link targets
+|`CatalogResolver` |The application's catalog lookup
+|`RunningNumbers` |New keys and padded running numbers
+|`FormsResult`, `FormsOutcome` |The result; the closed outcome list
+|`GitFormsLogMessages` |The module's log records
 |===
 
 == Documentation
@@ -74,4 +73,4 @@ with `ValidationResult` and `Violation`; `DocumentLayout`, `YamlDocumentCodec` a
 * Usage: xref:doc/usage.adoc[Using `git-forms`]
 * Extending: xref:doc/extending.adoc[Extending `git-forms`]
 * Log messages: xref:doc/LogMessages.adoc[Log Messages for git-forms]
-* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
+* Documentation index: xref:../doc/README.adoc[Documentation]

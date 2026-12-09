@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Sequence diagram: five actors, dashed lifelines, solid requests, dashed returns,
+  activation bars; a transition on release with identity verification.
+  theme-handling: A (theme-neutral)
+  see pm-documents:ref-svg-diagrams/standards/theme-handling.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 696"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">A transition run of git-forms</title>
+  <desc  id="desc">The application calls perform on DocumentTransitions. DocumentTransitions reads the current state from the clone, on the local target branch, else main; a transition the workflow does not have, or whose from is not the current state, is TRANSITION_REFUSED. For a transition that requires it, the IdentityVerifier is called once, outside every lock of the store, and answers VERIFIED, NOT_VERIFIED or UNAVAILABLE; only VERIFIED continues. DocumentTransitions writes the edits and the file with the state to as a draft through StoreWriter, then saves the draft with a TransitionStep. On every attempt, on the remote tip, the step checks the state, merges the file, validates the data, checks the link targets, checks required and regenerates the output; it returns the files of the attempt or a refusal. The store commits and pushes with lease and returns the saved commit. A transition on release then calls release, pinned to the saved commit. DocumentTransitions returns Performed, Refused, Conflicting or NotPerformed.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .col-header   { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .col-sub      { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .arrow-lbl    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .note-lbl     { font-size: 11px; fill: #6e7681; font-style: italic; }
+      .phase-lbl    { font-size: 12px; font-weight: 600; fill: #6e7681; }
+      .stroke       { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .sep          { stroke: #6e7681; stroke-width: 0.6; stroke-dasharray: 3 3; fill: none; }
+      .arrow        { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-return { stroke: #6e7681; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .arrow-fill   { fill: #6e7681; }
+      .activation   { stroke: #6e7681; stroke-width: 0.8; fill: #6e7681; fill-opacity: 0.15; }
+    </style>
+  </defs>
+
+  <!-- actors and lifelines -->
+  <text x="90" y="30" class="col-header">application</text>
+  <rect class="stroke" x="20" y="42" width="140" height="36" rx="6"/>
+  <text x="90" y="64" class="col-sub">caller</text>
+  <line class="sep" x1="90" y1="78" x2="90" y2="650"/>
+
+  <text x="290" y="30" class="col-header">transitions</text>
+  <rect class="stroke" x="210" y="42" width="160" height="36" rx="6"/>
+  <text x="290" y="64" class="col-sub">DocumentTransitions</text>
+  <line class="sep" x1="290" y1="78" x2="290" y2="650"/>
+
+  <text x="490" y="30" class="col-header">verifier</text>
+  <rect class="stroke" x="420" y="42" width="140" height="36" rx="6"/>
+  <text x="490" y="64" class="col-sub">IdentityVerifier</text>
+  <line class="sep" x1="490" y1="78" x2="490" y2="650"/>
+
+  <text x="680" y="30" class="col-header">store</text>
+  <rect class="stroke" x="610" y="42" width="140" height="36" rx="6"/>
+  <text x="680" y="64" class="col-sub">StoreWriter</text>
+  <line class="sep" x1="680" y1="78" x2="680" y2="650"/>
+
+  <text x="870" y="30" class="col-header">step</text>
+  <rect class="stroke" x="800" y="42" width="140" height="36" rx="6"/>
+  <text x="870" y="64" class="col-sub">TransitionStep</text>
+  <line class="sep" x1="870" y1="78" x2="870" y2="650"/>
+
+  <!-- perform -->
+  <rect class="activation" x="285" y="112" width="10" height="530"/>
+  <line class="arrow" x1="90" y1="112" x2="285" y2="112" marker-end="url(#arrow)"/>
+  <text x="188" y="104" class="arrow-lbl">perform(transition, edits, …)</text>
+  <text x="304" y="134" class="note-lbl">current state from the clone:</text>
+  <text x="304" y="150" class="note-lbl">local target branch, else main</text>
+  <text x="304" y="166" class="note-lbl">no such transition: TRANSITION_REFUSED</text>
+
+  <!-- verification -->
+  <line class="arrow" x1="295" y1="204" x2="490" y2="204" marker-end="url(#arrow)"/>
+  <text x="392" y="196" class="arrow-lbl">verify(request), once</text>
+  <line class="arrow-return" x1="490" y1="234" x2="295" y2="234" marker-end="url(#arrow)"/>
+  <text x="392" y="226" class="arrow-lbl">answer</text>
+  <text x="504" y="214" class="note-lbl">VERIFIED | NOT_VERIFIED |</text>
+  <text x="504" y="230" class="note-lbl">UNAVAILABLE; only VERIFIED goes on</text>
+  <text x="504" y="258" class="note-lbl">if the transition requires it;</text>
+  <text x="504" y="274" class="note-lbl">outside every lock of the store</text>
+
+  <!-- draft and save -->
+  <line class="arrow" x1="295" y1="310" x2="680" y2="310" marker-end="url(#arrow)"/>
+  <text x="488" y="302" class="arrow-lbl">draft: edits + file with state = to</text>
+  <rect class="activation" x="675" y="344" width="10" height="198"/>
+  <line class="arrow" x1="295" y1="344" x2="675" y2="344" marker-end="url(#arrow)"/>
+  <text x="488" y="336" class="arrow-lbl">save(…, TransitionStep)</text>
+
+  <rect class="activation" x="865" y="380" width="10" height="106"/>
+  <line class="arrow" x1="685" y1="380" x2="865" y2="380" marker-end="url(#arrow)"/>
+  <text x="775" y="372" class="arrow-lbl">each attempt, remote tip</text>
+  <text x="856" y="400" class="note-lbl" text-anchor="end">state = from?</text>
+  <text x="856" y="414" class="note-lbl" text-anchor="end">merge file, validate</text>
+  <text x="856" y="428" class="note-lbl" text-anchor="end">link targets, required</text>
+  <text x="856" y="442" class="note-lbl" text-anchor="end">regenerate the output</text>
+  <line class="arrow-return" x1="865" y1="486" x2="685" y2="486" marker-end="url(#arrow)"/>
+  <text x="775" y="478" class="arrow-lbl">files | refusal</text>
+  <text x="668" y="506" class="note-lbl" text-anchor="end">commit, push with lease</text>
+  <line class="arrow-return" x1="675" y1="542" x2="295" y2="542" marker-end="url(#arrow)"/>
+  <text x="488" y="534" class="arrow-lbl">saved commit | outcome</text>
+
+  <!-- release -->
+  <line class="arrow" x1="295" y1="574" x2="680" y2="574" marker-end="url(#arrow)"/>
+  <text x="488" y="566" class="arrow-lbl">release, pinned to the saved commit</text>
+  <line class="arrow-return" x1="680" y1="604" x2="295" y2="604" marker-end="url(#arrow)"/>
+  <text x="488" y="596" class="arrow-lbl">tag | outcome</text>
+  <text x="304" y="626" class="note-lbl">transitions on release only</text>
+
+  <line class="arrow-return" x1="285" y1="642" x2="90" y2="642" marker-end="url(#arrow)"/>
+  <text x="188" y="634" class="arrow-lbl">Result</text>
+  <text x="24" y="670" class="note-lbl">Performed | Refused |</text>
+  <text x="24" y="686" class="note-lbl">Conflicting | NotPerformed</text>
+</svg>

@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * {@link RepositoryReader#snapshot(Repository, String)} of {@code git-core}, and the bounded read of a file's content.
  * <p>
  * A clone without {@code main} has an empty tip: no commit and no file. Every blob is read only after
- * {@link ObjectLoader#getSize()} showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.0
+ * {@link ObjectLoader#getSize()} showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
  * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit (as {@code KindConfiguration} of
  * {@code git-forms} notes).
  *

@@ -239,7 +239,7 @@ final class CloneReader {
 
     /**
      * Reads the file the draft started from: the file at the merge base of the draft and the branch
-     * ({@code RevFilter.MERGE_BASE} of JGit 7.8.0) when the draft exists and they have a common commit, else the file on
+     * ({@code RevFilter.MERGE_BASE} of JGit 7.8.1) when the draft exists and they have a common commit, else the file on
      * the branch, so that a draft that does not exist yet has changed nothing.
      *
      * @param draft  the full name of the draft reference
@@ -311,7 +311,7 @@ final class CloneReader {
      */
     private byte[] load(ObjectId blob) throws IOException {
         ObjectLoader loader = repository.open(blob, Constants.OBJ_BLOB);
-        // JGit 7.8.0 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
+        // JGit 7.8.1 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
         if (loader.getSize() > OutputCheck.MAX_FILE_BYTES) {
             throw new IOException("too large");
         }

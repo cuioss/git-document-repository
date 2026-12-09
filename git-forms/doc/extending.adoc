@@ -1,20 +1,18 @@
 = Extending `git-forms`
 :toc: macro
 
-Where a caller of `git-forms` plugs in its own code, and where it cannot. The behaviour behind every statement is in
-the xref:design.adoc[`git-forms` Design]; how the module is used is in xref:usage.adoc[Using `git-forms`]; the
-extension points of the store underneath are in xref:../../git-store/doc/extending.adoc[Extending `git-store`].
+Where a caller of `git-forms` plugs in its own code, and where it cannot. Behaviour: xref:design.adoc[`git-forms`
+Design]. Usage: xref:usage.adoc[Using `git-forms`]. The extension points of the store underneath:
+xref:../../git-store/doc/extending.adoc[Extending `git-store`].
 
 toc::[]
 
 == Overview
 
-`git-forms` has no provider of its own and uses no `ServiceLoader`: every extension point is code of the application
-passed as an argument. Two are interfaces the application implements, `IdentityVerifier` and `CatalogResolver`; both
-are functional interfaces, so a lambda serves. Two are the other direction: `git-forms` supplies an implementation of
-an interface of `git-store`, the `IndexContributor` of `Stages` and `Deadlines` and the `Codec` of `YamlDocumentCodec`
-and `CounterCodec`, which the application registers or calls. Most of what an application changes is configuration,
-not code: kinds, schemas, workflows, stages, deadlines and templates are files.
+Every extension point is application code passed as an argument; `git-forms` has no provider and uses no
+`ServiceLoader`. The application implements the functional interfaces `IdentityVerifier` and `CatalogResolver`, and
+registers or calls the `git-store` interfaces `git-forms` implements. Most changes are configuration, not code: kinds,
+schemas, workflows, stages, deadlines and templates are files.
 
 == Extension points
 
@@ -22,68 +20,74 @@ not code: kinds, schemas, workflows, stages, deadlines and templates are files.
 |===
 |Extension point |Supplied through |Called by
 
-|`IdentityVerifier` |argument of the constructor of `DocumentTransitions`; `null` only for a workflow that requires no
-verification |`perform`, `complete` and `reopen`, once per call that requires verification, before anything is written
-|`CatalogResolver` |argument of the constructor of `LinkTargets` |the per-attempt step of every save, once per catalog
-link of the data
-|`IndexContributor` of `Stages` and `Deadlines` |`Stages.contributor()` and `Deadlines.contributor()`, registered by the
-application with `StoreIndex.open` |every refresh and snapshot of the index, once per document read
-|`Codec` of `YamlDocumentCodec` and `CounterCodec` |the module's own implementations of the `Codec` of `git-store`
-|the application's code and the transitions; never `git-store`
+|`IdentityVerifier` |the constructor of `DocumentTransitions` |`perform`, `complete` and `reopen`, once per call that
+requires verification, before anything is written
+|`CatalogResolver` |the constructor of `LinkTargets` |the per-attempt step of every save, once per catalog link
+|`IndexContributor` of `Stages` and `Deadlines` |`StoreIndex.open`, by the application |every refresh and snapshot of
+the index, once per document read
+|`Codec` of `YamlDocumentCodec` and `CounterCodec` |the module's own implementations |the application's code and the
+transitions; never `git-store`
 |===
 
 === `IdentityVerifier`
 
-*Contract.* `VerificationResult verifyIdentity(VerificationRequest request)`. The request carries the `Attestation`
-the caller passed, unchanged, the pseudonym of the author, the `DocumentKey`, the `Transition` (name, the state it
-leaves, the state it enters, the mechanism) and the name of the stage of a `complete` or `reopen`, `null` for a
-transition; for a stage operation the transition is the self-loop of the current state on `save` named `complete` or
-`reopen`. `VERIFIED` lets the transition run, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`, `UNAVAILABLE` (the
-verifier cannot decide) as the passed-on `UNAVAILABLE`, never read as not verified. The verifier is called outside
-every lock of the store, so it may take the time a renewed sign-in of the user takes. `git-forms` interprets none of
-the components and never checks an identity itself
+*Contract.* `VerificationResult verifyIdentity(VerificationRequest request)`. The request carries:
+
+* the `Attestation` the caller passed, unchanged;
+* the pseudonym of the author and the `DocumentKey`;
+* the `Transition` (name, source and target state, mechanism); for a stage operation, the self-loop of the current
+  state on `save`, named `complete` or `reopen`;
+* the stage name of a `complete` or `reopen`, `null` for a transition.
+
+`VERIFIED` lets the transition run; `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`. `UNAVAILABLE`, the verifier
+cannot decide, ends it as the passed-on `UNAVAILABLE` and is never read as not verified. The verifier is called outside
+every lock of the store, so it may take as long as a renewed sign-in. `git-forms` interprets none of the components
+and never checks an identity itself
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 
-*How to implement.* A lambda or a class. The tests decide a four-eyes rule from the request: the author of the
-document may not approve it.
+*How to implement.* A lambda or a class. The tests decide a four-eyes rule: the author of the document may not
+approve it.
 
 [source,java]
 ----
-IdentityVerifier approverIsNotAuthor = request -> {
-    requests.add(request);
-    return AUTHOR.pseudonym().equals(request.pseudonym()) ? VerificationResult.NOT_VERIFIED
-            : VerificationResult.VERIFIED;
-};
+IdentityVerifier approverIsNotAuthor = request -> author.pseudonym().equals(request.pseudonym())
+        ? VerificationResult.NOT_VERIFIED : VerificationResult.VERIFIED;
 ----
 
-Source: `IdentityVerificationTest#fourEyes`. An application that implements `Attestation` with a type of its own reads
-its values back from `request.attestation()`.
+Source: `IdentityVerificationTest#fourEyes`, which also records each request; `author` is the document's `Author`. An
+application with its own `Attestation` type reads its values back from `request.attestation()`.
 
-*Registration.* Pass it as the last argument of `new DocumentTransitions(writer, clone, definition, links, verifier)`.
-The constructor refuses `null` with an `IllegalArgumentException` naming the transition or the stage when the workflow
-requires verification: by default every transition on `release`, otherwise where `verify-identity: true` is declared on
-a transition or on `complete` or `reopen` of a stage. An application that wants no verification declares
-`verify-identity: false` everywhere or passes a verifier that returns `VERIFIED`.
+*Registration.* The last argument of `new DocumentTransitions(writer, clone, definition, links, verifier)`.
+When the workflow requires verification, the constructor refuses `null` with an `IllegalArgumentException` naming
+the transition or stage. Verification is required by default on every transition on `release`, otherwise where
+`verify-identity: true` is declared on a transition or on `complete` or `reopen` of a stage. To verify nothing,
+declare `verify-identity: false` everywhere or pass a verifier that returns `VERIFIED`.
 
-*Failure behaviour.* A verifier reports a failure it expects, an unreachable identity service for example, as
-`UNAVAILABLE`. One that returns `null` ends the call with the passed-on `FAILED` and the detail
-`identity: verifier: no result`. `git-forms` catches no exception of the verifier: one it throws propagates unchanged
-to the caller of `perform`, `complete` or `reopen`, before anything is written, so a verifier keeps attested values
-and secrets out of the message of an exception it throws. Every result but `VERIFIED`, and every exception, leaves the
-draft, the branch and `main` unchanged. After `VERIFIED`, every save and release commit of the
-call carries the trailer `Identity-Verification: performed` after the attestation.
+*Failure behaviour.*
+
+* An expected failure, such as an unreachable identity service, is reported as `UNAVAILABLE`.
+* `null` ends the call with the passed-on `FAILED` and the detail `identity: verifier: no result`.
+* `git-forms` catches no exception of the verifier: it propagates unchanged to the caller of `perform`, `complete` or
+  `reopen`, before anything is written. So keep attested values and secrets out of its message.
+* Every result but `VERIFIED`, and every exception, leaves the draft, the branch and `main` unchanged.
+
+After `VERIFIED`, every save and release commit of the call carries the trailer `Identity-Verification: performed`
+after the attestation.
 
 === `CatalogResolver`
 
-*Contract.* `StoreResult<Boolean> resolve(String catalog, String id)` tells whether a catalog holds an entry: `OK` with
-`true` when it does, a retired entry included, `false` when it does not or the catalog is unknown, and any other outcome
-when the catalog cannot be read, which refuses the save with that outcome passed on. The id is data of the document; a
-detail never names it. The call runs inside the per-attempt step of a save, under the save locks of the store, once per
-catalog link and on every attempt: it must return within milliseconds, read only state it holds in memory, and call no
-remote service and no operation of the store.
+*Contract.* `StoreResult<Boolean> resolve(String catalog, String id)` tells whether a catalog holds an entry:
 
-*How to implement.* A lambda or a class over an in-memory catalog. The tests resolve the catalog `team` with the entry
-`payments` and the retired entry `legacy`:
+* `OK` with `true` when it does, a retired entry included;
+* `OK` with `false` when it does not or the catalog is unknown;
+* any other outcome when the catalog cannot be read, which refuses the save with that outcome passed on.
+
+The id is data of the document; a detail never names it. The call runs in the per-attempt step of a save, under the
+store's save locks, once per catalog link and attempt. It must return within milliseconds, read only in-memory state,
+and call no remote service and no store operation.
+
+*How to implement.* A lambda or a class over an in-memory catalog. The tests resolve the catalog `team` with
+`payments` and the retired `legacy`:
 
 [source,java]
 ----
@@ -96,87 +100,96 @@ private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok(
 Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalogs of `git-directory` are a
 `CatalogResolver` as well.
 
-*Registration.* Pass it as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, and the `LinkTargets` to
+*Registration.* The third argument of `new LinkTargets(kinds, indexes, catalogs)`, which goes to
 `DocumentTransitions`.
 
-*Failure behaviour.* A resolver reports a catalog it cannot read as a non-`OK` result, never by an exception. An
-`UncheckedIOException` it throws ends the save with the passed-on `FAILED` and the detail
-`<target>: step: java.io.UncheckedIOException`, naming the class only, as the store ends a save whose step fails on its
-I/O; the save is not retried. The verification of a save that ran no step and the release-time checks of a resumed
-release, which run outside a step of the store, catch it the same way, with the same result. Every other exception
-propagates to the caller of the `DocumentTransitions` operation with nothing pushed
-(xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
+*Failure behaviour.* A resolver reports a catalog it cannot read as a non-`OK` result, never by an exception.
+
+* An `UncheckedIOException` it throws ends the save with the passed-on `FAILED` and the detail
+  `<target>: step: java.io.UncheckedIOException`, naming the class only, as the store does for a step failing on its
+  I/O. The save is not retried.
+* The verification of a save that ran no step and the release-time checks of a resumed release run outside a store
+  step; they catch it the same way, with the same result.
+* Every other exception propagates to the caller of the `DocumentTransitions` operation, with nothing pushed
+  (xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
 
 === `IndexContributor` of `Stages` and `Deadlines`
 
-*Contract.* `Stages.contributor()` returns an `IndexContributor<Stages.Entry>` that keeps of every document of the
-kind only its state and the status per stage; `Deadlines.contributor()` an `IndexContributor<Deadlines.Entry>` that
-keeps its state, the string values of the fields a `field` rule names and the positions of the deadlines whose `when`
-does not hold. A document without its file is left out, one whose file or part cannot be decoded is kept as
-`Entry.unreadable()`; `Deadlines` reads the parts of a document only when a deadline of the workflow declares `when`,
-so without one a part that cannot be decoded makes no `Entry.unreadable()` (`Deadlines.entryOf`).
+*Contract.* Per document of the kind, each keeps only:
 
-*How to implement.* Nothing to implement: the application builds `new Stages(definition)` or
-`new Deadlines(definition)` and registers the contributor for the collection of the kind:
+* `Stages.contributor()`, an `IndexContributor<Stages.Entry>`: the state and the status per stage;
+* `Deadlines.contributor()`, an `IndexContributor<Deadlines.Entry>`: the state, the string values of the fields a
+  `field` rule names, and the positions of the deadlines whose `when` does not hold.
+
+A document without its file is left out; one whose file or part cannot be decoded is kept as `Entry.unreadable()`.
+`Deadlines` reads the parts only when a deadline declares `when`, so without one an undecodable part makes no
+`Entry.unreadable()` (`Deadlines.entryOf`).
+
+*How to implement.* Nothing to implement: build `new Stages(definition)` or `new Deadlines(definition)` and register
+its contributor for the kind's collection.
 
 [source,java]
 ----
-StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-        Map.of(collection, deadlines.contributor())))
+var deadlines = new Deadlines(definition);
+StoreResult<StoreIndex<Deadlines.Entry>> opened = StoreIndex.open(writer,
+        Map.of(collection, deadlines.contributor()));
 ----
 
-Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`.
+Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`; `writer` and `collection` as in
+xref:usage.adoc#_wiring_order[Using `git-forms`, Wiring order].
 
-*Registration.* An argument of `StoreIndex.open` of `git-store`, one contributor per collection. `Deadlines.due` needs
-an index whose value type is `Deadlines.Entry`, so an application that also keeps a value of its own opens a further
-index on the same writer, as `DeadlinesTest.OverTheIndex#withinOverTheIndex` does next to the index of its fixture.
+*Registration.* `StoreIndex.open` of `git-store`, one contributor per collection. `Deadlines.due` needs
+an index of value type `Deadlines.Entry`. To keep a value of its own as well, an application opens a further index on
+the same writer, as the test does.
 
-*Failure behaviour.* Neither contributor throws for data it cannot read; `Deadlines.due` ends the listing with the
-passed-on `MALFORMED` naming the key of an unreadable document, never a value. The store isolates no contributor, so
-an exception of a contributor propagates as the store states it.
+*Failure behaviour.* Neither contributor throws for unreadable data. `Deadlines.due` then ends with the passed-on
+`MALFORMED` naming the key of the document, never a value. The store isolates no contributor: an exception of one
+propagates as the store states it.
 
 === `Codec` of `YamlDocumentCodec` and `CounterCodec`
 
 *Contract.* Both implement the `Codec` of `git-store`: `encode(value)` returns the bytes, `decode(content)` a
-`StoreResult`, `MALFORMED` for content the codec refuses. `YamlDocumentCodec` writes the keys in the declaration order
-of the schema, so equal data give byte-identical content; `CounterCodec` writes one decimal integer and a line feed.
+`StoreResult`, `MALFORMED` for refused content. `YamlDocumentCodec` writes the keys in schema declaration order, so
+equal data give byte-identical content. `CounterCodec` writes one decimal integer and a line feed.
 
-*How to implement.* Nothing to implement: they are the codecs of the data layout. The application calls them when it
-reads or writes a file of a document outside a transition:
+*How to implement.* Nothing to implement. The application calls them to read or write a document file outside a
+transition:
 
 [source,java]
 ----
-return new YamlDocumentCodec(schema()).part(property).encode(new LinkedHashMap<>(content));
+byte[] encoded = new YamlDocumentCodec(schema).part("triage").encode(content);
 ----
 
-Source: `StageOperationsTest.part`.
+Source: `StageOperationsTest.part`; `schema` is the `FormSchema` of the kind, `content` a
+`Map<String, @Nullable Object>`.
 
 *Registration.* None; the transitions use the codecs of the kind themselves.
 
-*Failure behaviour.* `decode` returns `MALFORMED`, never naming the content; `encode` of `YamlDocumentCodec` refuses a value
-outside the JSON data model, nested deeper than 128 levels or beyond the number bounds with an
-`IllegalArgumentException` that names the limit, never the value.
+*Failure behaviour.* `decode` returns `MALFORMED`, never naming the content. `encode` of `YamlDocumentCodec` throws an
+`IllegalArgumentException` for a value outside the JSON data model, nested deeper than 128 levels or beyond the number
+bounds. The exception names the limit, never the value.
 
 == What is not an extension point
 
-* *The template language.* It is the own minimal subset of Mustache decided by the owner on 2026-11-23; no template
-  engine can be plugged in, and there are no lambdas and no partials loaded at run time. A narrative fragment is a file
-  of the document, inserted by `{{>name}}`.
-* *The condition language.* `when` of a stage and of a deadline has the four forms `equals`, `in`, `any` and `all`
-  over a JSON Pointer; `Condition` is a sealed interface, so no further form can be added.
-* *The schema dialect.* Only JSON Schema Draft 2020-12 within one file: a `$ref` outside the file, `required` under
-  `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`, and a reference cycle that returns to the same value are
-  refused; `format` asserts nothing, and the only keywords of `git-forms` are the annotations `gdr-split` and the format
-  `gdr-link`. No validator, vocabulary or format evaluator can be registered.
+These parts are fixed:
+
+* *The template language.* The own minimal subset of Mustache, decided by the owner on 2026-11-23. No template engine
+  can be plugged in; there are no lambdas and no partials loaded at run time. A narrative fragment is a file of the
+  document, inserted by `{{>name}}`.
+* *The condition language.* `when` of a stage or deadline has four forms over a JSON Pointer: `equals`, `in`, `any`
+  and `all`. `Condition` is sealed.
+* *The schema dialect.* Only JSON Schema Draft 2020-12 within one file; the refusals are listed in
+  xref:usage.adoc#_write_a_schema[Using `git-forms`, Write a schema]. `format` asserts nothing; the only keywords of
+  `git-forms` are the annotation `gdr-split` and the format `gdr-link`. No validator, vocabulary or format evaluator
+  can be registered.
 * *The mechanisms.* A transition runs on `intermediate-save`, `save` or `release` of the store; `Mechanism` is an enum.
-* *The data layout and the deadline rules.* The paths of `DocumentLayout` and the rules `within`, `review-interval` and
-  `field` are fixed; `Deadline.Rule` is sealed.
-* *The transitions themselves.* `DocumentTransitions` and the per-attempt step it passes to the store are final and
-  package-private in their parts; an application that needs a further check per save adds it to its schema, its
-  workflow or its `IdentityVerifier`.
+* *The data layout and the deadline rules.* The paths of `DocumentLayout` are fixed; `Deadline.Rule` is sealed over
+  `within`, `review-interval` and `field`.
+* *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A
+  further check per save goes into the schema, the workflow or the `IdentityVerifier`.
 
 [#_known_gaps]
 == Known gaps
 
-* `git-forms` ships no contributor that combines `Stages`, `Deadlines` and a value of the application in one entry;
-  an application that needs them together opens one index per value type.
+* No contributor combines `Stages`, `Deadlines` and a value of the application in one entry; an application that
+  needs them together opens one index per value type.

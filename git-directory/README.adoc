@@ -1,37 +1,50 @@
 = `git-directory`
 
-The catalogs and the default person directory of the reactor `git-document-repository`: catalogs of roles, teams and
-application entries kept in Git, and the person directory `git` of `git-store` with first login, periodic
-confirmation, erasure, prefilled entries and reference resolution. Module `de.cuioss.git.document.directory`,
-optional, depending on `git-forms`.
+The catalogs and the default person directory of `git-document-repository`: catalogs of roles, teams and application
+entries kept in Git, and the person directory `git` of `git-store` with first login, periodic confirmation, erasure,
+prefilled entries and reference resolution. Module `de.cuioss.git.document.directory`, optional, depending on
+`git-forms`.
 
 == What it is and what it is not
 
-`git-directory` reads two kinds of data from the tip of `main` of a repository of the store. `Catalogs` reads the
-catalogs of roles (`catalog/roles.yaml`), teams (`catalog/teams.yaml`) and those the application declares in its
-configuration, and resolves a reference `<catalog>:<id>` to its entry; it is the `CatalogResolver` `git-forms` checks
-catalog links with. `GitPersonDirectory` is the provider `git` of the `PersonDirectory` of `git-store`: it reads the
-person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`, resolves an authority and a
-subject to a pseudonym and a pseudonym to its entry, and writes the first login, the prefilled entries, the periodic
-confirmation and the erasure onto `main` of the persons' repository, each as a save of the store with the author and
-the attestation of the application. Both are attached to the writer of their repository, read the tip once and read it
-again whenever the store delivers a new commit of `main`; every resolution is answered from memory. Every expected
-outcome is returned as a `DirectoryResult` or a `StoreResult`, never as an exception.
+The module reads two kinds of data from the tip of `main` of a store repository:
 
-It is not an identity provider and holds no session: the login of a user is the application's, which calls the module
-with the authority and the subject it authenticated, and drops a pseudonym held for a pair whose first login it ends.
-It writes no catalog: a catalog changes by a commit of the operator on the directory's repository. It keeps no
-authority and no subject in a repository, only the subject hash, and no detail, log message or commit message of the
-module names a person's name, a subject or a subject hash. It has no e-mail field and writes no address of its own: the
-e-mail fields of a commit carry an address only when `commit.email` of the store is `true` (default `false`, so none)
-and the application supplied one, in the `Author` or in the `TechnicalUser` it opened the writer with, whose address is
-the committer's. The name of the `TechnicalUser` is not gated by that setting (`CommitIdentities`). What the
-application enters is saved as given: the name of a person entry, and the trailers of an attestation, which the store
-writes verbatim after a syntax check only (`IdentityTrailers`). None of them is checked for an e-mail address or a
-subject, so the application must keep an address out of the names and the trailers, and a subject out of the name of a
-person entry and out of the trailers. It
-schedules nothing: the confirmation is listed when the application asks, and the store's fetch delivers the commits
-of other instances.
+* `Catalogs` reads `catalog/roles.yaml`, `catalog/teams.yaml` and the application's catalogs, and resolves a reference
+  `<catalog>:<id>` to its entry for `git-forms`.
+* `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
+  and resolves an authority and a subject to a pseudonym and a pseudonym to its entry. Its writes go onto `main` of the
+  persons' repository, each a save with the application's author and attestation.
+
+Both read the tip when attached and again on every new commit of `main` the store delivers, and answer from memory.
+Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception.
+
+image::../doc/resources/diagrams/directory-layout.svg["The repository layout of git-directory: catalog files in the directory's repository, persons/<pseudonym>.yaml and erasures.yaml in the persons' repository, and the fields of a person entry",align=center]
+
+A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
+authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
+memory from the first login until a save writes it or the application drops it
+(xref:doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
+
+image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED; the application gets a held pseudonym and the binding candidates, then completes with create or bind",align=center]
+
+The module is not:
+
+* *an identity provider.* It holds no session: the application authenticates the user, calls the module with the
+  authority and the subject, and drops a held pseudonym when it ends a first login.
+* *a catalog editor.* A catalog changes by a commit of the operator on the directory's repository.
+* *a scheduler.* The confirmation is listed when the application asks; the store's fetch delivers the commits of
+  other instances.
+
+*Personal data.* A repository holds no authority and no subject, only the subject hash. No detail, log message or
+commit message of the module names a person's name, a subject or a subject hash. The module has no e-mail field and
+writes no address of its own. A commit's e-mail fields carry an address only when `commit.email` of the store is
+`true` (default `false`) and the application supplied one, in the `Author` or in the writer's `TechnicalUser`, the
+committer. The name of the `TechnicalUser` is not gated by that setting (`CommitIdentities`).
+
+What the application enters is saved as given: the name of a person entry, and the trailers of an attestation, which
+the store writes verbatim after a syntax check (`IdentityTrailers`). Neither is checked for an e-mail address or a
+subject, so the application must keep an address out of the names and the trailers, and a subject out of the name
+of a person entry and the trailers.
 
 == Coordinates and dependencies
 
@@ -48,12 +61,12 @@ of other instances.
 |===
 |Dependency |Scope and reason
 
-|`de.cuioss:git-forms` |`compile`; `requires transitive`, since `Catalogs` implements the `CatalogResolver` of
-`git-forms`, the public API returns the `StoreResult` of the store and takes a `StoreWriter` and a JGit `Repository`;
-`git-store`, `git-core`, JGit and `cui-java-tools` come through it
-|`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`; reads the list files of the catalogs
-and `erasures.yaml`, whose root is a sequence, which the codec of `git-forms` does not decode; already brought by
-`git-forms`, so it adds no artifact; no type of it appears in the public API
+|`de.cuioss:git-forms` |`compile`, `requires transitive`: `Catalogs` implements its `CatalogResolver`, and the public
+API returns `StoreResult` and takes a `StoreWriter` and a JGit `Repository`. `git-store`, `git-core`, JGit and
+`cui-java-tools` come through it.
+|`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`: reads the catalog list files and
+`erasures.yaml`, whose root is a sequence the codec of `git-forms` does not decode. It comes with `git-forms`, so it
+adds no artifact; none of its types is in the public API.
 |`de.cuioss:cui-java-tools` |`compile`; logging through `CuiLogger`, and the public holder `GitDirectoryLogMessages`
 exposes its `LogRecord`
 |`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
@@ -64,13 +77,19 @@ receives none of them.
 
 == Packages and entry types
 
+The package `de.cuioss.git.document.directory` holds every type; its public top-level types:
+
 [cols="1,3"]
 |===
-|Package |Entry types
+|Type |Role
 
-|`de.cuioss.git.document.directory` |`Catalogs` (the `CatalogResolver` of `git-forms`, built by `Catalogs.from`) with
-`CatalogEntry`; `GitPersonDirectory` (the person directory `git`, built by `GitPersonDirectory.from`, provided to
-`ServiceLoader` unconfigured); `DirectoryResult` with `DirectoryOutcome`; `GitDirectoryLogMessages`
+|`Catalogs` |The catalogs; the `CatalogResolver` of `git-forms`, built by `Catalogs.from`
+|`CatalogEntry` |A resolved catalog entry: catalog, id, name, description, `retired`, `parent` and further fields
+|`GitPersonDirectory` |The person directory `git`, built by `GitPersonDirectory.from`; provided to `ServiceLoader`
+unconfigured
+|`DirectoryResult` |The result of an operation: a `DirectoryOutcome` or a store outcome as `DirectoryResult.PassedOn`
+|`DirectoryOutcome` |The module's own outcomes: `OK`, `ENTRY_REQUIRED`, `NOT_BINDABLE`
+|`GitDirectoryLogMessages` |The holder of the module's `LogRecord` messages
 |===
 
 == Documentation
@@ -80,4 +99,4 @@ receives none of them.
 * Usage: xref:doc/usage.adoc[Using `git-directory`]
 * Extending: xref:doc/extending.adoc[Extending `git-directory`]
 * Log messages: xref:doc/LogMessages.adoc[Log Messages for git-directory]
-* Documentation index of the reactor: xref:../doc/README.adoc[Documentation]
+* Documentation index of the project: xref:../doc/README.adoc[Documentation]
