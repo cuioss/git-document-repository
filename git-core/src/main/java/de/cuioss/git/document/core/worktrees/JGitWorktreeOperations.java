@@ -533,8 +533,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             boolean complete = false;
             try {
                 try (Step reservationRelease = this::releaseReservation;
-                        Step branchDeletion = this::deleteCreatedBranch;
-                        Step targetRelease = this::releaseTarget) {
+                     Step branchDeletion = this::deleteCreatedBranch;
+                     Step targetRelease = this::releaseTarget) {
                     if (written != null) {
                         LinkedWorktrees.deleteTree(written);
                     }

@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+
 import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.tools.logging.LogRecordModel;
 import org.junit.jupiter.api.DisplayName;
@@ -75,11 +76,11 @@ class GitCoreLogMessagesTest {
 
         assertAll(
                 () -> assertEquals(Set.of(
-                        "BrokenHolder.WARN.DUPLICATE: identifier 100 is also used by another record",
-                        "BrokenHolder.WARN.FIRST: identifier 100 is also used by another record",
-                        "BrokenHolder.WARN.OUT_OF_RANGE: identifier 5 lies outside WARN 100-199",
-                        "BrokenHolder.WARN.FOREIGN: prefix OTHER instead of GIT_CORE",
-                        "BrokenHolder.NOTICE.UNKNOWN_LEVEL: NOTICE is no level"),
+                                "BrokenHolder.WARN.DUPLICATE: identifier 100 is also used by another record",
+                                "BrokenHolder.WARN.FIRST: identifier 100 is also used by another record",
+                                "BrokenHolder.WARN.OUT_OF_RANGE: identifier 5 lies outside WARN 100-199",
+                                "BrokenHolder.WARN.FOREIGN: prefix OTHER instead of GIT_CORE",
+                                "BrokenHolder.NOTICE.UNKNOWN_LEVEL: NOTICE is no level"),
                         Set.copyOf(violations), "each broken rule is reported for its record"),
                 () -> assertEquals(5, violations.size(), "each violation is reported once"));
     }
