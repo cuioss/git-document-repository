@@ -4,12 +4,12 @@ sender_id=audit-notary-ui-extensibility
 epic=libraries-iteration-2
 kind=finding
 created=2026-12-09T12:39:53Z
-revision=1
-amended=2026-12-09T12:40:07Z
+revision=2
+amended=2026-12-09T12:50:32Z
 
 # Requirements from Audit Notary (epic `ui-extensibility`), 2026-12-09 — R6 and R7
 
-Sender: the Audit Notary orchestrator, epic `ui-extensibility` (`cuioss/Audit-Notary`, ledger at `2105397`).
+Sender: the Audit Notary orchestrator, epic `ui-extensibility` (`cuioss/Audit-Notary`, ledger at `2105397`; amended at `88dd2ab`).
 Kind: finding — two library requirements that follow from the owner's third review of Audit Notary's UI design on
 2026-12-09 (Audit Notary `epic.md` § Decisions (x), (y), (z)). They continue R1 to R5
 (`audit-notary-ui-extensibility-001.md`). Read against this repository at `0f7c7f8`.
@@ -46,11 +46,21 @@ Requested:
 2. **A path form of links** (owner of Audit Notary, 2026-12-09: "if we follow rest principles ... Then it is uniform
    and expressive"): `<alias>/<kind>/<id>`, nested by further `/<kind>/<id>` pairs where a thing lives inside a
    document; the parser needs no knowledge of kinds. The owner's examples: `isms-register:risk/R-042` →
-   `isms/risk/R-042`; `samm-assessments:assessment/organisation-2026-h1#sm` →
-   `samm/scope/organisation/assessment/2026-h1/practice/sm`. Catalog references in the same form:
+   `isms/risk/R-042`; `samm-assessments:assessment/<ulid>#sm` →
+   `samm/scope/<scope>/assessment/<ulid>/practice/sm` (a document's id segment is the id its type gives it, the
+   ULID for an assessment; amended 2026-12-09, the first version showed the mock's fixture id). Catalog references in the same form:
    `team:platform` → `catalogs/team/platform` (R1's catalog check applies to it). Audit Notary uses the same path as
    its web address.
-3. Whether the store keeps the old form readable during a transition is the library's call; no Audit Notary
+3. **A rollover of an alias by date** (amended 2026-12-09, Audit Notary decision after its third review): a logical
+   alias may name a further repository and path from a date on. New documents of the alias are written there; the
+   earlier ones stay where they are, stay readable, and keep their links (a link names the alias, not the
+   repository). Audit Notary needs it for retention: an incident repository per year is no longer its default, and an
+   organisation that wants yearly deletion rolls incidents over each year and deletes the old repository as a whole
+   when its period ends (deleting a repository is the only deletion the library offers). Requested of the library:
+   resolving a link to the repository that holds the document across a rollover (Audit Notary's proposal: by the
+   index), and the retention listing per repository of an alias. Audit Notary's ADR (its PLAN-18) marks the rollover
+   as depending on this answer.
+4. Whether the store keeps the old form readable during a transition is the library's call; no Audit Notary
    installation exists yet, so Audit Notary needs none.
 
 ## A note on rotation
