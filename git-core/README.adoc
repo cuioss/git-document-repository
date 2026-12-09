@@ -11,13 +11,9 @@ image::../doc/resources/diagrams/incore-compare-and-swap.svg["Sequence of an in-
 
 == Scope
 
-Every expected outcome is a `GitResult` with one constant of the closed list `GitOutcome`, never an exception. Two
-deviations:
-
-* The in-core merge returns the sealed `MergeResult`: the merged tree, the conflicting paths, or the `GitOutcome` of a
-  merge that did not run.
-* The methods of `GitIdentity` that read a repository throw an `IOException` (see the known gaps of
-  xref:doc/usage.adoc#_known_gaps[Using `git-core`]).
+Every expected outcome is a `GitResult` with one constant of the closed list `GitOutcome`, never an exception. One
+deviation: the in-core merge returns the sealed `MergeResult`, the merged tree, the conflicting paths, or the
+`GitOutcome` of a merge that did not run.
 
 `git-core` is not a document store. Documents, drafts, collections, store signatures and anchoring belong to
 `git-store` and the modules above it. No public type carries a domain term. It brings no signer: a signed commit uses

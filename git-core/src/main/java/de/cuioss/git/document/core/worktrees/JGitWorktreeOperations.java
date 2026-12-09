@@ -131,6 +131,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /** The name of the input argument, reported by the null checks. */
     private static final String INPUT_ARGUMENT = "input";
 
+    /** The name of the value of a result, reported by the null check of an ok result. */
+    private static final String VALUE = "value";
+
+    /** The name of the detail of a result, reported by the null check of a result that is not ok. */
+    private static final String DETAIL = "detail";
+
     /** The input field of the start point. */
     private static final String START_POINT = "startPoint";
 
@@ -212,7 +218,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         if (refusedTarget.isPresent()) {
             return refusedTarget.get();
         }
-        var startLookup = GitIdentity.lookup(main, input.startPoint());
+        GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(main, input.startPoint());
+        if (!looked.isOk()) {
+            return withoutValue(looked);
+        }
+        var startLookup = Objects.requireNonNull(looked.value(), VALUE);
         Optional<GitResult<Worktree>> refused = refuseStartPoint(startLookup);
         if (refused.isPresent()) {
             return refused.get();
@@ -223,7 +233,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             GitResult<Worktree> result = attempt.run(startLookup);
             settled = true;
             if (!result.isOk()) {
-                attempt.rollBack();
+                rollBackAfterRefusal(attempt);
             }
             return result;
         } catch (IOException | UncheckedIOException | JGitInternalException | IllegalArgumentException
@@ -239,10 +249,14 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. An I/O failure of
-     * the rollback ({@link IOException}, {@link UncheckedIOException}) is added to the expected failure as suppressed;
-     * {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is not caught: it
-     * propagates unchanged, as {@link AddAttempt#rollBack()} lets it pass, and the expected failure is dropped.
+     * Rolls back an attempt that an expected failure ended, before that failure becomes the result. Every rollback step
+     * runs (see {@link AddAttempt#rollBack()}). When the first step that failed failed with an I/O failure
+     * ({@link IOException}, {@link UncheckedIOException}), that failure, carrying the later ones as suppressed, is
+     * added to the expected failure as suppressed; {@link AddAttempt#rollBack()} has logged it already, and every
+     * unexpected exception of a later step suppressed by it is logged as well (see
+     * {@link #logUnexpectedSuppressed(Exception)}) and not propagated. When the first step that failed failed with any
+     * other exception, that exception is not caught: it propagates unchanged after every step ran, and the expected
+     * failure is dropped.
      *
      * @param attempt the attempt to roll back
      * @param failure the expected failure that ended it
@@ -251,23 +265,69 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         try {
             attempt.rollBack();
         } catch (IOException | UncheckedIOException cleanup) {
+            logUnexpectedSuppressed(cleanup);
             failure.addSuppressed(cleanup);
         }
     }
 
     /**
-     * Rolls back an attempt that an unexpected exception is leaving, so the exception propagates without the claimed
-     * target, the created branch or the reservation left behind. Only an I/O failure of the rollback
-     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged, so it does not replace the exception
-     * being rolled back; {@link AddAttempt#rollBack()} has logged it already. Any other exception of a rollback step is
-     * not caught: it propagates and replaces the exception being rolled back.
+     * Rolls back an attempt that ended with a refusal or a failed result, so the refusal is returned with its own outcome
+     * and detail. Every rollback step runs (see {@link AddAttempt#rollBack()}). Only an I/O failure of the rollback
+     * ({@link IOException}, {@link UncheckedIOException}) is caught and logged at debug level, so it does not replace the
+     * refusal, whose cause the caller needs; {@link AddAttempt#rollBack()} has logged the incomplete rollback already.
+     * Every unexpected exception of a later step suppressed by that I/O failure is logged (see
+     * {@link #logUnexpectedSuppressed(Exception)}) and not propagated. Any other exception of the first failed rollback
+     * step is not caught: it propagates after every step ran. Package-private for the test of its I/O-failure path, as
+     * {@link #rollBackAfterExpected} is.
+     *
+     * @param attempt the attempt to roll back
      */
-    private static void rollBackBeforeUnexpected(AddAttempt attempt) {
+    static void rollBackAfterRefusal(AddAttempt attempt) {
         try {
             attempt.rollBack();
         } catch (IOException | UncheckedIOException cleanup) {
+            logUnexpectedSuppressed(cleanup);
+            LOGGER.debug("Rollback of a refused addition failed: %s", cleanup.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Rolls back an attempt that an unexpected exception is leaving, so the exception propagates without the claimed
+     * target, the created branch or the reservation left behind. Every rollback step runs (see
+     * {@link AddAttempt#rollBack()}). Only an I/O failure of the rollback ({@link IOException},
+     * {@link UncheckedIOException}) is caught and logged at debug level, so it does not replace the exception being
+     * rolled back; {@link AddAttempt#rollBack()} has logged the incomplete rollback already. Every unexpected exception
+     * of a later step suppressed by that I/O failure is logged (see {@link #logUnexpectedSuppressed(Exception)}) and not
+     * propagated. Any other exception of the first failed rollback step is not caught: it propagates after every step
+     * ran and replaces the exception being rolled back. Package-private for the test of its I/O-failure path, as
+     * {@link #rollBackAfterExpected} is.
+     *
+     * @param attempt the attempt to roll back
+     */
+    static void rollBackBeforeUnexpected(AddAttempt attempt) {
+        try {
+            attempt.rollBack();
+        } catch (IOException | UncheckedIOException cleanup) {
+            logUnexpectedSuppressed(cleanup);
             LOGGER.debug("Rollback of an addition left by an unexpected exception failed: %s",
                     cleanup.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Logs every exception suppressed by the I/O failure of a rollback that is not itself an I/O failure: an unexpected
+     * exception of a later rollback step, which the try-with-resources statement of {@link AddAttempt#rollBack()} added
+     * to the first failure as suppressed. A suppressed {@link IOException} or {@link UncheckedIOException} is summarised
+     * by {@code ROLLBACK_INCOMPLETE} already and logged no further. Each unexpected one is logged once with its class
+     * name only, never its message (GDR-NFR-3), and not propagated.
+     *
+     * @param cleanup the I/O failure of the rollback the callers caught
+     */
+    private static void logUnexpectedSuppressed(Exception cleanup) {
+        for (Throwable suppressed : cleanup.getSuppressed()) {
+            if (!(suppressed instanceof IOException) && !(suppressed instanceof UncheckedIOException)) {
+                LOGGER.warn(WARN.ROLLBACK_SUPPRESSED_FAILURE, suppressed.getClass().getSimpleName());
+            }
         }
     }
 
@@ -501,64 +561,54 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
 
         /**
-         * Undoes the attempt in reverse order; every step runs, also after a step failed with an
-         * {@link IOException} or an {@link UncheckedIOException} (the stream of {@link Files#list} in
-         * {@link #releaseTarget()}), and the first such failure is thrown with the later ones suppressed. Any other
-         * exception of a step propagates at once. The created branch is deleted before the reservation is released, so
-         * no other addition registers the branch while this attempt may still delete it. An incomplete rollback is
-         * logged without an argument.
+         * Undoes the attempt in reverse order: the administration directory, the target, the created branch, the
+         * reservation. Every step runs, whatever an earlier one threw: the later steps are the resources of one
+         * try-with-resources statement, so they are closed in that order also while the exception of an earlier step
+         * propagates. The first exception propagates unchanged, with the exceptions of the later steps added as
+         * suppressed, in order; the rollback catches nothing. The created branch is deleted before the reservation is
+         * released, so no other addition registers the branch while this attempt may still delete it. An incomplete
+         * rollback is logged without an argument.
+         * <p>
+         * What propagates is the exception of the first step that failed: an {@link IOException} of a file or
+         * reference operation, the {@link UncheckedIOException} of a directory stream ({@link Files#list} in
+         * {@link #releaseTarget()}), or an unexpected unchecked exception of JGit or the JDK, unchanged. When an I/O
+         * failure propagates, an unexpected exception of a later step travels only as its suppressed exception; every
+         * caller reads it from there and logs it with {@code ROLLBACK_SUPPRESSED_FAILURE}.
          *
-         * @throws IOException          if a step failed with an I/O failure, the first one
-         * @throws UncheckedIOException if the first failed step failed with an unchecked I/O failure
+         * @throws IOException if the first step that failed failed with an {@link IOException}
          */
+        // the resources are the steps themselves and are never referenced in the body (javac lint "try")
+        @SuppressWarnings("try")
         void rollBack() throws IOException {
-            Exception failure = null;
             Path written = admin;
             admin = null;
-            if (written != null) {
-                failure = attempt(failure, () -> LinkedWorktrees.deleteTree(written));
-            }
-            failure = attempt(failure, this::releaseTarget);
-            failure = attempt(failure, this::deleteCreatedBranch);
-            failure = attempt(failure, this::releaseReservation);
-            if (failure != null) {
-                LOGGER.warn(WARN.ROLLBACK_INCOMPLETE);
-                if (failure instanceof IOException checked) {
-                    throw checked;
+            boolean complete = false;
+            try {
+                try (Step reservationRelease = this::releaseReservation;
+                     Step branchDeletion = this::deleteCreatedBranch;
+                     Step targetRelease = this::releaseTarget) {
+                    if (written != null) {
+                        LinkedWorktrees.deleteTree(written);
+                    }
                 }
-                throw (UncheckedIOException) failure;
+                complete = true;
+            } finally {
+                if (!complete) {
+                    LOGGER.warn(WARN.ROLLBACK_INCOMPLETE);
+                }
             }
         }
-    }
-
-    /** A rollback step; package-private for the test of {@link #attempt}. */
-    @FunctionalInterface
-    interface Step {
-
-        void run() throws IOException;
     }
 
     /**
-     * Runs one rollback step: its I/O failure, an {@link IOException} of a file or reference operation or the
-     * {@link UncheckedIOException} of a directory stream, is returned as the first failure or added to it as
-     * suppressed, so the next step still runs. Any other exception of the step propagates. Package-private for its
-     * test: no file-system condition makes a step of a real rollback fail with an {@link UncheckedIOException}.
-     *
-     * @param failure the first failure of the earlier steps, {@code null} if none failed
-     * @param step    the step to run
-     * @return the first failure of the steps run so far, {@code null} if none failed
+     * A rollback step, run when it is closed: as a resource of a try-with-resources statement it runs also while the
+     * exception of an earlier step propagates, and its own exception is added to that one as suppressed.
      */
-    static @Nullable Exception attempt(@Nullable Exception failure, Step step) {
-        try {
-            step.run();
-            return failure;
-        } catch (IOException | UncheckedIOException e) {
-            if (failure == null) {
-                return e;
-            }
-            failure.addSuppressed(e);
-            return failure;
-        }
+    @FunctionalInterface
+    interface Step extends AutoCloseable {
+
+        @Override
+        void close() throws IOException;
     }
 
     /** The commit a new working tree starts at, or the refusal that ends the operation. */
@@ -576,11 +626,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * The start of a working tree on an existing branch: the branch is classified by {@link GitIdentity} by its full
      * name, so a second reference of that name is ambiguous, and it must not be checked out elsewhere. The caller
-     * holds the branch's reservation, so no other addition registers the branch between this check and its own.
+     * holds the branch's reservation, so no other addition registers the branch between this check and its own. A
+     * lookup that could not read the repository is the refusal, with its own outcome and detail.
      */
     private static StartPoint existingBranchStart(Repository main, Path commonDir, String branch, String branchRef)
             throws IOException {
-        var lookup = GitIdentity.lookup(main, branchRef);
+        GitResult<GitIdentity.Lookup> looked = GitIdentity.lookup(main, branchRef);
+        if (!looked.isOk()) {
+            return StartPoint.refused(looked.outcome(), Objects.requireNonNull(looked.detail(), DETAIL));
+        }
+        var lookup = Objects.requireNonNull(looked.value(), VALUE);
         if (GitIdentity.isAmbiguous(lookup.resolution())) {
             return StartPoint.refused(GitOutcome.AMBIGUOUS, candidates(BRANCH, lookup));
         }
@@ -772,13 +827,13 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Objects.requireNonNull(worktree, "worktree");
         GitResult<List<Worktree>> listed = worktreeList(root);
         if (!listed.isOk()) {
-            return GitResult.of(listed.outcome(), Objects.requireNonNull(listed.detail(), "detail"));
+            return withoutValue(listed);
         }
         try {
             Path target = worktree.toAbsolutePath().normalize();
             Path real = canonical(target);
             Worktree found = null;
-            for (Worktree candidate : Objects.requireNonNull(listed.value(), "value")) {
+            for (Worktree candidate : Objects.requireNonNull(listed.value(), VALUE)) {
                 if (canonical(candidate.path()).equals(real) || candidate.path().equals(target)) {
                     found = candidate;
                     break;
@@ -1117,6 +1172,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         try (var entries = Files.list(path)) {
             return entries.findAny().isEmpty();
         }
+    }
+
+    /** Carries a non-success over to a result of another value type, with the same outcome and detail. */
+    private static <V> GitResult<V> withoutValue(GitResult<?> nonSuccess) {
+        return GitResult.of(nonSuccess.outcome(), Objects.requireNonNull(nonSuccess.detail(), DETAIL));
     }
 
     /**

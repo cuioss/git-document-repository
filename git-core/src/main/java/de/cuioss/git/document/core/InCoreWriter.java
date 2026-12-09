@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -81,12 +82,15 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
  * no full Unicode case folding: two edits with equal paths are
- * refused, and so are two edits of which one is a directory of the other's path, except a delete of a directory of a
+ * refused, except a delete and a put that spell the path differently, a rename that changes only case or composition
+ * (a delete of {@code readme} with a put of {@code README}); and so are two edits of which one is a directory of the
+ * other's path, except a delete of a directory of a
  * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.1 {@code DirCacheEditor} applies
  * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
  * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
  * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
- * too (a put of {@code README} onto a tree holding {@code readme}); this comparison runs on every write against the
+ * too (a put of {@code README} onto a tree holding {@code readme}), unless a delete of the same write names that entry
+ * in its exact spelling; this comparison runs on every write against the
  * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.1 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
  * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
  * them, such as HFS+, which stores names decomposed.
@@ -122,8 +126,9 @@ public final class InCoreWriter {
      * annotated tag included, even one that points at a commit), or an edit names an invalid path (detail
      * {@code edits: invalid path}): a put a path invalid on any of Linux, Windows and macOS, a delete a path JGit
      * refuses on every host; or a path another edit names too, also when compared after Unicode normalization (form
-     * NFC) and without case, or a put a path that equals an entry or a directory of the first parent's tree in that
-     * comparison but is spelled differently, or two puts that name one directory, or one path, in two spellings
+     * NFC) and without case, unless one is a delete and the other a put spelled differently, or a put a path that
+     * equals an entry or a directory of the first parent's tree in that comparison but is spelled differently, an entry
+     * a delete of the write names exactly left aside, or two puts that name one directory, or one path, in two spellings
      * ({@code edits: duplicate path}); or a path of which another edit's path is a directory, compared the same way,
      * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
      * names the field ({@code parents} or {@code edits}) and the reason. Nothing is written;</li>
@@ -272,8 +277,10 @@ public final class InCoreWriter {
      * strict {@link ObjectChecker}, the checks for Windows and macOS included on every host, the path of a
      * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.1 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
-     * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
-     * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
+     * named twice is refused, unless by a delete and a put in two spellings (a rename of case or composition), and so is
+     * a path that is a directory of another edit's path, unless the directory is the path of a delete only and the
+     * other path that of a put ({@link #overlaps(Set, boolean, Set, Set)}); last, the puts that reach one comparison
+     * key, a directory
      * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
      * {@link #comparisonKey(String)}, so the NFC and the NFD spelling of one name collide as they do on HFS+, which
      * stores names decomposed; the edit keeps its own path. The comparison with the first parent's tree follows when
@@ -282,7 +289,8 @@ public final class InCoreWriter {
     private static Optional<String> checkPaths(List<TreeEdit> edits) {
         ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
         ObjectChecker plain = new ObjectChecker();
-        Map<String, Boolean> deletedByKey = new HashMap<>();
+        Map<String, String> deletedByKey = new HashMap<>();
+        Map<String, String> putByKey = new HashMap<>();
         for (TreeEdit edit : edits) {
             boolean delete = edit instanceof TreeEdit.Delete;
             try {
@@ -290,21 +298,35 @@ public final class InCoreWriter {
             } catch (CorruptObjectException e) {
                 return Optional.of(EDITS + ": invalid path");
             }
-            if (deletedByKey.putIfAbsent(comparisonKey(edit.path()), delete) != null) {
+            String key = comparisonKey(edit.path());
+            Map<String, String> same = delete ? deletedByKey : putByKey;
+            String other = (delete ? putByKey : deletedByKey).get(key);
+            if (same.putIfAbsent(key, edit.path()) != null || edit.path().equals(other)) {
                 return Optional.of(EDITS + ": duplicate path");
             }
         }
-        for (Map.Entry<String, Boolean> edit : deletedByKey.entrySet()) {
-            String path = edit.getKey();
-            boolean put = !edit.getValue();
+        if (overlaps(deletedByKey.keySet(), false, deletedByKey.keySet(), putByKey.keySet())
+                || overlaps(putByKey.keySet(), true, deletedByKey.keySet(), putByKey.keySet())) {
+            return Optional.of(EDITS + ": overlapping path");
+        }
+        return checkSpellings(new HashMap<>(), edits);
+    }
+
+    /**
+     * Whether a directory of one of the keys is the key of another edit: always for a put's key, and for a delete's key
+     * unless the edit is a put ({@code put}), since a delete of the file {@code a} with a put of {@code a/b} replaces a
+     * file by a directory.
+     */
+    private static boolean overlaps(Set<String> keys, boolean put, Set<String> deletedKeys, Set<String> putKeys) {
+        for (String path : keys) {
             for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-                Boolean directoryDeleted = deletedByKey.get(path.substring(0, slash));
-                if (directoryDeleted != null && !(put && directoryDeleted)) {
-                    return Optional.of(EDITS + ": overlapping path");
+                String directory = path.substring(0, slash);
+                if (putKeys.contains(directory) || (!put && deletedKeys.contains(directory))) {
+                    return true;
                 }
             }
         }
-        return checkSpellings(new HashMap<>(), edits);
+        return false;
     }
 
     /**
@@ -334,16 +356,33 @@ public final class InCoreWriter {
     /**
      * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the entries and directories of
      * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
-     * under another spelling is refused as {@code edits: duplicate path}. A tree that already holds two spellings of
-     * one key refuses a put of either.
+     * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link TreeEdit.Delete} of the
+     * same write names in its exact spelling is left out, since JGit 7.8.1 {@code DirCacheEditor} removes it, so a
+     * case-only rename ({@code readme} deleted, {@code README} put) passes. The spelling is compared as the bytes the
+     * editor compares: the raw path of the entry with the UTF-8 bytes of the delete's path ({@code Constants.encode},
+     * as {@link DeletePath} encodes it), not with the entry's decoded string, which JGit 7.8.1 decodes with a
+     * replacement character for bytes that are no UTF-8, so a delete of that string removes nothing. A delete in
+     * another spelling removes nothing and leaves the entry in the comparison. A tree that keeps two spellings of one
+     * key refuses a put of either.
      */
     private static Optional<String> checkAgainstTree(DirCache tree, List<TreeEdit> edits) {
         if (tree.getEntryCount() == 0 || edits.stream().noneMatch(TreeEdit.Put.class::isInstance)) {
             return Optional.empty();
         }
+        Set<ByteBuffer> deleted = new HashSet<>();
+        for (TreeEdit edit : edits) {
+            if (edit instanceof TreeEdit.Delete(String path)) {
+                deleted.add(ByteBuffer.wrap(Constants.encode(path)));
+            }
+        }
         Map<String, Set<String>> spellingsByKey = new HashMap<>();
         for (int index = 0; index < tree.getEntryCount(); index++) {
-            for (String name : prefixes(tree.getEntry(index).getPathString())) {
+            DirCacheEntry treeEntry = tree.getEntry(index);
+            if (deleted.contains(ByteBuffer.wrap(treeEntry.getRawPath()))) {
+                continue;
+            }
+            String entry = treeEntry.getPathString();
+            for (String name : prefixes(entry)) {
                 spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name);
             }
         }
@@ -375,6 +414,8 @@ public final class InCoreWriter {
      * <p>
      * This is a simple fold per code point, not a full Unicode case folding: a spelling that needs the full case
      * folding, one that folds a code point to several (such as the sharp s {@code ß} and {@code ss}), is not detected.
+     * The fold also joins names a file system may keep apart: the dotless {@code ı} (U+0131) upper-cases to {@code I}
+     * and gets the key of {@code i}. The mapping is that of the running JDK's character data.
      */
     private static String comparisonKey(String path) {
         String decomposed = Normalizer.normalize(path, Normalizer.Form.NFD);

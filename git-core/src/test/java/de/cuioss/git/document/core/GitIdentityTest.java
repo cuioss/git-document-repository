@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +27,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 
@@ -34,12 +36,15 @@ import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefDatabase;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -49,7 +54,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The identity rules of commits and references (GDR-CORE-11): full ids are recognised, abbreviations are produced but
  * never resolved as an identity, branch, tag and remote-branch names resolve, and a name that resolves as two
- * references, or as a reference and a full id, is ambiguous with its candidates listed.
+ * references, or as a reference and a full id, is ambiguous with its candidates listed. A read of the repository that
+ * fails is {@link GitOutcome#FAILED}, never an exception (GDR-GEN-3).
  */
 @EnableGeneratorController
 @DisplayName("GitIdentity (GDR-CORE-11)")
@@ -109,12 +115,13 @@ class GitIdentityTest {
     void fullCommitId(@InMemory Repository repository) throws Exception {
         var id = commit(repository).name();
 
-        var resolution = GitIdentity.resolution(repository, id);
+        var resolution = value(GitIdentity.resolution(repository, id));
 
         assertAll(
                 () -> assertEquals(Resolution.FULL_COMMIT_ID, resolution, "a full id is an identity"),
                 () -> assertFalse(GitIdentity.isAmbiguous(resolution), "a full id alone is not ambiguous"),
-                () -> assertEquals(List.of(id), GitIdentity.candidates(repository, id), "the id is the one candidate"));
+                () -> assertEquals(List.of(id), value(GitIdentity.candidates(repository, id)),
+                        "the id is the one candidate"));
     }
 
     @Test
@@ -130,18 +137,19 @@ class GitIdentityTest {
         var remoteName = ORIGIN + "/" + remoteBranch;
 
         assertAll(
-                () -> assertEquals(Resolution.REF, GitIdentity.resolution(repository, branch),
+                () -> assertEquals(Resolution.REF, value(GitIdentity.resolution(repository, branch)),
                         "a branch name resolves as one reference"),
-                () -> assertEquals(Resolution.REF, GitIdentity.resolution(repository, tag),
+                () -> assertEquals(Resolution.REF, value(GitIdentity.resolution(repository, tag)),
                         "a tag name resolves as one reference"),
-                () -> assertEquals(Resolution.REF, GitIdentity.resolution(repository, remoteName),
+                () -> assertEquals(Resolution.REF, value(GitIdentity.resolution(repository, remoteName)),
                         "a remote-branch name resolves as one reference"),
-                () -> assertEquals(List.of(GitIdentity.branchRef(branch)), GitIdentity.candidates(repository, branch),
+                () -> assertEquals(List.of(GitIdentity.branchRef(branch)),
+                        value(GitIdentity.candidates(repository, branch)),
                         "the branch's candidate is its full reference"),
-                () -> assertEquals(List.of(GitIdentity.tagRef(tag)), GitIdentity.candidates(repository, tag),
+                () -> assertEquals(List.of(GitIdentity.tagRef(tag)), value(GitIdentity.candidates(repository, tag)),
                         "the tag's candidate is its full reference"),
                 () -> assertEquals(List.of(GitIdentity.remoteBranchRef(ORIGIN, remoteBranch)),
-                        GitIdentity.candidates(repository, remoteName),
+                        value(GitIdentity.candidates(repository, remoteName)),
                         "the remote branch's candidate is its full reference"));
     }
 
@@ -151,13 +159,13 @@ class GitIdentityTest {
         var id = commit(repository).name();
         var abbreviated = id.substring(0, ABBREVIATED);
 
-        var resolution = GitIdentity.resolution(repository, abbreviated);
+        var resolution = value(GitIdentity.resolution(repository, abbreviated));
 
         assertAll(
                 () -> assertEquals(Resolution.ABBREVIATED_COMMIT_ID, resolution,
                         "a prefix of a commit id is an abbreviation"),
                 () -> assertNotEquals(Resolution.FULL_COMMIT_ID, resolution, "an abbreviation is never an identity"),
-                () -> assertTrue(GitIdentity.candidates(repository, abbreviated).isEmpty(),
+                () -> assertTrue(value(GitIdentity.candidates(repository, abbreviated)).isEmpty(),
                         "an abbreviation names no candidate"));
     }
 
@@ -167,7 +175,7 @@ class GitIdentityTest {
         var first = commit(repository);
         var second = commit(repository);
 
-        var abbreviation = GitIdentity.abbreviate(repository, first);
+        var abbreviation = value(GitIdentity.abbreviate(repository, first));
 
         assertAll(
                 () -> assertTrue(first.name().startsWith(abbreviation), "the abbreviation is a prefix of the id"),
@@ -187,13 +195,13 @@ class GitIdentityTest {
         var id = commit.name();
         createRef(repository, GitIdentity.branchRef(id), commit);
 
-        var resolution = GitIdentity.resolution(repository, id);
+        var resolution = value(GitIdentity.resolution(repository, id));
 
         assertAll(
                 () -> assertEquals(Resolution.REF_AND_COMMIT_ID, resolution, "the name is a reference and an id"),
                 () -> assertTrue(GitIdentity.isAmbiguous(resolution), "a reference and an id is ambiguous"),
-                () -> assertEquals(List.of(GitIdentity.branchRef(id), id), GitIdentity.candidates(repository, id),
-                        "the candidates are the branch and the id"));
+                () -> assertEquals(List.of(GitIdentity.branchRef(id), id),
+                        value(GitIdentity.candidates(repository, id)), "the candidates are the branch and the id"));
     }
 
     @Test
@@ -204,8 +212,8 @@ class GitIdentityTest {
         createRef(repository, GitIdentity.branchRef(duplicate), commit);
         createRef(repository, GitIdentity.tagRef(duplicate), commit);
 
-        var resolution = GitIdentity.resolution(repository, duplicate);
-        var candidates = GitIdentity.candidates(repository, duplicate);
+        var resolution = value(GitIdentity.resolution(repository, duplicate));
+        var candidates = value(GitIdentity.candidates(repository, duplicate));
 
         assertAll(
                 () -> assertEquals(Resolution.TWO_REFS, resolution, "the name is two references"),
@@ -221,12 +229,13 @@ class GitIdentityTest {
         commit(repository);
         var name = names.next();
 
-        var resolution = GitIdentity.resolution(repository, name);
+        var resolution = value(GitIdentity.resolution(repository, name));
 
         assertAll(
                 () -> assertEquals(Resolution.UNKNOWN, resolution, "an unknown name is unknown"),
                 () -> assertFalse(GitIdentity.isAmbiguous(resolution), "an unknown name is not ambiguous"),
-                () -> assertTrue(GitIdentity.candidates(repository, name).isEmpty(), "an unknown name has no candidate"));
+                () -> assertTrue(value(GitIdentity.candidates(repository, name)).isEmpty(),
+                        "an unknown name has no candidate"));
     }
 
     @Test
@@ -237,8 +246,8 @@ class GitIdentityTest {
         createRef(repository, branch, commit);
         repository.updateRef(Constants.HEAD).link(branch);
 
-        var byFullName = GitIdentity.lookup(repository, branch);
-        var head = GitIdentity.lookup(repository, Constants.HEAD);
+        var byFullName = value(GitIdentity.lookup(repository, branch));
+        var head = value(GitIdentity.lookup(repository, Constants.HEAD));
 
         assertAll(
                 () -> assertEquals(Resolution.REF, byFullName.resolution(), "a full reference name is one reference"),
@@ -257,8 +266,8 @@ class GitIdentityTest {
         createRef(repository, GitIdentity.tagRef(duplicate), commit);
         var id = commit.name();
 
-        var twoRefs = GitIdentity.lookup(repository, duplicate);
-        var fullId = GitIdentity.lookup(repository, id);
+        var twoRefs = value(GitIdentity.lookup(repository, duplicate));
+        var fullId = value(GitIdentity.lookup(repository, id));
 
         assertAll(
                 () -> assertEquals(Resolution.TWO_REFS, twoRefs.resolution(), "the name is two references"),
@@ -275,9 +284,9 @@ class GitIdentityTest {
     void unsupportedForms(@InMemory Repository repository) throws Exception {
         var id = commit(repository).name();
 
-        var abbreviated = GitIdentity.lookup(repository, id.substring(0, ABBREVIATED));
-        var shortPrefix = GitIdentity.lookup(repository, id.substring(0, 3));
-        var expression = GitIdentity.lookup(repository, id.substring(0, ABBREVIATED) + "~0");
+        var abbreviated = value(GitIdentity.lookup(repository, id.substring(0, ABBREVIATED)));
+        var shortPrefix = value(GitIdentity.lookup(repository, id.substring(0, 3)));
+        var expression = value(GitIdentity.lookup(repository, id.substring(0, ABBREVIATED) + "~0"));
 
         assertAll(
                 () -> assertFalse(abbreviated.isSupported(), "an abbreviated id is never resolved"),
@@ -310,6 +319,95 @@ class GitIdentityTest {
                         "one candidate is the target"),
                 () -> assertTrue(new GitIdentity.Lookup(Resolution.UNKNOWN, List.of()).target().isEmpty(),
                         "an unsupported lookup keeps no candidate and no target"));
+    }
+
+    @Test
+    @DisplayName("GDR-GEN-3: an unreadable reference database is FAILED for lookup, resolution and candidates")
+    void unreadableReferenceDatabaseFails() throws Exception {
+        var message = unreadableMessage();
+        var name = names.next();
+        Repository repository = EasyMock.createMock(Repository.class);
+        RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
+        EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase).times(3);
+        EasyMock.expect(refDatabase.getRefs()).andThrow(new IOException(message)).times(3);
+        EasyMock.replay(repository, refDatabase);
+
+        var lookup = GitIdentity.lookup(repository, name);
+        var resolution = GitIdentity.resolution(repository, name);
+        var candidates = GitIdentity.candidates(repository, name);
+
+        EasyMock.verify(repository, refDatabase);
+        assertAll(
+                () -> assertFailed(lookup, "repository not readable: IOException", message),
+                () -> assertFailed(resolution, "repository not readable: IOException", message),
+                () -> assertFailed(candidates, "repository not readable: IOException", message));
+    }
+
+    @Test
+    @DisplayName("GDR-GEN-3: a prefix check that cannot read the object database is FAILED naming the object database")
+    void unreadableObjectDatabaseFailsTheLookupOfAPrefix() throws Exception {
+        var message = unreadableMessage();
+        var prefix = "abcdef1";
+        Repository repository = EasyMock.createMock(Repository.class);
+        RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
+        EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase);
+        EasyMock.expect(refDatabase.getRefs()).andReturn(List.of());
+        EasyMock.expect(repository.resolve(prefix)).andThrow(new IOException(message));
+        EasyMock.replay(repository, refDatabase);
+
+        var lookup = GitIdentity.lookup(repository, prefix);
+
+        EasyMock.verify(repository, refDatabase);
+        assertFailed(lookup, "object database not readable: IOException", message);
+    }
+
+    @Test
+    @DisplayName("GDR-GEN-3: an object reader that cannot read is FAILED for abbreviate, the reader closed")
+    void unreadableObjectDatabaseFails(@InMemory Repository source) throws Exception {
+        var id = commit(source);
+        var message = unreadableMessage();
+        Repository repository = EasyMock.createMock(Repository.class);
+        ObjectReader reader = EasyMock.createMock(ObjectReader.class);
+        EasyMock.expect(repository.newObjectReader()).andReturn(reader);
+        EasyMock.expect(reader.abbreviate(id)).andThrow(new IOException(message));
+        reader.close();
+        EasyMock.expectLastCall();
+        EasyMock.replay(repository, reader);
+
+        var abbreviation = GitIdentity.abbreviate(repository, id);
+
+        EasyMock.verify(repository, reader);
+        assertFailed(abbreviation, "object database not readable: IOException", message);
+    }
+
+    /**
+     * Asserts a {@link GitOutcome#FAILED} result whose detail is exactly the expected one, so it carries neither the
+     * message of the failure nor anything else that may hold a path (GDR-NFR-3).
+     */
+    private static void assertFailed(GitResult<?> result, String detail, String failureMessage) {
+        assertAll(
+                () -> assertEquals(GitOutcome.FAILED, result.outcome(), "an I/O failure is FAILED"),
+                () -> assertNull(result.value(), "a failure carries no value"),
+                () -> assertEquals(detail, result.detail(), "the detail names the part and the failure class"),
+                () -> assertFalse(Objects.requireNonNull(result.detail(), "detail").contains(failureMessage),
+                        "the detail never carries the message of the failure"));
+    }
+
+    /** A failure message shaped like a path, as an I/O failure of a file-based repository carries one. */
+    private String unreadableMessage() {
+        return "/" + names.next() + "/" + names.next() + "/packed-refs";
+    }
+
+    /**
+     * Asserts a successful read and returns its value.
+     *
+     * @param result the result of a read of the repository
+     * @param <V>    the value type
+     * @return the value of the success
+     */
+    private static <V> V value(GitResult<V> result) {
+        assertEquals(GitOutcome.OK, result.outcome(), () -> "the read succeeds: " + result.detail());
+        return Objects.requireNonNull(result.value(), "value");
     }
 
     /**

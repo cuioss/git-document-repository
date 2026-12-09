@@ -15,8 +15,8 @@ toc::[]
 * *Reading*: `RepositoryReader` and `GitIdentity`.
 * *Working trees* (package `worktrees`): `JGitWorktreeOperations`.
 
-Each operation returns a `GitResult`, with two exceptions: the merge returns a `MergeResult`, and the methods of
-`GitIdentity` that read a repository throw `IOException` (see <<_known_gaps>>).
+Each operation returns a `GitResult`, with one exception: the merge returns a `MergeResult`. The methods of
+`GitIdentity` that read a repository return a `GitResult` too.
 
 == Setup
 
@@ -292,5 +292,4 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 
 == Known gaps
 
-* The methods of `GitIdentity` that read a repository (`abbreviate`, `lookup`, `resolution`, `candidates`) throw
-  `IOException` instead of returning a result.
+None is known.

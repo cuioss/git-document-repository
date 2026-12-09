@@ -146,21 +146,26 @@ class GitWorktreeListCompatibilityTest {
         var main = JGitWorktreeOperationsTest.mainTree(source, temp);
         var operations = new JGitWorktreeOperations();
         var guarded = JGitWorktreeOperationsTest.guardedBranchNames();
-        var gitRefused = new ArrayList<>(guarded.subList(0, 3));
-        // a name JGit refuses as a reference name as well, so the release refuses it too
-        gitRefused.add(JGitWorktreeOperationsTest.name() + ".." + JGitWorktreeOperationsTest.name());
+        // the expected release outcome of each name git refuses as a branch, stated per name rather than derived from
+        // the reference-name predicate the release itself applies: HEAD, a leading - and a component ending .lock are
+        // valid reference names under refs/heads/ and pass to the reservation lookup, a name holding .. is none
+        var gitRefused = new ArrayList<Map.Entry<String, GitOutcome>>();
+        guarded.subList(0, 3).forEach(branch -> gitRefused.add(Map.entry(branch, GitOutcome.NOT_FOUND)));
+        gitRefused.add(Map.entry(JGitWorktreeOperationsTest.name() + ".." + JGitWorktreeOperationsTest.name(),
+                GitOutcome.REFUSED_BY_POLICY));
         var at = guarded.get(3);
         var beyondGit = guarded.get(4);
         var valid = JGitWorktreeOperationsTest.name();
 
         var checks = new ArrayList<Executable>();
-        for (String branch : gitRefused) {
+        for (Map.Entry<String, GitOutcome> refused : gitRefused) {
+            var branch = refused.getKey();
             var readAsGiven = gitReadsBranchAsGiven(main.root(), branch);
             var added = addition(operations, main, branch);
             var released = operations.releaseBranchReservation(main.root(), branch);
             checks.add(() -> assertFalse(readAsGiven, "git refuses " + branch));
             checks.add(() -> assertEquals(GitOutcome.REFUSED_BY_POLICY, added, "the addition refuses " + branch));
-            checks.add(() -> assertEquals(releaseOutcome(branch), released.outcome(),
+            checks.add(() -> assertEquals(refused.getValue(), released.outcome(),
                     "the release refuses " + branch + " only when it is no valid reference name"));
         }
         // git accepts @ as a branch name, but reads @ as HEAD, here the checked-out branch (gitrevisions(7))
@@ -187,12 +192,6 @@ class GitWorktreeListCompatibilityTest {
         checks.add(() -> assertEquals(GitOutcome.NOT_FOUND, validReleased.outcome(),
                 "the release lets a plain name pass to the reservation lookup"));
         assertAll(checks);
-    }
-
-    /** The outcome of a release of a name without a reservation: refused exactly when JGit refuses the reference. */
-    private static GitOutcome releaseOutcome(String branch) {
-        return Repository.isValidRefName(Constants.R_HEADS + branch) ? GitOutcome.NOT_FOUND
-                : GitOutcome.REFUSED_BY_POLICY;
     }
 
     /** The outcome of an addition of a working tree on the new branch, at a fresh target below the main root. */
