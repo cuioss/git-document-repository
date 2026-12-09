@@ -1,0 +1,124 @@
+= ADR-0011: Git terms name Git objects in git-core, and domain terms name everything above it
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: git-core names Git objects with Git terms and a Git prefix (GitIdentity, GitResult, a tag type would be GitTag); every module above it uses the domain vocabulary draft, save, finalize, version, checkpoint and tag, where tag means the tags of catalogs only. Neither release nor tag names a version above git-core; the libraries do not say publish. PLAN-22 makes the renames.
+// tags: naming, vocabulary, version, finalize, git-core
+// affects: git-core, git-store, git-forms, git-directory, git-timestamp
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+The libraries use Git's words for a domain process. A document is "released" onto `main` "with its tag", while the
+user of an application sees a draft become a version. With tags as a feature
+(xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]),
+"tag" would mean two things above `git-core`. Which words name what, and where?
+
+*The decision (owner, 2026-12-08, D8):* Git terms name Git objects in `git-core`; domain terms name everything above
+it.
+
+* *`git-core` uses Git terms* and prefixes a type naming a Git object with `Git`, as `GitIdentity` and `GitResult` do.
+  A type for a Git tag there would be `GitTag`.
+* *Every module above `git-core` uses the domain vocabulary* below, in types, methods, configuration keys, outcomes
+  and documents.
+
+[cols="1,4"]
+|===
+|Term |Meaning
+
+|draft
+|The state a user works on, private to that user until saved.
+
+|save
+|Stores the draft and keeps the document open for further work.
+
+|finalize
+|Freezes the saved state into the next version.
+
+|version
+|A numbered state of a document: signed, possibly identity-verified, and never changed afterwards.
+
+|checkpoint
+|The technical term of anchoring for a state of the repository whose proof is obtained.
+
+|tag
+|A tag of a tag catalog, the feature of ADR-0013, and nothing else.
+|===
+
+Further rules:
+
+* *Neither "release" nor "tag" names a version above `git-core`.*
+* *The libraries do not use "publish".* An application names its own process steps: a transition `publish` or
+  `approve` binds to the mechanism `finalize`.
+* *Design text says "Git tag" only where it explains how a version is stored*, for example in the reference layout of
+  `git-store`.
+* *The template language keeps its own term*, "template tag".
+* *Not affected:* the Maven release of these libraries, and releasing a lock or a reservation.
+
+The renames, made by PLAN-22 and not by this decision:
+
+* the types `Release` and `DocumentRelease` of `git-store`, and the methods of `StoreWriter` that finalize;
+* the helpers and constants of `StoreReferences` that call a version's Git tag a release tag, where they reach the
+  public interface;
+* the mechanism `release` of `git-forms` (`Mechanism.RELEASE`), its spelling in workflow files, and the outcomes and
+  configuration keys naming it;
+* the wording of concepts, requirements, decision records, design documents and guides that says release or tag for a
+  version above `git-core`.
+
+Until PLAN-22 lands, the existing names stay. New text written from this decision on uses finalize and version.
+
+== Alternatives rejected
+
+=== Git terms everywhere
+
+The libraries keep "release" and "tag" for a version in every module.
+
+*Rejected because* the user sees versions, not tags, and "tag" is now the name of a catalog feature; one word for two
+things misleads every reader.
+
+=== Domain terms in `git-core` too
+
+`git-core` names its objects after the domain, for example a version instead of a tag.
+
+*Rejected because* `git-core` has no domain: other clients use it for Git work that has nothing to do with documents.
+
+=== "Label" instead of "tag" for the feature
+
+*Rejected because* the owner chose "tag" (2026-12-08); with the rule above, "tag" above `git-core` is free for the
+feature.
+
+== Consequences
+
+=== Properties of the design
+
+* A reader of a module above `git-core` meets the words the user sees.
+* "Tag" has one meaning per layer: a Git object in `git-core`, a catalog tag above it.
+* A type prefixed `Git` names a Git object, so the layer of a name is visible in it.
+
+=== Accepted costs
+
+* PLAN-22 renames public types, methods, configuration keys and the spelling in workflow files, a breaking change before
+  1.0; Audit-Notary follows.
+* Until then, older text and code say release where newer text says finalize and version.
+
+=== When this is revisited
+
+When an application or a client needs a term the vocabulary lacks, or `git-core` gains a domain of its own.
+
+== Links
+
+* xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007] -- anchoring, whose
+  wording PLAN-22 adjusts
+* xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
+  -- the tags
+* xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents] -- the workflow and its mechanisms
+* xref:../requirements/general.adoc#GDR-GEN-6[GDR-GEN-6] -- the naming rule
