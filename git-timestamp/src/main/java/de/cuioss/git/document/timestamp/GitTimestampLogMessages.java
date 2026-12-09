@@ -67,8 +67,9 @@ public final class GitTimestampLogMessages {
     public static final class WARN {
 
         /**
-         * The timestamp authority could not be reached: the repository alias, the object id and the fixed detail of
-         * the outcome. The subject stays pending.
+         * The timestamp authority could not be reached, or the shared HTTPS client could not be built and the
+         * authority was not contacted: the repository alias, the object id and the fixed detail of the outcome. The
+         * subject stays pending.
          */
         public static final LogRecord AUTHORITY_UNAVAILABLE = LogRecordModel.builder()
                 .template("Timestamp authority unavailable for repository %s, object %s: %s")

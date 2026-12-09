@@ -601,7 +601,8 @@ Besides `org.jspecify:jspecify`, which every module declares
 * in test scope: `git-testing`, JUnit Jupiter (6.1.3 resolved, `dependency:tree` of 2026-12-06),
   `cui-test-generator`, `cui-test-juli-logger`, ArchUnit for the check of the domain terms, and EasyMock for the
   test doubles (<<test-doubles>>). The owner approved ArchUnit on 2026-12-04 and EasyMock for `git-timestamp` on
-  2026-12-07. Both versions come from `cui-java-parent`; neither reaches a consumer.
+  2026-12-07. The version of ArchUnit comes from `cui-java-bom`, that of EasyMock from `cui-java-parent`; neither
+reaches a consumer.
 
 It requires `git-store` transitively. RFC 3161 adds no dependency: by the owner's decision of 2026-11-24 it is, like
 SSHSIG in `git-store`, an own DER/CMS reader and writer on the JDK, and Bouncy Castle is not used. cui-http adds no
@@ -704,9 +705,9 @@ with `Rfc3161AnchorProvider.from` and passes it to `StoreProviders.select` direc
 
 The main code of `git-timestamp` catches no `Throwable`, `Exception`, `RuntimeException` or `Error`, as the owner's
 rule of 2026-12-07 (`AGENTS.md`, _Conventions_) requires outside framework code: an expected failure is caught by its
-specific type and returned as a result, every other exception propagates and is documented. It handles an unchecked
-exception of the platform or of cui-http at two sites: the building of the shared HTTPS client, and
-`TimeStampTokens.namesSigner`.
+specific type and returned as a result, every other exception propagates and is documented. It handles an exception
+of the platform or of cui-http at two sites: the building of the shared HTTPS client (an unchecked exception), and
+`TimeStampTokens.namesSigner` (a checked one).
 
 === Building the shared client
 
@@ -725,8 +726,8 @@ the transport that take a client, which the tests use, build nothing either.
 
 === The alternative names of the signer
 
-It handles an exception of the platform at `TimeStampTokens.namesSigner`, the call of
-`X509Certificate.getSubjectAlternativeNames()` for the check of a `tsa` that is not a `directoryName`.
+The second site is `TimeStampTokens.namesSigner`, the call of `X509Certificate.getSubjectAlternativeNames()` for the
+check of a `tsa` that is not a `directoryName`.
 
 *What can go wrong.*
 
