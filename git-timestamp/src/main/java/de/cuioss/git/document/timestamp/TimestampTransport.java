@@ -34,6 +34,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -50,6 +51,10 @@ import org.jspecify.annotations.Nullable;
  * {@value SharedHttpClient#CONNECT_TIMEOUT_SECONDS} seconds. Each request asks for
  * HTTP/1.1. The rest is the transport's own: one deadline of {@link #REQUEST_TIMEOUT} runs from sending the request to
  * the end of the reply body, and at most {@value #MAX_REPLY_BYTES} octets of a reply are read.
+ * <p>
+ * The transport takes that client from {@link SharedHttpClient} when it sends a request, not when it is created, so
+ * building a provider never builds the client. A client that cannot be built gives {@link StoreOutcome#UNAVAILABLE}
+ * with {@value #CLIENT_UNAVAILABLE}, and since the holder publishes nothing then, the next request tries again.
  * <p>
  * When a bearer token is configured, it is sent as {@code Authorization: Bearer <token>}, unless a JDK debug switch
  * would write it to a log; then the request is refused without contacting the authority:
@@ -99,6 +104,12 @@ final class TimestampTransport {
     /** The detail of an authority that cannot be reached: connection refused, timeout or another I/O failure. */
     static final String UNREACHABLE = "rfc3161: authority unreachable";
 
+    /**
+     * The detail of a request not sent because the shared HTTPS client cannot be built: the JVM default TLS context is
+     * not available, or the builder of the client refuses.
+     */
+    static final String CLIENT_UNAVAILABLE = "rfc3161: the HTTPS client cannot be built";
+
     /** The detail of a transport interrupted while it waited. */
     static final String INTERRUPTED = "rfc3161: interrupted while waiting for the authority";
 
@@ -135,18 +146,31 @@ final class TimestampTransport {
 
     private final URI url;
     private final @Nullable String bearer;
-    private final HttpClient client;
+    private final Function<URI, HttpClient> clients;
     private final Duration timeout;
     private final @Nullable Path javaHome;
 
     /**
-     * Creates the transport on the client of {@link SharedHttpClient}.
+     * Creates the transport on the client the JVM shares; the client is taken from {@link SharedHttpClient} by each
+     * request, so nothing is built here.
      *
      * @param url    the URL of the authority, {@code https}
      * @param bearer the bearer token, or {@code null} for none
      */
     TimestampTransport(URI url, @Nullable String bearer) {
-        this(url, bearer, SharedHttpClient.client(url));
+        this(url, bearer, SharedHttpClient.jvm());
+    }
+
+    /**
+     * Creates the transport on the client of a given holder, taken by each request, for the tests to use a holder of
+     * their own.
+     *
+     * @param url    the URL of the authority, {@code https}
+     * @param bearer the bearer token, or {@code null} for none
+     * @param holder the holder of the client
+     */
+    TimestampTransport(URI url, @Nullable String bearer, SharedHttpClient holder) {
+        this(url, bearer, Objects.requireNonNull(holder, "holder")::get, REQUEST_TIMEOUT, javaHomeOfJvm());
     }
 
     /**
@@ -185,20 +209,33 @@ final class TimestampTransport {
      */
     TimestampTransport(URI url, @Nullable String bearer, HttpClient client, Duration timeout,
             @Nullable Path javaHome) {
+        this(url, bearer, fixed(Objects.requireNonNull(client, "client")), timeout, javaHome);
+    }
+
+    private TimestampTransport(URI url, @Nullable String bearer, Function<URI, HttpClient> clients, Duration timeout,
+            @Nullable Path javaHome) {
         this.url = Objects.requireNonNull(url, "url");
         this.bearer = bearer;
-        this.client = Objects.requireNonNull(client, "client");
+        this.clients = clients;
         this.timeout = Objects.requireNonNull(timeout, "timeout");
         this.javaHome = javaHome;
     }
 
+    private static Function<URI, HttpClient> fixed(HttpClient client) {
+        return ignored -> client;
+    }
+
     /**
-     * Returns the client this transport sends on, for the tests to observe the shared client.
+     * Returns the client this transport sends on, for the tests to observe the shared client; on a holder it builds
+     * the client as a request would.
      *
      * @return the client
+     * @throws IllegalStateException    if the client of the holder cannot be built because the default TLS context is
+     *                                  not available
+     * @throws IllegalArgumentException if the builder of the client of the holder refuses
      */
     HttpClient client() {
-        return client;
+        return clients.apply(url);
     }
 
     private static @Nullable Path javaHomeOfJvm() {
@@ -211,11 +248,14 @@ final class TimestampTransport {
      *
      * @param request the DER encoding of the {@code TimeStampReq}
      * @return {@link StoreOutcome#OK} with the octets of the reply; {@link StoreOutcome#UNAVAILABLE} with
-     *         {@value #UNREACHABLE} (also for a reply not complete within the deadline) or {@value #INTERRUPTED};
+     *         {@value #UNREACHABLE} (also for a reply not complete within the deadline), {@value #INTERRUPTED}, or
+     *         {@value #CLIENT_UNAVAILABLE} when the shared client cannot be built, without contacting the authority;
      *         {@link StoreOutcome#REFUSED} for another HTTP status than 200, with {@value #WRONG_CONTENT_TYPE}, with
      *         {@value #REPLY_TOO_LARGE}, with {@value #HEADER_LOGGING} for a credentialed request while the HTTP client
      *         would log its headers, or with {@value #TLS_DEBUG} for a credentialed request while the TLS debug logging
-     *         could print it; in these two cases the authority is not contacted
+     *         could print it; in these two cases the authority is not contacted. Of building the client, only the
+     *         {@link IllegalStateException} of a missing default TLS context and the {@link IllegalArgumentException} of
+     *         the builder become {@value #CLIENT_UNAVAILABLE}; any other exception of building it propagates.
      */
     StoreResult<byte[]> post(byte[] request) {
         // the JDK HttpClient writes the complete request headers, Authorization included and not redacted, to its
@@ -229,6 +269,15 @@ final class TimestampTransport {
         // javax.net.debug turns on its checkpoint plaintext (SSLLogger, OpenJDK 21 and 25; SSLCipher, OpenJDK 25)
         if (bearer != null && tlsDebugEnabled(System.getProperty(TLS_DEBUG_PROPERTY))) {
             return StoreResult.of(StoreOutcome.REFUSED, TLS_DEBUG);
+        }
+        HttpClient client;
+        try {
+            client = clients.apply(url);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            // SharedHttpClient: the default TLS context is not available (IllegalStateException), or the builder of
+            // cui-http 3.2 refuses (IllegalArgumentException); the holder published nothing, so the next request
+            // tries again. The message is not kept: it may name the URL (GDR-NFR-3)
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, CLIENT_UNAVAILABLE);
         }
         var builder = HttpRequest.newBuilder(url)
                 .version(HttpClient.Version.HTTP_1_1)

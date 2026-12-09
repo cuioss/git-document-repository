@@ -21,6 +21,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 import de.cuioss.git.document.store.AnchorProvider;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -108,7 +109,10 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * {@code timestamp.credentials} (optional, a bearer token).
      * <p>
      * Every provider built here sends on the one HTTPS client the JVM shares, that of a cui-http 3.2
-     * {@code HttpHandler} (the JVM default trust, TLS 1.2 or 1.3, no redirect followed), built on the first call.
+     * {@code HttpHandler} (the JVM default trust, TLS 1.2 or 1.3, no redirect followed). That client is built by the
+     * first request a provider sends, not here: a JVM whose default TLS context cannot be built yields a provider all
+     * the same, whose {@link #obtain} answers {@link StoreOutcome#UNAVAILABLE} with
+     * {@value TimestampTransport#CLIENT_UNAVAILABLE}.
      *
      * @param configuration the root of the configuration, the nested map also handed to
      *                      {@code StoreConfiguration.from}
@@ -117,26 +121,42 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * @throws NullPointerException if {@code configuration} is {@code null}
      */
     public static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration) {
-        return from(configuration, null);
+        return build(configuration, section -> new TimestampTransport(section.url(), section.credentials()));
     }
 
     /**
      * Builds the configured provider on a given HTTP client, for the tests to trust their in-process authority.
      *
      * @param configuration the root of the configuration
-     * @param client        the client, or {@code null} for the shared client of {@link SharedHttpClient}
+     * @param client        the client
      * @return the provider or the refusal of {@link #from(Map)}
      */
-    static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration, @Nullable HttpClient client) {
+    static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration, HttpClient client) {
+        Objects.requireNonNull(client, "client");
+        return build(configuration, section -> new TimestampTransport(section.url(), section.credentials(), client));
+    }
+
+    /**
+     * Builds the configured provider on the client of a given holder, for the tests to stand in for the JVM-wide
+     * holder.
+     *
+     * @param configuration the root of the configuration
+     * @param holder        the holder whose client each request takes
+     * @return the provider or the refusal of {@link #from(Map)}
+     */
+    static StoreResult<Rfc3161AnchorProvider> from(Map<String, ?> configuration, SharedHttpClient holder) {
+        Objects.requireNonNull(holder, "holder");
+        return build(configuration, section -> new TimestampTransport(section.url(), section.credentials(), holder));
+    }
+
+    private static StoreResult<Rfc3161AnchorProvider> build(Map<String, ?> configuration,
+            Function<TimestampConfiguration, TimestampTransport> transports) {
         var read = TimestampConfiguration.from(configuration);
         TimestampConfiguration section = read.value();
         if (!read.isOk() || section == null) {
             return new StoreResult<>(read.outcome(), null, read.detail());
         }
-        var transport = client == null
-                ? new TimestampTransport(section.url(), section.credentials())
-                : new TimestampTransport(section.url(), section.credentials(), client);
-        return StoreResult.ok(new Rfc3161AnchorProvider(section, transport, new SecureRandom()));
+        return StoreResult.ok(new Rfc3161AnchorProvider(section, transports.apply(section), new SecureRandom()));
     }
 
     /**
@@ -166,7 +186,10 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * @param commitTime the commit time of the subject, not used
      * @param previous   the previous proof, not used
      * @return {@link StoreOutcome#OK} with the DER encoding of the {@code TimeStampToken};
-     *         {@link StoreOutcome#UNAVAILABLE} when the authority cannot be reached; {@link StoreOutcome#REFUSED} for
+     *         {@link StoreOutcome#UNAVAILABLE} when the authority cannot be reached, or with
+     *         {@value TimestampTransport#CLIENT_UNAVAILABLE} when the shared HTTPS client cannot be built (the JVM
+     *         default TLS context is not available), then without contacting the authority;
+     *         {@link StoreOutcome#REFUSED} for
      *         an error response, another HTTP status than 200, another media type, a reply that cannot be read, a
      *         token whose nonce or imprint differs from the request, a token that does not verify against
      *         {@code timestamp.trust} by the rules of {@link #verify} (with {@value #TOKEN_INVALID}), or an

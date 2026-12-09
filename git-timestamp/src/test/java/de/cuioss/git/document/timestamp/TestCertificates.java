@@ -353,7 +353,8 @@ final class TestCertificates {
      * @return the view
      */
     static X509Certificate withAlternativeNames(X509Certificate certificate, List<List<?>> alternativeNames) {
-        return new AlternativeNamesView(certificate, List.copyOf(alternativeNames));
+        List<List<?>> entries = List.copyOf(alternativeNames);
+        return new AlternativeNamesView(certificate, () -> entries, null);
     }
 
     /**
@@ -365,7 +366,22 @@ final class TestCertificates {
      * @return the view
      */
     static X509Certificate withUnparseableAlternativeNames(X509Certificate certificate) {
-        return new AlternativeNamesView(certificate, null);
+        return new AlternativeNamesView(certificate, () -> {
+            throw new CertificateParsingException("the subject alternative names cannot be parsed");
+        }, null);
+    }
+
+    /**
+     * Returns a view of a certificate that answers every call as the certificate does, its subject alternative names
+     * included, except {@link X509Certificate#getExtensionValue(String)} for the subject alternative name extension,
+     * which returns the given octets.
+     *
+     * @param certificate    the certificate
+     * @param extensionValue the octets to return as the DER of the extension's {@code extnValue}
+     * @return the view
+     */
+    static X509Certificate withAlternativeNameExtension(X509Certificate certificate, byte[] extensionValue) {
+        return new AlternativeNamesView(certificate, certificate::getSubjectAlternativeNames, extensionValue.clone());
     }
 
     private static byte[] timeStampingExtensions() {
@@ -733,9 +749,17 @@ final class TestCertificates {
         }
     }
 
+    /** The answer of a view to {@link X509Certificate#getSubjectAlternativeNames()}. */
+    @FunctionalInterface
+    private interface AlternativeNames {
+
+        @Nullable
+        Collection<List<?>> get() throws CertificateParsingException;
+    }
+
     /**
-     * A certificate that delegates every call to another one, except the subject alternative names: either given
-     * entries or, when none are given, a {@link CertificateParsingException}.
+     * A certificate that delegates every call to another one, except the subject alternative names, answered by a
+     * given source, and, when given, the value of the subject alternative name extension.
      */
     private static final class AlternativeNamesView extends X509Certificate {
 
@@ -743,19 +767,19 @@ final class TestCertificates {
         private static final long serialVersionUID = 1L;
 
         private final transient X509Certificate certificate;
-        private final transient @Nullable List<List<?>> alternativeNames;
+        private final transient AlternativeNames alternativeNames;
+        private final byte @Nullable [] alternativeNameExtension;
 
-        private AlternativeNamesView(X509Certificate certificate, @Nullable List<List<?>> alternativeNames) {
+        private AlternativeNamesView(X509Certificate certificate, AlternativeNames alternativeNames,
+                byte @Nullable [] alternativeNameExtension) {
             this.certificate = certificate;
             this.alternativeNames = alternativeNames;
+            this.alternativeNameExtension = alternativeNameExtension;
         }
 
         @Override
-        public Collection<List<?>> getSubjectAlternativeNames() throws CertificateParsingException {
-            if (alternativeNames == null) {
-                throw new CertificateParsingException("the subject alternative names cannot be parsed");
-            }
-            return alternativeNames;
+        public @Nullable Collection<List<?>> getSubjectAlternativeNames() throws CertificateParsingException {
+            return alternativeNames.get();
         }
 
         @Override
@@ -808,6 +832,9 @@ final class TestCertificates {
 
         @Override
         public byte @Nullable [] getExtensionValue(String oid) {
+            if (alternativeNameExtension != null && SUBJECT_ALT_NAME.equals(oid)) {
+                return alternativeNameExtension.clone();
+            }
             return certificate.getExtensionValue(oid);
         }
 

@@ -20,7 +20,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -1157,6 +1156,26 @@ class Rfc3161VerifyTest {
     }
 
     @Test
+    @DisplayName("GDR-TSA-2: a subjectAltName extension Der cannot read names no tsa, even when the platform renders it")
+    void shouldRejectTsaWhenAlternativeNameExtensionUnreadable() {
+        var named = TestCertificates.signerWithDnsName(ca, "tsa with an unreadable extension", TSA_DNS_NAME);
+        byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
+        // the extnValue holds a SEQUENCE that announces five octets and carries one; the platform still renders the
+        // names of the certificate, so only the pre-check with Der decides
+        X509Certificate unreadable = TestCertificates.withAlternativeNameExtension(named.certificate(),
+                Der.octetString(new byte[]{0x30, 0x05, 0x01}));
+
+        var control = verifyTsaTrusting(named.certificate(), named, dnsName);
+        var result = verifyTsaTrusting(unreadable, named, dnsName);
+
+        assertAll(
+                () -> assertTrue(control.isOk(), () -> "the dNSName of the readable certificate: " + control.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "outcome of the unreadable one"),
+                () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(),
+                        "detail of the unreadable one"));
+    }
+
+    @Test
     @DisplayName("GDR-TSA-2: a subject alternative name of an unknown type or a malformed entry names no tsa")
     void shouldSkipMalformedAlternativeNames() {
         var named = TestCertificates.signer(ca, "tsa behind a view", true);
@@ -1229,16 +1248,9 @@ class Rfc3161VerifyTest {
         var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
         byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
         byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
-        // the certificate parser accepts the entry; the first rendering of the alternative names throws the unchecked
-        // java.lang.RuntimeException "IPAddress cannot be parsed" from X509CertImpl.makeAltNames (OpenJDK 21 and 25,
-        // IPAddressName.getName checks the mask of an address of 32 octets). A later call on the same instance returns
-        // the names, so the probe uses a certificate of its own: the certificate factory hands out one instance per
-        // encoding.
-        var probe = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
-                dnsName);
-        var probeCertificate = probe.certificate();
-        assertThrows(RuntimeException.class, probeCertificate::getSubjectAlternativeNames,
-                "the JDK reports the entry unchecked");
+        // the certificate parser accepts the entry; OpenJDK 21 and 25 cannot render it (IPAddressName.getName checks the
+        // mask of an address of 32 octets, see TimeStampTokens.renderableAlternativeNames). How a platform renders the
+        // name is not asserted here: the module's result below holds on every JDK, whether it renders the name or not
         var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,
                 dnsName);
         byte[] token = TestTimestampAuthority.token(named, tstInfoWithTsa(subject(), dnsName), true);

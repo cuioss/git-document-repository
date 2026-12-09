@@ -81,7 +81,10 @@ StoreResult<Rfc3161AnchorProvider> built = Rfc3161AnchorProvider.from(Map.of("ti
 ----
 +
 Source: `ProductionTransportProbe.run`, where `authority` is the test authority. `from` returns `OK` with the provider
-or `MALFORMED` (<<_outcomes>>).
+or `MALFORMED` (<<_outcomes>>). It opens no connection and builds no HTTPS client: the shared client is built by the
+first request a provider sends. A JVM whose default TLS context cannot be built, for example because the key store
+`javax.net.ssl.keyStore` names cannot be read, is therefore reported at the first anchoring, as `UNAVAILABLE` with
+`rfc3161: the HTTPS client cannot be built`, not at `from`.
 . Once `built.isOk()`, hand `built.value()` to `StoreProviders.select` as a candidate anchor provider, together with
   the application's own candidates for the signing key source and the person directory. Then open the writer with the
   selected providers, as in xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order], third
@@ -152,8 +155,9 @@ and imprint, and verifies by every rule above. On any other outcome the store ke
 |Outcome |When
 
 |`UNAVAILABLE` |The authority cannot be reached (`rfc3161: authority unreachable`), the deadline of 30 seconds passed,
-or the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`); logged as
-`GIT_TIMESTAMP-100`
+the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`), or the shared HTTPS
+client cannot be built because the JVM default TLS context is not available (`rfc3161: the HTTPS client cannot be
+built`), then without contacting the authority; logged as `GIT_TIMESTAMP-100`
 |`REFUSED` |An error status; another HTTP status than 200, a redirect included (never followed); another media type
 than `application/timestamp-reply`; a reply above 1 MiB or unreadable; a token with another nonce or imprint; a token
 that does not verify against `timestamp.trust`; a credentialed request under debug logging (below). Logged as
@@ -242,7 +246,8 @@ file it names.
 |`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
 |The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. A later due check asks again: one
 the application runs with `anchor()`, or, while a schedule of `anchorPeriodically` is registered, one of that schedule
-at `anchor.retry-interval` or after a save, a release or a fetch.
+at `anchor.retry-interval` or after a save, a release or a fetch. `rfc3161: the HTTPS client cannot be built` repeats
+until the JVM restarts with a readable key store and trust store: the JDK keeps the failure of its default context.
 |`REFUSED` |`obtain`: see <<_read_what_an_obtain_answers>>, or the unconfigured instance
 |As `UNAVAILABLE`. A refusal under debug logging repeats while the switch that caused it is set: restart the
 application without it. Clearing the property at run time is no remedy: the JDK caches the setting, so the request
