@@ -97,7 +97,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
   - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: StoreWriter.java 380, 424 release pinned to the commit a save wrote; Audit-Notary at f40fd89
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-15 deliverable 4; guaranteed by Depends on PLAN-15
+  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-15 deliverable 4; guaranteed by the dependency on PLAN-15
 
 ## Expected Surface
 
