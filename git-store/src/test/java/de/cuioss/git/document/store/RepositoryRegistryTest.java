@@ -216,7 +216,7 @@ class RepositoryRegistryTest {
         }
 
         /**
-         * JGit 7.8.0 {@code URIish(String)} throws {@code URISyntaxException} for an empty string ("The uri was empty
+         * JGit 7.8.1 {@code URIish(String)} throws {@code URISyntaxException} for an empty string ("The uri was empty
          * or null") before any pattern is tried; the test observes that refusal through the registry.
          */
         @Test
@@ -230,7 +230,7 @@ class RepositoryRegistryTest {
         }
 
         /**
-         * JGit 7.8.0 {@code URIish(String)} matches the port as a run of digits and converts it with
+         * JGit 7.8.1 {@code URIish(String)} matches the port as a run of digits and converts it with
          * {@code Integer.parseInt}, so a port beyond the range of {@code int} throws {@code NumberFormatException}
          * instead of {@code URISyntaxException}. The registry refuses it as malformed whichever of the two JGit throws.
          */

@@ -312,7 +312,7 @@ class StoreWriterDraftTest {
 
     /**
      * A repository whose first updates of one reference meet its lock file held, as by a writer outside the process,
-     * and whose later updates find it released: JGit 7.8.0 then reports {@link RefUpdate.Result#LOCK_FAILURE} for a
+     * and whose later updates find it released: JGit 7.8.1 then reports {@link RefUpdate.Result#LOCK_FAILURE} for a
      * creation although the reference does not exist.
      */
     private static final class LockingRepository extends FileRepository {

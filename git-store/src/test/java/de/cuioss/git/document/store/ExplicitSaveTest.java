@@ -289,7 +289,7 @@ class ExplicitSaveTest {
      * commit the clone does not hold, as a child of the draft commit, and the draft reference is moved to it. The
      * entries are appended in name order, which for flat names is the order
      * {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk} yields a gitlink
-     * as an entry, not as a subtree: checked against the JGit 7.8.0 sources, {@code TreeWalk.next} descends into an
+     * as an entry, not as a subtree: checked against the JGit 7.8.1 sources, {@code TreeWalk.next} descends into an
      * entry only when its mode is {@code FileMode.TREE}, so the save sees the gitlink among the added paths.
      *
      * @return the draft commit holding the gitlink

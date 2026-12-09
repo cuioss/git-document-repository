@@ -191,7 +191,7 @@ final class CloneOpening {
 
     /**
      * Tells whether every fetch and push of the clone's {@code origin} goes to the registered remote: exactly one
-     * fetch URL, and every push URL (the fetch URL when none is configured), equal to it. JGit 7.8.0
+     * fetch URL, and every push URL (the fetch URL when none is configured), equal to it. JGit 7.8.1
      * {@code RemoteConfig} applies {@code url.<base>.insteadOf} to the fetch URLs and {@code pushInsteadOf} to the
      * push URLs it derives, so the comparison sees the destinations a transport would contact.
      *

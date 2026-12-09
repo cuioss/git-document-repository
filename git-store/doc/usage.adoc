@@ -1,30 +1,29 @@
 = Using `git-store`
 :toc: macro
 
-How an application or a module of this reactor uses `git-store`. The behaviour behind every statement is in the
-xref:design.adoc[`git-store` Design]; the requirements are in
-xref:../../doc/requirements/git-store.adoc[`git-store` Requirements]; how to plug in own code is in
+How an application or another module uses `git-store`. Behaviour: xref:design.adoc[`git-store` Design];
+requirements: xref:../../doc/requirements/git-store.adoc[`git-store` Requirements]; plugging in own code:
 xref:extending.adoc[Extending `git-store`].
 
 toc::[]
 
 == Overview
 
-`git-store` is used through one writer per repository and the parts around it:
+`git-store` is used through one writer per repository and the parts around it. The
+xref:../README.adoc#_public_types[README] lists every top-level public type.
 
-* *Configuration and providers*: `StoreConfiguration.from` reads the already-parsed configuration tree and the
-  repository registry; `StoreProviders` selects the signing key source, the person directory and the optional anchor
-  provider.
-* *Write path* (`StoreWriter`): drafts per user and document, the explicit save with lease and an optional per-attempt
-  `SaveStep`, the release with its tag, the draft expiry, fetch, and the anchoring.
-* *Read side*: the in-memory index `StoreIndex` over the consumer's `IndexContributor`, snapshots of a tag or commit,
-  and the per-branch `CommitListener`.
-* *Verification from CI*: `VerifySignatures` and `VerifyAnchors`, main classes that run without the application.
+* *Configuration and providers*: `StoreConfiguration` with the repository registry; `StoreProviders` selects the
+  signing key source, the person directory and the optional anchor provider.
+* *Write path* (`StoreWriter`): drafts, the explicit save with lease and optional `SaveStep`, the release with its tag,
+  the draft expiry, fetch and anchoring.
+* *Read side*: the index `StoreIndex` over the consumer's `IndexContributor`, snapshots, and the per-branch
+  `CommitListener`.
+* *Verification from CI*: the main classes `VerifySignatures` and `VerifyAnchors`, which run without the application.
 
 == Setup
 
-Dependency:
-
+. Add the dependency:
++
 [source,xml]
 ----
 <dependency>
@@ -33,21 +32,38 @@ Dependency:
     <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ----
-
-`module-info.java` of a consumer:
-
+. Require the module in the consumer's `module-info.java`:
++
 [source,java]
 ----
 requires de.cuioss.git.document.store;
 ----
 
-`git-store` requires `git-core` transitively, so the types of `git-core` and JGit in its API are readable without a
-further `requires`. A consumer that supplies an own provider declares it with `provides` (see
-xref:extending.adoc[Extending `git-store`]).
+The `git-core` and JGit types of the API need no further `requires`. A consumer that supplies its own provider
+declares it with `provides` (xref:extending.adoc[Extending `git-store`]).
 
-Configuration keys, read by `StoreConfiguration.from` from a tree of nested maps (`anchor.signed.key` is the key `key`
-of the map `signed` of the map `anchor`); the semantics and the defaults are listed in
-xref:design.adoc#GDR-STORE-20[`git-store` Design, Configuration]:
+`git-store` declares these dependencies:
+
+[cols="1,3"]
+|===
+|Dependency |Scope and reason
+
+|`de.cuioss:git-core` |`compile`; `requires transitive`, since `GitOutcome`, `GitResult`, `RemotePolicy`,
+`RepositoryOperations`, `TreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
+|`de.cuioss:cui-java-tools` |`compile`; `requires transitive`: logging through `CuiLogger`, and the public holder
+`GitStoreLogMessages` exposes its `LogRecord`
+|`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
+|Lombok |`provided`, `requires static`
+|===
+
+The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit and JOL
+(`org.openjdk.jol:jol-core`, for the index footprint test only). A consumer receives none of them.
+
+=== Configuration
+
+`StoreConfiguration.from` reads these keys from a tree of nested maps: `anchor.signed.key` is the key `key` of the map
+`signed` of the map `anchor`. Semantics and defaults are in xref:design.adoc#GDR-STORE-20[`git-store` Design,
+Configuration].
 
 [cols="1,1,2"]
 |===
@@ -70,181 +86,184 @@ Keys outside this list are ignored, because the tree is shared with the modules 
 
 == Wiring order
 
-. Parse the configuration with a YAML or JSON parser of the application and build the typed configuration, checking
-  the registry against one `RemotePolicy` of `git-core`:
+Each example follows the test named under it, with the generated values of the test shown as placeholders such as
+`alias` or `path`. No example holds a credential, an e-mail address or a person name. `value(…)` is the tests' helper
+that asserts a success and returns the value of a `StoreResult`.
+
+. Parse the configuration with the application's YAML or JSON parser. Build the typed configuration, which checks the
+  registry against one `RemotePolicy` of `git-core`:
 +
 [source,java]
 ----
 Map<String, Object> tree = new LinkedHashMap<>();
-tree.put("save", Map.of("max-attempts", attempts));
-tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
-tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
-tree.put("signing", Map.of("key", word()));
-return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+tree.put("save", Map.of("max-attempts", 5));
+tree.put("drafts", Map.of("expiry", "P30D"));
+tree.put("fetch", Map.of("interval", "PT5M"));
+tree.put("signing", Map.of("key", signingKeyPath));
+tree.put("repositories", List.of(Map.of("alias", alias, "remote", remote, "confidentiality", "internal")));
+var configuration = value(StoreConfiguration.from(tree, policy));
 ----
 +
-Source: `ConcurrentWritersTest.configuration`. An application passes `RemotePolicy.httpsOrigin(URI)` for its Git server.
-. Select the providers: `StoreProviders.load(configuration)` looks the candidates up through `ServiceLoader`;
-  `StoreProviders.select(configuration, signing, anchors, persons)` takes candidate instances. The instance
-  `ServiceLoader` creates of a provider that needs configuration, such as the person directory `git` of
-  `git-directory` or the anchor provider `rfc3161` of `git-timestamp`, is unconfigured; the application builds the
-  configured instance and passes it as a candidate to `select`. A configured id that no candidate, or more than one,
-  carries ends the selection as `MALFORMED`:
-+
-[source,java]
-----
-var providers = providers(StoreProviders.select(configuration(signingId, personsId, anchorId),
-        List.of(new TestSigningKeySource(id()), signing), List.of(anchor, new TestAnchorProvider(id())),
-        List.of(persons)));
-----
-+
-Source: `StoreProvidersTest.Select#selectsConfiguredProviders`.
-. Take the repository from the registry (`configuration.repositories().find(alias)`) and open the writer on a bare
-  clone directory with the technical user, the declared collections, the providers, the operations of `git-core` and a
-  clock:
+Source: `ConcurrentWritersTest.configuration`, with `RemotePolicy.localOnly()` as `policy`; the `repositories`
+section as in `StoreConfigurationTest`. An application passes
+`RemotePolicy.httpsOrigin(URI)` for its Git server.
+. Select the providers. `StoreProviders.load(configuration)` finds the candidates through `ServiceLoader`;
+  `StoreProviders.select` takes candidate instances:
 +
 [source,java]
 ----
-var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
-var gitDir = temp.resolve(word() + ".git");
-var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-var operations = new ScriptedRepositoryOperations();
-var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-        TestKeys.ed25519().source(), operations, Clock.fixed(now, ZoneOffset.UTC)));
+var providers = value(StoreProviders.select(configuration, List.of(signingKeySource), List.of(anchorProvider),
+        List.of(personDirectory)));
 ----
 +
-Source: `SaveStepTest.open`. The test passes a transport double and a signing key source; an application passes
-`new JGitRepositoryOperations(policy)` and the selected `StoreProviders` (the overload that takes `StoreProviders`
-in place of the `SigningKeySource` also enables the anchoring), and `Clock.systemUTC()`.
+Source: `StoreProvidersTest.Select#selectsConfiguredProviders`. A provider that needs configuration, such as the
+person directory `git` of `git-directory` or the anchor provider `rfc3161` of `git-timestamp`, is unconfigured when
+`ServiceLoader` creates it: the application builds the configured instance and passes it to `select`. A configured id
+that no candidate carries, or more than one, ends the selection as `MALFORMED`.
+. Take the repository from the registry and open the writer on a bare clone directory:
++
+[source,java]
+----
+var storeRepository = configuration.repositories().find(alias).orElseThrow();
+var user = new TechnicalUser(committerName, null, credentialsProvider);
+var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, collections, providers,
+        new JGitRepositoryOperations(policy), Clock.systemUTC()));
+----
++
+Source: `SaveStepTest.open`, which passes a transport double, a fixed clock and a `SigningKeySource` instead of
+`StoreProviders`; only the `StoreProviders` overload enables the anchoring. `collections` are the repository's
+declared collections.
 . Open the indexes over the writer (<<_build_and_read_the_index>>) and subscribe the listeners
   (<<_listen_to_new_commits>>).
 . Schedule the periodic work on an executor of the application: `writer.fetchPeriodically(executor)` and, with an
   anchor provider, `writer.anchorPeriodically(executor)`. The writer starts no thread of its own.
-. At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the own operations, close the indexes and
-  close the writer. `close()` does not wait for a save, release or draft write running on another thread.
+. At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the application's own operations, close
+  the indexes and close the writer. `close()` does not wait for a save, release or draft write running on another
+  thread.
 
 == Tasks
 
-The examples are copied from the tests of `git-store`. Names, ids, pseudonyms, paths and contents there come from the
-generators of `cui-test-generator`; no example holds a credential, an e-mail address or a person name. The helper
-`value` of the tests asserts a success and returns the value of a `StoreResult`.
+The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudonym)`), a `key` and an `attestation`
+(<<_attest_a_save_or_release>>).
 
 === Write a draft
 
 [source,java]
 ----
-var commitId = value(fixture.writer().draft(author, key, List.of(new TreeEdit.Put(path, content)),
-        message));
+var collection = value(DocumentCollection.of(collectionName, DocumentCollection.Kind.PER_DOCUMENT));
+var key = value(DocumentKey.of(collection, Ulid.next()));
+var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(path, content)), message));
 ----
 
-with a key of a per-document collection built as
+Source: `StoreWriterDraftTest.key` and `StoreWriterDraftTest.IntermediateSaves#draftOnTargetBranch`. An entry of a
+numbered collection takes a readable id such as `R-042` instead of the ULID.
 
-[source,java]
-----
-var collection = value(DocumentCollection.of("c" + word(), kind));
-return value(DocumentKey.of(collection, kind == Kind.PER_DOCUMENT ? Ulid.next() : "R-" + word()));
-----
-
-Source: `StoreWriterDraftTest.IntermediateSaves#draftOnTargetBranch` and `StoreWriterDraftTest.key`. A draft commit lies
-on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone only; it is unsigned, carries no trailer and is never
-pushed. `drafts(pseudonym)` lists the drafts of one user.
+A draft commit lies on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone only. It is unsigned, carries no
+trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one user.
 
 === Save a draft
 
 [source,java]
 ----
-value(writer.draft(author, key, List.of(new TreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
-        word()));
-return writer.save(author, ATTESTATION, key, Map.of(), word());
+SaveResult result = writer.save(author, attestation, key, Map.of(), message);
 ----
 
-Source: `CommitListenerTest.save`. The map holds the expected blob id per path the caller loaded (the zero id expects
-the path absent, an empty map checks nothing). The result is a `SaveResult`, branched on with a `switch`:
-`Saved` with the commit id, `Conflicting` with the conflicting paths, `NotSaved` with any other outcome;
-`toResult()` gives the plain `StoreResult`. A lost lease is retried up to `save.max-attempts`.
+Source: `CommitListenerTest.save`. The map holds the expected blob id per path the caller loaded: the zero id expects
+the path absent, an empty map checks nothing. A lost lease is retried up to `save.max-attempts`.
+
+The `SaveResult` is branched on with a `switch`:
+
+* `Saved` with the commit id;
+* `Conflicting` with the conflicting paths;
+* `NotSaved` with any other outcome.
+
+`toResult()` gives the `StoreResult`.
 
 === Add edits on every attempt with a save step
 
 [source,java]
 ----
-var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key,
-        attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(replaced, bytes(stepReplaced)),
-                new TreeEdit.Put(stepped, bytes(stepAdded))))));
+SaveResult result = writer.save(author, attestation, key, Map.of(), message,
+        attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(path, content))));
 ----
 
-Source: `SaveStepTest.editsLandInTheSaveCommit`, whose helper calls
-`writer.save(author, ATTESTATION, key, Map.of(), word(), step)`. The step sees the tip of each attempt and the tree
-the draft produces on it (`SaveStep.Attempt`); its edits land in the one save commit. `new SaveStep.Refusal()` ends
-the save as `REFUSED`, and an `UncheckedIOException` as the passed-on `FAILED`; any other exception of the step
-propagates out of `save`, with nothing pushed and the draft unchanged.
+Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each attempt and the tree the draft produces
+on it (`SaveStep.Attempt`). Its edits land in the one save commit.
 
+* `new SaveStep.Refusal()` ends the save as `REFUSED`.
+* An `UncheckedIOException` ends it as the passed-on `FAILED`.
+* Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
+
+[[_attest_a_save_or_release]]
 === Attest a save or release
 
 [source,java]
 ----
-private static final List<Trailer> TRAILERS = List.of(new Trailer("Example-Key", "example value"),
-        new Trailer("Example-Level", "2"));
-
-private static final Attestation ATTESTATION = Objects.requireNonNull(
-        Attestation.of(TRAILERS.toArray(Trailer[]::new)).value(), "a well-formed attestation");
+Attestation attestation = Objects.requireNonNull(Attestation.of(new Trailer("Example-Key", "example value"),
+        new Trailer("Example-Level", "2")).value(), "a well-formed attestation");
 ----
 
-Source: `ExplicitSaveTest`, constants `TRAILERS` and `ATTESTATION`. Every save and release takes an `Attestation`;
-its trailers follow the trailer `Actor` verbatim. `Attestation.empty()` carries none, `Attestation.verified(attestation)`
-adds `Identity-Verification: performed`. The store writes every value into the history for good, so what an
-attestation holds is the application's duty.
+Source: `ExplicitSaveTest`, constants `TRAILERS` and `ATTESTATION`. Every save and release takes an `Attestation`,
+whose trailers follow the trailer `Actor` verbatim. `Attestation.empty()` carries none;
+`Attestation.verified(attestation)` adds `Identity-Verification: performed`. Every value stays in the history for
+good, so what an attestation holds is the application's duty.
 
 === Release a document
 
 [source,java]
 ----
-var release = value(writer.release(author, ATTESTATION, layout.key()));
+Release release = value(writer.release(author, attestation, key));
 ----
 
-Source: `CommitListenerTest.calledAfterSaveAndRelease`. The release merges the working branch into `main` (for a
-numbered collection it copies the entry's paths), tags `refs/tags/<collection>/<id>/v<n>` and returns a `Release`
-with the tag, the commit, the version and `branchMovedOn`. The pinned form
-`release(author, attestation, key, expectedCommitId)` releases the commit a `Saved` returned, with one exception (see
-_A pinned release can complete an earlier release instead_ below):
+Source: `CommitListenerTest.calledAfterSaveAndRelease`. The release merges the working branch into `main`; for a
+numbered collection it copies the entry's paths. It tags `refs/tags/<collection>/<id>/v<n>` and returns a `Release`
+with the tag, the commit, the version and `branchMovedOn`.
+
+The pinned form releases the commit a `Saved` returned, with one exception (see
+<<_a_pinned_release_can_complete_an_earlier_release>>):
 
 [source,java]
 ----
-return writer.release(author, ATTESTATION, key, pinned.name());
+StoreResult<Release> pinned = writer.release(author, attestation, key, saved.commitId());
 ----
 
-Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release(author, key, pinned)`; the
-`ATTESTATION` is the one of _Attest a save or release_. A branch that moved on after the save is `CONFLICT`, nothing
-written (`ReleaseTest.Pinned#movedBranchIsRefused`). An `INCOMPLETE` release whose tag push failed is repaired by
-releasing again, which creates only the missing tag (`ReleaseTest.Pushes#incompleteThenRepeatCreatesOnlyTheTag`); for a
-pinned release see the paragraph below. A tag the remote already holds at another commit is not repaired that way: the
-store never moves or deletes a tag on the remote, and a repeated release does not complete the tag it could not push,
-because the version of a release is one more than the highest release tag of the document, and that tag is now among
-them (`DocumentRelease`). `ReleaseTest`, `refusedTagAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the
-unmoved remote tag; no test releases a second time, so the statement about the repeated release rests on
-`DocumentRelease` alone. What a conflicting tag means, and what to do with it, the operator of the remote decides.
+Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release`; `saved` is the
+`SaveResult.Saved` of the save. A branch that moved on after the save is `CONFLICT`, nothing written
+(`ReleaseTest.Pinned#movedBranchIsRefused`).
 
-*A pinned release can complete an earlier release instead.* When `main` already holds the merge of an earlier release A
-whose tag is missing, and a later save B moved the branch, `release(…, B)` completes the tag of A without checking the
-pin. It returns `OK` with the `Release` of A (its tag, its commit, `branchMovedOn` `true` for a document;
-see below for a numbered entry); B is not released and nothing else is written. A caller that treats `OK` as the
-release of B must check whether the returned release holds B: `branchMovedOn` does not show it, and the id returned by
-`Release.commitId()` is the release commit, never B itself. For a document the release commit of B merges B onto
-`main`, so B is its second parent (its only parent while `main` does not exist; `DocumentRelease.parents`) and the
-caller reads the parents of the commit `Release.commitId()` names. For a numbered entry the release commit has at most one parent and
-never names B, so the parents show nothing, and only the entry bytes can be compared, not the attestation: a later save
-that restores the bytes of A makes a pinned release complete the tag of A with `branchMovedOn` `false`, which is also
-what a release of B itself would report, so the returned `Release` cannot show whether B was released as a version of
-its own. That is a known limit (see _Limits_), and this guide gives no procedure that decides the case. For a
-document, the caller releases again, pinned to B, only when the parents show that the returned release does not hold B;
-that call is `CONFLICT` once the branch moved past B (`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose
-assertion on the parents of the release commit of B is the check).
+An `INCOMPLETE` release whose tag push failed is repaired by releasing again, which creates only the missing tag
+(`ReleaseTest.Pushes#incompleteThenRepeatCreatesOnlyTheTag`). For a pinned release, see the next section.
+
+A tag the remote already holds at another commit is not repaired that way. The store never moves or deletes a tag on
+the remote. A repeated release takes the next version, one more than the highest release tag of the document, that
+tag included, so it never completes the refused tag (`DocumentRelease`). The operator of the remote decides what the
+conflicting tag means.
+
+`ReleaseTest.Outcomes#refusedTagAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the unmoved remote tag.
+No test releases a second time; that statement rests on `DocumentRelease` alone.
+
+[[_a_pinned_release_can_complete_an_earlier_release]]
+==== A pinned release can complete an earlier release instead
+
+When `main` holds the merge of an earlier release A whose tag is missing, and a later save B moved the branch,
+`release(…, B)` completes the tag of A without checking the pin. It returns `OK` with the `Release` of A
+(`branchMovedOn` `true` for a document); B is not released and nothing else is written. So `OK` does not prove
+that B was released: `branchMovedOn` does not show it, and `Release.commitId()` is the release commit, never B.
+
+* *Document.* A release commit of B merges B onto `main`: B is its second parent, or its only parent while `main` does
+  not exist (`DocumentRelease.parents`). The caller reads the parents of `Release.commitId()` and releases again,
+  pinned to B, only when they do not hold B. That call is `CONFLICT` once the branch moved past B
+  (`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose assertion on these parents is the check).
+* *Numbered entry.* The release commit has at most one parent and never names B. Only the entry bytes can be compared,
+  not the attestation. If B restored the bytes of A, the call returns `branchMovedOn` `false`, as a release of B itself
+  would, so the caller cannot tell whether B was released as a version of its own. This guide gives no procedure for
+  this known limit.
 
 === Expire drafts
 
-`writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and collects the garbage of the clone; the
-application calls it, for example from its own schedule. The tests are `DraftExpiryTest` and
-`DraftExpiryReentryTest`. A call from inside a callback that holds the shared lock, such as a `SaveStep`, is `REFUSED`.
+`writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and collects the garbage of the clone.
+The application calls it, for example from its own schedule. A call from inside a callback that holds the shared
+lock, such as a `SaveStep`, is `REFUSED`. Tests: `DraftExpiryTest` and `DraftExpiryReentryTest`.
 
 [#_build_and_read_the_index]
 === Build and read the index
@@ -252,63 +271,67 @@ application calls it, for example from its own schedule. The tests are `DraftExp
 [source,java]
 ----
 Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
-contributors.put(layout.documents(), recorder);
-contributors.put(layout.numbered(), recorder);
+contributors.put(collection, contributor);
 var index = value(StoreIndex.open(writer, contributors));
 ----
 
-Source: `StoreIndexTest.open`. The contributor turns the files of one document into the value the index keeps; the
-index reads `main`, every working branch and every collection branch, and refreshes after every fetch, save and
-release. `entries(source, collection)` reads the values of one source, `sourceEntries` the values together with the
-indexed commit, and `snapshot(tagOrCommit)` builds a separate index of a reporting date.
+Source: `StoreIndexTest.open`. The contributor turns the files of one document into the value the index keeps. The
+index reads `main`, every working and collection branch, and refreshes after every fetch, save and release.
+
+* `entries(source, collection)` reads the values of one source.
+* `sourceEntries(source, collection)` reads the values together with the indexed commit.
+* `snapshot(tagOrCommit)` builds a separate index of a reporting date.
 
 === Fetch
 
 [source,java]
 ----
-var moved = value(writer.fetch());
+List<String> moved = value(writer.fetch());
 ----
 
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
-moved. `writer.fetchPeriodically(executor)` runs it every `fetch.interval` on the caller's
-`ScheduledExecutorService` and returns a `FetchSchedule` to cancel; a run that returns a non-success is logged and the
-schedule goes on, while a run that throws, for example through a contributor or a listener, ends the schedule
-(`FetchSchedule.isDone()` turns `true`).
+moved.
+
+`writer.fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
+returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
+through a contributor or a listener, ends the schedule: `FetchSchedule.isDone()` turns `true`.
 
 [#_listen_to_new_commits]
 === Listen to new commits
 
 [source,java]
 ----
-try (var writer = open(remote); var working = writer.subscribe(layout.working(), onWorking);
-     var main = writer.subscribe("main", onMain)) {
-    var commit = saved(save(writer, author, layout.key(), layout.file(), text));
-    var release = value(writer.release(author, ATTESTATION, layout.key()));
+try (var subscription = writer.subscribe("main", (branch, commitId) -> handle(branch, commitId))) {
+    // saves, releases and fetches that move main call the listener
+}
 ----
 
-Source: `CommitListenerTest.calledAfterSaveAndRelease`. The listener receives every new commit of its branch, oldest
-first, after a save, a release or a fetch moved the branch; closing the `CommitListener.Subscription` unsubscribes.
-Nothing is kept across a restart: a new writer starts at the current tips. A listener handles its own failures: an
-exception it throws propagates to the caller of the save, release or fetch, whose commit stays pushed, and the
-remaining listeners of that commit are not called.
+Source: `CommitListenerTest.calledAfterSaveAndRelease`; `handle` stands for the application's code. The listener
+receives every new commit of its branch, oldest first, after a save, release or fetch moved the branch. Closing the
+`CommitListener.Subscription` unsubscribes. Nothing is kept across a restart: a new writer starts at the current tips.
+
+A listener handles its own failures. An exception it throws propagates to the caller of the save, release or fetch,
+whose commit stays pushed; the remaining listeners of that commit are not called.
 
 === Anchor
 
+Open the writer with `StoreProviders` that carry an anchor provider (wiring order, third item), then:
+
 [source,java]
 ----
-var providers = new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), provider);
-var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
-        configuration(provider == null ? null : provider.id(), releases, retry), List.of(), providers,
-        operations, clock));
+StoreWriter.Anchoring anchoring = value(writer.anchor());
+AnchorSchedule schedule = writer.anchorPeriodically(executor);
 ----
 
-Source: `AnchorEngineTest.open`. With an active anchor provider, `writer.anchor()` runs one due check and returns a
-`StoreWriter.Anchoring` with the commits anchored and those left pending; `writer.anchorPeriodically(executor)` runs
-the due check every `anchor.retry-interval` and after every save, release and fetch, and returns an `AnchorSchedule`.
-A refusing or throwing provider never fails a save, release or fetch, since their due checks run on the executor. An
-exception the provider throws propagates out of `anchor()`. On the executor, an exception of the periodic due check
-ends the periodic anchoring; an exception of a due check that a save, release or fetch handed to the executor ends only
-that due check.
+Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
+
+* `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
+* `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
+  also runs one after a save that saved, a release that is `OK` or `INCOMPLETE` and a successful fetch.
+
+A refusing or throwing provider never fails a save, release or fetch: their due checks run on the executor. A
+provider's exception propagates out of `anchor()`. On the executor it ends the periodic anchoring when the periodic
+due check threw, and only the one due check when a save, release or fetch handed it over.
 
 === Verify signatures and anchors from CI
 
@@ -318,61 +341,43 @@ java ... de.cuioss.git.document.store.VerifySignatures <git-dir> <allowed-signer
 java ... de.cuioss.git.document.store.VerifyAnchors <git-dir> <anchor-allowed-signers>
 ----
 
-Source: the Javadoc of `VerifySignatures` and `VerifyAnchors`; the tests are `VerifySignaturesTest` and
-`VerifyAnchorsTest`. Both exit `0` without a finding, `1` with one and `2` for a usage error or another non-success.
+Source: the Javadoc of `VerifySignatures` and `VerifyAnchors`; tests: `VerifySignaturesTest` and
+`VerifyAnchorsTest`. Both exit `0` without a finding, `1` with one, and `2` for a usage error or another non-success.
 The allowed-signers file must come from the trusted CI configuration, never from the checkout under verification.
+
 Inside an application, `SignatureVerification.verify` and `AnchorVerification.verifyAnchors` return the same results.
-A repository that cannot be read, also one holding a commit JGit cannot parse, is the passed-on `FAILED` naming the
-class of the exception; any other exception propagates (xref:design.adoc#failure-analysis[Failure analysis]).
+An unreadable repository, also one holding a commit JGit cannot parse, is the passed-on `FAILED` naming the exception
+class; any other exception propagates (xref:design.adoc#failure-analysis[Failure analysis]).
 
 == Outcomes and how to handle them
 
-A `StoreResult` carries a constant of the closed list `StoreOutcome`, or a non-success Git outcome of `git-core`
-passed on as `StoreResult.PassedOn`. `isOk()` tells success; `value()` is set for a success, `detail()` for every
-non-success. A detail never carries a content, a credential, key material, the subject, name or e-mail address of a
-person, or an attested value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A detail of a draft
-operation can name the draft reference, which holds the pseudonym of its user.
+A `StoreResult` carries a constant of the closed list `StoreOutcome`, or a non-success outcome of `git-core` as
+`StoreResult.PassedOn`. `isOk()` tells success; a success sets `value()`, every non-success `detail()`.
+
+A detail never carries a content, a credential, key material, the subject, name or e-mail address of a person, or an
+attested value (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A detail of a draft operation can
+name the draft reference, which holds the pseudonym of its user.
 
 [cols="1,3"]
 |===
 |Outcome |Handling
 
 |`OK` |Use the value.
-|`MALFORMED` |An argument, an attestation or a configuration value violates its rule; the detail names the field and
-the rule. Not retryable with the same input.
-|`REFUSED` |A step, a key source or a provider refused, or a call was made from a callback that holds a lock of the
-clone; call again after the callback returned.
+|`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail.
+Not retryable with the same input.
+|`REFUSED` |A step, key source or provider refused, or the call came from a callback holding a lock of the clone; call
+again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
-|`INCOMPLETE` |A release whose tag push failed or a due check that ended early: release again, or let the next due
-check repair it. A release whose tag the remote holds at another commit is not repaired by releasing again (see _Release
-a document_). Some endings of a due check are not repaired that way, because the store does not change the state
-on the remote that causes them: the operator corrects the remote. Examples are `anchor: the newest checkpoint tag points at
-no commit`, since the store never moves or deletes a checkpoint tag in that state (`AnchorEngine.checkpoint`);
-`<notes reference>: no proof predecessor is identified on the notes tip`, while the newest notes commit that adds a
-note adds several notes or one that is no base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`), since the
-store writes exactly one note per notes commit; and `anchor: BlobTooLargeException` when the note that the newest
-notes commit adds is larger than the bound of 16 MiB (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). The last
-detail can also come from other reads of the store, so it alone does not name the cause. Other endings of a due check,
-a kept proof that was not published or a failure of the local clone for example, can be repaired by a later due check
-or by correcting the local cause. A
-verification of a shallow history (`SignatureVerification.verify` with the detail `<reference>: history is shallow` or
-`<reference>: shallow boundary changed`, and `AnchorVerification.verifyAnchors` with the detail
-`anchors: history is shallow`) is a different case, which neither a release nor a due check repairs: verify again on a
-repository that holds the complete history.
-|`NO_PROOF` |A finding of `AnchorVerification.verifyAnchors` (`Finding.kind()`), inside a successful report: a
-checkpoint or release commit has no note of the provider. A due check, `anchor()` or the schedule of
-`anchorPeriodically`, derives the pending subjects from the checkpoint commits and, unless `anchor.releases` is false,
-the release commits that have no note of the provider on the remote, so a later due check with that provider active
-obtains their proofs. With `anchor.releases` false a release is no pending subject: the verification reports one
-`NO_PROOF` per release, which stays and which the caller filters (see _Limits_).
-|`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The outcome of a `PROOF_REJECTED` finding
-(`Finding.outcome()`), returned by the provider's `verify` for a stored proof; `SIGNATURE_INVALID` also for a note that
-is no base64; a `verify` that throws ends the verification with its exception. The verification writes nothing, and no due check replaces the proof, since
-a commit with a note is not pending: a later verification with the same provider and trust configuration reports the
-finding again, and the stored proof is the operator's to examine. For the provider `signed`, `VerifyAnchors` exits `1`.
+|`INCOMPLETE` |A release whose tag push failed, or a due check that ended early: release again, or let the next due
+check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
+|`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
+or release commit has no note of the provider (<<_findings_of_the_anchor_verification>>).
+|`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
+the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
+(<<_findings_of_the_anchor_verification>>).
 |`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
-entries or a binding (`NOT_SUPPORTED`) and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the change
-in that source, and an erasure there.
+entries or a binding (`NOT_SUPPORTED`), and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the
+change, an erasure included, in that source.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting release merge, a
 draft write that lost every attempt, or a skipped garbage collection: read again, resolve and retry.
 |`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, or the remote refused the push
@@ -382,48 +387,74 @@ permanently (a protected branch, a hook); the draft is kept.
 names the class of the failure, or a reference with what was reported for it.
 |===
 
+[[_incomplete_endings_a_retry_does_not_repair]]
+=== `INCOMPLETE` endings a retry does not repair
+
+Releasing again does not repair a tag the remote holds at another commit (<<_release_a_document>>). A later due
+check does not repair these endings, because the store does not change the remote state behind them; the operator
+corrects the remote:
+
+* `anchor: the newest checkpoint tag points at no commit`: the store never moves or deletes a checkpoint tag in that
+  state (`AnchorEngine.checkpoint`).
+* `<notes reference>: no proof predecessor is identified on the notes tip`: the newest notes commit that adds a note
+  adds several notes, or one that is not base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`). The store
+  writes exactly one note per notes commit.
+* `anchor: BlobTooLargeException`: the note the newest notes commit adds is larger than the bound of 16 MiB
+  (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
+  not name the cause.
+
+Other endings of a due check, such as a kept proof not yet published or a failure of the local clone, are repaired by
+a later due check or by correcting the local cause.
+
+A verification of a shallow history is repaired by neither: `<reference>: history is shallow` or `<reference>: shallow
+boundary changed` from `SignatureVerification.verify`, `anchors: history is shallow` from
+`AnchorVerification.verifyAnchors`. Verify again on a repository that holds the complete history.
+
+[[_findings_of_the_anchor_verification]]
+=== Findings of the anchor verification
+
+*`NO_PROOF`.* A due check (`anchor()` or `anchorPeriodically`) takes as pending the commits without a note of the
+provider on the remote: checkpoint commits and, unless `anchor.releases` is false, release commits. A later due check
+with that provider active obtains their proofs. With `anchor.releases` false, releases are never pending: the
+verification reports one lasting `NO_PROOF` per release, which the caller filters (<<_limits>>).
+
+*`PROOF_REJECTED`.* A `verify` that throws ends the verification with its exception. The verification writes nothing,
+and no due check replaces the proof, since a commit with a note is not pending. The same provider and trust
+configuration report the finding again; the stored proof is the operator's to examine. For the provider `signed`,
+`VerifyAnchors` exits `1`.
+
 == Limits
 
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
-  index; both are expected to return within milliseconds and call no remote service. A call back into the writer that
-  would wait for a lock its own thread holds is refused instead: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and
-  `StoreIndex.open` answer `REFUSED`, and `close()` leaves the writer open and logs `GIT_STORE-114`.
-* *Callbacks are not isolated.* The store catches nothing around an `Attestation`, a `SaveStep` (but its
-  `UncheckedIOException`), an `IndexContributor`, a `CommitListener`, an `AnchorProvider` or a `SigningKeySource`: what
-  they throw
-  propagates to the caller of the operation that called them, and on the caller's executor it ends the periodic fetch
-  or the periodic anchoring that ran into it. An attestation that throws ends the save or release before anything is
-  written, and a step or a signing key source that throws ends it before the commit being signed is pushed (a due
-  check keeps on the remote what it pushed before, its checkpoint or an earlier note), after the references the
-  fetch of the operation moved reached the indexes and listeners (an exception of one of those is kept as suppressed);
-  a contributor or listener that throws after a save, release or fetch leaves what it pushed in place
-  (xref:design.adoc#failure-analysis[Failure analysis]).
+  index; both return within milliseconds and call no remote service. A call back into the writer that would wait for
+  a lock its own thread holds is refused: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and `StoreIndex.open`
+  answer `REFUSED`; `close()` leaves the writer open and logs `GIT_STORE-114`.
+* *Callbacks are not isolated.* The store catches nothing around an `Attestation`, a `SaveStep` (except its
+  `UncheckedIOException`), an `IndexContributor`, a `CommitListener`, an `AnchorProvider` or a `SigningKeySource`.
+  What they throw propagates to the caller of the operation; on the caller's executor it ends the periodic fetch or
+  anchoring. What each leaves behind: xref:design.adoc#failure-analysis[Failure analysis].
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
-  file can be written to a draft but not saved, released or indexed. A blob within the bound that a pack stores as a
-  delta against a larger object still loads that larger object, and the signature verification loads a larger commit
-  stored as a delta or as a delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
+  file can be written to a draft but not saved, released or indexed. A blob within the bound stored as a delta against
+  a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or
+  delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
   xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
-* *Drafts live in the clone only.* The remote never holds a draft; it is lost with the clone unless the operator backs
-  up its storage.
-* *Validity at the committer time.* The signature verification checks a key's validity at the committer time the
-  commit states, as `git verify-commit` does; the anchoring closes that gap.
-* *A pinned release of a numbered entry.* When the pinned release completes the tag of an earlier release A instead of
-  releasing the pinned save B, and B restored the entry bytes of A, the returned `Release` carries `branchMovedOn` `false`,
-  as the release of B itself would: the release commit of a numbered entry has at most one parent and never names
-  B, so the caller cannot tell from the returned release whether B was released as a version of its own (see _Release a
-  document_).
-* *Lost race in an unknown wording.* A remote that reports a lost race in a wording `git-core` does not recognise ends
-  the save or release as `REJECTED` without a retry.
-* *Close does not wait.* `close()` waits only for a running due check, not for a save, release, draft write or the
-  delivery of events running on another thread.
-* *`anchor.releases` false.* The anchor verification reads no configuration and reports a `NO_PROOF` per release of
+* *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
+* *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
+  as `git verify-commit` does; the anchoring closes that gap.
+* *A pinned release of a numbered entry.* The returned `Release` cannot show whether the pinned save was released as
+  a version of its own (see <<_a_pinned_release_can_complete_an_earlier_release>>).
+* *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or release as
+  `REJECTED` without a retry.
+* *Close does not wait.* `close()` waits for a running due check only, not for a save, release, draft write or event
+  delivery on another thread.
+* *`anchor.releases` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per release of
   a repository anchored without its releases.
 
 == Known gaps
 
-* The author pseudonym of a save does not come from the active `PersonDirectory`: the caller passes the `Author`, and
+* The author pseudonym of a save does not come from the active `PersonDirectory`. The caller passes the `Author`, and
   the store calls no method of the selected person directory beyond its `id()`. This is the open defect of
-  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]; until it is fixed, the caller takes the
+  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]. Until it is fixed, the caller takes the
   pseudonym from the provider (`pseudonym(authority, subject)`) and passes `Author.of(pseudonym)`.
 * The cross-checks of the signature format against stock `ssh-keygen` and `git` are skipped where those tools are not
-  on the `PATH`, and whether they run in CI is open (xref:design.adoc#GDR-STORE-14[GDR-STORE-14]).
+  on the `PATH`; whether they run in CI is open (xref:design.adoc#GDR-STORE-14[GDR-STORE-14]).

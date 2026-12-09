@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The read bound of every blob of the store ({@link ExplicitSave#readBlob}, GDR-STORE-3): the size is asked before the
  * blob is opened, so a blob above {@link ExplicitSave#BLOB_LIMIT} is refused before any of its content is loaded. A
- * reader that counts its {@code open} calls observes it (JGit 7.8.0 {@link ObjectReader.Filter}).
+ * reader that counts its {@code open} calls observes it (JGit 7.8.1 {@link ObjectReader.Filter}).
  */
 @EnableGeneratorController
 @DisplayName("Blob read bound (GDR-STORE-3)")

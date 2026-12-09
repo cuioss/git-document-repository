@@ -330,7 +330,7 @@ class ConcurrentWritersTest {
      * {@value #LOSSES_PER_OTHER_WRITER} lost attempts per other writer and the attempt that wins, every writer ends
      * {@link SaveResult.Saved}.
      * <p>
-     * The lost race was observed in two forms on the {@code git-testing} local remote (JGit 7.8.0 in-process
+     * The lost race was observed in two forms on the {@code git-testing} local remote (JGit 7.8.1 in-process
      * {@code ReceivePack}): a refused lease when the advertisement already showed the moved branch, and, when the
      * branch moved after the advertisement, the status line {@code ng <ref> failed to lock}, which {@code git-core}
      * reported before as

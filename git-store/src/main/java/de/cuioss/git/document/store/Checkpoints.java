@@ -196,7 +196,7 @@ final class Checkpoints {
     /** The commit a tag points at, an annotated tag peeled; {@code null} when it points at no commit. */
     private @Nullable ObjectId peeled(ObjectId target) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            // JGit 7.8.0 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
+            // JGit 7.8.1 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
             // CorruptObjectException (CommitParsing)
             return CommitParsing.parseCommit(walk, target).copy();
         } catch (IncorrectObjectTypeException e) {

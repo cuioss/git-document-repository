@@ -1,17 +1,16 @@
 = Extending `git-timestamp`
 :toc: macro
 
-Where a caller of `git-timestamp` plugs in its own code, and where it cannot. The behaviour behind every statement is
-in the xref:design.adoc[`git-timestamp` Design]; how the module is used is in xref:usage.adoc[Using `git-timestamp`].
+Where a caller of `git-timestamp` plugs in its own code, and where it cannot. Behaviour:
+xref:design.adoc[`git-timestamp` Design]; use: xref:usage.adoc[Using `git-timestamp`].
 
 toc::[]
 
 == Overview
 
-`git-timestamp` is itself an extension: the anchor provider `rfc3161` of `git-store`. It offers no extension point of
-its own. Its one public type, `Rfc3161AnchorProvider`, is final, and the transport, the trust and the DER/CMS code are
-package-private. What a caller changes is the configuration of the section `timestamp`; what a caller who needs another
-kind of proof writes is a second `AnchorProvider` of `git-store`.
+`git-timestamp` is an extension itself, the anchor provider `rfc3161` of `git-store`, and offers no extension point.
+`Rfc3161AnchorProvider` is final; the transport, the trust and the DER/CMS code are package-private. A caller changes
+the section `timestamp`; a caller who needs another kind of proof writes a further `AnchorProvider` of `git-store`.
 
 == Extension points
 
@@ -19,32 +18,32 @@ kind of proof writes is a second `AnchorProvider` of `git-store`.
 |===
 |Extension point |Supplied through |Called by
 
-|A further `AnchorProvider` of `git-store` |a candidate of `StoreProviders.select` or a `provides` directive, selected by
-`anchor.provider` |the due check of the store, to obtain a proof; `AnchorVerification`, to verify one
+|A further `AnchorProvider` of `git-store` |a candidate of `StoreProviders.select` or a `provides` directive,
+selected by `anchor.provider` |the due check of the store, to obtain a proof; `AnchorVerification`, to verify one
 |===
 
 === A further `AnchorProvider`
 
-*Contract.* The SPI is that of `git-store`, described in
-xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]: `id()`, which returns the
-provider id as a `String`, `obtain` of a proof for a subject and `verify` of a stored proof, each of the two returning a
-`StoreResult`. `rfc3161` shows what such a
-provider has to do beyond the interface:
+*Contract.* The SPI of `git-store`
+(xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]): `id()` returns the
+provider id as a `String`; `obtain` of a proof for a subject and `verify` of a stored proof each return a
+`StoreResult`. Beyond the interface, such a provider must, as `rfc3161` shows:
 
-* *Verify before returning a proof.* The anchoring engine of the store publishes a proof it is handed without verifying
-  it and never asks again for a subject that has one, so `obtain` must return only a proof its own `verify` accepts;
-  `rfc3161` verifies the token against `timestamp.trust` before it returns it.
-* *Return results for what it expects.* An authority that cannot be reached is `UNAVAILABLE`, every refusal `REFUSED`;
-  the store keeps the subject pending on either. An exception is caught only by the specific type the called API
-  documents; `rfc3161` lets an undocumented exception of the JDK propagate (see the failure behaviour below).
-* *Keep secrets out of every detail, log message and `toString`* (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]):
-  `rfc3161` renders the host of its authority only, never the URL, the token or a reply.
-* *Bound what it reads.* `rfc3161` reads at most 1 MiB of a reply and refuses a stored proof above 1 MiB before parsing.
+* *Verify before returning a proof.* The store's anchoring engine publishes a proof unverified and never asks again
+  for a subject that has one, so `obtain` returns only a proof its own `verify` accepts. `rfc3161` verifies the token
+  against `timestamp.trust` first.
+* *Return results for what it expects.* An unreachable authority is `UNAVAILABLE`, every refusal `REFUSED`; the store
+  keeps the subject pending on either. Catch an exception only by the specific type the called API documents;
+  `rfc3161` lets an undocumented JDK exception propagate.
+* *Keep secrets out of every detail, log message and `toString`*
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). `rfc3161` renders only its authority's host.
+* *Bound what it reads.* `rfc3161` reads at most 1 MiB of a reply and refuses a stored proof above 1 MiB before
+  parsing.
 * *Offer a configured instance.* A provider that needs configuration offers a factory over the shared configuration
-  map, as `Rfc3161AnchorProvider.from(Map)` does, and makes the instance `ServiceLoader` creates harmless: the
-  unconfigured `rfc3161` never reaches the network.
+  map, as `Rfc3161AnchorProvider.from(Map)` does, and makes the `ServiceLoader` instance harmless: the unconfigured
+  `rfc3161` never reaches the network.
 
-*How to implement.* A class implementing `de.cuioss.git.document.store.AnchorProvider`, in a module of its own that
+*Implementation.* A class implementing `de.cuioss.git.document.store.AnchorProvider`, in a module of its own that
 requires `de.cuioss.git.document.store`. `module-info.java` of `git-timestamp` shows the registration:
 
 [source,java]
@@ -54,34 +53,32 @@ provides de.cuioss.git.document.store.AnchorProvider with de.cuioss.git.document
 
 Source: `git-timestamp/src/main/java/module-info.java`.
 
-*Registration.* The configured instance is passed to `StoreProviders.select` as a candidate anchor provider, and
-`anchor.provider` names its id (see xref:usage.adoc[Using `git-timestamp`] for `rfc3161`). Two candidates carrying the
-id that `anchor.provider` selects are refused as `MALFORMED` (`StoreProviders.unique`; other ids are not compared), so
-the application passes only the configured instance, never together with the one `ServiceLoader` created.
+*Registration.* Pass the configured instance to `StoreProviders.select` as a candidate anchor provider, and name its id
+in `anchor.provider` (for `rfc3161`: xref:usage.adoc[Using `git-timestamp`]). Two candidates carrying the id
+`anchor.provider` selects are refused as `MALFORMED` (`StoreProviders.unique`; other ids are not compared). Pass only
+the configured instance, never together with the one `ServiceLoader` created.
 
-*Failure behaviour.* That of the store: the store isolates no anchor provider, so an exception a provider throws
-propagates to the caller of the due check or of `AnchorVerification.verifyAnchors` (see
-xref:../../git-store/doc/extending.adoc#_anchorprovider[Extending `git-store`, `AnchorProvider`]). `rfc3161` throws no
-exception for a token it can read: the one known unchecked exception of the platform, the `RuntimeException` OpenJDK 21
-and 25 throw from `X509Certificate.getSubjectAlternativeNames()` for a signer certificate whose `iPAddress` they cannot
-render, is avoided by reading the alternative names with the module's own DER reader first, so such a token is
-`SIGNATURE_INVALID` (xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
+*Failure behaviour.* That of the store, which isolates no anchor provider: an exception a provider throws propagates
+to the caller of the due check or of `AnchorVerification.verifyAnchors` (see the link under _Contract_).
+
+`rfc3161` throws no exception for a token it can read. It avoids the one known unchecked exception of the platform, the
+`RuntimeException` of `X509Certificate.getSubjectAlternativeNames()` in OpenJDK 21 and 25 for an `iPAddress` it cannot
+render, by reading the alternative names with its own DER reader first. Such a token is `SIGNATURE_INVALID`
+(xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 
 == What is not an extension point
 
-* *The transport.* The HTTPS client is the one JDK `HttpClient` a shared `HttpHandler` of cui-http 3.2 supplies, with
-  HTTP/1.1, no redirect, a connect timeout of 10 seconds and a deadline of 30 seconds; no client, proxy or timeout can
-  be passed through the public API. The JVM settings that apply to every JDK client still apply, such as
-  `javax.net.ssl.keyStore` for a client certificate.
-* *The TLS trust.* The connection is checked against the default trust of the JVM; the module holds no TLS trust
-  setting. A private CA of the authority's TLS certificate goes into the trust store of the JVM.
-* *The token trust.* `timestamp.trust` is the only source of trust for a token; no revocation checker, no certificate
-  store and no path builder can be plugged in.
-* *The DER/CMS code.* The request and the verification are an own DER/CMS reader and writer on the JDK, by the owner's
-  decision of 2026-11-24; no CMS library can be substituted, and the supported algorithms are fixed (RSASSA-PSS is
-  unsupported).
-* *The request.* Its imprint is SHA-256 over the object id as lowercase ASCII hex, with a random nonce and
-  `certReq = TRUE`, without a policy and without extensions; neither the hash, a policy nor an extension can be set.
+* *The transport.* One JDK `HttpClient` from a shared `HttpHandler` of cui-http 3.2: HTTP/1.1, no redirect, a connect
+  timeout of 10 seconds, a deadline of 30 seconds. The public API takes no client, proxy or timeout. JVM settings for
+  every JDK client still apply, such as `javax.net.ssl.keyStore` for a client certificate.
+* *The TLS trust.* The default trust of the JVM; the module holds no TLS trust setting. A private CA of the
+  authority's TLS certificate goes into the trust store of the JVM.
+* *The token trust.* `timestamp.trust` alone; no revocation checker, certificate store or path builder can be plugged
+  in.
+* *The DER/CMS code.* An own reader and writer on the JDK, by the owner's decision of 2026-11-24. No CMS library can
+  be substituted, and the supported algorithms are fixed (RSASSA-PSS is unsupported).
+* *The request.* SHA-256 over the object id as lowercase ASCII hex, a random nonce, `certReq = TRUE`, no policy and no
+  extensions. The hash, a policy or an extension cannot be set.
 
 [#_known_gaps]
 == Known gaps

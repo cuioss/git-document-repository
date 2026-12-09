@@ -61,7 +61,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The JGit signer of GDR-STORE-12, {@link SourceSigner} (checked against JGit 7.8.0), through {@link InCoreWriter} of
+ * The JGit signer of GDR-STORE-12, {@link SourceSigner} (checked against JGit 7.8.1), through {@link InCoreWriter} of
  * {@code git-core} on the in-memory fixture of {@code git-testing}: the written commit carries a {@code gpgsig} header
  * that {@link SshSignatures#verify} accepts for the commit without that header; a refusing and an unavailable source end
  * the write as {@link GitOutcome#FAILED} with {@link SourceSigner#failure()} naming {@link StoreOutcome#REFUSED} resp.

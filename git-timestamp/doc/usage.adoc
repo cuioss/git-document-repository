@@ -1,19 +1,19 @@
 = Using `git-timestamp`
 :toc: macro
+:rfc: https://www.rfc-editor.org/rfc
 
-How an application anchors with the RFC 3161 provider `rfc3161`. The behaviour behind every statement is in the
-xref:design.adoc[`git-timestamp` Design]; the requirements are in
-xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements]; the anchoring of the store it plugs into
-is in xref:../../git-store/doc/usage.adoc[Using `git-store`].
+How an application anchors with the RFC 3161 provider `rfc3161`. Behaviour: xref:design.adoc[`git-timestamp`
+Design]; requirements: xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements]; the store's
+anchoring: xref:../../git-store/doc/usage.adoc[Using `git-store`].
 
 toc::[]
 
 == Overview
 
-`git-timestamp` has one entry point, `Rfc3161AnchorProvider`. The application builds the configured provider from the
-section `timestamp` of its configuration and hands it to `StoreProviders.select` of `git-store` as a candidate anchor
-provider; `anchor.provider: rfc3161` then selects it. From there the store calls it: `obtain` when a subject is due for
-anchoring, `verify` when `AnchorVerification.verifyAnchors` checks the proofs. The application calls neither itself.
+`git-timestamp` has one entry point, `Rfc3161AnchorProvider`. The application builds it from the section `timestamp`
+and hands it to `StoreProviders.select` of `git-store`; `anchor.provider: rfc3161` selects it. The store calls
+`obtain` when a subject is due for anchoring and `verify` when `AnchorVerification.verifyAnchors` checks the proofs;
+the application calls neither.
 
 == Setup
 
@@ -35,11 +35,11 @@ Dependency:
 requires de.cuioss.git.document.timestamp;
 ----
 
-`git-timestamp` requires `git-store` transitively, so `StoreResult`, `StoreProviders` and the other types of the store
-are readable without a further `requires`.
+`git-store` is required transitively, so its types such as `StoreResult` and `StoreProviders` need no further
+`requires`.
 
-Configuration keys, the section `timestamp` of the same already-parsed configuration tree the application passes to
-`StoreConfiguration.from` (which ignores the section):
+The configuration keys form the section `timestamp` of the parsed configuration tree the application passes to
+`StoreConfiguration.from`, which ignores the section:
 
 [cols="1,1,3"]
 |===
@@ -47,30 +47,32 @@ Configuration keys, the section `timestamp` of the same already-parsed configura
 
 |`timestamp.url` |yes |The absolute `https` URL of the timestamp authority, with a host, without user information
 |`timestamp.trust` |yes |A non-empty list of paths to PEM files, each ASCII text with one or more complete
-`CERTIFICATE` blocks (link:https://www.rfc-editor.org/rfc/rfc7468#section-5.1[RFC 7468, 5.1]): the certificates the
-tokens are verified against; each a regular file of at most 1 MiB, read without following a symbolic link
+`CERTIFICATE` blocks (link:{rfc}/rfc7468#section-5.1[RFC 7468, 5.1]): the certificates tokens are verified against.
+Each is a regular file of at most 1 MiB, read without following a symbolic link
 |`timestamp.credentials` |no |A bearer token for an authority that requires authentication, a `token68` of
-link:https://www.rfc-editor.org/rfc/rfc6750#section-2.1[RFC 6750, 2.1], sent as `Authorization: Bearer <token>`
+link:{rfc}/rfc6750#section-2.1[RFC 6750, 2.1], sent as `Authorization: Bearer <token>`
 |===
 
-The store selects the provider by its own keys, `anchor.provider` with the value `rfc3161`, and schedules it by
-`anchor.releases`, `anchor.checkpoint-interval` and `anchor.retry-interval` (see
-xref:../../git-store/doc/usage.adoc[Using `git-store`]).
+The store's own keys select the provider (`anchor.provider: rfc3161`) and schedule it (`anchor.releases`,
+`anchor.checkpoint-interval`, `anchor.retry-interval`; xref:../../git-store/doc/usage.adoc[Using `git-store`]).
 
 == Wiring order
 
-. Put the section `timestamp` into the configuration tree beside the sections of the store:
+. Put the section `timestamp` into the configuration tree beside the store's sections:
 +
 [source,java]
 ----
+Map<String, Object> tree = new LinkedHashMap<>();
+// ... the sections of the store
 tree.put("anchor", Map.of("provider", Rfc3161AnchorProvider.PROVIDER_ID,
         "checkpoint-interval", Duration.ofHours(1).toString(), "retry-interval", Duration.ofHours(12).toString()));
 tree.put("timestamp", Map.of("url", authorityUrl.toString(), "trust", List.of(trust.toString())));
 ----
 +
-Source: `Rfc3161AnchoringTest.tree`.
-. Build the configured provider with the public factory. It takes the root of the configuration and reads only its
-  section `timestamp`; the example passes a root that holds that section alone:
+Source: `Rfc3161AnchoringTest.tree`, where `authorityUrl` is the `URI` of the authority and `trust` the `Path` of a
+PEM file.
+. Build the configured provider with the public factory. It reads only the section `timestamp` of the root it takes;
+  the example's root holds that section alone:
 +
 [source,java]
 ----
@@ -78,13 +80,12 @@ StoreResult<Rfc3161AnchorProvider> built = Rfc3161AnchorProvider.from(Map.of("ti
         "url", authority.url().toString(), "trust", List.of(trust.toString()))));
 ----
 +
-Source: `ProductionTransportProbe.run`. `from` returns `OK` with the provider or `MALFORMED` with a detail naming the
-missing or malformed key, never its value (`timestamp.trust[<n>] is malformed`).
-. Hand the configured provider, `built.value()` of the step before once `built.isOk()`, to `StoreProviders.select` as a
-  candidate anchor provider, together with the application's own candidates for the signing key source and the person
-  directory, then open the writer with the selected providers as in
-  xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order], third item (the overload that
-  takes `StoreProviders`):
+Source: `ProductionTransportProbe.run`, where `authority` is the test authority. `from` returns `OK` with the provider
+or `MALFORMED` (<<_outcomes>>).
+. Once `built.isOk()`, hand `built.value()` to `StoreProviders.select` as a candidate anchor provider, together with
+  the application's own candidates for the signing key source and the person directory. Then open the writer with the
+  selected providers, as in xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order], third
+  item (the overload that takes `StoreProviders`):
 +
 [source,java]
 ----
@@ -92,20 +93,15 @@ StoreProviders providers = value(StoreProviders.select(configuration, List.of(Te
         List.of(provider), List.of(TestStoreProviders.directory())));
 ----
 +
-Source: `Rfc3161AnchoringTest.open`. In that test `provider` is built through a package-private overload of `from` that
-takes the HTTP client of the test authority, and `TestStoreProviders` is a test class of `git-timestamp` that is not part
-of its artifact: it supplies the signing key source and the person directory of the test. An application passes `built.value()` as
-the provider and its own candidates for the other two services (for example the person directory `git` of
-`git-directory`, built as that module describes).
+Source: `Rfc3161AnchoringTest.open`. There `value` returns the value of an `OK` result, `configuration` is the
+`StoreConfiguration` of the same tree, and `provider` comes from a package-private overload of `from` taking the test
+authority's HTTP client. The test class `TestStoreProviders`, not in the artifact, supplies the other two services; an
+application passes its own, for example the person directory `git` of `git-directory`.
 +
-`module-info.java` of `git-timestamp` also provides `Rfc3161AnchorProvider` to `ServiceLoader`, so
-`StoreProviders.load` finds an instance by the id `rfc3161`. That instance is created through the no-argument
-constructor and is unconfigured: it never reaches the network, its `obtain` answers `REFUSED` and its `verify`
-`SIGNATURE_INVALID`, each with the detail `rfc3161: the section timestamp is not configured`. The provider is therefore
-never usable through the configuration alone: an application that hands the loaded providers to `select` as well is
-refused as `MALFORMED`, since `StoreProviders.unique` refuses two candidates with the id `anchor.provider` selects
-(`rfc3161`); it passes only the
-configured instance as the anchor candidate.
+Do not also hand `select` the instance `StoreProviders.load` finds through `ServiceLoader`. It is unconfigured, so the
+provider is never usable through configuration alone: it never reaches the network, `obtain` answers `REFUSED` and
+`verify` `SIGNATURE_INVALID` (see the detail table below), and `select` refuses two candidates with the selected id
+`rfc3161` as `MALFORMED` (`StoreProviders.unique`).
 . Anchor and verify through the store:
 +
 [source,java]
@@ -116,79 +112,70 @@ var anchoring = value(opened.writer().anchor());
 var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
 ----
 +
-Source: `Rfc3161AnchoringTest#shouldAnchorAndVerifyRelease`. The same configured instance serves the verification.
+Source: `Rfc3161AnchoringTest#shouldAnchorAndVerifyRelease`: `opened` holds the `StoreWriter` and the configured
+provider; `author()`, `ATTESTATION` and `key` are the test's author, empty `Attestation` and document key; `remote` is
+the `git-testing` local remote. The same configured instance serves the verification.
 
 == Tasks
 
 === Trust an authority
 
-`timestamp.trust` holds the certificates the tokens are verified against: the certificate of the signer of the
-authority or a CA above it. A signer certificate verifies when it is one of `timestamp.trust` and valid at the time the
-token states, or when it has a PKIX certification path at that time to a certificate of `timestamp.trust`, built only
-from the certificates the token carries (link:https://www.rfc-editor.org/rfc/rfc5280#section-6[RFC 5280, 6]). The
-trust model is fixed:
+Put the certificate of the authority's signer, or of a CA above it, into `timestamp.trust`. A signer certificate
+verifies when it is in `timestamp.trust` and valid at the time the token states, or has a PKIX certification path at
+that time to a certificate of `timestamp.trust`, built only from the certificates the token carries
+(link:{rfc}/rfc5280#section-6[RFC 5280, 6]). The trust model is fixed
+(xref:design.adoc#GDR-TSA-2[`git-timestamp` Design, GDR-TSA-2]); its limits are under <<_known_gaps>>:
 
-* *No revocation checking.* A verification reaches no network, and the token holds no revocation status of the time of
-  stamping.
-* *No certificate retrieval.* `CertPathBuilder` is not used, so no issuer is fetched from an Authority Information
-  Access URI, whatever the JVM properties say.
-* *The algorithms.* ECDSA or RSA PKCS #1 v1.5 with SHA-256, SHA-384 or SHA-512, the hash of the signature equal to the
-  digest algorithm (link:https://www.rfc-editor.org/rfc/rfc5754#section-3[RFC 5754, 3.2 and 3.3]), parameters absent
-  or an empty NULL. Every other algorithm is unsupported, RSASSA-PSS among them, whose identifier carries its
-  parameters (link:https://www.rfc-editor.org/rfc/rfc4056#section-2[RFC 4056, 2]).
-* *The signer.* Its extended key usage is critical with the single purpose `id-kp-timeStamping`
-  (link:https://www.rfc-editor.org/rfc/rfc3161#section-2.3[RFC 3161, 2.3]).
-* *Algorithm constraints of the JVM.* `jdk.certpath.disabledAlgorithms` applies to a path and to a self-issued signer
-  of `timestamp.trust`; a signer of `timestamp.trust` issued by another certificate is only checked for its validity
-  period, so those constraints do not reach its key.
+* *No certificate retrieval.* No issuer is fetched from an Authority Information Access URI, whatever the JVM
+  properties say.
+* *Fixed algorithms.* ECDSA or RSA PKCS #1 v1.5 with SHA-256, SHA-384 or SHA-512; RSASSA-PSS and every other algorithm
+  are unsupported.
+* *A timestamping signer.* Its extended key usage is critical with the single purpose `id-kp-timeStamping`
+  (link:{rfc}/rfc3161#section-2.3[RFC 3161, 2.3]).
+* *Algorithm constraints of the JVM.* `jdk.certpath.disabledAlgorithms` reaches a path and a self-issued signer of
+  `timestamp.trust`.
 
-The TLS connection to the authority is a separate matter: it is checked against the default trust of the JVM, not
-against `timestamp.trust`, with TLS 1.2 or 1.3 and the host name verified. An authority with a TLS certificate of a
-private CA is reached only when the trust store of the JVM holds that CA, for example through
-`javax.net.ssl.trustStore`
+The TLS connection is separate: it is checked against the JVM's default trust, not `timestamp.trust`, with TLS 1.2 or
+1.3 and the host name verified. A private CA of the authority's TLS certificate must be in the JVM's trust store, for
+example through `javax.net.ssl.trustStore`
 (link:https://docs.oracle.com/en/java/javase/21/security/java-secure-socket-extension-jsse-reference-guide.html[Java SE
 21, JSSE Reference Guide]).
 
 === Read what an obtain answers
 
-`obtain` returns `OK` with the DER-encoded `TimeStampToken` only when the reply is granted, repeats the nonce and the
-imprint of the request and verifies by every rule above; the store keeps the subject pending on every other outcome
+`obtain` returns `OK` with the DER-encoded `TimeStampToken` only when the reply is granted, repeats the request's nonce
+and imprint, and verifies by every rule above. On any other outcome the store keeps the subject pending
 (`Rfc3161AnchoringTest#shouldLeaveSubjectPendingWhenUnreachable`).
 
 [cols="1,3"]
 |===
 |Outcome |When
 
-|`UNAVAILABLE` |The authority cannot be reached (`rfc3161: authority unreachable`), the deadline of 30 seconds passed, or
-the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`); logged as
+|`UNAVAILABLE` |The authority cannot be reached (`rfc3161: authority unreachable`), the deadline of 30 seconds passed,
+or the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`); logged as
 `GIT_TIMESTAMP-100`
-|`REFUSED` |An error status, another HTTP status than 200 (a redirect included, never followed), another media type
-than `application/timestamp-reply`, a reply above 1 MiB or unreadable, a token with another nonce or imprint, a token
-that does not verify against `timestamp.trust`, and a credentialed request refused while
-`jdk.httpclient.HttpClient.log` names `headers` or `all`, or `javax.net.debug` could print the plaintext of the request
-(see below); logged as `GIT_TIMESTAMP-101`. The unconfigured instance answers `REFUSED` as well, without a log message
+|`REFUSED` |An error status; another HTTP status than 200, a redirect included (never followed); another media type
+than `application/timestamp-reply`; a reply above 1 MiB or unreadable; a token with another nonce or imprint; a token
+that does not verify against `timestamp.trust`; a credentialed request under debug logging (below). Logged as
+`GIT_TIMESTAMP-101`. The unconfigured instance answers `REFUSED` as well, without a log message
 |===
 
-An application that sets `timestamp.credentials` must not run with HTTP client header logging or TLS debug logging that
-can print the request: the module refuses a credentialed request then, before the authority is contacted, because the
-JDK would write the bearer token to its log. The refusals are, case-insensitively:
+With `timestamp.credentials` set, run without debug logging that can print the request: the JDK would log the bearer
+token, so the module refuses such a request before contacting the authority. Refused, compared case-insensitively:
 
-* `jdk.httpclient.HttpClient.log` with an item `headers` or `all`, from the system property or, when it is not set, the
-  default of `conf/net.properties` under `java.home`;
-* `javax.net.debug` set and empty, or containing `all`, `plaintext`, `ssl` or `keygen` (a value containing `sslctx`
-  contains `ssl` and is refused too).
+* `jdk.httpclient.HttpClient.log` with an item `headers` or `all`, from the system property or, when it is not set,
+  the default of `conf/net.properties` under `java.home`;
+* `javax.net.debug` set and empty, or containing `all`, `plaintext`, `ssl` or `keygen`; a value containing `sslctx`
+  contains `ssl` and is refused too.
 
-Not refused, because they print no record plaintext: `javax.net.debug` values made only of other options (`record`,
-`packet`, `handshake`, `data`, `verbose`, `session`, `defaultctx`, `sessioncache`, `keymanager`, `trustmanager`,
-`pluggability`, `expand`), and `jdk.httpclient.HttpClient.log` values without `headers` or `all`. The internal debug
-switches of `java.net.http`, `java.security.debug` and a `System.Logger` configuration of the logger `javax.net.ssl`
-are not read at all, so the guard does not cover them (`TimestampTransport`, class comment and `tlsDebugEnabled`).
+Values made only of other options are sent
+(xref:design.adoc#debug-logging[`git-timestamp` Design, No credentialed request under debug logging]).
 
 === Read what a verify answers
 
-`verify` returns `OK` with the `genTime` of the token, the time it proves. A token that breaks a rule is
-`SIGNATURE_INVALID` with a fixed detail naming the rule, never a value of the token; a valid token about another object
-is `IMPRINT_MISMATCH`. Every rejection of a configured provider is logged as `GIT_TIMESTAMP-102`.
+`verify` returns `OK` with the token's `genTime`, the time it proves. A token that breaks a rule is `SIGNATURE_INVALID`
+with a fixed detail naming the rule, never a token value; a valid token about another object is `IMPRINT_MISMATCH`.
+Every rejection of a configured provider is logged as `GIT_TIMESTAMP-102`.
 
 [cols="2,3"]
 |===
@@ -196,8 +183,8 @@ is `IMPRINT_MISMATCH`. Every rejection of a configured provider is logged as `GI
 
 |`rfc3161: the token cannot be read` |Not DER of a CMS `SignedData` with `id-ct-TSTInfo`, or a malformed field
 |`rfc3161: the token does not have exactly one signer` |RFC 3161, 2.4.2 requires a single signer
-|`rfc3161: the token's signed attributes do not match its content` |`contentType` or `messageDigest` missing, repeated
-or wrong
+|`rfc3161: the token's signed attributes do not match its content` |`contentType` or `messageDigest` missing,
+repeated or wrong
 |`rfc3161: the token's signer certificate is not known` |The signer named by `sid` and the signing certificate
 attributes is neither carried nor in `timestamp.trust`
 |`rfc3161: the token uses an unsupported algorithm` |An algorithm outside the list above, RSASSA-PSS included
@@ -211,12 +198,12 @@ of the token
 |`rfc3161: the section timestamp is not configured` |The unconfigured instance of `ServiceLoader`
 |===
 
-Source of the details: the constants of `TimeStampTokens` and `Rfc3161AnchorProvider`.
+Source of the details: constants of `TimeStampTokens` and `Rfc3161AnchorProvider`.
 
 === Run against a test authority
 
-The tests run against an in-process authority on the JDK `HttpsServer`, bound to the loopback address, with
-certificates generated at run time, so no test needs network access and no private key is committed:
+The tests use an in-process authority on the JDK `HttpsServer`, bound to the loopback address, with
+certificates generated at run time: no test needs network access, and no private key is committed.
 
 [source,java]
 ----
@@ -228,16 +215,17 @@ client = FIXTURES.add(authority.clientHandler(ca), HttpHandler::close).createHtt
 trust = Files.writeString(certificates.resolve("ca.pem"), TestCertificates.pem(ca.certificate()), US_ASCII);
 ----
 
-Source: `Rfc3161AnchoringTest.startAuthority`. `TestTimestampAuthority` and `TestCertificates` are test classes of
-`git-timestamp`, not part of its API and not shipped; an application that tests against its own authority builds an
-equivalent fixture, or runs the production path in a JVM whose `javax.net.ssl.trustStore` holds the CA of the
-authority's TLS certificate, as `ProductionTransportTest` does.
+Source: `Rfc3161AnchoringTest.startAuthority`: `authority`, `client` and `trust` are static fields, `FIXTURES` closes
+what it holds after the tests, `certificates` is a temporary directory. `TestTimestampAuthority` and `TestCertificates`
+are test classes, neither API nor shipped. To test against its own authority, an application builds an equivalent
+fixture, or runs the production path in a JVM whose `javax.net.ssl.trustStore` holds the CA of the authority's TLS
+certificate, as `ProductionTransportTest` does.
 
 == Outcomes
 
-`git-timestamp` has no outcome list of its own; it returns the outcomes of `git-store`. The application calls `from`;
-`obtain` and `verify` are called by the store, in a due check and in `AnchorVerification.verifyAnchors`, so their
-outcomes reach the application as the store handles them
+`git-timestamp` returns the outcomes of `git-store` and has no list of its own. The application calls `from`; the store
+calls `obtain` and `verify`, in a due check and in `AnchorVerification.verifyAnchors`, so their outcomes reach the
+application as the store handles them
 (xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`, Outcomes and how to handle
 them]):
 
@@ -249,53 +237,50 @@ them]):
 |Pass the built provider to `StoreProviders.select` as a candidate. The store keeps and publishes the proof of
 `obtain`.
 |`MALFORMED` |`from`: a key of the section `timestamp` is missing or malformed
-|The detail names the key, never its value. Correct the configuration or the file it names.
-|`UNAVAILABLE` |`obtain`: the authority cannot be reached in time
+|The detail names the key, never its value (`timestamp.trust[<n>] is malformed`). Correct the configuration or the
+file it names.
+|`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
 |The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. A later due check asks again: one
-the application runs with `anchor()` or, while a schedule of `anchorPeriodically` is registered, one of that schedule
+the application runs with `anchor()`, or, while a schedule of `anchorPeriodically` is registered, one of that schedule
 at `anchor.retry-interval` or after a save, a release or a fetch.
-|`REFUSED` |`obtain`: the authority refused, the reply or token is not acceptable, a credentialed request under
-debug logging, or the unconfigured instance
-|Handled by the store as `UNAVAILABLE` is: the subject stays pending and a later due check asks again. A refusal for a
-credentialed request under debug logging repeats while the switch of `jdk.httpclient.HttpClient.log` or
-`javax.net.debug` that caused it is set: restart the application without it. Clearing the property at run time is no
-remedy, since the JDK caches the setting and the request would then pass while the JDK may still log it (Javadoc of
-`TimestampTransport`). A refusal of the unconfigured instance repeats until the provider is built by `from`.
+|`REFUSED` |`obtain`: see <<_read_what_an_obtain_answers>>, or the unconfigured instance
+|As `UNAVAILABLE`. A refusal under debug logging repeats while the switch that caused it is set: restart the
+application without it. Clearing the property at run time is no remedy: the JDK caches the setting, so the request
+would pass while the JDK may still log it (Javadoc of `TimestampTransport`). A refusal of the unconfigured instance
+repeats until the application builds the provider by `from`, selects that instance and reopens the writer: `from`
+does not configure the instance an open writer holds.
 |`SIGNATURE_INVALID` |`verify`: the token breaks a rule of GDR-TSA-2, or the unconfigured instance
-|`AnchorVerification.verifyAnchors` reports the proof as a `PROOF_REJECTED` finding with this outcome and goes on. No due
-check replaces a stored proof.
+|`AnchorVerification.verifyAnchors` reports the proof as a `PROOF_REJECTED` finding with this outcome and goes on. No
+due check replaces a stored proof.
 |`IMPRINT_MISMATCH` |`verify`: a valid token about another object
 |As `SIGNATURE_INVALID`: a `PROOF_REJECTED` finding with this outcome.
 |===
 
-An exception is no outcome. OpenJDK 21 and 25 throw a `RuntimeException` ("IPAddress cannot be parsed") from
-`X509Certificate.getSubjectAlternativeNames()` for a signer certificate with an `iPAddress` of 32 octets whose mask is
-not contiguous; `verify` and `obtain` read the alternative names with the module's own DER reader first, so such a
-certificate names nothing and a token whose `tsa` is not a distinguished name is `SIGNATURE_INVALID`, and
-`AnchorVerification.verifyAnchors` goes on with the remaining proofs. An unchecked exception of the platform that is
-not known is not caught and propagates to the caller of the store, of `AnchorVerification.verifyAnchors` or of the due
-check, as the store passes on every exception of an anchor provider
+An exception is no outcome. A signer certificate with an `iPAddress` alternative name OpenJDK 21 and 25 cannot
+render does not throw: such a certificate names nothing, so a token whose `tsa` is not a distinguished name is
+`SIGNATURE_INVALID`. An unchecked exception of the platform that is not known propagates to the caller of the due check
+or of `AnchorVerification.verifyAnchors`, as the store passes on every exception of an anchor provider
 (xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 
 `CHAIN_BROKEN` is never returned: `rfc3161` forms no chain and ignores the previous proof. No detail or log message
-carries the URL of the authority, the bearer token, the body of a reply or the content of a certificate file; the
-`toString` of the provider names the host of the authority only. The log messages are listed in
+carries a secret, and the provider's `toString` names only the authority's host. Log messages:
 xref:LogMessages.adoc[Log Messages for git-timestamp].
 
 == Limits
 
 * A reply and a stored proof: at most 1 MiB.
-* A connect timeout of 10 seconds and one deadline of 30 seconds from sending the request to the end of the reply body.
+* A connect timeout of 10 seconds; 30 seconds from sending the request to the end of the reply body.
 * A file of `timestamp.trust`: at most 1 MiB.
 * A certification path: at most 16 certificates, at most 256 candidate paths examined.
-* Every configured provider of the JVM sends on one shared HTTPS client, which lives for the JVM and is never closed.
+* One shared HTTPS client for every configured provider of the JVM, never closed.
 
 == Known gaps
 
-* No revocation checking, by design: a revoked signer certificate still verifies.
+* No revocation checking, by design: a revoked signer certificate still verifies. A verification reaches no network,
+  and the token holds no revocation status of the time of stamping.
 * The algorithm constraints of the JVM do not reach the key of a signer of `timestamp.trust` that is issued by another
-  certificate (a recorded limit, decided by the owner on 2026-11-30).
+  certificate (a recorded limit, owner's decision of 2026-11-30).
 * The guard against debug logging reads `jdk.httpclient.HttpClient.log` and `javax.net.debug` only; other debug
   switches of the JDK, and a setting changed after the JDK read it, are not seen.
-* No native image of `git-timestamp` is built in this repository; whether the JDK HTTP client and TLS implementation
-  need further metadata is left to the native build of a consumer.
+* No native image of `git-timestamp` is built here; whether the JDK HTTP client and TLS implementation need further
+  metadata is left to a consumer's native build.

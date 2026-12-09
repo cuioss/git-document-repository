@@ -49,7 +49,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The signature verification of GDR-STORE-14: lists every commit reachable from a reference that has no signature valid
- * at its committer time under the {@link AllowedSigners} (checked against JGit 7.8.0).
+ * at its committer time under the {@link AllowedSigners} (checked against JGit 7.8.1).
  * <p>
  * A commit is valid when its {@code gpgsig} header holds a signature in the SSH signature format
  * (<a href="https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig">PROTOCOL.sshsig</a>) that
@@ -62,7 +62,7 @@ import org.jspecify.annotations.Nullable;
  * {@link Reason#MALFORMED}, {@link Reason#INVALID}, then {@link Reason#UNKNOWN_KEY} or
  * {@link Reason#OUTSIDE_VALIDITY}. The allowed signers are those given, never a file of the repository.
  * <p>
- * A walk that reaches a shallow commit (JGit 7.8.0 {@code ObjectDatabase.getShallowCommits}, whose parents
+ * A walk that reaches a shallow commit (JGit 7.8.1 {@code ObjectDatabase.getShallowCommits}, whose parents
  * {@code RevWalk} treats as absent) is {@link StoreOutcome#INCOMPLETE}, never a success, because the commits beyond
  * the boundary cannot be checked. The shallow commits are read again after the walk; a boundary that changed while the
  * walk ran is {@link StoreOutcome#INCOMPLETE} as well.
@@ -71,7 +71,7 @@ import org.jspecify.annotations.Nullable;
  * one from the signed payload, so a second header would travel along unverified.
  * <p>
  * The verification walks the history itself, newest commit time first like {@code RevWalk}, and reads every commit
- * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.0), a commit
+ * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.1), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
  * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
  * retained beyond its check and no commit above that limit is parsed. The walk itself still keeps one
@@ -198,7 +198,7 @@ public final class SignatureVerification {
             List<UnverifiedCommit> unverified = new ArrayList<>();
             int commits = 0;
             try (RevWalk walk = new RevWalk(repository)) {
-                // the walk only parses: JGit 7.8.0 RevWalk.setRetainBody(false) keeps no body of what parseAny reads
+                // the walk only parses: JGit 7.8.1 RevWalk.setRetainBody(false) keeps no body of what parseAny reads
                 walk.setRetainBody(false);
                 ObjectReader reader = walk.getObjectReader();
                 // stream every object above the read bound; never raise a lower threshold the repository already sets
@@ -302,7 +302,7 @@ public final class SignatureVerification {
             }
         }
         byte[] raw = reader.open(id, Constants.OBJ_COMMIT).getBytes(ExplicitSave.BLOB_LIMIT);
-        // JGit 7.8.0 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
+        // JGit 7.8.1 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
         // whatever setRetainBody says; the body is released once the commit is checked. A malformed commit is a
         // CorruptObjectException (CommitParsing)
         RevCommit commit = CommitParsing.parse(walk, id, raw);

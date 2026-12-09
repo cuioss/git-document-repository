@@ -40,7 +40,7 @@ import de.cuioss.git.document.core.TreeEdit;
  * {@link #open} clones the remote of the repository into a bare clone if none exists yet, with the push reference
  * specifications {@link StoreReferences#PUSH_REF_SPECS} (never {@code refs/drafts/*}, ADR-0003) and the credentials of
  * the technical user, and opens the clone on a {@link RefusingFS}, so no operation on the clone starts a process
- * (GDR-CORE-1). That covers the clone only: JGit 7.8.0 reads the user and system configuration through the process-wide
+ * (GDR-CORE-1). That covers the clone only: JGit 7.8.1 reads the user and system configuration through the process-wide
  * {@code SystemReader}, whose default runs {@code git} once per JVM to locate the system configuration, so an embedding
  * application that needs the guarantee for its whole JVM installs
  * {@link RefusingFS#systemReader(org.eclipse.jgit.util.SystemReader)} before any JGit use. An

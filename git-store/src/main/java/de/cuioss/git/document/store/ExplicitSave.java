@@ -76,7 +76,7 @@ import org.jspecify.annotations.Nullable;
  * published with the expectations and the message of this save. An attempt fetches with the mirror reference
  * specifications {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS}, passed explicitly, and the credentials of
  * the technical user, pruning every reference below {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}
- * the remote deleted: JGit 7.8.0 prunes only the destinations of the given reference specifications, so a draft or an
+ * the remote deleted: JGit 7.8.1 prunes only the destinations of the given reference specifications, so a draft or an
  * applied-draft reference is never pruned, whatever fetch reference specifications the clone's configuration holds.
  * It takes the local tip of the target branch as the base; a target branch that does not exist (any more) starts at the local tip of {@code main} (else at
  * nothing, so the commit is a root commit) and is pushed against the zero-id lease, which expects the remote branch to
@@ -208,7 +208,7 @@ final class ExplicitSave {
 
     /**
      * Reads a blob of at most {@link #BLOB_LIMIT} bytes. The size is asked first with
-     * {@link ObjectReader#getObjectSize}, which reads the object header only (JGit 7.8.0), and a larger blob is refused
+     * {@link ObjectReader#getObjectSize}, which reads the object header only (JGit 7.8.1), and a larger blob is refused
      * before {@link ObjectReader#open} could load its content: opening a loose object below the stream threshold of
      * JGit inflates it whole. The bounded {@link ObjectLoader#getBytes(int)} stays as the second check.
      *
@@ -656,7 +656,7 @@ final class ExplicitSave {
     /**
      * Every entry of a tree but a directory, each as an added path: a regular or executable file, a symbolic link and
      * a gitlink alike, so {@link #edits} sees a gitlink and keeps the mode of a symbolic link. A recursive
-     * {@link TreeWalk} of JGit 7.8.0 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
+     * {@link TreeWalk} of JGit 7.8.1 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
      * returned as an entry and never entered. No blob is read.
      */
     private static List<PathChange> entries(Repository repository, RevTree tree) throws IOException {
