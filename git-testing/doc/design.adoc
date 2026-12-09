@@ -41,9 +41,10 @@ No directory is created; the repository is closed when the test ends
 (`URIish`), the form the local-only remote policy admits; cleaned up like the local repository
 |===
 
-A constructor parameter receives a fixture per test method under the default lifecycle. Under `Lifecycle.PER_CLASS`
-the one instance keeps its constructor fixture until the class has run (<<_tests_of_the_module>>). A directory is
-deleted also when closing its repository fails; the first failure is never replaced (<<failure-analysis>>).
+A constructor parameter receives a fixture per test method under the default lifecycle. Under `Lifecycle.PER_CLASS` the
+one instance keeps its constructor fixture until the class has run (<<_tests_of_the_module>>). A directory is deleted
+also when closing its repository fails. The first failure is kept: a later `RuntimeException` or `IOException` of the
+cleanup is suppressed in it, while an `Error` propagates (<<failure-analysis>>).
 
 [#GDR-TEST-2]
 == GDR-TEST-2: Credential Generator
@@ -255,6 +256,9 @@ A consumer testing on the module path, whose descriptor cannot require a test-sc
 * Its tests read the module through `--add-reads <consumer-module>=de.cuioss.git.document.testing`, for example in
   Surefire's `argLine`, plus `--add-modules de.cuioss.git.document.testing` where nothing else resolves it (JEP 261,
   sections _Breaking encapsulation_ and _Root modules_).
+* Its test compilation needs the same options in the `compilerArgs` of the `maven-compiler-plugin` execution
+  `default-testCompile`, because `argLine` reaches only the test run; `git-forms/pom.xml` sets its own module options
+  that way.
 * JGit (`org.eclipse.jgit`) and `cui-test-generator` (`de.cuioss.test.generator`) stay on the module path, where
   the `requires transitive` directives resolve.
 

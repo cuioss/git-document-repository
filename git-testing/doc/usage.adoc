@@ -111,12 +111,12 @@ Turn it into JGit transport credentials:
 
 [source,java]
 ----
-return new UsernamePasswordCredentialsProvider(credential.username(), token.toCharArray());
+return new UsernamePasswordCredentialsProvider(credential.username(), credential.token());
 ----
 
-Source: `credential()` and `provider()` of the nested secrets tests of `JGitRepositoryOperationsTest` in `git-core`.
-The test takes the token from the distinct generator, so a token found in a detail or log record is the one it put
-there. `GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
+Source: `RepositoryOperationsRecordsTest` of `git-core`. The secrets tests of `JGitRepositoryOperationsTest` pass a
+token from the distinct generator instead, so a token found in a detail or log record is the one they put there.
+`GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
 
 == Outcomes and how to handle them
 

@@ -29,8 +29,9 @@ import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
 /**
  * Installs, for each test method, a JGit {@link SystemReader} that delegates to the reader installed before but opens
  * an empty user, system and JGit configuration, and restores the previous reader after the test method (checked against
- * JGit 7.8.1: {@code SystemReader.Delegate} forwards every other call, {@code SystemReader.setInstance} replaces the
- * JVM-wide reader). It is registered by {@link HermeticGitConfiguration}, whose documentation states its limits.
+ * JGit 7.8.1: {@code SystemReader.Delegate} forwards host name, environment, properties and clock calls and inherits
+ * the rest, such as {@code getLocale}, from {@code SystemReader}; {@code SystemReader.setInstance} replaces the JVM-wide
+ * reader). It is registered by {@link HermeticGitConfiguration}, whose documentation states its limits.
  * <p>
  * For a test class with the per-method lifecycle the reader is installed before the test instance is constructed, so a
  * constructor fixture is created inside the isolation (checked against JUnit Jupiter 6.1.3): the extension asks for a

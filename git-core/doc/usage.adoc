@@ -8,7 +8,7 @@ toc::[]
 
 == Overview
 
-`git-core` offers four groups of operations; xref:../README.adoc#_public_types[the README] lists every public type.
+`git-core` offers four groups of operations; xref:../README.adoc#_public_types[the README] lists every top-level public type.
 
 * *Repository operations* (`JGitRepositoryOperations`): open, init, clone, log, fetch, push, cache repository.
 * *In-core writing*: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap), `InCoreMerger`, `GitNotes`.

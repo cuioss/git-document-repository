@@ -320,8 +320,8 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   signer is not called.
 
 The `Signer` is caller code on the caller's contract and maps to no outcome: its unchecked exceptions propagate
-unchanged. The exception is the `JGitInternalException` in which JGit 7.8.1 `Signer.signObject` wraps an encoding
-failure, which is `FAILED`. A checked exception of the `Signer` (`IOException`, a `GitAPIException`) is a signing
+unchanged. The exception is a `JGitInternalException`, for any cause, which is `FAILED`; JGit 7.8.1 `Signer.signObject`
+wraps an encoding failure in one. A checked exception of the `Signer` (`IOException`, a `GitAPIException`) is a signing
 failure, `FAILED`. Nothing is inserted in either case.
 
 [#GDR-CORE-5]
