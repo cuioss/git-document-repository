@@ -1,16 +1,16 @@
 = Extending `git-core`
 :toc: macro
 
-Where a caller of `git-core` plugs in its own code, and where it cannot. The behaviour behind every statement is in
-the xref:design.adoc[`git-core` Design]; how the module is used is in xref:usage.adoc[Using `git-core`].
+Where a caller plugs its own code into `git-core`, and where it cannot. Behaviour: xref:design.adoc[`git-core`
+Design]; use: xref:usage.adoc[Using `git-core`].
 
 toc::[]
 
 == Overview
 
 `git-core` has no provider mechanism: it loads nothing through `ServiceLoader` and reads no configuration that names
-an implementation. Its extension points are the caller's code it calls during one operation, passed as an argument,
-and the interfaces of its operations, which a consumer may implement in place of the JGit implementation.
+an implementation. A caller extends it with code passed as an argument to one operation, or by implementing an
+operations interface in place of the JGit implementation.
 
 == Extension points
 
@@ -27,13 +27,14 @@ writes through it, once per signed commit
 
 === `TreeOperation`
 
-*Contract.* `List<TreeEdit> apply(@Nullable String currentTreeId)` derives the edits of the next commit from the tree
-of the commit the reference points at, `null` when the reference does not exist. It is called once per attempt; after
-a lost race it is called again with the tree the concurrent writer left. It must be free of side effects on the
-repository and derive its edits from the tree it is given, not from a tree it read earlier. It returns an empty list to
-keep the tree unchanged, never `null` and no `null` element.
+*Contract.* `List<TreeEdit> apply(@Nullable String currentTreeId)` derives the next commit's edits from the tree of
+the reference's commit, `null` for a missing reference.
 
-*How to implement.* A lambda or a class. The tests use a recording implementation:
+* It is called once per attempt; after a lost race, with the tree the concurrent writer left.
+* It has no side effects on the repository and uses only the tree it is given.
+* It returns an empty list to keep the tree unchanged, never `null` and no `null` element.
+
+*Implementation.* A lambda or a class. The tests use a recording implementation:
 
 [source,java]
 ----
@@ -47,32 +48,31 @@ Source: `ReferenceUpdaterTest`, class `Recording`.
 
 *Registration.* None; the operation is passed per call.
 
-*Failure behaviour.* An exception the operation throws maps to no outcome and propagates out of `compareAndSwap`
-unchanged, as does the `NullPointerException` of a `null` list or element. The reference is not touched; a commit
-written by an earlier attempt stays in the object database unreferenced.
+*Failure behaviour.* An exception of the operation, including the `NullPointerException` of a `null` list or
+element, propagates out of `compareAndSwap` unchanged. The reference is not touched; a commit of an earlier attempt
+stays in the object database, unreferenced.
 
 === JGit `Signer`
 
-*Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (since JGit 7.0; checked against JGit 7.8.1). `InCoreWriter`
-calls `signObject` with the repository, its `GpgConfig`, the commit, the committer of the `CommitMetadata`, and the
-`signingKey` and `credentials` of the `CommitSigning`.
+*Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (since JGit 7.0; checked against JGit 7.8.1).
+`InCoreWriter` calls `signObject` with the repository, its `GpgConfig`, the commit, the committer, and the `signingKey`
+and `credentials` of the `CommitSigning`.
 
-*How to implement.* Use a signer JGit or another library provides, or implement the interface. `git-core` brings no
-signer of its own. The SSH signer with which `git-store` signs its commits is not public, so a caller of `git-core`
-cannot pass it.
+*Implementation.* Use a signer of JGit or another library, or implement the interface. `git-core` brings no signer.
+The SSH signer of `git-store` is not public, so a caller of `git-core` cannot pass it.
 
-*Registration.* None; `new CommitSigning(signer, signingKey, credentials)` is passed in the `CommitMetadata` of the
-commit. A `CommitMetadata` without signing writes an unsigned commit.
+*Registration.* None; `new CommitSigning(signer, signingKey, credentials)` is passed in the commit's `CommitMetadata`.
+A `CommitMetadata` without signing writes an unsigned commit.
 
-*Failure behaviour.* A checked failure of the signer (a `GitAPIException` or an `IOException`) and a
-`JGitInternalException` end the write `FAILED` with the exception class (`InCoreWriter.writeCommit`); every other unchecked exception of the signer propagates unchanged. An invalid
-`gpg.format` of the repository configuration ends the write `FAILED` before the signer is called.
+*Failure behaviour.* A `GitAPIException`, `IOException` or `JGitInternalException` of the signer ends the write
+`FAILED` with the exception class (`InCoreWriter.writeCommit`); any other unchecked one propagates unchanged. An
+invalid `gpg.format` ends the write `FAILED` before the signer is called.
 
 === JGit `CredentialsProvider`
 
 *Contract.* JGit's `org.eclipse.jgit.transport.CredentialsProvider`, asked by the transport for user and password.
 
-*How to implement.* Usually `UsernamePasswordCredentialsProvider` of JGit, built by the application from its secret
+*Implementation.* Usually JGit's `UsernamePasswordCredentialsProvider`, built by the application from its secret
 store.
 
 *Registration.* The optional `credentials` of `FetchInput`, `PushInput` or `CloneInput`.
@@ -82,36 +82,32 @@ credential (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 === `RepositoryOperations` and `WorktreeOperations`
 
-*Contract.* The interfaces and their Javadoc: every method returns a `GitResult` with one constant of `GitOutcome`,
-never an expected non-success as an exception.
+*Contract.* The interfaces and their Javadoc: every method returns a `GitResult`, never an expected non-success as
+an exception.
 
-*How to implement.* A consumer may implement either interface, for example as a test double of its own code.
-`git-core` contains one implementation of each, `JGitRepositoryOperations` and `JGitWorktreeOperations`.
+*Implementation.* A consumer may implement either interface, for example as a test double. `git-core` implements each
+once: `JGitRepositoryOperations` and `JGitWorktreeOperations`.
 
-*Registration.* None; the consumer passes its implementation where its own code expects the interface. Nothing in
+*Registration.* None; the consumer passes its implementation where its code expects the interface. Nothing in
 `git-core` looks an implementation up.
 
-*Failure behaviour.* An implementation reports an expected failure as a `GitResult` with its `GitOutcome`, caught by
-its specific type; an unexpected unchecked exception is not turned into an outcome and propagates unchanged to the
-caller of the operation, since `git-core` catches none on the caller's behalf. The JGit implementations behave this
-way: `JGitWorktreeOperations` returns as `FAILED` only the exceptions named in
-xref:design.adoc#failure-analysis[Design, Failure Analysis] and rolls back an interrupted `worktreeAdd` before any
-other exception propagates. The other guarantees of the design (remote policy, refusing file system, read limit) hold
-for the JGit implementations only.
+*Failure behaviour.* An implementation catches an expected failure by its specific type and returns it as a
+`GitResult`. An unexpected unchecked exception propagates unchanged; `git-core` catches none for the caller.
+`JGitWorktreeOperations` returns as `FAILED` only the exceptions in xref:design.adoc#failure-analysis[Design, Failure
+Analysis], and rolls back an interrupted `worktreeAdd` before any other exception propagates. The other guarantees of
+the design (remote policy, refusing file system, read limit) hold for the JGit implementations only.
 
 == What is not an extension point
 
-* `RefusingFS` is the file system every repository of `git-core` is built on; the operations take no other. It refuses
-  hooks and process starts and is not meant to be replaced.
+* `RefusingFS` is the file system of every repository of `git-core`; the operations take no other. It refuses hooks
+  and process starts and is not meant to be replaced.
 * `GitOutcome` is a closed list. A module above `git-core` defines its own outcome list and passes a Git outcome on
   (xref:design.adoc#GDR-GEN-3[GDR-GEN-3]).
-* `RemotePolicy` is a value, not a strategy: it admits one HTTPS origin or local remotes only, and takes no predicate of
-  the caller.
-* The implementation classes `JGitRepositoryOperations`, `JGitWorktreeOperations`, `InCoreWriter`, `ReferenceUpdater`,
-  `InCoreMerger`, `RepositoryReader` and `GitNotes` are final or offer no protected hook; their behaviour is changed
-  through their arguments only.
+* `RemotePolicy` is a value, not a strategy: it admits one HTTPS origin or local remotes only, and takes no predicate.
+* `JGitRepositoryOperations`, `JGitWorktreeOperations`, `InCoreWriter`, `ReferenceUpdater`, `InCoreMerger`,
+  `RepositoryReader` and `GitNotes` are final or offer no protected hook. Only their arguments change their behaviour.
 * The read limit `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES` and the transport timeout
-  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` are compiled in and not configurable.
+  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` are compiled in.
 
 == Known gaps
 

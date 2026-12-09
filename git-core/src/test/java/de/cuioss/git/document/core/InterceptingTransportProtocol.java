@@ -33,7 +33,7 @@ import org.eclipse.jgit.transport.URIish;
  * can change the fetching side at the moment the fetch starts (a concurrent clone, a held lock) or abort it with an
  * exception of its choice.
  * <p>
- * It is registered with JGit 7.8.0 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
+ * It is registered with JGit 7.8.1 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
  * unregistered on {@link #close()}; JGit holds a registered protocol by a weak reference only, so the test keeps this
  * instance for as long as it is needed. The fetch itself runs through the built-in local transport of the delegate URL
  * ({@code TransportLocal}); the delegate URL is never handled by this protocol, also when its path contains the

@@ -54,7 +54,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Writes blobs, trees and commits from in-memory content, without a working tree (GDR-CORE-4; checked against JGit
- * 7.8.0).
+ * 7.8.1).
  * <p>
  * The new tree is built from the first parent's tree, read into an in-core {@link DirCache} through
  * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
@@ -71,10 +71,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The path a {@link TreeEdit.Put} creates is checked with one strictness on every host: a JGit {@link ObjectChecker}
  * with {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so
- * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.0 {@code SystemReader.checkPath} would apply
+ * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.1 {@code SystemReader.checkPath} would apply
  * the checks of the running platform only. A put that overwrites an existing entry whose name is invalid on one of the
  * platforms is refused as well, since the put names the created name. The path a {@link TreeEdit.Delete} removes is
- * checked with a plain {@link ObjectChecker} only, the rules JGit 7.8.0 applies on every host (an empty segment,
+ * checked with a plain {@link ObjectChecker} only, the rules JGit 7.8.1 applies on every host (an empty segment,
  * {@code .}, {@code ..}, {@code .git} and {@code git~1} in any case), so a name that is valid on Linux and invalid on
  * Windows, such as {@code aux.txt}, {@code trailing.} or {@code a:b}, which another writer left in the tree, can be
  * deleted. {@link TreeEdit} has no rename, so no other edit creates a name.
@@ -82,12 +82,12 @@ import org.jspecify.annotations.Nullable;
  * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
  * no full Unicode case folding: two edits with equal paths are
  * refused, and so are two edits of which one is a directory of the other's path, except a delete of a directory of a
- * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.0 {@code DirCacheEditor} applies
+ * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.1 {@code DirCacheEditor} applies
  * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
  * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
  * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
  * too (a put of {@code README} onto a tree holding {@code readme}); this comparison runs on every write against the
- * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.0 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
+ * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.1 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
  * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
  * them, such as HFS+, which stores names decomposed.
  * <p>
@@ -130,7 +130,7 @@ public final class InCoreWriter {
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a tree of the first parent holding a path JGit
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a tree too large to be read in one
      * piece ({@code LargeObjectException}), or an invalid {@code gpg.format} of the configuration when the commit is
-     * signed ({@code IllegalArgumentException} of JGit 7.8.0 {@code GpgConfig}); the detail names the exception class,
+     * signed ({@code IllegalArgumentException} of JGit 7.8.1 {@code GpgConfig}); the detail names the exception class,
      * by its binary name for an anonymous class.</li>
      * </ul>
      * <p>
@@ -170,13 +170,13 @@ public final class InCoreWriter {
     }
 
     /**
-     * Writes a commit whose tree is the finished tree a {@link TreeSource} inserts (checked against JGit 7.8.0).
+     * Writes a commit whose tree is the finished tree a {@link TreeSource} inserts (checked against JGit 7.8.1).
      * <p>
      * The parents are parsed as {@link #write(Repository, List, CommitMetadata, List)} parses them; the source is then
      * called once with the reader and the inserter of the commit and the tree of the first parent, and the id it
      * returns becomes the commit's tree as it is. The source's objects, the commit and its signature go through the one
      * inserter, which is flushed once, after the commit was inserted. A source that fails prevents that flush and the
-     * caller's reference update, but it does not undo an insertion: JGit 7.8.0 {@code ObjectDirectoryInserter} writes
+     * caller's reference update, but it does not undo an insertion: JGit 7.8.1 {@code ObjectDirectoryInserter} writes
      * each object of a file-backed repository as a loose object when it is inserted, so the objects the source had
      * already inserted may stay in the object database, unreferenced.
      * <p>
@@ -184,7 +184,7 @@ public final class InCoreWriter {
      * full id of the new commit; {@link GitOutcome#NOT_FOUND} for a parent that is no full commit id or no commit of the
      * repository, the detail naming the field {@code parents}; {@link GitOutcome#FAILED} for an I/O failure, of the
      * source included ({@code JGitRepositoryOperations.failure}), an {@code InvalidPathException} or a
-     * {@code LargeObjectException} of the source (JGit 7.8.0 {@code DirCache.read} and {@code NoteMap.readTree} read a
+     * {@code LargeObjectException} of the source (JGit 7.8.1 {@code DirCache.read} and {@code NoteMap.readTree} read a
      * tree in one piece through {@code ObjectLoader.getCachedBytes()} and build a {@code DirCacheEntry} per path), an
      * invalid {@code gpg.format} or a signing failure, the detail naming the exception class only. Any other unchecked
      * exception of the source propagates unchanged.
@@ -270,7 +270,7 @@ public final class InCoreWriter {
     /**
      * Checks every path of the edits before anything is read or written: the path of a {@link TreeEdit.Put} with a
      * strict {@link ObjectChecker}, the checks for Windows and macOS included on every host, the path of a
-     * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.0 applies on
+     * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.1 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, and so is a path that is a directory of another edit's path, unless the directory is the
      * path of a delete and the other path that of a put; last, the puts that reach one comparison key, a directory
@@ -387,7 +387,7 @@ public final class InCoreWriter {
     /**
      * Parses a parent; empty when the id names no commit of the repository.
      * <p>
-     * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.0
+     * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag to the commit it points at ({@code peel(parseAny(id))}), so it
      * would accept the id of a tag and write the tagged commit as the parent.
      */
@@ -433,7 +433,7 @@ public final class InCoreWriter {
 
     /**
      * Signs the commit when the metadata carries a signing; empty when it was signed or carries none, the failure
-     * when the configuration names an invalid {@code gpg.format}: JGit 7.8.0 {@code GpgConfig} reads it through
+     * when the configuration names an invalid {@code gpg.format}: JGit 7.8.1 {@code GpgConfig} reads it through
      * {@code Config.getEnum}, which throws an {@link IllegalArgumentException} for an unknown value. Only that
      * construction is guarded, so an unchecked exception of the caller's signer propagates.
      */
@@ -455,7 +455,7 @@ public final class InCoreWriter {
     }
 
     /**
-     * Produces the finished tree of a commit the writer writes (checked against JGit 7.8.0).
+     * Produces the finished tree of a commit the writer writes (checked against JGit 7.8.1).
      * <p>
      * The writer calls the source once per commit, with the reader and the inserter of that commit, and takes the
      * returned id as the commit's tree as it is. The source inserts every object of the tree through the given

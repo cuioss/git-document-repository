@@ -37,7 +37,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A JGit {@link Signer} for tests (checked against JGit 7.8.0): it signs the raw bytes it is handed with a
+ * A JGit {@link Signer} for tests (checked against JGit 7.8.1): it signs the raw bytes it is handed with a
  * deterministic, secret-free scheme, the SHA-256 digest of the fixed key name {@value #KEY} followed by the payload,
  * and verifies a commit against its {@code gpgsig} header. It proves which bytes were signed and that the signature
  * reached the commit, nothing about cryptographic strength.

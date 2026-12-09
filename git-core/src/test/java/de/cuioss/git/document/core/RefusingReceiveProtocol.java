@@ -38,11 +38,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A JGit transport protocol for tests that handles every URL whose path contains a marker: a push to it is received
- * by a JGit 7.8.0 {@link ReceivePack} over a served repository whose pre-receive hook refuses every command with a
+ * by a JGit 7.8.1 {@link ReceivePack} over a served repository whose pre-receive hook refuses every command with a
  * result and a message of the test's choice, so the client reads the status report line {@code ng <ref> <message>}
  * that a remote answers for exactly that refusal.
  * <p>
- * It is registered with JGit 7.8.0 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
+ * It is registered with JGit 7.8.1 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
  * unregistered on {@link #close()}; JGit holds a registered protocol by a weak reference only, so the test keeps this
  * instance for as long as it is needed. The connection is built like JGit's package-private
  * {@code InternalPushConnection}: the receiving side runs on its own thread, joined through pipes. A fetch is not

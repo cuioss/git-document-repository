@@ -1,17 +1,15 @@
 = Extending `git-testing`
 :toc: macro
 
-How a fixture or a generator is added to `git-testing`, and which tests carry the hermetic configuration. The
-behaviour behind every statement is in the xref:design.adoc[`git-testing` Design]; how the module is used is in
-xref:usage.adoc[Using `git-testing`].
+How to add a fixture or a generator to `git-testing`, and which tests carry the hermetic configuration. Behaviour:
+xref:design.adoc[`git-testing` Design]; use: xref:usage.adoc[Using `git-testing`].
 
 toc::[]
 
 == Overview
 
-`git-testing` has no plug-in mechanism of its own: a consumer extends its tests with JUnit Jupiter and
-`cui-test-generator` directly. The module itself grows by adding a fixture or a generator to its one package, following
-the pattern its existing types set.
+`git-testing` has no plug-in mechanism: a consumer extends its tests with JUnit Jupiter and `cui-test-generator`.
+The module grows by new fixtures or generators in its one package, modelled on the existing types.
 
 == Extension points
 
@@ -28,65 +26,63 @@ the pattern its existing types set.
 
 === Repository fixture
 
-*Contract.* A fixture is selected by its annotation on the parameter, never by the parameter type alone, so fixtures
-combine in one test. It is created per annotated parameter and closed and deleted when the test ends, also when the
-test fails. A constructor parameter under the default per-method lifecycle is created per test method; under
-`Lifecycle.PER_CLASS` it lives for the class.
+*Contract.* As in xref:design.adoc#GDR-TEST-1[GDR-TEST-1]: the annotation selects the fixture, never the parameter
+type alone. Each annotated parameter gets its own fixture, cleaned up when the test ends, also when it fails.
 
 *How to implement.* Follow `InMemory` and `InMemoryRepositoryExtension`:
 
 * An annotation with `@Target(ElementType.PARAMETER)` and `@ExtendWith` of its resolver.
-* A `ParameterResolver` whose `supportsParameter` answers `parameterContext.isAnnotated(<annotation>.class)` and whose
-  `getTestInstantiationExtensionContextScope` returns `ExtensionContextScope.TEST_METHOD`.
-* `resolveParameter` checks the parameter type, creates the fixture and stores its cleanup in the extension context's
-  store as a value that is both `AutoCloseable` and `ExtensionContext.Store.CloseableResource` (as `ClosingRepository`
-  is), the one type Jupiter closes whatever its auto-close setting.
-* A cleanup that both closes and deletes throws the closing failure with the deletion failure suppressed in it.
+* A `ParameterResolver`:
+** `supportsParameter` answers `parameterContext.isAnnotated(<annotation>.class)`.
+** `getTestInstantiationExtensionContextScope` returns `ExtensionContextScope.TEST_METHOD`.
+** `resolveParameter` checks the parameter type, creates the fixture and stores its cleanup in the context's store,
+   as a value that is `AutoCloseable` and `ExtensionContext.Store.CloseableResource` like `ClosingRepository`.
+   Jupiter closes that type whatever its auto-close setting.
+* A cleanup that closes and deletes throws the closing failure with the deletion failure suppressed in it.
 
-*Registration.* The annotation registers the resolver; add the `exports` directive only for a new package. The module
-runs its tests a second time with `junit.jupiter.extensions.store.close.autocloseable.enabled=false` (the Surefire
-execution `store-autoclose-off` of `git-testing/pom.xml`), so the cleanup is checked under both settings without a
-list of test classes.
+*Registration.* The annotation registers the resolver; a new package also needs an `exports` directive. The Surefire
+execution `store-autoclose-off` of `git-testing/pom.xml` reruns all tests with
+`junit.jupiter.extensions.store.close.autocloseable.enabled=false`, so a new fixture's cleanup is checked under both
+settings.
 
 *Failure behaviour.* A fixture that cannot be created, or a parameter of the wrong type, throws
 `ParameterResolutionException`.
 
 === Generator
 
-*Contract.* A `TypedGenerator` of `cui-test-generator` whose values carry no secret or person data that could be
-mistaken for real data, and which is safe for use by several threads where it keeps state (as `DistinctTextGenerator`
-does with its numbering).
+*Contract.* A `TypedGenerator` of `cui-test-generator`:
 
-*How to implement.* A `public final class` implementing `TypedGenerator<T>`, with a test of its own in
-`git-testing` (see `DistinctTextGeneratorTest` and `GitCredentialGeneratorTest`).
+* Its values carry no secret or person data that could be mistaken for real data.
+* Where it keeps state, it is safe for use by several threads, as `DistinctTextGenerator` is with its numbering.
 
-*Registration.* A `public static` factory method in `GitGenerators` returning a new instance, so
+*How to implement.* A `public final class` implementing `TypedGenerator<T>`, with its own test, like
+`DistinctTextGeneratorTest` and `GitCredentialGeneratorTest`.
+
+*Registration.* A `public static` factory method in `GitGenerators` that returns a new instance, so
 `@TypeGeneratorFactorySource(factoryClass = GitGenerators.class, factoryMethod = "<name>")` can name it.
 
-*Failure behaviour.* A generator does not fail; it yields a value on every call.
+*Failure behaviour.* None; every call yields a value.
 
 === Configuration isolation and the tests that carry it
 
-*Contract.* A test that opens a repository on disk reads the Git configuration of the host unless it carries
-`@HermeticGitConfiguration`; a test on `@InMemory` alone reads nothing of the host.
+*Contract.* A test that opens a repository on disk reads the host's Git configuration unless it carries
+`@HermeticGitConfiguration`. A test on `@InMemory` alone reads nothing of the host.
 
-*How to apply it.* The rule and the hand-kept list of the test classes that carry the annotation are in
+*How to apply it.* The rule and the hand-kept list of annotated test classes are in
 xref:design.adoc#_tests_that_carry_the_hermetic_configuration[`git-testing` Design, Tests that Carry the Hermetic
-Configuration]. A new test class that opens a repository on disk carries the annotation and is added to that list.
+Configuration]. A new test class that opens a repository on disk carries the annotation and joins that list.
 
 *Registration.* The annotation registers `HermeticGitConfigurationExtension`.
 
-*Failure behaviour.* The extension restores the previous reader after the test method, also when the method or its
-construction failed.
+*Failure behaviour.* The previous reader is restored after the test method, also when it or its construction failed.
 
 == What is not an extension point
 
 * `ClosingRepository` and `TemporaryDirectories` are package-private helpers of the fixtures.
-* The resolvers and `HermeticGitConfigurationExtension` are `final`; they are registered by their annotations and not
-  meant to be subclassed or registered with `@ExtendWith` directly.
+* The resolvers and `HermeticGitConfigurationExtension` are `final` and registered by their annotations, not by
+  subclassing or a direct `@ExtendWith`.
 * `GitCredential` is a record with the masking `toString()`; a credential of another shape is a new type.
 
 == Known gaps
 
-* The list of test classes that carry `@HermeticGitConfiguration` is kept by hand; no build check compares it with the
-  annotations in the tests.
+* The list of annotated test classes is kept by hand; no build check compares it with the tests.

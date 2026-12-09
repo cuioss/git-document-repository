@@ -139,7 +139,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * The branch names the guard refuses beyond JGit 7.8.0 {@code Repository.isValidRefName}, which accepts each of them
+     * The branch names the guard refuses beyond JGit 7.8.1 {@code Repository.isValidRefName}, which accepts each of them
      * under {@code refs/heads/}, in this order: the three git refuses as a branch name ({@code HEAD}, a leading
      * {@code -}, a component ending {@code .lock}), {@code @}, which git accepts but reads as {@code HEAD}, and a name
      * starting {@code refs/}, which the guard refuses on its own.
@@ -637,7 +637,7 @@ class JGitWorktreeOperationsTest {
                 + "addition, and only looked up by a release")
         void gitBranchNamesRefused(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
-            // JGit 7.8.0 Repository.isValidRefName accepts each of them under refs/heads/
+            // JGit 7.8.1 Repository.isValidRefName accepts each of them under refs/heads/
             var guarded = guardedBranchNames();
             var before = tree(main.root());
 
@@ -1405,7 +1405,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the hook name is git's own; JGit 7.8.0 would run it only after the branch moved
+            // the hook name is git's own; JGit 7.8.1 would run it only after the branch moved
             var marker = installHook(main, "post-commit");
             var file = name();
             Files.writeString(worktree.path().resolve(file), content());
@@ -1732,7 +1732,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * A refusing file system that runs {@code action} once, when JGit 7.8.0 {@code CommitCommand} looks up the
+     * A refusing file system that runs {@code action} once, when JGit 7.8.1 {@code CommitCommand} looks up the
      * {@code post-commit} hook, which it does after it updated the branch; the first lookup of that hook is the
      * operation's own check before anything is staged.
      */
@@ -2059,7 +2059,7 @@ class JGitWorktreeOperationsTest {
             }));
             var currentBranch = name();
             var currentPath = main.root().resolve(name());
-            // the branch becomes the main working tree's own branch, which JGit 7.8.0 RefUpdate.delete rejects
+            // the branch becomes the main working tree's own branch, which JGit 7.8.1 RefUpdate.delete rejects
             var checkingOut = new JGitWorktreeOperations(new FailingCheckoutFS(currentPath, () -> {
                 try (Repository repository = open(main.root())) {
                     var link = repository.updateRef(Constants.HEAD).link(Constants.R_HEADS + currentBranch);
@@ -2178,7 +2178,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the generated letters spell none of the values JGit 7.8.0 Config.getEnum accepts for LogRefUpdates
+            // the generated letters spell none of the values JGit 7.8.1 Config.getEnum accepts for LogRefUpdates
             var invalid = name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();
@@ -2208,7 +2208,7 @@ class JGitWorktreeOperationsTest {
             var linked = added(main, name());
             pinEmptyHooks(main);
             Files.writeString(main.root().resolve(name()), content());
-            // the hyphen keeps the value off every name JGit 7.8.0 Config.getEnum accepts for AutoCRLF or a boolean
+            // the hyphen keeps the value off every name JGit 7.8.1 Config.getEnum accepts for AutoCRLF or a boolean
             var invalid = "invalid-" + name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();

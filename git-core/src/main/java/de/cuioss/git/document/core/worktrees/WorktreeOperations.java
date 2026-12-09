@@ -173,7 +173,7 @@ public interface WorktreeOperations {
      * reservation file, so of two concurrent releases exactly one reports it. The operation deletes the reservation
      * file and nothing else, and starts no process.
      * <p>
-     * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 7.8.0
+     * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 7.8.1
      * {@code Repository.isValidRefName}), not for the branch-name rules an addition applies on top, so a reservation
      * left for {@code HEAD}, {@code @}, a name with a leading {@code -} or one starting {@code refs/} can be released.
      *

@@ -39,10 +39,10 @@ import org.eclipse.jgit.treewalk.NameConflictTreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Merges two commits at path level, in core, without a working tree (GDR-CORE-6; checked against JGit 7.8.0).
+ * Merges two commits at path level, in core, without a working tree (GDR-CORE-6; checked against JGit 7.8.1).
  * <p>
  * The merge runs JGit's {@code MergeStrategy.SIMPLE_TWO_WAY_IN_CORE} on a {@link ThreeWayMerger}, never the recursive
- * strategy (ADR-0001): no textual content is merged. JGit 7.8.0 {@code StrategySimpleTwoWayInCore.InCoreMerger} walks
+ * strategy (ADR-0001): no textual content is merged. JGit 7.8.1 {@code StrategySimpleTwoWayInCore.InCoreMerger} walks
  * the merge base and both tips with a {@code NameConflictTreeWalk}: an entry equal on both sides, or unchanged on one
  * side, is taken as it is, a whole subtree included; a subtree changed on both sides is entered; any other entry that
  * is no tree on one of the three sides is a conflict, a file on one side and a directory on the other included.
@@ -94,10 +94,10 @@ public final class InCoreMerger {
      * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#CONFLICT}: the commits have more than one merge base;
      * detail {@code merge base: more than one}, no paths, because none were computed;</li>
      * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#FAILED}: an I/O failure, or a tree of the merge base or
-     * a tip holding a path JGit refuses, such as {@code .GIT} or {@code git~1} (JGit 7.8.0
+     * a tip holding a path JGit refuses, such as {@code .GIT} or {@code git~1} (JGit 7.8.1
      * {@code StrategySimpleTwoWayInCore} builds a {@code DirCacheEntry} per entry it takes, whose path check throws an
      * {@code InvalidPathException}), or a tree too large to be read in one piece ({@code LargeObjectException}: JGit
-     * 7.8.0 {@code CanonicalTreeParser.reset} reads a tree through {@code ObjectLoader.getCachedBytes()}, which throws
+     * 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through {@code ObjectLoader.getCachedBytes()}, which throws
      * it above the streaming threshold); the detail names the exception class.</li>
      * </ul>
      *
@@ -149,7 +149,7 @@ public final class InCoreMerger {
     }
 
     /**
-     * Computes the conflicting paths of a merge with the walk JGit 7.8.0 {@code StrategySimpleTwoWayInCore} runs.
+     * Computes the conflicting paths of a merge with the walk JGit 7.8.1 {@code StrategySimpleTwoWayInCore} runs.
      * <p>
      * A {@link NameConflictTreeWalk} over the merge base and both tips, so a file on one side and a directory of the
      * same name on the other meet as one entry: an entry equal on both sides, or equal to the base on one side, is

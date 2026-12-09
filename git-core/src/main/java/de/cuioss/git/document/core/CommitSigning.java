@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  * The signing of a commit written in core (GDR-CORE-4): the caller's JGit {@link Signer} (since JGit 7.0) and what it
  * is called with. {@code git-core} signs nothing itself.
  * <p>
- * {@link InCoreWriter} calls the signer once per commit, before the commit is inserted, through JGit 7.8.0
+ * {@link InCoreWriter} calls the signer once per commit, before the commit is inserted, through JGit 7.8.1
  * {@code Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String, CredentialsProvider)}: with the
  * repository, a {@code GpgConfig} read from the repository's configuration, the commit builder, the committer as the
  * signing identity, the signing key and the credentials of this record.

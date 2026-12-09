@@ -60,7 +60,7 @@ class RefusingFSTest {
     /** The name of the hook git runs before a commit: part of git's hook contract. */
     private static final String PRE_COMMIT = "pre-commit";
 
-    /** The value JGit 7.8.0 {@link FS_POSIX} keeps in its umask field until it has read the umask. */
+    /** The value JGit 7.8.1 {@link FS_POSIX} keeps in its umask field until it has read the umask. */
     private static final int UMASK_NOT_READ = -1;
 
     private final RefusingFS fs = new RefusingFS();
@@ -262,7 +262,7 @@ class RefusingFSTest {
     }
 
     /**
-     * Reads the umask JGit 7.8.0 {@link FS_POSIX} caches after reading it through {@code sh -c umask}.
+     * Reads the umask JGit 7.8.1 {@link FS_POSIX} caches after reading it through {@code sh -c umask}.
      *
      * @return the cached umask, {@link #UMASK_NOT_READ} as long as it was never read
      * @throws ReflectiveOperationException if JGit no longer declares the field

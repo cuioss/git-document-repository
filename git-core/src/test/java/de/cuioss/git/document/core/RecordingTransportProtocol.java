@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * A JGit transport protocol for tests that handles every URL whose path contains a marker, contacts nothing, and
  * records the URL, the credentials provider and the timeout a connection would have used, then fails the connection.
  * <p>
- * It is registered with JGit 7.8.0 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
+ * It is registered with JGit 7.8.1 {@link Transport#register(TransportProtocol)}, ahead of the built-in protocols, and
  * unregistered on {@link #close()}. JGit holds a registered protocol by a weak reference only, so the test keeps this
  * instance for as long as it is needed.
  * <p>
@@ -112,7 +112,7 @@ final class RecordingTransportProtocol extends TransportProtocol implements Auto
     }
 
     /**
-     * Returns the transport timeout of the attempted connection, as JGit 7.8.0 {@code Transport.getTimeout()} reports
+     * Returns the transport timeout of the attempted connection, as JGit 7.8.1 {@code Transport.getTimeout()} reports
      * it: {@code 0} when none was set.
      *
      * @return the timeout in seconds, empty when no connection was attempted

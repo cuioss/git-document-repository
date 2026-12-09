@@ -34,7 +34,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The classification of a transport failure (GDR-CORE-7): the wordings JGit 7.8.0 uses for a refused authentication
+ * The classification of a transport failure (GDR-CORE-7): the wordings JGit 7.8.1 uses for a refused authentication
  * (HTTP 401 and 403, from {@code JGitText.properties} and {@code TransportHttp}) are
  * {@link GitOutcome#CREDENTIALS_INVALID}, every other transport failure is {@link GitOutcome#UNREACHABLE}. A local
  * remote never authenticates, so the classification is tested on the wordings.

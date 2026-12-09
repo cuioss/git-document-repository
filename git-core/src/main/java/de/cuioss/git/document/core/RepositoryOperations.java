@@ -150,7 +150,7 @@ public interface RepositoryOperations {
      * {@link GitOutcome#REJECTED} for a lost race as well.
      * <p>
      * A refusal by the policy or by more than one push destination happens before any contact, so nothing is sent. A
-     * refused pre-push hook is different: JGit 7.8.0 {@code PushProcess} runs the hook after it read the remote's
+     * refused pre-push hook is different: JGit 7.8.1 {@code PushProcess} runs the hook after it read the remote's
      * reference advertisement, so the remote was contacted, but before any reference update or object is sent.
      *
      * @param input the input
@@ -236,7 +236,7 @@ public interface RepositoryOperations {
 
         /**
          * Renders the cache, the commit and the URL, the URL through its display without user information, query and
-         * fragment (GDR-NFR-3); a URL that cannot be parsed is not rendered at all, and neither is one that JGit 7.8.0
+         * fragment (GDR-NFR-3); a URL that cannot be parsed is not rendered at all, and neither is one that JGit 7.8.1
          * parses as a local path although it carries an authority, such as one with an upper-case scheme.
          *
          * @return the rendering
@@ -247,7 +247,7 @@ public interface RepositoryOperations {
             try {
                 shownUrl = JGitRepositoryOperations.display(new URIish(url));
             } catch (URISyntaxException | IllegalArgumentException e) {
-                // a port beyond int range is a NumberFormatException of JGit 7.8.0 URIish
+                // a port beyond int range is a NumberFormatException of JGit 7.8.1 URIish
                 shownUrl = JGitRepositoryOperations.NOT_A_URL;
             }
             return "FetchCommitInput[cache=" + cache + ", commit=" + commit + ", url=" + shownUrl + "]";
@@ -408,7 +408,7 @@ public interface RepositoryOperations {
      * @param refSpecs    the reference specifications; empty for the remote's configured ones
      * @param credentials the credentials of this call; {@code null} when none
      * @param prune       whether the fetch also deletes every local reference that lies in the destination of one of
-     *                    its reference specifications and whose source the remote no longer advertises (JGit 7.8.0
+     *                    its reference specifications and whose source the remote no longer advertises (JGit 7.8.1
      *                    {@code FetchCommand.setRemoveDeletedRefs}, carried out by
      *                    {@code FetchProcess.deleteStaleTrackingRefs}); a reference outside every destination is never
      *                    deleted; {@code false} by default
