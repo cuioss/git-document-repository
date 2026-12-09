@@ -3,29 +3,28 @@
 :toclevels: 2
 :toc-title: Table of Contents
 
-`git-testing` (module `de.cuioss.git.document.testing`) provides test support for consumers of the reactor. It is a
-regular artifact consumed in test scope and depends on no other module of the reactor; the third-party dependencies are
-listed in xref:../../git-testing/doc/design.adoc#GDR-GEN-1[`git-testing`, GDR-GEN-1]. Rationale:
-xref:../concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules]. Design and
-behaviour: xref:../../git-testing/doc/design.adoc[`git-testing` Design].
+Requirements of `git-testing` (module `de.cuioss.git.document.testing`), the test support for consumers of all
+modules. It is a regular artifact consumed in test scope and depends on no other module; third-party dependencies:
+xref:../../git-testing/doc/design.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+xref:../concepts/module-structure.adoc#_the_foundation_modules[The Foundation Modules]. Design:
+xref:../../git-testing/doc/design.adoc[`git-testing` Design].
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures
 
 * The module must provide JUnit 5 fixtures for a local repository, an in-memory repository and a local remote for
   fetch and push tests.
-* The fixtures must work without network access and must clean up every directory they create.
+* The fixtures must work without network access and clean up every directory they create.
 
-Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-1[`git-testing`, Repository Fixtures].
+Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-1[GDR-TEST-1].
 
 [#GDR-TEST-2]
 == GDR-TEST-2: Credential Generator
 
 * The module must provide a `cui-test-generator` generator for transport credentials.
-
 * The generated values must be random and never real secrets.
 
-Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-2[`git-testing`, Credential Generator].
+Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-2[GDR-TEST-2].
 
 [#GDR-TEST-3]
 == GDR-TEST-3: Distinct Text Generator
@@ -33,11 +32,11 @@ Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-2[`git-testing`, Credent
 * The module must provide a `cui-test-generator` generator whose values are distinct by construction and occur in no
   text a test did not put them in.
 
-Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-3[`git-testing`, Distinct Text Generator].
+Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-3[GDR-TEST-3].
 
 [#GDR-TEST-4]
 == GDR-TEST-4: Hermetic Git Configuration
 
-* The module must provide a fixture that isolates a test from the git configuration of the host.
+* The module must provide a fixture that isolates a test from the Git configuration of the host.
 
-Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-4[`git-testing`, Hermetic Git Configuration].
+Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-4[GDR-TEST-4].

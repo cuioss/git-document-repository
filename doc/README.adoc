@@ -176,7 +176,7 @@ clients
 
 The general requirements and one document per module, each requirement with its "must" statements. The design that
 realises them is in the module's design document (see <<_modules>>). Every requirement is implemented; the State column
-names the exceptions and limits, each explained in a note under its requirement.
+names the open defects and limits, each explained in a note under its requirement.
 
 [cols="2,4,4"]
 |===
@@ -184,15 +184,18 @@ names the exceptions and limits, each explained in a note under its requirement.
 
 |xref:requirements/general.adoc[General]
 |Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
-a|* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
-* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; the other four modules declare no
-EasyMock and write their test doubles by hand.
+a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: two open defects. No `git-forms` code checks a person field
+for a known pseudonym; `GitIdentity` declares `throws IOException` instead of returning `FAILED`.
+* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; `git-store`, `git-forms`,
+`git-timestamp` and `git-directory` declare no EasyMock and write doubles of simple functional contracts, such as
+`SigningKeySource`, by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, release, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
 and `git-directory` (every write path).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
-none of their own. This repository does not verify them in a native image.
+none of their own. Whether a module works in a native image is verified by the consumer that builds one.
 
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache
@@ -226,7 +229,8 @@ links, running numbers
 
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, resolution, confirmation, erasure, wiring
-|Implemented.
+a|* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
+check that an unbound pseudonym authors no save before its binding commit.
 |===
 
 [[_modules]]

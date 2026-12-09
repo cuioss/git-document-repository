@@ -3,25 +3,27 @@
 :toclevels: 2
 :toc-title: Table of Contents
 
-`git-timestamp` (module `de.cuioss.git.document.timestamp`, optional) provides the anchor provider `rfc3161` of
-`git-store` (xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15]): proofs from an external RFC 3161 timestamp authority, for
-organisations that need a proof independent of their own operation. It depends on `git-store`; its third-party
-dependencies are listed in xref:../../git-timestamp/doc/design.adoc#GDR-GEN-1[`git-timestamp`, GDR-GEN-1]. Rationale:
-xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]. Design and
-behaviour: xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design].
+Requirements of `git-timestamp` (module `de.cuioss.git.document.timestamp`, optional): the anchor provider `rfc3161` of
+`git-store` (xref:git-store.adoc#GDR-STORE-15[GDR-STORE-15]). It obtains proofs from an external RFC 3161 timestamp
+authority, for organisations that need a proof independent of their own operation. It depends on `git-store`;
+third-party dependencies: xref:../../git-timestamp/doc/design.adoc#GDR-GEN-1[GDR-GEN-1]. Rationale:
+xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[The Anchor]. Design:
+xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design].
 
 [#GDR-TSA-1]
 == GDR-TSA-1: RFC 3161 Anchor Provider
 
 * For an object id the provider must obtain an RFC 3161 timestamp token from the configured timestamp authority.
-* The module must contain no decision about which commits are anchored and no handling of notes or pushes.
+* The module must decide nothing about which commits are anchored and handle no notes or pushes.
 
-Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-1[`git-timestamp`, RFC 3161 Anchor Provider].
+Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-1[GDR-TSA-1].
 
 [#GDR-TSA-2]
 == GDR-TSA-2: Timestamp Verification
 
-* The module must verify a stored token against the object id and `timestamp.trust`, and report the time the token
-  proves, or imprint mismatch or signature invalid (also for a token that cannot be read).
+* The module must verify a stored token against the object id and `timestamp.trust`, and report one of:
+** the time the token proves;
+** imprint mismatch;
+** signature invalid, also for a token that cannot be read.
 
-Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-2[`git-timestamp`, Timestamp Verification].
+Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-2[GDR-TSA-2].
