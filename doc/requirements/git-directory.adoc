@@ -26,7 +26,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
 * A person entry must be the file `persons/<pseudonym>.yaml` in the repository aliased by
   `directory.persons.repository`, by default the directory's.
 * A bound entry must hold the subject hash, name, memberships (team and role pairs), `since` and the last
-  confirmation date `confirmed`, and no other field unless the operator extends the schema. An unbound entry
+  confirmation date `confirmed`, optionally `tags` (<<GDR-DIR-12>>), and no other field unless the operator extends
+  the schema. An unbound entry
   (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
 * The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
 * Two kinds of input must be refused as `MALFORMED`, the detail naming the field and the rule but no value:
@@ -126,3 +127,75 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-7[GDR-DIR-7].
 * The Git server must also refuse deleting `main` for everyone but the technical user.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-8[GDR-DIR-8].
+
+[#GDR-DIR-9]
+== GDR-DIR-9: Catalog Files
+
+Source:
+xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013],
+operator's requirements D14 R2 and R3 and the owner's answers of 2026-12-09.
+
+* The root of a catalog list file must be a mapping holding the sequence `entries`; a root sequence must be refused.
+* A catalog of one file per entry must keep its own texts and order in the reserved file `catalog.meta.yaml` of its
+  directory, never read as an entry.
+* A catalog and each entry may carry a `name` and a `description` per language, keyed by a BCP 47 language tag beside
+  the plain `name` and `description`. The module must validate their shape and never choose a language.
+* A catalog may declare the order of its entries as a list of ids. Listed ids must come first in that order, the rest
+  in id order; without a declared order, entries must be in id order.
+
+[#GDR-DIR-10]
+== GDR-DIR-10: Display Attributes
+
+Source: ADR-0013, owner's decision D9 of 2026-12-08.
+
+* Every catalog entry, of roles, teams and application catalogs, may carry the optional fields `description`, `color`
+  and `icon`.
+* `color` must be `#` and six hexadecimal digits; `icon` must be at most 64 characters of `[a-z0-9-]`.
+* The module must check their syntax only, never interpret them, and hold no image or URL nor fetch anything for them.
+
+[#GDR-DIR-11]
+== GDR-DIR-11: Tag Catalogs
+
+Source: ADR-0013, owner's decision D1 of 2026-12-08.
+
+* An application catalog with a `tag` block must be a tag catalog; no other configuration section may declare tags.
+* The block must state `applies-to`, one or both of `persons` and `documents`, and `cardinality`, `one` or `many`.
+* A tag must be referenced as `<catalog>:<id>`; retiring instead of deleting (<<GDR-DIR-1>>) and the reference
+  resolution (<<GDR-DIR-4>>) must apply unchanged.
+
+[#GDR-DIR-12]
+== GDR-DIR-12: Tags on Persons
+
+Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08.
+
+* A person entry, bound or unbound, may hold the field `tags`: references to tag catalogs that apply to persons,
+  within each catalog's `cardinality`.
+* The user and administrators must set them only through the attested writes of the person directory, like
+  memberships; the periodic confirmation (<<GDR-DIR-5>>) must cover them.
+* No right may derive from a tag.
+* A tag must never appear in a commit message, trailer, log line or exception message.
+* An erasure (<<GDR-DIR-6>>) must drop the tags; `erasures.yaml` must record none.
+
+[#GDR-DIR-13]
+== GDR-DIR-13: Person Search of the Provider `git`
+
+Source:
+xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
+and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 R4 and R5.
+
+* The provider `git` must answer every criterion of `PersonQuery` (xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24]).
+* A text criterion must match the name and the initials of an entry. The text must never appear in a log line
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* A membership criterion must match the named team only; with the option `includeSubTeams` it must also match every
+  team whose `parent` chain reaches the named one.
+
+[#GDR-DIR-14]
+== GDR-DIR-14: Catalog Search
+
+Source: ADR-0010 and ADR-0013, owner's decision D6 of 2026-12-08 and operator's requirement D14 R4.
+
+* `Catalogs` must be a `Finder` of catalog entries over the query record `CatalogQuery`
+  (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]), so a catalog can be listed for picking.
+* `CatalogQuery` must name the catalog and may hold tag criteria (xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23]) and a
+  text criterion matching the entry's name, never logged.
+* The matches must follow the catalog's declared order (<<GDR-DIR-9>>).

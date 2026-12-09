@@ -283,3 +283,46 @@ the delta base of an object it reads. On 2026-12-03 the owner accepted this for 
 for blobs. A test of the blob case is planned.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[GDR-STORE-21].
+
+[#GDR-STORE-22]
+== GDR-STORE-22: Search Contract
+
+Source:
+xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
+owner's decisions D6 of 2026-12-08 and Q11, Q13, Q25.
+
+* The store must define the service interface `Finder<T, Q>` with one operation `find(Q)`, `T` the type of a match and
+  `Q` a query record.
+* Above `git-core`, every search must be a `find` of a finder; a lookup by key must return one result.
+* A finder must only read, and its criteria must be the components of one query record.
+* It must return its matches in an order it states, the same for the same data, and answer for one repository.
+* It must refuse a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never
+  its value.
+* It must answer `UNAVAILABLE` when its source is stale or cannot be read.
+* It must report every expected outcome as a result and throw for none.
+
+[#GDR-STORE-23]
+== GDR-STORE-23: Tag Criteria
+
+Source:
+xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
+and ADR-0010, owner's decision D5 of 2026-12-08.
+
+* The store must define the query component `TagCriteria` with three lists of tag references `<catalog>:<id>`:
+** `allOf`, matching a subject that holds every tag listed;
+** `anyOf`, matching a subject that holds at least one;
+** `noneOf`, matching a subject that holds none.
+* A subject must match every non-empty list; empty lists must not restrict the match.
+* A finder must refuse a malformed reference, or one naming a tag no tag catalog holds, as `MALFORMED`, never as an
+  empty result.
+
+[#GDR-STORE-24]
+== GDR-STORE-24: Person Search
+
+Source: ADR-0010, owner's decision D3 of 2026-12-08.
+
+* `PersonDirectory` must be a `Finder` of persons over the query record `PersonQuery`, so every provider answers it.
+* `PersonQuery` must offer tag criteria (<<GDR-STORE-23>>), memberships, unbound entries and entries due for
+  confirmation.
+* The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
+* A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
