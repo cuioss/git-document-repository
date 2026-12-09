@@ -26,6 +26,9 @@ plan implements them, each with a test that fails without the fix, and updates t
 4. **EasyMock and log test (HO-12, HO-16).** For `git-directory`.
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
+5. Correct the class Javadoc of GitPersonDirectory on a failed save (PLAN-01 landing L3-1, routed by the operator 2026-12-09)
+   - Skills: pm-dev-java:javadoc
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -66,7 +69,7 @@ plan implements them, each with a test that fails without the fix, and updates t
 - Every carried item is listed in the PR body as fixed (with its test), already fixed at the base, or no longer valid
   (with the evidence).
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; The class Javadoc of `GitPersonDirectory` no longer says that a refused or failed save leaves the draft reference of the attempt in the clone until the draft expiry of the store removes it (GDR-STORE-7, `GitPersonDirectory.java` line 98 at 371ecfd): it states what the design says now, that no draft exists before `saveDraft` and the store schedules no expiry, or the sentence is gone with the removed writes of deliverable 1; read against the current code, not against the old sentence.
 
 ## Claim Labels
 
