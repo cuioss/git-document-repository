@@ -36,8 +36,8 @@ Commits and documents name no person; they hold pseudonyms, roles and ids.
 * *Pseudonyms and ids* instead of personal details: a field naming a person holds a pseudonym; details of affected
   or involved persons, such as an incident's, stay in the case system, referenced by id (`incident: TICKET-4711`).
   Documents have no encrypted field type.
-* *Repositories per retention period* (<<_repositories_per_confidentiality_and_retention_class>>): after the period the operator deletes the repository; no
-  history is rewritten.
+* *Repositories per retention period* (<<_repositories_per_confidentiality_and_retention_class>>): after the period
+  the operator deletes the repository; no history is rewritten.
 
 After an erasure a pseudonym resolves to the person's team and role, without a name (see <<_erasing_a_person>>), so
 references and responsibilities through roles stay understandable.
@@ -55,8 +55,8 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 
 |`git` (`git-directory`), the default
 |One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default `persons`
-(<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which the login finds it. The user enters name and
-memberships at first login, or binds an entry an administrator prefilled, and keeps them current
+(<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which the login
+finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled, and keeps them current
 (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
 |A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
 
@@ -135,7 +135,7 @@ The application and the operator observe:
 An installation has two repositories by default
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
-* *`content`* holds the configuration, the catalogs and the documents, none of them personal data.
+* *`content`* holds the configuration, the catalogs and the documents.
 * *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
 
 *`persons` is rotated* so erased data leave its history. A rotation keeps the current files and pseudonyms in one new

@@ -351,6 +351,8 @@ owner's decisions D10, D11, D12 and D15 of 2026-12-08 and 2026-12-09.
 * An installation must be able to keep the person entries in the repository of its documents; that repository is not
   rotated.
 
+NOTE: Met in part: the inbox of PLAN-10 does not exist yet.
+
 [#GDR-GEN-8]
 == GDR-GEN-8: Rotation of `persons`
 

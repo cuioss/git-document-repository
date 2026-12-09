@@ -189,16 +189,9 @@ clients
 == Requirements
 
 The general requirements and one document per module, each requirement with its "must" statements. The design that
-realises them is in the module's design document (see <<_modules>>). The State column names the open defects and
-limits, each explained in a note under its requirement.
-
-The requirements on search, tags, catalog files and repositories are design not yet implemented:
-
-* PLAN-19 implements those of `git-store` and `git-directory`;
-* PLAN-20 implements those of `git-forms`;
-* later plans implement GDR-GEN-6 and GDR-GEN-8.
-
-Every other requirement is implemented.
+realises them is in the module's design document (see <<_modules>>). The State column names the requirements not yet
+implemented; every other requirement is implemented. It also names the open defects and limits, each explained in a
+note under its requirement.
 
 [cols="2,4,4"]
 |===
@@ -255,7 +248,6 @@ links, running numbers, tags on documents, the library index entry and document 
 named catalogs
 a|* xref:requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
 xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented by PLAN-20.
-* Every other requirement is implemented.
 
 |xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification

@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Tags: the tag catalog, a person entry, a document and the person search</title>
-  <desc  id="desc">Design. The repository content holds the tag catalog catalog/companies.yaml, an application catalog of directory.catalogs with a tag block, whose entry gip carries name GIP, color and icon, and a document whose field of schema format gdr-tag holds company:gip. The repository persons holds the person entry persons/pseudonym.yaml with name, memberships and tags, among them company:gip; the tags are set by the attested writes, and an erasure drops them while erasures.yaml records none. The search directory.find with a PersonQuery holding TagCriteria.allOf company:gip returns every person entry holding the tag in a stated order; an unknown or malformed tag is MALFORMED, never an empty result, and the text of a query never reaches a log line.</desc>
+  <desc  id="desc">Design. The repository content holds the tag catalog catalog/companies.yaml, an application catalog of directory.catalogs with a tag block, whose entry gip carries name GIP, color and icon, and a document whose field of schema format gdr-tag holds company:gip. The repository persons holds the person entry persons/pseudonym.yaml with name, memberships and tags, among them company:gip; the tags are set by the attested writes, and an erasure drops them while erasures.yaml records none. The search directory.find with a PersonQuery holding TagCriteria.allOf company:gip returns every person entry holding the tag in a stated order; an unknown or malformed tag is MALFORMED, never an empty result.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -84,8 +84,6 @@
   <text x="708" y="212" class="file-sub">company:gip, in a stated order</text>
   <text x="708" y="242" class="file-sub">An unknown or malformed tag:</text>
   <text x="708" y="258" class="file-sub">MALFORMED, never an empty result</text>
-  <text x="708" y="288" class="file-sub">The text of a query never</text>
-  <text x="708" y="304" class="file-sub">reaches a log line.</text>
   <text x="826" y="362" class="col-sub">design: PLAN-19 implements it</text>
 
   <!-- arrow persons -> search -->

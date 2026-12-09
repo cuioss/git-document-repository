@@ -167,13 +167,12 @@ refuses a reference into another catalog with a field error naming the path.
 Both are design that PLAN-20 implements:
 
 * *A tag field* has the schema format `gdr-tag`; its value is a reference `<catalog>:<id>` into a tag catalog that
-  applies to documents. Every save checks it like a link, and the catalog's `cardinality` bounds how many tags of it
-  one document holds
+  applies to documents
   (xref:directory-and-catalogs.adoc#_tags_on_documents[Directory and Catalogs, Tags on Documents]).
 * *The document search* is one call `find(DocumentQuery)` over the one library index entry of each document. It
   filters by tags and by the entry's fields: state, name, stage status and deadlines
   (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
-* *An unknown or malformed tag in a query is refused* as `MALFORMED`, never answered with an empty result.
+
 == Running Numbers
 
 A collection is one of two kinds, since Git cannot nest a reference below another

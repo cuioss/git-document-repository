@@ -110,7 +110,6 @@ with the application and its login.
 * Tags reuse the catalog machinery: stable ids, retiring, schema validation and references.
 * "Every person of `company:gip`" is one `find(PersonQuery)` call.
 * An application displays roles, teams and tags with its own colors and icons, from the same fields.
-* Every catalog form carries per-language texts and an order.
 
 === Accepted costs
 

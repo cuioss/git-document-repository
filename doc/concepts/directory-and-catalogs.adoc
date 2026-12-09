@@ -145,7 +145,7 @@ map and never chooses the language; the application does, falling back to the pl
 
 A catalog of one file per entry keeps the catalog's `name`, `names`, `description`, `descriptions` and `order` in the
 reserved file `catalog.meta.yaml` of its directory. That name contains a `.`, which the id pattern `[A-Za-z0-9_-]+`
-excludes, so it cannot clash with an entry file. Every catalog form thus carries texts per language and an order.
+excludes, so it cannot clash with an entry file.
 
 [source,yaml]
 ----
@@ -246,9 +246,7 @@ A person entry holds its tags in the field `tags`, a list of references to tag c
 * *Who sets them:* the user and administrators, like memberships, through the attested writes of the person directory
   (owner, 2026-12-08, D2). A prefilled entry may hold them, and the periodic confirmation covers them.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.
-* *A tag is personal data*: with a team it narrows who someone is. It never appears in a commit message, trailer,
-  log line or exception message, and an erasure drops it; `erasures.yaml` records none
-  (xref:data-protection.adoc[Data Protection]).
+* *A tag is personal data* (xref:data-protection.adoc[Data Protection]).
 
 === Tags on Documents
 

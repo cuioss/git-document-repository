@@ -242,6 +242,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 NOTE: Open defect: "The author pseudonym of every save must come from it" is not enforced: the caller passes the
 author. A fix is planned.
 
+NOTE: <<GDR-STORE-24>> replaces the holders of a role in a team and the unbound entries holding a membership with one
+search. Both stay required here until PLAN-19 implements that search.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 
 [#GDR-STORE-20]
