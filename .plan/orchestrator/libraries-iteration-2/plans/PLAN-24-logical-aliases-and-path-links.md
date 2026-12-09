@@ -1,0 +1,146 @@
+# PLAN-24: Logical aliases, links in a path form, and the rollover of an alias (Audit Notary R7)
+
+epic: libraries-iteration-2
+workstream: WS-06
+
+> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> the emitted command is a one-line pointer and carries no brief. See
+> `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
+
+## Objective
+
+Audit Notary (epic `ui-extensibility`, finding `audit-notary-ui-extensibility-002`, requirement R7; staged by the
+operator 2026-12-09) lets an administrator map each content element (a module, a document category, the configuration,
+the catalogs, `persons`) to a repository and a path inside it; one repository may hold several elements, and an element
+may move to another repository without its links changing. Today (read at `d48de1c`) a document kind names one
+repository of the registry by its alias, and a link is `<alias>:<kind>/<id>` or `<catalog>:<id>`. After this plan a
+registry entry names a logical alias mapped to a repository and a path, several aliases share a repository with
+disjoint paths, a link is a path (`<alias>/<kind>/<id>`, nested by further `/<kind>/<id>` pairs, catalog references as
+`catalogs/<catalog>/<id>`), and an alias may roll over to a further repository from a date on, with its links and its
+earlier documents kept. Breaking changes are allowed before 1.0, without migration (owner, 2026-12-08, Q36); the old
+link form is dropped unless the owner decides otherwise in deliverable 1.
+
+## Deliverables
+
+1. **Concept, decisions and requirements.** The sections of `doc/concepts/schema-driven-documents.adoc` and
+   `doc/concepts/git-as-document-persistence.adoc` for logical aliases, the path form of a link and the rollover, and
+   the requirements in `doc/requirements/git-store.adoc` and `doc/requirements/git-forms.adoc` (next free numbers).
+   Questions the plan puts to the owner through the question tool, one at a time: (a) is the old link form dropped
+   (proposed: yes, no migration, as PLAN-22 drops old names); (b) how a link reads a thing inside a document
+   (`.../assessment/<ulid>/practice/sm`): the library's parser needs no knowledge of kinds, so the grammar and what
+   `#fragment` becomes are fixed here; (c) how a link is resolved across a rollover (Audit Notary proposes: by the index);
+   (d) what the retention listing per repository of an alias returns and whether the library deletes anything (it does
+   not: deleting a repository is the only deletion it offers). R1's check of a catalog reference (PLAN-20) applies to the
+   path form unchanged.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-narrative-styles, pm-documents:ref-asciidoc
+   - Persona: documenter
+2. **Logical aliases in the registry.** `RepositoryRegistry` and `StoreConfiguration` read an entry as logical alias,
+   repository and path; several aliases may share one repository with disjoint paths, an overlap or a duplicate alias is
+   refused as `MALFORMED` naming the position of the entry and never a value; a kind (`KindConfiguration` in
+   `git-forms`) names a logical alias, and the document layout lives below its path.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+3. **The path form of a link.** `TypedLink` and `LinkTargets` parse and print `<alias>/<kind>/<id>` with nested pairs
+   and `catalogs/<catalog>/<id>`; `CatalogResolver` and the catalog references of `git-directory` follow; a malformed
+   link is a result naming the field path, never the value.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+4. **The rollover of an alias by date.** An alias may name a further repository and path from a date on; new documents
+   are written there, earlier ones stay and stay readable, a link names the alias and is resolved to the repository that
+   holds the document (as decided in 1), and the store lists the documents per repository of an alias for the
+   retention.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+5. **Documentation.** `design.adoc`, `usage.adoc` (the registry entry, the link grammar, the rollover, worked examples
+   from tests), `extending.adoc` where a provider is affected, the READMEs and the `AGENTS.md` paragraphs of `git-store`
+   and `git-forms`.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
+   - Persona: documenter
+
+## Standing Constraints
+
+- **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
+  `Error` outside framework code; a specific type (also wrapping a checked exception) is fine. Catch only specific
+  expected exceptions, document what propagates, and state on every SPI what an implementation may throw.
+- **Owner decisions are applied, not re-asked:** a question no spec settles goes to the owner through the question tool;
+  deliverable 1 holds such questions.
+- **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; use the
+  names PLAN-22 introduced.
+- **No domain term in a public type:** examples such as `isms` or `samm` live in tests and documents only.
+- **Conventions of `AGENTS.md`:** JPMS `module-info.java`, JSpecify `@NullMarked`, results instead of exceptions for
+  expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test, JUnit 5, `cui-test-generator`, EasyMock,
+  `DomainTermAbsenceTest`, Javadoc on every public type and method, license headers via `-Ppre-commit`.
+- **Data protection (GDR-NFR-3):** a link may name a person's document; no detail, log line or exception message names a
+  link value.
+- **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`; written to the rules of
+  PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
+- No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
+  in `CLAUDE.md`.
+- Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
+  OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
+  `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
+  `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
+  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  remaining key operator-selected; an `undecidable` read blocks.
+
+## Done when
+
+- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- A test registers two logical aliases on one repository with disjoint paths and refuses an overlapping pair as
+  `MALFORMED` with a detail that names the position and no value.
+- A test round-trips a document link, a nested link (a thing inside a document) and a catalog reference through the path
+  form, and refuses a malformed link as a result naming the field path.
+- A test moves an alias to a further repository from a date on: a new document lands there, an earlier document stays
+  readable at the old repository, and one link resolves to both; the retention listing names the documents per
+  repository.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+
+## Claim Labels
+
+- OBSERVED: a link is `<alias>:<kind>/<id>` or `<catalog>:<id>` (`TypedLink.java` 48, 51, 54; `doc/requirements/git-forms.adoc` 112; `doc/concepts/schema-driven-documents.adoc` 151 at `d48de1c`).
+  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: TypedLink.java 48 51 54; git-forms.adoc 112; schema-driven-documents.adoc 151 carry the alias:kind/id and catalog:id forms
+- OBSERVED: the registry addresses a repository by one alias and answers `find(alias)` (`RepositoryRegistry.java` 33, 80, 130 at `d48de1c`).
+  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: RepositoryRegistry.java 33 80 130: one alias per repository, find(alias)
+- OBSERVED: a kind names a repository alias of the registry (`KindConfiguration.java` 73 at `d48de1c`).
+  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: KindConfiguration.java 73: an alias the registry does not know is refused, so a kind names a registry alias
+- HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify-at-outline).
+- HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify-at-outline).
+- Verify-first clause: the line numbers Audit Notary cites in its message were read at `0f7c7f8` and have moved since PLAN-01's documents; Audit Notary's statements about its own repository are leads, not facts.
+
+## Expected Surface
+
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/`
+- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/`
+- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/`
+- OBSERVED: `git-store/doc/`
+- OBSERVED: `git-forms/doc/`
+- OBSERVED: `git-store/README.adoc`
+- OBSERVED: `git-forms/README.adoc`
+- OBSERVED: `doc/requirements/git-store.adoc`
+- OBSERVED: `doc/requirements/git-forms.adoc`
+- OBSERVED: `doc/concepts/schema-driven-documents.adoc`
+- OBSERVED: `doc/concepts/git-as-document-persistence.adoc`
+- OBSERVED: `AGENTS.md`
+
+## Dependencies and Sequencing
+
+- Depends on: PLAN-20, PLAN-23
+- Overlaps with: PLAN-19 and PLAN-20 (the catalog reference and the link field), PLAN-23 (`git-store` sources); it follows all three.
+- Adjacent to: PLAN-18's third ADR (two repositories, rotation of `persons`); this plan makes placement an administrator's choice and leaves the rotation as designed.
+
+## Hand-Off Command
+
+```text
+/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-24-logical-aliases-and-path-links.md"
+```
+
+## Write-Boundary
+
+The plan implementing this spec touches only its own repository source and tests. It creates and edits NO file under
+`.plan/orchestrator/` other than its own `inbox/{sender}-{seq}` message — the orchestrator owns every other ledger
+write — and reports its outcome through its PR and its inbox message. The inbox exception's qualifiers and the sole
+sanctioned write mechanism are stated in `persona-plan-orchestrator/standards/orchestration-model.md` § Ledger
+Write-Boundary.
