@@ -238,6 +238,17 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `manage-lessons` refused them here (`wrong_store`), discarded for this epic (text kept in the archive).
   Expected surface: unchanged, no fold.
 
+- 2026-12-09 — **PLAN-02 shipped** (`plan-02-core-leftovers-014`, PR #137, `2f82075`; landings/PLAN-02.md). Read on three
+  layers by one leaf, every point of the major re-read. No blocker; **one major (L2-3):** the new FAILED-lookup branches
+  of `push`, `resolveRevision`, `worktreeAdd` and `existingBranchStart` have no caller-level test. Under `consolidating`
+  it is a deliverable; the orchestrator proposes it as deliverable 6 of PLAN-21 (the only open staged plan with the
+  `git-core` surface; five of six taken) and waits for the operator. Two spec premises were stale: no caller of
+  `GitIdentity` exists outside `git-core`, and the dotless-i item was a documented limit, not a fix (its test passes at
+  the base). The minors (L1-1, L1-2, L2-4, L2-5, L3-6, L3-9, L3-11, L3-13) stay in the landing record. Candidate
+  lessons `-001` to `-005` promoted (`2026-12-09-20-001` to `-005`; `-005` is for the holder tests of PLAN-03, PLAN-04
+  and PLAN-06); `-006` to `-013` concern `plan-marshall` components and are discarded for this epic (`wrong_store`).
+  Expected surface: unchanged, no fold.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -250,7 +261,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
   because no lifecycle step records them). Reconciled: the re-read by `review-gate` gives 0, 0, 0 (handled not
   re-verified); nothing was lost, but a plan-marshall lane in this plugin version leaves these keys unknown. Folds
-  recurrences of the same three keys. [keep: open_item — recurs for every plan-marshall landing until the lane records them]
+  recurrences of the same three keys. **Recurred with PLAN-02** (`plan-02-core-leftovers-014.md`: the same three keys
+  plus `sonar_open_new_issues`, all `unknown`); re-read by `review-gate` for #137: 0, 0, 0, `merge_allowed: true`.
+  [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 ## Watches
 
@@ -265,6 +278,15 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
+- **Owner question from PLAN-02's landing** (landings/PLAN-02.md L1-3): `doc/requirements/general.adoc:81` and
+  `git-store.adoc:39` say a save or release whose push the remote refuses permanently ends at once; the owner accepted on
+  2026-12-09 that a permanent `failed to update ref` is `LEASE_REFUSED` and retried. Does the requirement text name the
+  limit, or stay? The usage guide and `git-store/doc/design.adoc` name one limit of three (a minor, kept in the record).
+  [keep: open_item — owner question unanswered]
+- **Routing of the plugin's candidate lessons** (operator): eleven candidates concern `plan-marshall` components
+  (PLAN-05 `-003`, `-004`, `-006`; PLAN-02 `-006` to `-013`); `manage-lessons` refuses them in this repository. Route
+  them to the plugin repository with the `lessons` verb, or leave them in `inbox/archive/`.
+  [keep: open_item — the operator has not chosen]
 - **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
   `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
   is unstaged and asked at the next operator turn.

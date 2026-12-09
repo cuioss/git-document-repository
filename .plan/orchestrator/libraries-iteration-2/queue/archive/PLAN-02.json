@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-02",
+  "slug": "core-leftovers",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-02-core-leftovers",
+  "pr": "137",
+  "landing": "landings/PLAN-02.md",
+  "seq": 2
+}
