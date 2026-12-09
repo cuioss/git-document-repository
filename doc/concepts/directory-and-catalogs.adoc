@@ -27,7 +27,7 @@ team lead's or an administrator's confirmation, or come from the login, and work
 
 == Layout
 
-An installation has two repositories by default, `content` and `persons`
+The documented default installation has two repositories, `content` and `persons`
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
 ----
@@ -48,9 +48,9 @@ persons (repository, directory.persons.repository)
   `catalog/` being only a convention.
 * *Catalogs* are widely readable, without personal data. They lie in `content`, so their history stays beside the
   documents for an audit and a rotation of `persons` never touches it.
-* *Person entries*, one file each against save conflicts, belong to the default person directory `git`. `persons` is
-  rotated, so erased data leave its history; an organisation can also plug in its own source
-  (xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
+* *Person entries*, one file each against save conflicts, belong to the default person directory `git`. By design,
+  which a later plan implements, `persons` is rotated, so erased data leave its history. An organisation can also plug
+  in its own source (xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
 
 `directory.persons.repository` defaults to `directory.repository`, so one repository holding both remains possible.
 
@@ -401,8 +401,8 @@ Self-entered data age as teams change. Two measures counter this:
   (xref:module-structure.adoc[Module Structure]), which also provides the default person directory `git`.
 * `git-directory` depends on `git-forms` for validating application catalog entries and for the `CatalogResolver` it
   implements.
-* The search contract `Finder` lies in `git-store`, so every person directory provider answers the person search, and
-  `git-directory` and `git-forms` build their finders on it.
+* By design the search contract `Finder` is to lie in `git-store`, so every person directory provider answers the
+  person search, and `git-directory` and `git-forms` build their finders on it.
 
 [CAUTION]
 ====

@@ -54,9 +54,10 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 |Provider |Where names and memberships live |Erasure
 
 |`git` (`git-directory`), the default
-|One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default `persons`
-(<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which the login
-finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled, and keeps them current
+|One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository: `persons` in the documented default
+installation (<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which
+the login finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled,
+and keeps them current
 (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
 |A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
 
@@ -92,8 +93,9 @@ retired entries included, so readers still see the person's function. Without me
 member".
 
 The erasure removes the entry from the current state and every view. The persons' repository keeps earlier versions
-in its history, every clone and every Git server backup, readable by anyone who may read it. The person entries
-therefore have their own repository by default, `persons`, with a small circle of readers.
+in its history, every clone and every Git server backup, readable by anyone who may read it. The documented default
+installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
+Without `directory.persons.repository` they lie in `directory.repository`.
 
 A rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). Between two rotations, each
 operator agrees with its data protection officer whether the history suffices. Erasure without any history needs a
@@ -132,7 +134,7 @@ The application and the operator observe:
 
 == Repositories of an Installation
 
-An installation has two repositories by default
+The documented default installation has two repositories
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
 * *`content`* holds the configuration, the catalogs and the documents.

@@ -16,6 +16,10 @@ xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_ve
 amends the person key of this decision: the issuer and `sub` of the identity provider are now `authority` and
 `subject`.
 
+xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
+amends the interface list of this decision: the holders of a role in a team and the unbound entries become one person
+search, which PLAN-19 implements.
+
 == Status
 
 Accepted

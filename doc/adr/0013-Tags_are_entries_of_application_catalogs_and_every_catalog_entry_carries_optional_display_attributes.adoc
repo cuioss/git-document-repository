@@ -68,9 +68,9 @@ catalog itself.
 Every catalog form thus supports names, descriptions and order. The key names and examples are in
 xref:../concepts/directory-and-catalogs.adoc#_catalog_files[Directory and Catalogs, Catalog Files].
 
-All of this is design. Today `git-directory` reads a sequence at the root of a list file, and neither tags, display
-attributes, per-language texts nor an order exist. PLAN-19 implements the catalog and person side in `git-store` and
-`git-directory`, PLAN-20 the document side in `git-forms`.
+All of this is design, except the `description` of an entry. Today `git-directory` reads a sequence at the root of a
+list file, and neither tags, `color`, `icon`, per-language texts nor an order exist. PLAN-19 implements the catalog and
+person side in `git-store` and `git-directory`, PLAN-20 the document side in `git-forms`.
 
 == Alternatives rejected
 

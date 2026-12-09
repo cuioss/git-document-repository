@@ -325,7 +325,8 @@ and ADR-0010, owner's decision D5 of 2026-12-08.
 Source: ADR-0010, owner's decision D3 of 2026-12-08.
 
 * `PersonDirectory` must be a `Finder` of persons over the query record `PersonQuery`, so every provider answers it.
-* `PersonQuery` must offer tag criteria (<<GDR-STORE-23>>), memberships, unbound entries and entries due for
-  confirmation.
+* `PersonQuery` must offer tag criteria (<<GDR-STORE-23>>), memberships with the option to include sub-teams, a text
+  criterion, unbound entries and entries due for confirmation. What the provider `git` matches is in
+  xref:git-directory.adoc#GDR-DIR-13[GDR-DIR-13].
 * The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
 * A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
