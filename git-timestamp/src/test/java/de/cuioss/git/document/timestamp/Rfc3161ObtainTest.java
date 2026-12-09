@@ -16,6 +16,10 @@
 package de.cuioss.git.document.timestamp;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static org.easymock.EasyMock.createMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -775,16 +779,15 @@ class Rfc3161ObtainTest {
 
     @Test
     @DisplayName("GDR-TSA-1: without a TLS context from builds the provider, obtain is UNAVAILABLE until a context exists")
-    void shouldReportUnavailableClientAtObtainNotAtFrom() {
-        var contextAvailable = new AtomicBoolean();
+    void shouldReportUnavailableClientAtObtainNotAtFrom() throws NoSuchAlgorithmException {
         // a holder of the test's own stands in for a JVM whose default context cannot be initialised, as
-        // SSLContext.getDefault reports it; the JVM-wide holder and the JVM default context stay untouched
-        var holder = new SharedHttpClient(() -> {
-            if (!contextAvailable.get()) {
-                throw new NoSuchAlgorithmException("no default context in this test");
-            }
-            return TestCertificates.clientContext(ca);
-        });
+        // SSLContext.getDefault reports it; the JVM-wide holder and the JVM default context stay untouched. The first
+        // request finds no context, the second one does
+        SharedHttpClient.ContextSource contexts = createMock(SharedHttpClient.ContextSource.class);
+        expect(contexts.context()).andThrow(new NoSuchAlgorithmException("no default context in this test"))
+                .andReturn(TestCertificates.clientContext(ca));
+        replay(contexts);
+        var holder = new SharedHttpClient(contexts);
         long before = authority.calls();
 
         var built = Rfc3161AnchorProvider.from(configuration(authority.url(), null), holder);
@@ -793,10 +796,12 @@ class Rfc3161ObtainTest {
         var provider = built.value();
         var unavailable = provider.obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
         long afterUnavailable = authority.calls();
-        contextAvailable.set(true);
         var obtained = provider.obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
         try {
             assertAll(
+                    // exactly two context requests: from asked for none, and the failed build published nothing, so
+                    // the second request built again
+                    () -> verify(contexts),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, unavailable.outcome(), "outcome without a context"),
                     () -> assertEquals(TimestampTransport.CLIENT_UNAVAILABLE, unavailable.detail(),
                             "detail without a context"),

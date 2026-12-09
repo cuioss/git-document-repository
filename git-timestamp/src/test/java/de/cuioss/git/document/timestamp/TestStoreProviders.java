@@ -16,6 +16,9 @@
 package de.cuioss.git.document.timestamp;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.niceMock;
+import static org.easymock.EasyMock.replay;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -25,12 +28,8 @@ import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.List;
-import java.util.Set;
 
-import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
-import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -38,7 +37,8 @@ import de.cuioss.git.document.store.StoreResult;
 /**
  * Test doubles of the two store providers the end-to-end anchoring test needs besides the anchor provider, since the
  * test doubles of {@code git-store} are not published: a {@link SigningKeySource} over an Ed25519 key pair the JDK
- * generates, and a {@link PersonDirectory} that knows nobody.
+ * generates, a real signing implementation and therefore written by hand, and a {@link PersonDirectory} that knows
+ * nobody, an EasyMock mock.
  */
 final class TestStoreProviders {
 
@@ -72,12 +72,18 @@ final class TestStoreProviders {
     }
 
     /**
-     * Creates a person directory that knows nobody: lookups are empty and writes are not supported.
+     * Creates a person directory that knows nobody: an EasyMock nice mock that answers its {@link PersonDirectory#id()}
+     * and nothing else. The anchoring test reads only the id, by which {@code StoreProviders.select} picks the
+     * directory; any other call answers {@code null}, so a store path that started to consult the directory would fail
+     * the test instead of passing on a scripted answer.
      *
      * @return the directory
      */
     static PersonDirectory directory() {
-        return new EmptyDirectory();
+        PersonDirectory directory = niceMock(PersonDirectory.class);
+        expect(directory.id()).andStubReturn(DIRECTORY_ID);
+        replay(directory);
+        return directory;
     }
 
     /** A signing key source over one Ed25519 key pair. */
@@ -122,57 +128,6 @@ final class TestStoreProviders {
         @Override
         public StoreResult<String> publicKey(String keyReference) {
             return StoreResult.ok(publicKeyLine);
-        }
-    }
-
-    /** A person directory over the operator's own source that knows nobody. */
-    private static final class EmptyDirectory implements PersonDirectory {
-
-        private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
-
-        @Override
-        public String id() {
-            return DIRECTORY_ID;
-        }
-
-        @Override
-        public StoreResult<String> pseudonym(String issuer, String subject) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
-        }
-
-        @Override
-        public StoreResult<PersonEntry> entry(String pseudonym) {
-            return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
-        }
-
-        @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return StoreResult.ok(List.of());
-        }
-
-        @Override
-        public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> bind(String pseudonym, String issuer, String subject) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> erase(String pseudonym) {
-            return StoreResult.of(StoreOutcome.MANAGED_BY_SOURCE, NOT_SUPPORTED);
         }
     }
 }
