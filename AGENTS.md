@@ -183,8 +183,8 @@ These follow the foundation code that moves here from its first client (see
     propagate and document it.
   - The only framework exemption is `LocalRepositoryExtension` of `git-testing` (owner's decision of 2026-12-07).
 - **Logging.** `CuiLogger` and one `LogRecord` holder per module.
-- **Tests.** JUnit 5, `cui-test-generator` for test data, EasyMock for test doubles, ArchUnit
-  (`com.tngtech.archunit:archunit`, test scope, plain JUnit 5 tests) for the rule on domain terms.
+- **Tests.** JUnit 5, `cui-test-generator` for test data and value ranges, EasyMock for doubles of simple functional
+  contracts, ArchUnit (`com.tngtech.archunit:archunit`, test scope, plain JUnit 5 tests) for the rule on domain terms.
 - **Dependencies.**
   - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone pulls none of the
     dependencies of `git-store`, `git-forms`, `git-timestamp` or `git-directory`.

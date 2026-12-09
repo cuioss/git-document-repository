@@ -29,10 +29,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
   confirmation date `confirmed`, and no other field unless the operator extends the schema. An unbound entry
   (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
 * The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
-* An authority containing a line feed must be refused, so distinct pairs never give the same input; a subject may
-  contain one.
-* An authority or subject containing an unpaired surrogate, which UTF-8 encodes as `?`, must be refused as
-  `MALFORMED`, its detail naming no value.
+* Two kinds of input must be refused as `MALFORMED`, the detail naming the field and the rule but no value:
+** an authority containing a line feed, so distinct pairs never give the same input; a subject may contain one;
+** an authority or subject containing an unpaired surrogate, which UTF-8 encodes as `?`.
 * The entry must hold neither authority nor subject; the subject must never reach a repository. The pair is
   the person key of xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]; the application defines its meaning.
 * A new pseudonym must be `p-` plus 26 characters of
@@ -111,6 +110,10 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[GDR-DIR-6].
 * It must resolve like a bound entry (<<GDR-DIR-4>>) and may be referenced by documents. Its pseudonym must author
   no save before its binding commit.
 * It must become bound only by a first login (<<GDR-DIR-3>>).
+
+NOTE: Open defect: "Its pseudonym must author no save before its binding commit" is enforced only for the writes of
+`git-directory`. A save another caller makes through `git-store` with an unbound pseudonym is not checked; the cause
+is that of xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19].
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-7[GDR-DIR-7].
 

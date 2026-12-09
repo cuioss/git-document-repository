@@ -312,7 +312,9 @@ why).
 [#GDR-GEN-5]
 == GDR-GEN-5: Test Approach
 
-* Tests must use JUnit 5, take their test data from `cui-test-generator` and build their test doubles with EasyMock.
+* Tests must use JUnit 5 and take their test data from `cui-test-generator`.
+* A test double of a simple functional contract must be built with EasyMock.
+* A test that needs data, or covers a range of values, must draw it from `cui-test-generator` generators.
 * Every module must test against the fixtures of xref:git-testing.adoc[`git-testing`]: in-memory repositories for
   logic, local repositories and a local remote for transport, fetch and push.
 * No test may need network access.

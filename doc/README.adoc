@@ -187,8 +187,9 @@ names the open defects and limits, each explained in a note under its requiremen
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: two open defects. No `git-forms` code checks a person field
 for a known pseudonym; `GitIdentity` declares `throws IOException` instead of returning `FAILED`.
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
-* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; the other four modules declare no
-EasyMock and write their test doubles by hand.
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; `git-store`, `git-forms`,
+`git-timestamp` and `git-directory` declare no EasyMock and write doubles of simple functional contracts, such as
+`SigningKeySource`, by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, release, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
@@ -228,7 +229,8 @@ links, running numbers
 
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, resolution, confirmation, erasure, wiring
-|Implemented.
+a|* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
+check that an unbound pseudonym authors no save before its binding commit.
 |===
 
 [[_modules]]
