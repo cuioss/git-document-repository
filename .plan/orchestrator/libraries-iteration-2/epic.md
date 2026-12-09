@@ -229,6 +229,15 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 - 2026-12-09 — **Audit Notary's R6 and R7 are staged** (`audit-notary-ui-extensibility-002`, revision 2, amended 2026-12-09; operator: stage the plans). Checked against `main`: the link forms, the registry alias, the allowed-signers file and its lack of a path option all exist as described; the line numbers it cites are older (read at `0f7c7f8`, before PLAN-01's documents) and its statements about its own repository are leads. Not foldable: R6 changes the verification of `git-store`, R7 the registry, the link grammar and the rollover across three modules. Staged in WS-06: **PLAN-23** signers scoped by path (4 deliverables; depends on PLAN-03, PLAN-22) and **PLAN-24** logical aliases, path links and rollover (5; depends on PLAN-20, PLAN-23); both put their open design questions to the owner in their first deliverable (the store's reaction to an offending commit; whether the old link form is dropped, the grammar of a nested link, the resolution across a rollover). The rotation note is folded into PLAN-18's third ADR as D15 (expected surface unchanged: adds no file surface).
 
+- 2026-12-09 — **PLAN-05 shipped** (`plan-05-timestamp-leftovers-007`, PR #136, `511858c`; landings/PLAN-05.md). Read on
+  three layers by one leaf; no blocker, no major, so under `consolidating` nothing becomes a deliverable and the minors
+  (M-1 to M-7) stay in the landing record. One spec premise was stale: only one of the two `TimeStampTokens` branches
+  was untested (the PR reported it). Candidate lessons `-001` to `-006`: `-002` promoted (lesson `2026-12-09-17-001`,
+  applies to the EasyMock conversions of PLAN-03, PLAN-04, PLAN-06); `-001` and `-005` discarded as recurrences of
+  `2026-12-06-20-003` and `2026-12-08-09-005`; `-003`, `-004` and `-006` concern `plan-marshall` components,
+  `manage-lessons` refused them here (`wrong_store`), discarded for this epic (text kept in the archive).
+  Expected surface: unchanged, no fold.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -237,6 +246,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
   Reconciled as far as git and CI bear it out (landings/PLAN-01.md); tokens, review numbers and Sonar are unknown.
   Recurs for any plan not run through plan-marshall; fold further recurrences here.
   [keep: open_item — a recurring defect class: any later plan not run through plan-marshall folds into it]
+- **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
+  because no lifecycle step records them). Reconciled: the re-read by `review-gate` gives 0, 0, 0 (handled not
+  re-verified); nothing was lost, but a plan-marshall lane in this plugin version leaves these keys unknown. Folds
+  recurrences of the same three keys. [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 ## Watches
 
