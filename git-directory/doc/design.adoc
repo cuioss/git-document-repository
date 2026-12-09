@@ -294,8 +294,9 @@ accepted: two drawn pseudonyms are equal with a chance of 2^-128^.
 
 Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
-A first login ends in one save that creates a bound entry or binds a prefilled one. An interrupted one leaves nothing
-in Git; its pseudonym stays held (<<pseudonyms>>) until the application drops it, for example when the user's session
+A first login ends in one save that creates a bound entry or binds a prefilled one. One interrupted before a save is
+attempted leaves nothing in Git; one whose save fails can leave its draft in the local clone (see _Drafts_ below). Its
+pseudonym stays held (<<pseudonyms>>) until the application drops it, for example when the user's session
 ends: the module learns of no session and keeps no session state. The binding rests on the user's statement
 (xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]).
 
@@ -338,11 +339,11 @@ errs towards a comment, so it never takes a file that holds one to hold none:
 An entry in such a state is refused rather than rewritten, so its comment is never dropped. The form the module
 writes, every value a double-quoted scalar on one line and `memberships: []`, is never refused by the search.
 
-*Canonical form.* A file not editable line by line, a flow mapping for example, is rewritten in the canonical form
-only when nothing is lost: no comment and no key, at any depth, that the operation does not own, a key inside a
-membership item included. Otherwise the write is `REFUSED` with a fixed detail naming no key and no value, nothing
-written (operator's decision on CodeRabbit finding 1c36c1 of pull request 102: refuse rather than drop a key). `save`
-and `confirm` do the same (<<GDR-DIR-5>>, <<GDR-DIR-7>>).
+*Canonical form.* A file not editable line by line, a flow mapping for example, is rewritten in the canonical form only
+when nothing is lost: no comment, and no key at any depth that the operation does not own and the canonical form would
+drop or change, a key inside a membership item included. Otherwise the write is `REFUSED` with a fixed detail naming no
+key and no value, nothing written (operator's decision on CodeRabbit finding 1c36c1 of pull request 102: refuse rather
+than drop a key). `save` and `confirm` do the same (<<GDR-DIR-5>>, <<GDR-DIR-7>>).
 
 *Refusals.* Each writes nothing:
 

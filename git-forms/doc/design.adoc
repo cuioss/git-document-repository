@@ -610,7 +610,8 @@ Each is a string under YAML 1.2, so `YamlWriter` writes it plain. A sexagesimal-
 double-quoted, because `:` is not a plain-string character. By the owner's decision the output stays as it is: these
 strings are not quoted for a YAML 1.1 reader.
 
-`encode` refuses with an `IllegalArgumentException`, before it orders or writes anything, what decoding would refuse:
+`encode` refuses with an `IllegalArgumentException` what decoding would refuse. It checks numbers and nesting before it
+orders or writes anything, and the length after it has written the YAML:
 
 * a value whose YAML would exceed 3,145,728 code points (3 Mi), the code point limit `YamlReader` sets for
   snakeyaml-engine;
@@ -662,12 +663,12 @@ it would:
 * write more than 16 Mi characters (`DocumentTemplate.MAX_OUTPUT_CHARS`), equal to the file bound of the check below
   and a lower bound of the size in bytes.
 
-The detail names the limit (`template: rendering stopped, more than 1000000 operations`), never content of the
-template, the data or the fragments. A fragment's length counts toward neither limit: a fragment that normalises to
-nothing, such as line ends only, writes no character, and a fragment tag in a section over a long sequence is visited
-once per item. `render` therefore normalises each fragment (line ends to line feeds, trailing line feeds removed) once
-per call and inserts the normalised text on every visit. The work of one call is bounded by the two limits plus the
-total length of the fragments.
+The detail names the limit (`template: rendering stopped, more than 1000000 operations`), never content of the template,
+the data or the fragments. The inserted text of a fragment counts toward the output limit, but normalising it counts
+toward neither limit: a fragment that normalises to nothing, such as line ends only, writes no character, and a fragment
+tag in a section over a long sequence is visited once per item. `render` therefore normalises each fragment (line ends
+to line feeds, trailing line feeds removed) once per call and inserts the normalised text on every visit. The work of
+one call is bounded by the two limits plus the total length of the fragments.
 
 Every save of a transition regenerates the output (<<GDR-FORMS-5>>). The save passes the package-private
 `TransitionStep` as the per-attempt step of `git-store`

@@ -50,11 +50,13 @@ approve it.
 
 [source,java]
 ----
-IdentityVerifier approverIsNotAuthor = request -> author.pseudonym().equals(request.pseudonym())
+IdentityVerifier approverIsNotAuthor = request -> authorOf.apply(request.key()).equals(request.pseudonym())
         ? VerificationResult.NOT_VERIFIED : VerificationResult.VERIFIED;
 ----
 
-Source: `IdentityVerificationTest#fourEyes`, which also records each request; `author` is the document's `Author`. An
+Source: `IdentityVerificationTest#fourEyes`, which also records each request. `authorOf` is the application's
+`Function<DocumentKey, String>` giving the pseudonym of a document's author. One verifier serves every document of a
+kind, so it looks the author up per `request.key()`; the test, with one document, compares a fixed author. An
 application with its own `Attestation` type reads its values back from `request.attestation()`.
 
 *Registration.* The last argument of `new DocumentTransitions(writer, clone, definition, links, verifier)`.
@@ -83,8 +85,10 @@ after the attestation.
 * any other outcome when the catalog cannot be read, which refuses the save with that outcome passed on.
 
 The id is data of the document; a detail never names it. The call runs in the per-attempt step of a save, under the
-store's save locks, once per catalog link and attempt. It must return within milliseconds, read only in-memory state,
-and call no remote service and no store operation.
+store's save locks, once per catalog link and attempt. It also runs outside every save, without those locks, when a save
+that changed nothing has its saved commit checked, and when a resumed release checks the tip (`UnchangedSave`,
+`TransitionSave`). An implementation therefore must not rely on the locks for its own synchronisation. It must return
+within milliseconds, read only in-memory state, and call no remote service and no store operation.
 
 *How to implement.* A lambda or a class over an in-memory catalog. The tests resolve the catalog `team` with
 `payments` and the retired `legacy`:
@@ -186,7 +190,9 @@ These parts are fixed:
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` are fixed; `Deadline.Rule` is sealed over
   `within`, `review-interval` and `field`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A
-  further check per save goes into the schema, the workflow or the `IdentityVerifier`.
+  further check per save goes into the schema or the workflow. An `IdentityVerifier` check runs only for a transition or
+  stage operation that requires verification: never on `intermediate-save`, and on `save` only where
+  `verify-identity: true` is declared.
 
 [#_known_gaps]
 == Known gaps
