@@ -1261,10 +1261,22 @@ class Rfc3161VerifyTest {
         // timestamp.trust reaches it
         var result = TimeStampTokens.verify(token, trust);
 
+        // control: the same CA, the same dNSName and the same tsa, with a contiguous mask the platform renders. The name
+        // check passes and the token is stopped at the certification path, so the mismatch above comes from the
+        // unrenderable names and from nothing else
+        byte[] contiguousMask = Arrays.copyOf(tsaIpv6(), 32);
+        Arrays.fill(contiguousMask, 16, 24, (byte) 0xFF);
+        var renderable = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a contiguous mask",
+                TestTimestampAuthority.ipAddress(contiguousMask), dnsName);
+        var control = TimeStampTokens.verify(
+                TestTimestampAuthority.token(renderable, tstInfoWithTsa(subject(), dnsName), true), trust);
+
         assertAll(
                 () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, result.outcome(), "a result, no exception"),
                 () -> assertEquals(TimeStampTokens.TSA_NAME_MISMATCH, result.detail(),
-                        "the unrenderable names name nothing, the dNSName among them included"));
+                        "the unrenderable names name nothing, the dNSName among them included"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, control.detail(),
+                        "the control passes the name check and stops at the path"));
     }
 
     @Test
