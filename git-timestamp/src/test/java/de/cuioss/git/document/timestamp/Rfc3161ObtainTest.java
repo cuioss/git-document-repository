@@ -730,7 +730,8 @@ class Rfc3161ObtainTest {
         assertNotNull(firstTransport, "the first provider is configured");
         assertNotNull(secondTransport, "the second provider is configured");
         assertSame(firstTransport.client(), secondTransport.client(), "one client instance");
-        assertSame(firstTransport.client(), SharedHttpClient.client(authority.url()), "the JVM-wide shared client");
+        assertSame(firstTransport.client(), SharedHttpClient.jvm().get(authority.url()),
+                "the JVM-wide shared client");
     }
 
     @Test

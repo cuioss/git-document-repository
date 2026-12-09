@@ -111,19 +111,6 @@ final class SharedHttpClient {
     }
 
     /**
-     * Returns the client the JVM shares, building its handler on the first call.
-     *
-     * @param url an {@code https} URL the builder of the handler requires; only the first call's URL is used, and
-     *            the client never sends to it on its own
-     * @return the shared client
-     * @throws IllegalStateException    if the JVM default context is not available
-     * @throws IllegalArgumentException if the first call names a URL that is not {@code https}
-     */
-    static HttpClient client(URI url) {
-        return JVM.get(url);
-    }
-
-    /**
      * Returns the client of this holder, building its handler on the first call. A build that fails publishes
      * nothing, so the next call builds again.
      *
