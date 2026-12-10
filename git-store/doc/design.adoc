@@ -17,12 +17,12 @@ Implemented are:
 * *Foundation:* registry (<<GDR-STORE-1>>), codec interface (<<GDR-STORE-11>>), typed configuration
   (<<GDR-STORE-20>>), the outcome list with its result, and the three service interfaces with provider selection.
 * *Write path of `StoreWriter`:* drafts (<<GDR-STORE-2>>), the save with its optional per-attempt step
-  (<<GDR-STORE-3>>), conflicts (<<GDR-STORE-4>>), change detection (<<GDR-STORE-5>>), release with tag
-  (<<GDR-STORE-6>>), draft expiry (<<GDR-STORE-7>>), author, committer and credentials (<<GDR-STORE-8>>).
+  (<<GDR-STORE-3>>), conflicts (<<GDR-STORE-4>>), change detection (<<GDR-STORE-5>>), finalizing a
+  version (<<GDR-STORE-6>>), draft expiry (<<GDR-STORE-7>>), author, committer and credentials (<<GDR-STORE-8>>).
 * *Read side:* the index with contributors, fetch and snapshots (<<GDR-STORE-9>>); per-branch listeners
   (<<GDR-STORE-10>>).
 * *Signing:* the signature with key source `file` (<<GDR-STORE-12>>), identity trailers (<<GDR-STORE-13>>),
-  verification against allowed signers (<<GDR-STORE-14>>). Save and release commits are signed and carry the
+  verification against allowed signers (<<GDR-STORE-14>>). Save and version commits are signed and carry the
   trailers; draft commits have neither.
 * *Anchoring* (<<anchoring-implementation>>): provider interface and due check (<<GDR-STORE-15>>), subjects and
   checkpoints (<<GDR-STORE-16>>), proofs as notes with verification (<<GDR-STORE-17>>), the provider `signed`
@@ -227,10 +227,11 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
 |===
 |Reference |Content |Pushed
 
-|`refs/heads/main` |released state |yes
+|`refs/heads/main` |finalized state |yes
 |`refs/heads/<collection>/<id>` |working branch of one document of a per-document collection |yes
 |`refs/heads/<collection>` |collection branch of a numbered collection: every entry and the counter file |yes
-|`refs/tags/<collection>/<id>/v<n>` |release `n` of one document or numbered entry, never moved |yes
+|`refs/tags/<collection>/<id>/v<n>` |version `n` of one document or numbered entry, stored as a Git tag, never moved
+|yes
 |`refs/tags/checkpoints/<n>` |checkpoint `n` (<<GDR-STORE-16>>), never moved |yes
 |`refs/notes/anchors/<provider>` |anchor proofs (<<GDR-STORE-17>>) |yes
 |`refs/drafts/<pseudonym>/<collection>/<id>` |intermediate saves of one user for one document or entry |*never*
@@ -252,8 +253,9 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
   backs up its storage.
 
 `StoreReferences` builds the layout: `MAIN`, the prefix `DRAFTS`, `target(key)`, `draft(pseudonym, key)`, and the
-release tags of <<GDR-STORE-6>>: `releaseTags(key)` is `refs/tags/<collection>/<id>/`, `releaseTag(key, n)` the tag
-`v<n>` below it, `releaseVersion(key, ref)` parses `n` back. `PUSH_REF_SPECS` push `refs/heads/*`, `refs/tags/*` and
+versions of <<GDR-STORE-6>>: `versions(key)` is `refs/tags/<collection>/<id>/` below `GIT_TAGS`, `version(key, n)` the
+reference `v<n>` below it, `versionNumber(key, ref)` parses `n` back and `isVersionReference(ref)` tells a version
+from any other Git tag. `PUSH_REF_SPECS` push `refs/heads/*`, `refs/tags/*` and
 `refs/notes/*` to the same names, never `refs/drafts/*`
 (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]).
 
@@ -262,7 +264,7 @@ release tags of <<GDR-STORE-6>>: `releaseTags(key)` is `refs/tags/<collection>/<
 |Name |Form
 
 |`DocumentCollection` |name `[a-z0-9-]+`, neither `main` nor `checkpoints`; kind `PER_DOCUMENT` (one working branch per
-document), `NUMBERED` (one collection branch) or `MAIN` (content without release, saved onto `main`)
+document), `NUMBERED` (one collection branch) or `MAIN` (content without versions, saved onto `main`)
 |`DocumentKey` |collection and id: the ULID for a per-document collection, else `[A-Za-z0-9-]+`. `Ulid.next()` draws
 from a `SecureRandom`, without the optional monotonic mode.
 |pseudonym |a reference segment `[A-Za-z0-9-]+`; any other is `MALFORMED`, detail `pseudonym: invalid`
@@ -282,7 +284,7 @@ xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]. A path belo
   the first dot after it starts the suffix.
 
 A path whose segment after the collection starts with a dot, such as the counter file `<collection>/.counter`, belongs
-to no document. The release of a numbered entry takes exactly its paths (<<GDR-STORE-6>>).
+to no document. The finalize of a numbered entry takes exactly its paths (<<GDR-STORE-6>>).
 
 `StoreWriter.open(repository, gitDir, user, configuration, collections, signing, operations, clock)` creates the bare
 clone if none exists, with `PUSH_REF_SPECS` and the technical user's credentials. `collections` are the repository's
@@ -333,7 +335,7 @@ A save turns a user's draft into one signed commit on the target branch:
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]); a draft that moved meanwhile is kept.
 
 The target is the document's working branch or its numbered collection's branch. A new target starts at `main`'s tip,
-which gives the release its merge base; the push expects it absent on the remote. Content without release, such as the
+which gives the finalize its merge base; the push expects it absent on the remote. Content without versions, such as the
 person entries and erasure record of `git-directory`, is saved the same way onto `main`
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
@@ -406,7 +408,7 @@ the save at once as the passed-on `UNREACHABLE` or `CREDENTIALS_INVALID`, nothin
 |push accepted |`Saved` |one
 |a changed path conflicts (<<GDR-STORE-4>>) |`Conflicting`, passed-on `CONFLICT` |one
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
-that is no full object id, release subject as message |`MALFORMED` |none
+that is no full object id, finalize subject as message |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
 |step or signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
@@ -429,8 +431,8 @@ No row is an exception. These propagate unchanged:
 or modified paths (every tree entry without a merge base) ends the save after the conflict check, before any blob is
 read: `NotSaved`, `MALFORMED`, detail `draft: a gitlink path cannot be saved`, naming the class of the path, never the
 path. Nothing is written or pushed; the draft is kept. A gitlink names a commit of another repository, and
-`TreeEdit.Mode` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member. So the save
-refuses it as the release does (<<GDR-STORE-6>>), instead of failing to read an object the clone lacks.
+`GitTreeEdit.Mode` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member. So the save
+refuses it as the finalize does (<<GDR-STORE-6>>), instead of failing to read an object the clone lacks.
 
 *No draft, no changes.* A save without a draft is the passed-on `NOT_FOUND`. A draft without changes is `Saved` with
 the existing target's tip, with no commit, push or step call; without a target it is `NotSaved`, passed-on
@@ -453,16 +455,16 @@ The step receives a read-only `SaveStep.Attempt`, the tip's tree overlaid with t
 
 * the full id of the tip (`null` for a root commit);
 * the content of a path on the tip;
-* the content and mode (`TreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
+* the content and mode (`GitTreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
 * the paths of the files below a directory of that produced tree.
 
 Every put of the draft keeps its mode (an executable stays `100755`, a symbolic link `120000`), and the view reports
-it. The view knows only the modes of `TreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
+it. The view knows only the modes of `GitTreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
 mode. The view writes no object; the step gets no `Repository`, no credential and nothing the caller did not pass.
 
 The step returns the sealed `SaveStep.Outcome`:
 
-* `Edits`, a possibly empty list of `TreeEdit`, joined to the draft's edits; the only parent stays the tip. A step edit
+* `Edits`, a possibly empty list of `GitTreeEdit`, joined to the draft's edits; the only parent stays the tip. A step edit
   replaces the draft's edit of the same path. All edits are checked again for the file-directory overlap of
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
@@ -480,10 +482,10 @@ unchanged. The fetch before the step may have moved the local mirror of the targ
 is logged as `GIT_STORE-101` with its outcome.
 
 *Step and locks.* The step runs under the save's locks: shared maintenance side, draft lock, transport lock. Every other
-save, release and fetch of the clone waits, so a step should return within milliseconds, read only its view and call no
+save, finalize and fetch of the clone waits, so a step should return within milliseconds, read only its view and call no
 remote service. A step that calls back into the writer meets locks its own thread holds:
 
-* The draft write, save, release and fetch take only locks the thread may take again.
+* The draft write, save, finalize and fetch take only locks the thread may take again.
 * The draft expiry needs the exclusive maintenance side, which a thread holding the shared side cannot get. It is
   refused instead of waiting for itself: `REFUSED`, detail
   `maintenance: re-entered from a callback that holds the shared lock` (<<GDR-STORE-7>>). The check reads the calling
@@ -549,29 +551,30 @@ argument, not a missing object: `NotSaved`, `StoreOutcome.MALFORMED`, detail `ex
 naming neither value nor path. Nothing is fetched, written or pushed.
 
 [#GDR-STORE-6]
-== GDR-STORE-6: Release
+== GDR-STORE-6: Finalizing a Version
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6].
 
-The store merges and tags every release itself. `main` is protected on the Git server as
+The store merges every finalize itself and stores the result as a version. `main` is protected on the Git server as
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] requires; a refused push of `main` returns
-rejected. The release commit carries the releasing user's identity trailers (<<GDR-STORE-13>>), so it names the
+rejected. The version commit carries the finalizing user's identity trailers (<<GDR-STORE-13>>), so it names the
 approver.
 
-`StoreWriter.release(author, attestation, key)` and the pinned `release(author, attestation, key, expectedCommitId)`
-return a `StoreResult<Release>`: full tag name, full release commit id, version `n`, and `branchMovedOn`, which only a
-repair reports (below). A key of a `MAIN` collection is `MALFORMED`, detail `key: content without release`.
+`StoreWriter.finalizeVersion(author, attestation, key)` and the pinned
+`finalizeVersion(author, attestation, key, expectedCommitId)` return a `StoreResult<Version>`: the full name of the
+version's reference, the full version commit id, the number `n`, and `newerSaveExists`, which only a repair reports
+(below). A key of a `MAIN` collection is `MALFORMED`, detail `key: content without versions`.
 
-A release holds the shared maintenance side and no draft lock. Each attempt holds the transport lock (<<GDR-STORE-3>>)
-from its fetch to its tag push. It fetches with `MIRROR_FETCH_REF_SPECS` and the technical user's credentials,
-pruning, then reads `main`, the working or collection branch and the document's release tags once. A missing branch is
-the passed-on `NOT_FOUND`, detail `<branch>: not found`.
+A finalize holds the shared maintenance side and no draft lock. Each attempt holds the transport lock
+(<<GDR-STORE-3>>) from its fetch to the push of its version. It fetches with `MIRROR_FETCH_REF_SPECS` and the
+technical user's credentials, pruning, then reads `main`, the working or collection branch and the document's versions
+once. A missing branch is the passed-on `NOT_FOUND`, detail `<branch>: not found`.
 
-*Building the release commit:*
+*Building the version commit:*
 
-* *Version and message.* `n` is one more than the highest `v<k>` below `refs/tags/<collection>/<id>/` (`k` without
-  leading zero, at most 999999999), so the first is `v1`. The message is always `Release <collection>/<id> v<n>` and
-  the identity trailers; the caller passes none.
+* *Number and message.* A version is stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. `n` is one more than
+  the highest `v<k>` below `refs/tags/<collection>/<id>/` (`k` without leading zero, at most 999999999), so the first
+  is `v1`. The message is always `Finalize <collection>/<id> v<n>` and the identity trailers; the caller passes none.
 * *Per-document.* `InCoreMerger` of `git-core` merges the working branch into `main` at path level
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6]). The parents are both tips; the edits lead from
   `main`'s tree to the merged tree. A conflicting merge is the passed-on `CONFLICT`, detail
@@ -581,71 +584,75 @@ the passed-on `NOT_FOUND`, detail `<branch>: not found`.
 * *Numbered conflict check.* Before anything is read or written, every path the copy would change is compared, by mode
   and object id, between `main` and the commit of `v<n-1>` (an empty tree for `v1`). A path `main` changed since, by a
   save onto `main` for example, is the passed-on `CONFLICT`, detail
-  `<branch>: <n> paths changed on main since the previous release`; nothing is written.
-* *Without `main`.* A per-document release commit has the working branch as only parent and takes its tree; a
+  `<branch>: <n> paths changed on main since the previous version`; nothing is written.
+* *Without `main`.* A per-document version commit has the working branch as only parent and takes its tree; a
   numbered one is a root commit holding the entry's files.
-* *Gitlinks.* A path the release would set to a gitlink (mode `160000`) ends it before any blob is read: `MALFORMED`,
-  detail `entry: a gitlink path cannot be released`. `TreeEdit.Mode`
+* *Gitlinks.* A path the finalize would set to a gitlink (mode `160000`) ends it before any blob is read: `MALFORMED`,
+  detail `entry: a gitlink path cannot be finalized`. `GitTreeEdit.Mode`
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member, so `git-core` cannot write
-  one; carrying gitlinks is left to a change of `git-core`. A per-document release onto an absent `main` publishes the
-  whole working-branch tree, so a tree walk that reads no blob checks all of it; nothing is written, tagged or pushed.
-* *File modes.* Every put keeps the source mode (`TreeEdit.Mode`): an executable stays `100755`, a symbolic link
+  one; carrying gitlinks is left to a change of `git-core`. A per-document finalize onto an absent `main` pushes the
+  whole working-branch tree, so a tree walk that reads no blob checks all of it; nothing is written or pushed and no
+  version is created.
+* *File modes.* Every put keeps the source mode (`GitTreeEdit.Mode`): an executable stays `100755`, a symbolic link
   `120000`, a mode change alone is an edit, every other file is regular.
 * *Writing.* `InCoreWriter` writes the commit with the author and committer of <<GDR-STORE-8>>, signed
-  (<<GDR-STORE-12>>), with the identity trailers (<<GDR-STORE-13>>); one method of `DocumentRelease` builds the
+  (<<GDR-STORE-12>>), with the identity trailers (<<GDR-STORE-13>>); one method of `DocumentFinalization` builds the
   metadata.
 
-*Push order.* The local tag is written first, by an update that expects it absent and writes no reflog. Then `main` is
-pushed with the fetched tip as lease (the zero id when absent). Only once the remote accepts it does the local `main`
-move and the tag get pushed against the zero-id lease. `git-core`'s `RepositoryOperations.push` pushes one reference
-per call, so the two pushes are not atomic; the transport lock keeps every other fetch of the process, and so every
-pruning of the local tag, out of the gap. No remote tag is ever moved or deleted.
+*Push order.* The local version reference is written first, by an update that expects it absent and writes no reflog.
+Then `main` is pushed with the fetched tip as lease (the zero id when absent). Only once the remote accepts it does the
+local `main` move and the version get pushed against the zero-id lease. `git-core`'s `RepositoryOperations.push`
+pushes one reference per call, so the two pushes are not atomic; the transport lock keeps every other fetch of the
+process, and so every pruning of the local version reference, out of the gap. No version on the remote is ever moved or
+deleted.
 
-*Failed push of `main`.* Any failure, a lost lease included, deletes the attempt's local tag at once, by an update that
-expects the release commit and writes no reflog. So no local tag, the last attempt's included, is meant to point at a
-commit the remote never accepted. The delete is best effort: its failure (an I/O error, or a tag no longer at the
-release commit) is logged at DEBUG only and leaves the outcome unchanged. `StoreIndex.snapshot` may then resolve the
-tag until the next pruning fetch (<<GDR-STORE-9>>). The local `main` does not move; garbage collection takes the
-unreferenced release commit (<<GDR-STORE-7>>).
+*Failed push of `main`.* Any failure, a lost lease included, deletes the attempt's local version reference at once, by
+an update that expects the version commit and writes no reflog. So no local version reference, the last attempt's
+included, is meant to point at a commit the remote never accepted. The delete is best effort: its failure (an I/O
+error, or a reference no longer at the version commit) is logged at DEBUG only and leaves the outcome unchanged.
+`StoreIndex.snapshot` may then resolve the version until the next pruning fetch (<<GDR-STORE-9>>). The local `main`
+does not move; garbage collection takes the unreferenced version commit (<<GDR-STORE-7>>).
 
 *Lost lease of `main`.* A lease refusal starts the next attempt from the fetch, up to `save.max-attempts`; then the
-release is the passed-on `REJECTED`, detail `refs/heads/main: lease refused on every attempt (<n>)`, with no tag of that
-version in the clone. Between attempts it pauses as a save does (<<GDR-STORE-3>>), holding the shared maintenance side.
+finalize is the passed-on `REJECTED`, detail `refs/heads/main: lease refused on every attempt (<n>)`, with no reference
+of that version in the clone. Between attempts it pauses as a save does (<<GDR-STORE-3>>), holding the shared maintenance side.
 An interrupted pause sets the interrupt flag again and ends it as the passed-on `REJECTED`, detail
 `refs/heads/main: lease refused, retry interrupted`. A remote rejection of `main`, such as a protected branch, is the
 passed-on `REJECTED` at once; every other Git outcome, such as `UNREACHABLE`, is passed on.
 
-*Refused tag.* When the remote refuses the tag push (`LEASE_REFUSED` or `REJECTED`), the attempt, still under the
-transport lock, fetches that one tag (`+<tag>:<tag>`, no pruning) and reads it from that fetch's result, never from a
-separate read. A remote tag at the released commit, pushed by an earlier attempt whose answer was lost for example,
-completes the release (`OK`). A tag at another commit, or a failed fetch, leaves it `INCOMPLETE`.
+*Refused version.* When the remote refuses the push of the version (`LEASE_REFUSED` or `REJECTED`), the attempt, still
+under the transport lock, fetches that one reference (`+<reference>:<reference>`, no pruning) and reads it from that
+fetch's result, never from a separate read. A remote reference at the version commit, pushed by an earlier attempt
+whose answer was lost for example, completes the finalize (`OK`). A reference at another commit, or a failed fetch,
+leaves it `INCOMPLETE`.
 
-*Incomplete release and repair.* When the remote accepted `main` but not the tag, the release is `INCOMPLETE`, detail
-`<tag>: not pushed (<outcome>)`. A repeated release then pushes only the tag and merges nothing. It finds the release
-commit on the first-parent chain of `main` after the commit of `v<n-1>` by two properties, reading no trailer:
+*Incomplete finalize and repair.* When the remote accepted `main` but not the version, the finalize is `INCOMPLETE`,
+detail `<reference>: not pushed (<outcome>)`. A repeated finalize then pushes only the version and merges nothing. It
+finds the version commit on the first-parent chain of `main` after the commit of `v<n-1>` by two properties, reading
+no trailer:
 
 * its first paragraph, the text before the first blank line, is the subject of `v<n>`;
-* it has the shape of a release of the document. Per-document: two parents, the second reachable from the working
+* it has the shape of a finalize of the document. Per-document: two parents, the second reachable from the working
   branch; or, written onto an absent `main`, one parent reachable from the working branch, with that parent's tree.
   Numbered: at most one parent, and no changed path outside the entry.
 
-The shape tells a release commit from an ordinary save to a `MAIN` collection with the same message; a commit with the
-message but not the shape is ordinary history, and the release merges as usual.
+The shape tells a version commit from an ordinary save to a `MAIN` collection with the same message; a commit with the
+message but not the shape is ordinary history, and the finalize merges as usual.
 
-A save refuses a first paragraph that is a release subject of its document (`MALFORMED`, `message: release subject`);
-a save onto `main`, where release commits land, refuses `Release <collection>/<id> v<digits>` of any document. So no
-save commit carries a subject recovery could take, however it imitates subject and trailers. A numbered release commit
-looks like a save of the entry; this refusal keeps such a save from being tagged.
+A save refuses a first paragraph that is a finalize subject of its document (`MALFORMED`, `message: finalize
+subject`); a save onto `main`, where version commits land, refuses `Finalize <collection>/<id> v<digits>` of any
+document. So no save commit carries a subject recovery could take, however it imitates subject and trailers. A
+numbered version commit looks like a save of the entry; this refusal keeps such a save from becoming a version.
 
-`Release.branchMovedOn` of a repair tells whether the branch moved on since the released commit: per-document, its tip
-is no longer the merged parent; numbered, an entry path differs between release commit and tip. The release then lacks
-the latest saved state; the caller may release again. A repair's `Release` names the repaired commit and `v<n>`, also
-when pinned. A tag the remote holds at another commit (*Refused tag*) is not repaired: the next version is one more
-than the highest release tag, which includes it.
+`Version.newerSaveExists` of a repair tells whether the branch moved on since the finalized commit: per-document, its
+tip is no longer the merged parent; numbered, an entry path differs between version commit and tip. The version then
+lacks the latest saved state; the caller may finalize again. A repair's `Version` names the repaired commit and `v<n>`,
+also when pinned. A version reference the remote holds at another commit (*Refused version*) is not repaired: the next
+number is one more than the highest version, which includes it.
 
-*Pinned release.* The pinned form releases a commit, the full id a `SaveResult.Saved` returns; the three-argument form
-releases the branch tip each attempt finds. Locks cover one attempt of one process only. Without a pin, another
-writer's or clone's save between the caller's save and release would be released under the caller's attestation: a
+*Pinned finalize.* The pinned form finalizes a commit, the full id a `SaveResult.Saved` returns; the three-argument
+form finalizes the branch tip each attempt finds. Locks cover one attempt of one process only. Without a pin, another
+writer's or clone's save between the caller's save and finalize would be finalized under the caller's attestation: a
 revision back to an earlier state completing after an approval save, for example.
 
 * An `expectedCommitId` that is not 40 lower-case hexadecimal digits is `MALFORMED`, detail
@@ -653,26 +660,26 @@ revision back to an earlier state completing after an approval save, for example
 * Every attempt, after its fetch and before it prepares the signing or writes, compares the fetched branch tip with the
   pin. A difference is the passed-on `CONFLICT`, detail `<branch>: no longer points to the saved commit`, nothing
   written or pushed; so is a retry after a lost lease of `main` that finds the branch moved.
-* The merge input is the pinned commit, not the branch: the second parent and merged tree of a per-document release,
+* The merge input is the pinned commit, not the branch: the second parent and merged tree of a per-document finalize,
   the entry paths of a numbered one. A branch moving after the fetch cannot change what an object id names.
 * The compare-and-swap of `main` is its push against the fetched tip. The pin is a comparison plus the merge input, not
   a lease on the branch reference.
 
-The pin guards only the writing of a new release commit. When `main` already holds this version's release commit
-without its tag (an earlier `INCOMPLETE`), a pinned release pushes only that tag, whatever the pin, since that
-publishes nothing new. The result is `OK` naming the earlier commit and `v<n>`; `branchMovedOn` compares the fetched
-branch tip with what that release merged.
+The pin guards only the writing of a new version commit. When `main` already holds this version's commit without its
+reference (an earlier `INCOMPLETE`), a pinned finalize pushes only that reference, whatever the pin, since that pushes
+nothing new. The result is `OK` naming the earlier commit and `v<n>`; `newerSaveExists` compares the fetched branch
+tip with what that finalize merged.
 
-* A caller that saved B after an incomplete release A, and releases pinned to B, gets `OK` naming A with
-  `branchMovedOn` `true`. It releases again pinned to B; finding `v<n>` tagged, that release writes B's commit as
-  `v<n+1>`.
-* A pin equal to the commit A merged, branch unmoved, gets A with `branchMovedOn` `false`.
+* A caller that saved B after an incomplete finalize A, and finalizes pinned to B, gets `OK` naming A with
+  `newerSaveExists` `true`. It finalizes again pinned to B; finding the version `v<n>` present, that finalize writes
+  B's commit as `v<n+1>`.
+* A pin equal to the commit A merged, branch unmoved, gets A with `newerSaveExists` `false`.
 
-Refusing the completion (a passed-on `CONFLICT`) was not chosen: nothing else completes A's tag, so every retry would
-find the same untagged `v<n>` and be refused. A caller that always pins, as `git-forms` does
-(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]), would never release B.
+Refusing the completion (a passed-on `CONFLICT`) was not chosen: nothing else completes A's version, so every retry
+would find the same missing `v<n>` and be refused. A caller that always pins, as `git-forms` does
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]), would never finalize B.
 
-A completed release is logged as `GIT_STORE-5` with tag and commit, an incomplete one as `GIT_STORE-105`, one that put
+A completed finalize is logged as `GIT_STORE-5` with version and commit, an incomplete one as `GIT_STORE-105`, one that put
 nothing on the remote as `GIT_STORE-106` with its outcome (`git-store/doc/LogMessages.adoc`). A detail names a
 reference or field, never a path, content or pseudonym, and an exception by class name (`Class.getName()`) only
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
@@ -681,13 +688,13 @@ reference or field, never a path, content or pseudonym, and an exception by clas
 |===
 |Situation |Outcome
 
-|`main` and tag accepted, or tag refused but held by the remote at the release commit |`OK`
-|`main` accepted, tag not pushed or held by the remote at another commit |`INCOMPLETE`
-|malformed attestation or one without a required trailer (<<GDR-STORE-13>>), content without release, invalid
+|`main` and version accepted, or version refused but held by the remote at the version commit |`OK`
+|`main` accepted, version not pushed or held by the remote at another commit |`INCOMPLETE`
+|malformed attestation or one without a required trailer (<<GDR-STORE-13>>), content without versions, invalid
 pseudonym, a gitlink among the paths |`MALFORMED`
 |signing key source refuses or is unreachable |`REFUSED`, `UNAVAILABLE`
 |missing working or collection branch |passed-on `NOT_FOUND`
-|conflicting merge, or entry paths `main` changed since the previous release |passed-on `CONFLICT`
+|conflicting merge, or entry paths `main` changed since the previous version |passed-on `CONFLICT`
 |lease of `main` refused on every attempt, pause after a lost lease interrupted, or `main` refused permanently
 |passed-on `REJECTED`
 |any other failure of a fetch or of the push of `main` |the passed-on outcome
@@ -783,7 +790,7 @@ component, never its value. Author and committer of every commit written, drafts
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9].
 
 The consumer registers a contributor per collection, called with the snapshots of `main` and every working and
-collection branch; a save re-reads only changed documents. `StoreIndex.snapshot(tag | commit)` builds a reporting
+collection branch; a save re-reads only changed documents. `StoreIndex.snapshot(version | commit)` builds a reporting
 date's index.
 
 *Contributor.* `IndexContributor<E>` receives an `IndexContributor.Document`: the `DocumentKey`, its source, and each
@@ -794,7 +801,7 @@ passed-on `FAILED`, detail `index: <exception class>`, when the clone cannot be 
 
 *Sources.* The index reads these branches; other branches, and collections without a contributor, are not indexed:
 
-* `refs/heads/main`: the released documents of every collection with a contributor;
+* `refs/heads/main`: the finalized documents of every collection with a contributor;
 * a working branch `refs/heads/<collection>/<id>`: the one document `<collection>/<id>`;
 * a collection branch `refs/heads/<collection>`: the numbered entries; the counter file is no document.
 
@@ -812,7 +819,7 @@ published index; empty when the index lacks the source
 A refresh publishing between `commitId` and `entries` can pair one index's commit with the next one's entries, so a
 consumer walking the history from the indexed commit reads both through `sourceEntries`.
 
-*Refresh.* Every fetch, save and release hands the references it moved to the writer's `StoreEvents` once it released
+*Refresh.* Every fetch, save and finalize hands the references it moved to the writer's `StoreEvents` once it released
 every store lock. The index then refreshes from the source tips:
 
 * an unmoved source is kept;
@@ -839,12 +846,13 @@ whether it ended. A non-success is logged as `GIT_STORE-107` with alias and outc
 exception, a contributor's or listener's included, reaches the executor uncaught; `scheduleWithFixedDelay` (Java SE 21
 API) then runs the task no more, and `isDone()` turns `true`.
 
-*Snapshot.* `snapshot(tagOrCommit)` takes a tag, by full name or name below `refs/tags/`, or a full commit id, and
-builds a separate `StoreIndex.Snapshot` of that commit, indexed like `main`; the current index is unchanged. A tag or
-commit the clone lacks is the passed-on `NOT_FOUND` of `RepositoryReader.snapshot`, detail naming the field `revision`.
+*Snapshot.* `snapshot(versionOrCommit)` takes a version, by the full name of the Git tag that stores it or its name
+below `refs/tags/`, or a full commit id, and builds a separate `StoreIndex.Snapshot` of that commit, indexed like
+`main`; the current index is unchanged. Any other Git tag, such as a checkpoint tag, is accepted the same way. A
+version or commit the clone lacks is the passed-on `NOT_FOUND` of `RepositoryReader.snapshot`, detail naming the field `revision`.
 
 *Contributor failure.* A contributor is not isolated. Its exception ends the read and propagates unchanged to the
-caller of `open`, which closes the index it began, of `snapshot`, or of the save, release or fetch whose refresh called
+caller of `open`, which closes the index it began, of `snapshot`, or of the save, finalize or fetch whose refresh called
 it. That operation keeps what it pushed or mirrored and calls none of its emission's remaining observers and listeners.
 
 A refresh that ended so publishes nothing and marks the previous index stale, so the next operation retries it. Every
@@ -900,13 +908,13 @@ its own subscription. A `close` from a listener of another subscription does not
 the calls not yet started.
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
-onto the branch, a release that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread
+onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread
 once every store lock is released and every index of the writer refreshed, or on the thread of a concurrent trigger
 already delivering to the subscription. So a listener may call the store, a save included, without deadlock.
 
 *Oldest first, exactly once.* What is new comes from the Git state, never from an event's old id. Two operations emit on
 their own threads once their locks are free, so events may arrive in either order, and an old id may be history
-another operation moved past: a release may merge a saved commit into `main` before the save emits its event.
+another operation moved past: a finalize may merge a saved commit into `main` before the save emits its event.
 
 Every subscription keeps a fixed *start*, the branch's tip in the clone at subscription (for a branch not yet existing,
 the tips of all branches), and its *delivered tips*, the new ids walked, an ancestor of a later one dropped. A
@@ -934,7 +942,7 @@ deadlock, and a listener re-entering the store gets its own new commits after it
 
 *Listener failure.* A listener is not isolated
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]). Its exception propagates unchanged to the
-caller of the triggering save, release or fetch, or of `subscribe` when it delivers a move queued while it started. The
+caller of the triggering save, finalize or fetch, or of `subscribe` when it delivers a move queued while it started. The
 commit stays pushed; the commit's remaining listeners are not called.
 
 * A `finally` of the walk counts every commit of the move handed to the listener as delivered, the throwing one
@@ -952,7 +960,7 @@ commit stays pushed; the commit's remaining listeners are not called.
 an expected failure as a result or throw. What they throw reaches the operation's caller; the first throwing observer
 ends the emission.
 
-* A save, a release and a due check emit their fetch updates through `StoreEvents.Emission`, closed by
+* A save, a finalize and a due check emit their fetch updates through `StoreEvents.Emission`, closed by
   try-with-resources, so the moves reach the observers even when the operation throws. An observer's exception is then
   added to the operation's as suppressed.
 * Only a save step's `UncheckedIOException` becomes a result (<<GDR-STORE-3>>).
@@ -983,9 +991,9 @@ and checks the three guarantees above, exercising no other code of `git-store`.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12].
 
-Save and release commits carry an SSH signature made by a configured key source. The package-private `SourceSigner`
+Save and version commits carry an SSH signature made by a configured key source. The package-private `SourceSigner`
 implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 7.8.1), reaches the in-core
-writing of `git-core` through `CommitSigning` and delegates to the source. `signing.key-source` names the source
+writing of `git-core` through `GitCommitSigning` and delegates to the source. `signing.key-source` names the source
 (default `file`); `signing.key` is the key reference passed to it, for `file` an SSH private key path. With a KMS or
 HSM the application never holds the private key.
 
@@ -998,9 +1006,10 @@ HSM the application never holds the private key.
   `git`, hash `sha512`, over the raw commit without its `gpgsig` header. JGit writes the armored
   `-----BEGIN SSH SIGNATURE-----` block as the `gpgsig` header.
 * *Once per operation.* The first attempt that writes a commit reads the public key line; later attempts reuse it. A
-  save of an unchanged draft and a release that only pushes the missing tag of a merged release never ask the source.
+  save of an unchanged draft and a finalize that only pushes the missing version of a merged commit never ask the
+  source.
   A key type other than `ssh-ed25519` is `REFUSED` (`signing: key type not supported`). Each attempt signs anew, since
-  the commit depends on the fetched base. The attempt's fetch runs before the key is read, so a save or release the
+  the commit depends on the fetched base. The attempt's fetch runs before the key is read, so a save or finalize the
   source ends may still have updated the clone.
 * *Outcomes.*
 +
@@ -1015,9 +1024,9 @@ HSM the application never holds the private key.
 |`REFUSED` |`<reference>: signing: not signed`
 |===
 +
-The last row ensures no commit embeds a key that did not make its signature. A failed save or release pushes nothing,
+The last row ensures no commit embeds a key that did not make its signature. A failed save or finalize pushes nothing,
 nor settles the draft. The refusal is logged as `GIT_STORE-110` with the alias, the outcome and the class of
-the reference (`main`, `branch`, `tag`, `checkpoint tag`, `notes reference`), never its name. No detail or log record
+the reference (`main`, `branch`, `version`, `checkpoint tag`, `notes reference`), never its name. No detail or log record
 names the key reference, key material or the source's detail
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *Drafts.* Draft commits (<<GDR-STORE-2>>) are unsigned; they never leave the clone.
@@ -1030,13 +1039,13 @@ names the key reference, key material or the source's detail
   a key byte.
 
 An exception a key source throws from `publicKey` or `sign` is not caught. It propagates unchanged to the caller of
-the save, release or due check, after the fetched references were emitted and before the signed commit is pushed
-(`CommitSignatureTest`, `CommitListenerTest`, <<failure-analysis>>). A save or release then pushes nothing. A due check
+the save, finalize or due check, after the fetched references were emitted and before the signed commit is pushed
+(`CommitSignatureTest`, `CommitListenerTest`, <<failure-analysis>>). A save or finalize then pushes nothing. A due check
 keeps on the remote what it pushed before; the next one resumes with the subject still pending. The store attaches no
 such exception to a log record, so a source keeps key reference and key material out of its exception messages.
 
 One exception of `sign` does not propagate: `InCoreWriter` ends the write on a `JGitInternalException` as the
-passed-on `FAILED` naming its class (`CommitSigning` of `git-core`). `CommitSignatures.outcomeOf` does not map it, and
+passed-on `FAILED` naming its class (`GitCommitSigning` of `git-core`). `CommitSignatures.outcomeOf` does not map it, and
 it is not logged as `GIT_STORE-110`.
 
 [#GDR-STORE-13]
@@ -1044,7 +1053,7 @@ it is not logged as `GIT_STORE-110`.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13].
 
-Every save and release commit ends with a trailer block: the actor, the application's attestation and, when marked,
+Every save and version commit ends with a trailer block: the actor, the application's attestation and, when marked,
 the evidence of an identity verification.
 
 [cols="1,2,2"]
@@ -1057,14 +1066,14 @@ the evidence of an identity verification.
 |`Identity-Verification` |`performed` |an attestation marked by `Attestation.verified`
 |===
 
-* *Attestation.* The two `save` and two `release` methods of `StoreWriter` take an `Attestation`, an ordered list of
+* *Attestation.* The two `save` and two `finalizeVersion` methods of `StoreWriter` take an `Attestation`, an ordered list of
   `Trailer` records (key and value). Their meaning is the application's convention; the store writes them and never
   reads them back. `Trailer.toString()` names the key only.
   ** `Attestation.of(trailers…)` builds one and checks it as below, returning a violation as `MALFORMED`.
   ** `Attestation.empty()` has no trailers; its commit carries `Actor` only.
   ** An application may implement `Attestation` itself, for example to read typed values back in its verifier
      (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); the store sees only `trailers()`.
-* *Read once.* The store reads `trailers()` once per save or release, before touching the clone; every attempt writes
+* *Read once.* The store reads `trailers()` once per save or finalize, before touching the clone; every attempt writes
   that snapshot. An exception of `trailers()` propagates unchanged; `null` is `MALFORMED`
   (`attestation: no trailers`).
 * *Syntax.* Every call checks the attestation, so an application's own type cannot bypass `Attestation.of`. A
@@ -1079,7 +1088,7 @@ the evidence of an identity verification.
   ** A value is one line of at most 1024 characters, without line feed, carriage return or other control character.
   ** At most 32 trailers, no key twice, neither reserved key `Actor` nor `Identity-Verification`; keys compare
      ignoring case, as in Git.
-* *Required trailers.* `commit.required-trailers` (<<GDR-STORE-20>>) names the keys every save and release commit
+* *Required trailers.* `commit.required-trailers` (<<GDR-STORE-20>>) names the keys every save and version commit
   must carry. Lacking one is `MALFORMED` before anything is written (`attestation: required trailer <n>: missing`,
   `<n>` the list position).
 * *Evidence of a verification.* `Attestation.verified(attestation)` marks an attestation (idempotently); the store
@@ -1104,7 +1113,7 @@ Identity-Verification: performed     (only for an attestation marked as verified
 ----
 
 A save with a blank message gets the subject `Save <collection>/<id>`. The trailer block is therefore never the first
-paragraph, which Git would read as the subject, not as trailers. The release recovery of <<GDR-STORE-6>> compares only
+paragraph, which Git would read as the subject, not as trailers. The finalize recovery of <<GDR-STORE-6>> compares only
 the first paragraph of a commit message and never reads a trailer.
 
 [#GDR-STORE-14]
@@ -1237,7 +1246,7 @@ name by construction (<<GDR-STORE-20>>).
 
 A provider is not isolated beyond its results. An exception of `obtain` leaves the subject pending and propagates
 unchanged to the caller of `anchor()` or to the executor; one of `id()` or `verify` ends `AnchorVerification` and
-propagates to its caller (<<failure-analysis>>). The due checks after a save, release or fetch run on the caller's
+propagates to its caller (<<failure-analysis>>). The due checks after a save, finalize or fetch run on the caller's
 executor, so a failing provider never reaches or fails them, as the requirement demands.
 
 `StoreProviders.load` instantiates the anchor provider candidates only when `anchor.provider` names an id other than
@@ -1268,7 +1277,7 @@ A checkpoint is a signed commit that lists the pushed references, chained to the
 
 Only its tag reaches the commit. The tag is pushed on its own, expected absent on the remote, before the proof is
 requested. A due check runs on `anchor()`, every `anchor.retry-interval`, and, with an executor registered by
-`anchorPeriodically` and an active provider, after a save that saved, a release that is `OK` or `INCOMPLETE` and a
+`anchorPeriodically` and an active provider, after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a
 successful fetch (<<anchoring-implementation>>).
 
 *Closing the writer.* `StoreWriter.close()` sets the closed flag and releases the clone under the anchoring lock,
@@ -1287,7 +1296,7 @@ caller closes again after the callback. The index refresh and the listeners run 
 (<<anchoring-implementation>>).
 
 `close()` waits only for a due check on another thread. It takes no maintenance, draft or transport lock, so a save,
-release, draft write or draft expiry on another thread may meet the released repository. Nor does it wait for the
+finalize, draft write or draft expiry on another thread may meet the released repository. Nor does it wait for the
 delivery of events after an operation (<<GDR-STORE-10>>), whose reads may then fail. Their `IOException` is caught by
 type and logged at DEBUG: the index keeps its entries and is marked stale, the dispatch delivers nothing. Any other
 exception propagates (<<failure-analysis>>). Holding the repository open until delivery ended was rejected, since a
@@ -1311,11 +1320,11 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-1
 Proofs are Git notes on their subjects, so the pending work is read from Git. Writer and verifier use the reference
 `refs/notes/anchors/<provider>`, `<provider>` the provider id of the form `[a-z0-9-]+` (<<GDR-STORE-15>>).
 
-* *Pending subjects:* the release commits and checkpoints without a note of the provider in the remote's notes
+* *Pending subjects:* the version commits and checkpoints without a note of the provider in the remote's notes
   reference as of the last fetch. A subject with a local note the remote lacks needs only the push of that note.
-* *`previous`:* the store passes the provider its latest proof, the note on the newest anchored checkpoint or release.
-* *Verification:* `AnchorVerification.verifyAnchors(repository, provider)` walks the checkpoint chain and the release
-  tags; the main class `VerifyAnchors` runs it from CI without the application (<<anchoring-implementation>>).
+* *`previous`:* the store passes the provider its latest proof, the note on the newest anchored checkpoint or version.
+* *Verification:* `AnchorVerification.verifyAnchors(repository, provider)` walks the checkpoint chain and the
+  versions; the main class `VerifyAnchors` runs it from CI without the application (<<anchoring-implementation>>).
 
 [#GDR-STORE-18]
 == GDR-STORE-18: Own Timestamp
@@ -1379,12 +1388,12 @@ anchors. Without one, a due check fetches, writes and pushes nothing.
   `StoreWriter.Anchoring`: the commits whose note it pushed and those left pending, oldest first.
 * `StoreWriter.anchorPeriodically(executor)` runs one every `anchor.retry-interval` on the caller's
   `ScheduledExecutorService`, returning an `AnchorSchedule` to cancel it. It also registers the executor for a due
-  check after a save that saved, a release that is `OK` or `INCOMPLETE` and a successful fetch, while a provider is
+  check after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch, while a provider is
   active, handed over once the operation released every lock and coalesced while
   one waits, so a slow or failing provider never delays or fails the operation.
 
 *The due check.* `AnchorEngine` (package-private) runs it under the clone's anchoring lock, so two due checks never
-request a proof for one subject. Saves, releases and fetches take no anchoring lock, so the lock order has no cycle.
+request a proof for one subject. Saves, finalizes and fetches take no anchoring lock, so the lock order has no cycle.
 
 . *Refusals.* A thread holding a lock of the clone (`RepositoryGuard.insideCallback()`) would wait for a due check
   waiting for that lock: `anchor()` from a `SaveStep`, an `IndexContributor` under its operation's locks or the
@@ -1395,7 +1404,7 @@ request a proof for one subject. Saves, releases and fetches take no anchoring l
   prune; repair and push the checkpoints an earlier due check kept; make a due checkpoint; derive the subjects; push
   the proofs an earlier due check kept. The pending subjects are the rest, oldest commit time first.
 . *Proof.* For each pending subject, `obtain` is called without the maintenance and transport locks. The anchoring
-  lock stays held, so a second due check waits, while saves, releases and fetches go on.
+  lock stays held, so a second due check waits, while saves, finalizes and fetches go on.
 . *Publication*, under those locks again: keep the proof, write its note, push the notes reference with a lease.
 
 The first failure ends the due check; its subject and every later one stay pending:
@@ -1411,7 +1420,7 @@ exception is added to the provider's as suppressed. The closed flag is read unde
 takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing, one running ends first.
 
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
-subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, release, expiry) and
+subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry) and
 `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). `CloneOpening` checks the
 arguments of `open` and builds the providers and the three parts. The split keeps behaviour, locks and lock order, and
 every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
@@ -1451,8 +1460,8 @@ every class below the dependency threshold of Sonar's `java:S6539` without a sup
   an `AnchorVerification.Report`: the numbers of checkpoints, subjects and proofs, and the findings, logged as
   `GIT_STORE-10` with the counts only. A shallow repository (JGit 7.8.1 `ObjectDatabase.getShallowCommits`) is
   `INCOMPLETE` (`anchors: history is shallow`); a read failure is the passed-on `FAILED` naming the exception class.
-* *Subjects.* Every release tag on a commit is a subject; the due check skips one on a blob or tree. The verification
-  reads no configuration, so with `anchor.releases` set to `false` it reports a `NO_PROOF` per release, which a CI run
+* *Subjects.* Every version on a commit is a subject; the due check skips one on a blob or tree. The verification
+  reads no configuration, so with `anchor.versions` set to `false` it reports a `NO_PROOF` per version, which a CI run
   that knows the setting filters (a recorded limit).
 
 The closed enum `AnchorVerification.Kind` is the authoritative list of finding kinds. These need an explanation:
@@ -1463,14 +1472,14 @@ The closed enum `AnchorVerification.Kind` is the authoritative list of finding k
 
 |`CHECKPOINT_MISSING` |every gap in the checkpoint numbers below the highest: `refs/tags/checkpoints/<n>`, or
 `refs/tags/checkpoints/<n>..<m>` for several
-|`NO_PROOF` |a checkpoint or release commit without a note
+|`NO_PROOF` |a checkpoint or version commit without a note
 |`PROOF_REJECTED` |a proof the provider does not verify, with the outcome. Proofs are verified in chain order (the
 order in which the notes commits added them along their first parents), with the proof before as `previous`.
 |`SIGNATURE_INVALID` |also a note that is no base64
 |`REFERENCE_UNREACHABLE` |a branch or notes reference a checkpoint lists that no longer reaches the listed id (JGit
 7.8.1 `RevWalk.isMergedInto`) or no longer exists. Decided once per verification for a (reference, object id) pair
 that several checkpoints list unchanged.
-|`TAG_RETARGETED` |a listed tag that no longer points at the listed id
+|`TAG_RETARGETED` |a listed Git tag, a version or a checkpoint tag, that no longer points at the listed id
 |checkpoint chain kinds |defined in <<GDR-STORE-16>>
 |===
 
@@ -1499,7 +1508,7 @@ and managed by source for an erasure, because the operator erases there. Rationa
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
 
 `StoreProviders` selects exactly one `PersonDirectory`, the one with the id `directory.persons.provider`; a start
-without it is refused. Beyond `id()` the store calls none of its methods: every save and release writes the pseudonym
+without it is refused. Beyond `id()` the store calls none of its methods: every save and finalize writes the pseudonym
 of the caller's `Author` as the trailer `Actor` (<<GDR-STORE-13>>). The requirement that it come from the active
 provider is therefore not met, an open defect recorded in the requirement for a follow-up plan. Until then the caller
 obtains the pseudonym from the provider, for example through `pseudonym(authority, subject)`, and passes
@@ -1517,20 +1526,20 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-20[GDR-STORE-2
 |Key |Semantics
 
 |`repositories` |the registry (<<GDR-STORE-1>>)
-|`save.max-attempts` |required; 1 to 100; attempts of a save, a release or a push of notes and checkpoints, and
+|`save.max-attempts` |required; 1 to 100; attempts of a save, a finalize or a push of notes and checkpoints, and
 of the compare-and-swap of a draft and the compare-and-delete of an expired draft
 |`drafts.expiry` |required; positive ISO 8601 period that can be subtracted from the epoch in UTC without leaving the
 range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at configuration time
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
-|`commit.required-trailers` |list of trailer keys, default none: the keys every save and release commit must carry,
+|`commit.required-trailers` |list of trailer keys, default none: the keys every save and version commit must carry,
 at most 32 distinct ones (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods
 |`anchor.provider` |the active anchor provider, `signed` or `rfc3161`, of the form `[a-z0-9-]+`; default none, so
 nothing is anchored
-|`anchor.releases` |anchor the commit of every release tag; default `true`
+|`anchor.versions` |anchor the commit of every version; default `true`
 |`anchor.checkpoint-interval` |ISO 8601 duration; default `P1D`
 |`anchor.retry-interval` |ISO 8601 duration of the periodic due check and retry; default `PT15M`
 |`anchor.signed.key-source`, `anchor.signed.key` |the anchor key of `signed`; never the commit-signing key
@@ -1554,7 +1563,7 @@ when the key is omitted, or `MALFORMED` naming the key.
   other values non-blank strings.
 * *Absent keys.* Only an omitted key is absent; a key other than the required ones then takes the table's default,
   and one without a default (`signing.key`, the allowed-signers files) stays absent. A null value, as a leaf
-  (`anchor.releases:`) or a section (`anchor:`), is malformed, named by its dotted key.
+  (`anchor.versions:`) or a section (`anchor:`), is malformed, named by its dotted key.
 * *Durations* (the table's four) are positive and at most 100 years (36 525 days); a longer one such as
   `P1000000000000D` is malformed,
   so no time plus a duration overflows an `Instant` and no interval the nanoseconds of a schedule.
@@ -1583,8 +1592,8 @@ a file repository that reads the header only (JGit 7.8.1 `UnpackedObject.getSize
 inflates a loose object below JGit's stream threshold whole (`UnpackedObject.open`). The bounded
 `ObjectLoader.getBytes(int)` checks again.
 
-A fetched branch, tag or note controls every listed read except the draft files, bounded as well so one rule holds.
-A larger blob ends the operation as an unreadable object does: a save or release as the passed-on `FAILED` naming the
+A fetched branch, Git tag or note controls every listed read except the draft files, bounded as well so one rule holds.
+A larger blob ends the operation as an unreadable object does: a save or finalize as the passed-on `FAILED` naming the
 exception class; an index refresh by keeping the source's previous entries (`GIT_STORE-113`); a due check as
 `INCOMPLETE`; the anchor verification as the passed-on `FAILED`. The signature verification lists a larger commit as
 `MALFORMED` (<<GDR-STORE-14>>).
@@ -1626,8 +1635,8 @@ be read or whose seconds lie beyond `Instant.MAX`.
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (a contributor or a listener).
 | Not caught: the first observer that throws ends the emission and the exception reaches the caller of the save,
-release, fetch or due check; the references stay moved. Every observer is marked outdated first, so the next
-operation, even one that moves nothing, refreshes an index the emission missed. Save, release and due check emit
+finalize, fetch or due check; the references stay moved. Every observer is marked outdated first, so the next
+operation, even one that moves nothing, refreshes an index the emission missed. Save, finalize and due check emit
 through a `StoreEvents.Emission` in try-with-resources, also when a step, key source or anchor provider throws; an
 observer's exception is then added as suppressed.
 
@@ -1660,7 +1669,7 @@ remote target unchanged, locks released by their `finally` paths.
 
 | `IdentityTrailers.read`, the call of `Attestation.trailers()`
 | The attestation throws.
-| Not caught (<<GDR-STORE-13>>): propagates to the caller of the save or release before anything is read or written.
+| Not caught (<<GDR-STORE-13>>): propagates to the caller of the save or finalize before anything is read or written.
 `null` is `MALFORMED` (`attestation: no trailers`).
 
 | `StoreProviders.loadAll`, `ServiceLoader`
@@ -1694,7 +1703,7 @@ propagates.
 fails as `transport failed` (observed with JGit 7.8.1 in `AnchorEngineTest`). JGit's transport walks every tree it
 packs, so `truncatedNotesTreeEndsIncomplete` writes the truncated tree into the clone and scripts the fetch to leave
 it unchanged. The transport does not read the committer line, so `committerOutOfRangeEndsIncomplete` fetches an
-out-of-range commit behind a release tag.
+out-of-range commit behind a version.
 
 *Committer time.* JGit 7.8.1 `RawParseUtils.parsePersonIdent` hands the seconds, parsed as a `long`, to
 `Instant.ofEpochSecond`, which throws `DateTimeException` beyond `Instant.MAX`; an invalid zone offset is read as UTC
@@ -1711,7 +1720,7 @@ thrown as `CorruptObjectException` naming the notes commit (`AnchorNotesTest.tru
 
 | `AnchorVerification.verifyAnchors`
 | The repository cannot be read: an `IOException`, one wrapped as `UncheckedIOException` by the cached reachability
-check, or a `LargeObjectException`. A commit in the notes chain, the checkpoint chain, behind a release tag or in a
+check, or a `LargeObjectException`. A commit in the notes chain, the checkpoint chain, behind a version or in a
 reachability walk is malformed, or a notes tree is truncated. The provider's `id()` or `verify` throws.
 | Commits are parsed through `CommitParsing`. A read failure ends the verification as the passed-on `FAILED`
 (`anchors: <simple class name>`; `anchors: CorruptObjectException` for a corrupt commit or notes tree). The provider's
@@ -1734,8 +1743,8 @@ listing ends as the passed-on `FAILED` (`refs/drafts/<pseudonym>/: CorruptObject
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.
-| A result ends the save or release as `REFUSED` or `UNAVAILABLE`. An exception is not caught: it reaches the caller
-of the save, release or due check before anything is written or pushed (<<GDR-STORE-12>>).
+| A result ends the save or finalize as `REFUSED` or `UNAVAILABLE`. An exception is not caught: it reaches the caller
+of the save, finalize or due check before anything is written or pushed (<<GDR-STORE-12>>).
 
 | `SourceSigner.sign`, the call of `SigningKeySource.sign`
 | The source refuses or cannot be reached (a result); its signature does not verify with the operation's public key;
@@ -1745,7 +1754,7 @@ outcome (`<reference>: signing: not signed`). An exception is not caught: `InCor
 the caller, after the fetched references were emitted and before anything is pushed (<<GDR-STORE-12>>).
 
 | `SignatureVerification.verify`
-a| The repository cannot be read (`IOException`). A commit or tag is too large to load: the unchecked
+a| The repository cannot be read (`IOException`). A commit or annotated tag is too large to load: the unchecked
 `LargeObjectException` of `ObjectLoader.getBytes(int)` and, through `RevWalk.parseAny`, of
 `ObjectLoader.getCachedBytes`. A malformed commit: `RevCommit.parseFromObject` raises the three unchecked parse
 failures:
@@ -1770,7 +1779,7 @@ seconds lie beyond `Instant.MAX` (`DateTimeException`).
 | `CloneSchedules`, the due check on the caller's executor
 | The due check throws (the provider, a contributor or a listener).
 | Reaches the executor. One of the periodic due check ends the periodic anchoring; one of a due check handed over
-after a save, release or fetch ends only that due check, and the periodic anchoring goes on.
+after a save, finalize or fetch ends only that due check, and the periodic anchoring goes on.
 |===
 
 No log record is written for a throwing contributor or listener: the exception reaches the caller. The identifiers
@@ -1836,9 +1845,9 @@ sleeps.
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
-The part touched by the write path, signature, release, index, listeners and anchoring is covered by
+The part touched by the write path, signature, finalize, index, listeners and anchoring is covered by
 `WritePathSecretsTest`, `FileSigningKeySourceTest`, `CommitSignatureTest` and `IdentityTrailersTest`, and by the log
-and detail assertions of `SaveStepTest`, `ReleaseTest`, `StoreIndexTest` and `CommitListenerTest`.
+and detail assertions of `SaveStepTest`, `FinalizeVersionTest`, `StoreIndexTest` and `CommitListenerTest`.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image of `git-store`

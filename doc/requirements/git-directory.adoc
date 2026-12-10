@@ -57,7 +57,7 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
   *bind* a named candidate. A bind must write the subject hash, entered name and memberships and `confirmed` into the
   candidate in one commit, keeping its pseudonym; the in-memory one is dropped.
 * A bind to an entry that is bound or holds no entered membership must be refused as not bindable.
-* The save must be on `main` of the persons' repository, without review or release, and take effect at once: the
+* The save must be on `main` of the persons' repository, without review or finalize, and take effect at once: the
   pseudonym's next resolution returns it.
 * The commit's author (xref:git-store.adoc#GDR-STORE-8[GDR-STORE-8]) and `Actor` trailer
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]) must name the in-memory pseudonym for a create, the bound entry's

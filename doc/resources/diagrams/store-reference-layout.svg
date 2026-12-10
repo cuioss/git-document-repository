@@ -10,7 +10,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Reference layout of git-store</title>
-  <desc  id="desc">Left, the references kept only in the store's bare clone, never pushed and never fetched: drafts refs/drafts/pseudonym/collection/id holding a user's intermediate saves; applied-draft references refs/applied/pseudonym/collection/id pointing at the draft commit a save last applied while a newer draft was kept; and the anchoring's retained results, refs/anchoring/provider/proofs/commit for a proof whose note was not pushed yet and refs/anchoring/checkpoints/n for a checkpoint commit whose tag was not pushed yet. Right, the references the push and fetch carry, refs/heads/*, refs/tags/* and refs/notes/*: a working branch refs/heads/collection/id per document of a per-document collection, named by its ULID; a collection branch refs/heads/collection holding every entry and the counter file of a numbered collection; refs/heads/main, the released state, onto which content without release is saved directly; release tags refs/tags/collection/id/vn on the released commit; checkpoint tags refs/tags/checkpoints/n, never moved or deleted; and the anchor proofs as notes under refs/notes/anchors/provider. A save applies a draft onto a working branch, a collection branch or main. The next due check pushes the retained proofs and checkpoints.</desc>
+  <desc  id="desc">Left, the references kept only in the store's bare clone, never pushed and never fetched: drafts refs/drafts/pseudonym/collection/id holding a user's intermediate saves; applied-draft references refs/applied/pseudonym/collection/id pointing at the draft commit a save last applied while a newer draft was kept; and the anchoring's retained results, refs/anchoring/provider/proofs/commit for a proof whose note was not pushed yet and refs/anchoring/checkpoints/n for a checkpoint commit whose tag was not pushed yet. Right, the references the push and fetch carry, refs/heads/*, refs/tags/* and refs/notes/*: a working branch refs/heads/collection/id per document of a per-document collection, named by its ULID; a collection branch refs/heads/collection holding every entry and the counter file of a numbered collection; refs/heads/main, the finalized state, onto which content without versions is saved directly; versions, stored as Git tags refs/tags/collection/id/vn on the version commit; checkpoint tags refs/tags/checkpoints/n, never moved or deleted; and the anchor proofs as notes under refs/notes/anchors/provider. A save applies a draft onto a working branch, a collection branch or main; a finalize merges a working or collection branch into main and then creates the version. The next due check pushes the retained proofs and checkpoints.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -66,11 +66,11 @@
 
   <rect class="stroke" x="536" y="224" width="320" height="54" rx="6"/>
   <text x="548" y="246" class="ref">refs/heads/main</text>
-  <text x="548" y="266" class="ref-note">released state; content without release saved here</text>
+  <text x="548" y="266" class="ref-note">finalized state; content without versions saved here</text>
 
   <rect class="stroke" x="536" y="314" width="352" height="54" rx="6"/>
   <text x="548" y="336" class="ref">refs/tags/&lt;collection&gt;/&lt;id&gt;/v&lt;n&gt;</text>
-  <text x="548" y="356" class="ref-note">release tag on the released commit</text>
+  <text x="548" y="356" class="ref-note">version, stored as Git tag</text>
 
   <rect class="stroke" x="536" y="384" width="352" height="54" rx="6"/>
   <text x="548" y="406" class="ref">refs/notes/anchors/&lt;provider&gt;</text>
@@ -86,12 +86,12 @@
   <path class="arrow" d="M384,111 C460,111 460,251 534,251" marker-end="url(#arrow)"/>
   <text x="452" y="100" class="arrow-lbl">save</text>
 
-  <!-- release -->
+  <!-- finalize -->
   <path class="arrow" d="M856,111 C884,111 884,251 858,251" marker-end="url(#arrow)"/>
   <path class="arrow" d="M856,181 C880,181 880,251 858,251" marker-end="url(#arrow)"/>
-  <text x="884" y="214" class="arrow-lbl" transform="rotate(90 884 214)">release</text>
+  <text x="884" y="214" class="arrow-lbl" transform="rotate(90 884 214)">finalize</text>
   <line class="arrow" x1="696" y1="278" x2="696" y2="312" marker-end="url(#arrow)"/>
-  <text x="704" y="299" class="ref-note">then tags the released commit</text>
+  <text x="704" y="299" class="ref-note">then creates the version</text>
 
   <!-- retained anchoring results -->
   <line class="arrow-dash" x1="384" y1="411" x2="534" y2="411" marker-end="url(#arrow)"/>

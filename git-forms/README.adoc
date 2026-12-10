@@ -3,9 +3,9 @@
 `git-forms` adds schema-driven documents to `git-store`, its only module dependency. A kind of document is configured
 in `kinds.yaml` with its schema, template and workflow. A document is a YAML file validated against a JSON Schema of
 Draft 2020-12. Its output is generated from the data by a minimal template language. Every change of its state is
-a transition of the workflow, run over the draft, save and release of the store. Module `de.cuioss.git.document.forms`.
+a transition of the workflow, run over the draft, save and finalize of the store. Module `de.cuioss.git.document.forms`.
 
-image::../doc/resources/diagrams/transition-run.svg["A transition run: the current state is read, the identity verified if required, the edits drafted and saved with a per-attempt step on the remote tip, and a release transition released, pinned to the saved commit",align=center]
+image::../doc/resources/diagrams/transition-run.svg["A transition run: the current state is read, the identity verified if required, the edits drafted and saved with a per-attempt step on the remote tip, and a finalize transition finalized into a version, pinned to the saved commit",align=center]
 
 == Scope
 
@@ -47,7 +47,7 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`VerifyOutput` |The CI main class of the output check
 |`Workflow` |States, transitions, deadlines and stages; the default workflow
 |`Transition` |One transition of a workflow
-|`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `release`
+|`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `finalize`
 |`Stage` |A stage within a document, over one split part
 |`StageStatus` |`not-applicable`, `open` or `completed`
 |`Stages` |Derives the stage status; its index contributor

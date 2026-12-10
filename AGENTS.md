@@ -28,7 +28,7 @@ released together and consumed separately.
 |---|---|---|
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
-| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, release with tag, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
+| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams and application entries, the person directory `git` with first login, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
@@ -64,8 +64,8 @@ run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/RE
 
 Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult`, `Codec`, `RepositoryRegistry`,
 `StoreConfiguration` (over the package-private `ConfigurationTree`), the services `SigningKeySource`, `AnchorProvider`
-and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, release, expiry, fetch,
-listeners) and `StoreIndex` with `IndexContributor`. Save and release commits are SSH-signed and carry an
+and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
+listeners) and `StoreIndex` with `IndexContributor`. Save and version commits are SSH-signed and carry an
 `Attestation`'s trailers; `VerifySignatures` checks them in CI. Anchoring: `anchor()`, `SignedAnchorProvider`,
 `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's unchecked parse failures into
 `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it ends. Log messages:

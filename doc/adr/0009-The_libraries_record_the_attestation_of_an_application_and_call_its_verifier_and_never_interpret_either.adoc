@@ -22,7 +22,7 @@ The libraries record who made a change and whether a transition may proceed, so 
 
 * xref:0005-A_technical_user_writes_and_the_application_signs_every_commit_with_the_user_claims_as_signed_trailers.adoc[ADR-0005]
   writes the user's claims as the trailers `Actor-Issuer`, `Auth-Time` and `Auth-Context` and requires step-up with
-  MFA for every release by default.
+  MFA for every finalize by default.
 * xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
   keys a person by the identity provider's issuer and `sub`.
 
@@ -35,7 +35,7 @@ own; other logins and rules must bend to fit. Where is identity interpreted?
 _that_ a verification ran, never _what_ was verified.
 
 * *`git-store` records an attestation.*
-** The four save and release methods of `StoreWriter` take an `Attestation`, an ordered list of `Trailer` key-value
+** The four save and finalize methods of `StoreWriter` take an `Attestation`, an ordered list of `Trailer` key-value
    pairs. An application may implement `Attestation` with its own type, so its verifier can read typed values back.
 ** The store reads `trailers()` once per call, before reading from or writing to the clone, and checks syntax only:
    Git trailer key form, a one-line value without control characters, bounded count and sizes, no duplicate or
@@ -44,7 +44,7 @@ _that_ a verification ran, never _what_ was verified.
 ** A malformed attestation is `MALFORMED` before anything is written; the detail names position and rule, never a
    value.
 * *A configuration list states what must be present.* `commit.required-trailers` names the keys every save and
-  release commit of a repository must carry; a missing key is `MALFORMED` before anything is written. Their values'
+  version commit of a repository must carry; a missing key is `MALFORMED` before anything is written. Their values'
   meaning stays the application's convention.
 * *`git-forms` calls a verifier.*
 ** A transition declaring `verify-identity` calls the application's `IdentityVerifier` exactly once per `perform`,
@@ -56,8 +56,8 @@ _that_ a verification ran, never _what_ was verified.
 ** A verifier that could not decide is never read as not verified.
 ** `DocumentTransitions` refuses construction without a verifier when its workflow declares a transition requiring
    one, so "no verification" is only ever a verifier the application wrote.
-** By default only a `release` requires it.
-* *The evidence of a verification is a trailer.* Every save and release commit of a verified transition carries
+** By default only a `finalize` requires it.
+* *The evidence of a verification is a trailer.* Every save and version commit of a verified transition carries
   `Identity-Verification: performed` after the attestation. The store writes it for an attestation wrapped by the
   factory `Attestation.verified`; `git-forms` wraps only after its verifier returned `VERIFIED`. `Actor` and
   `Identity-Verification` are reserved: an attestation cannot carry them.
@@ -119,9 +119,9 @@ the store sees only `trailers()`.
 
 * The libraries name no identity protocol; an application on any login, or none, records what it needs and decides
   by its own rule.
-* Every commit still names its author by pseudonym in `Actor` inside the signature, and every save and release commit
+* Every commit still names its author by pseudonym in `Actor` inside the signature, and every save and version commit
   carries the application's attestation, checkable with stock Git as before.
-* Every save and release commit of a verified transition shows that a verification ran.
+* Every save and version commit of a verified transition shows that a verification ran.
 
 === Accepted costs
 

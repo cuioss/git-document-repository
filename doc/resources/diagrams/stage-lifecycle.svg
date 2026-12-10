@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The lifecycle of a stage of a git-forms document</title>
-  <desc  id="desc">A stage has three statuses, derived from the data of the document joined with its parts and never stored apart from them. A stage whose when holds is open, or completed when its part holds the key completion. complete moves an open stage to completed; it is refused with STAGES_OPEN while a predecessor is open and with MANDATORY_FIELDS_MISSING while a mandatory field of the part is missing, and complete of a stage that does not apply or is already completed is TRANSITION_REFUSED. reopen removes the key and moves a completed stage back to open; reopen of a part without the key is TRANSITION_REFUSED. Both may require identity verification. A stage whose when does not hold does not apply; data that change the condition move a stage between open or completed and not applicable. The part and the narrative fragments of a completed stage are read-only until reopened, also while its when does not hold. An open applicable stage refuses the transition out of the initial state and every release with STAGES_OPEN.</desc>
+  <desc  id="desc">A stage has three statuses, derived from the data of the document joined with its parts and never stored apart from them. A stage whose when holds is open, or completed when its part holds the key completion. complete moves an open stage to completed; it is refused with STAGES_OPEN while a predecessor is open and with MANDATORY_FIELDS_MISSING while a mandatory field of the part is missing, and complete of a stage that does not apply or is already completed is TRANSITION_REFUSED. reopen removes the key and moves a completed stage back to open; reopen of a part without the key is TRANSITION_REFUSED. Both may require identity verification. A stage whose when does not hold does not apply; data that change the condition move a stage between open or completed and not applicable. The part and the narrative fragments of a completed stage are read-only until reopened, also while its when does not hold. An open applicable stage refuses the transition out of the initial state and every finalize with STAGES_OPEN.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -70,7 +70,7 @@
   <text x="810" y="286" class="edge-sub">the data of when</text>
 
   <!-- notes -->
-  <text x="450" y="404" class="caption">An open stage that applies refuses the transition out of the initial state and every release: STAGES_OPEN.</text>
+  <text x="450" y="404" class="caption">An open stage that applies refuses the transition out of the initial state and every finalize: STAGES_OPEN.</text>
   <text x="450" y="422" class="caption">A completed part and its fragments are read-only until reopened, also while when does not hold.</text>
   <text x="450" y="440" class="caption">complete and reopen may require identity verification; refused: TRANSITION_REFUSED, STAGES_OPEN,</text>
   <text x="450" y="458" class="caption">MANDATORY_FIELDS_MISSING.</text>

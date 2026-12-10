@@ -183,17 +183,18 @@ states: [draft, review, approved, superseded]
 transitions:
   - { name: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
   - { name: submit,    from: draft,    to: review,     mechanism: save }
-  - { name: approve,   from: review,   to: approved,   mechanism: release }
+  - { name: approve,   from: review,   to: approved,   mechanism: finalize }
   - { name: rework,    from: review,   to: draft,      mechanism: save }
   - { name: revise,    from: approved, to: draft,      mechanism: save }
-  - { name: supersede, from: approved, to: superseded, mechanism: release }
+  - { name: supersede, from: approved, to: superseded, mechanism: finalize }
 deadlines:
   - { state: review,   within: P14D }
   - { state: approved, review-interval: P1Y }
 ----
 
 Source: `Workflow.DEFAULT_TEXT`. A workflow file of the application has the same keys. By default a transition on
-`release` requires identity verification and no other mechanism does; `verify-identity` on a transition overrides it.
+`finalize` requires identity verification and no other mechanism does; `verify-identity` on a transition overrides it.
+The names of the transitions are free: a transition such as `approve` or `publish` binds to the mechanism `finalize`.
 
 === Perform a transition
 
@@ -205,9 +206,9 @@ data and its fragments:
 ----
 DocumentKey key = RunningNumbers.newKey(kind);
 String directory = kind.collection() + "/" + key.id() + "/";
-List<TreeEdit> edits = List.of(
-        new TreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
-        new TreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
+List<GitTreeEdit> edits = List.of(
+        new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
+        new GitTreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
 DocumentTransitions.Result result = transitions.perform(author, attestation, key, "submit",
         DocumentTransitions.Change.of(edits, "Transition submit"));
 ----
@@ -221,7 +222,7 @@ The transitions `edit`, `submit`, `rework`, `submit`, `approve` of the default w
 . save `review`;
 . save `draft`;
 . save `review` again;
-. save and release `approved` as version 1.
+. save and finalize `approved` as version 1.
 
 Source: `DocumentTransitionsTest#defaultWorkflowApprove`. The result is one of the variants listed in <<_outcomes>>.
 `approve` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
@@ -257,7 +258,7 @@ Source: `IdentityVerificationTest#stageOperationIsVerified`.
 * `complete` writes `completion: {at, by}` into the part and keeps the state; `reopen(author, attestation, key, stage,
   change)` removes it.
 * A completed part and its fragments are read-only until reopened.
-* While an applicable stage is open, the transition out of the initial state and every release are refused with
+* While an applicable stage is open, the transition out of the initial state and every finalize are refused with
   `STAGES_OPEN`.
 * `new Stages(definition)` derives the status of every stage from the data (`status`, `openStages`,
   `openPredecessors`).
@@ -305,7 +306,7 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`).
 
-`required` is checked apart from the validation: when a transition leaves the initial state or releases, and when a
+`required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<ulid>/<property>.yaml`.
@@ -391,7 +392,7 @@ FormsResult<String> number = RunningNumbers.number(new Numbering("R-", 3), 42); 
 ----
 
 Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is drafted under
-`RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `release`;
+`RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `finalize`;
 `Result.Performed.key()` then holds the key of the number, which the caller uses from then on.
 
 === Check the output from CI
@@ -420,10 +421,10 @@ In code, `new OutputCheck(kind, schema, template).check(repository, revision)` r
 |===
 |Variant |Carries
 
-|`Performed` |`commitId()`, `key()` and, for a release, its `Release`
+|`Performed` |`commitId()`, `key()` and, for a finalize, its `Version` (`version()`)
 |`Refused` |`findings()`: a `ValidationResult` with the violations or the JSON Pointers of the missing fields
 |`Conflicting` |the conflicting `paths()`
-|`NotPerformed` |every other non-success: `outcome()`, the detail and, after a failed release of a new numbered entry,
+|`NotPerformed` |every other non-success: `outcome()`, the detail and, after a failed finalize of a new numbered entry,
 `allocatedKey()`
 |===
 
@@ -443,7 +444,7 @@ a completed stage.
 |Nothing saved. `Result.Refused` holds a `Violation` per finding at its JSON Pointer. Correct the data or reopen the
 stage, and perform again.
 |`MANDATORY_FIELDS_MISSING` |A field `required` by the schema is missing when a transition leaves the initial state,
-on every release and on `complete`.
+on every finalize and on `complete`.
 |Nothing saved. `Result.Refused` holds the JSON Pointers of the missing fields; fill them, perform again.
 |`MISMATCH` |`OutputCheck` found an output that differs from the regenerated one, or is missing.
 |Nothing written; the detail names the output paths only. The output was written outside a save of `git-forms`, or
@@ -455,10 +456,10 @@ does not apply, is already completed or is not completed.
 choose a transition or stage operation it allows.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
-|`SAVED_NOT_RELEASED` |The save succeeded, but the release only completed an earlier release.
-|The saved state stays on the working or collection branch; perform the same transition again to release it. A new
+|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize.
+|The saved state stays on the working or collection branch; perform the same transition again to finalize it. A new
 numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number.
-|`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or releases, or a predecessor
+|`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or finalizes, or a predecessor
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
 |passed on |`MALFORMED` for a configuration file, document or template the module refuses; `UNAVAILABLE` for a
@@ -474,7 +475,7 @@ Each passed-on outcome and what to do:
 
 * *Conflicting save*: `Result.Conflicting` with the paths. Read again, resolve, perform again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
-* *Release conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
+* *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.
 * *`FAILED` of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
@@ -485,15 +486,15 @@ Each passed-on outcome and what to do:
 
 Both `FAILED` cases are a fault of that code of the application, not of the data.
 
-The retry after a release conflict resumes the release of the saved state without applying the edits of the call. It
+The retry after a finalize conflict resumes the finalize of the saved state without applying the edits of the call. It
 ends in the same `CONFLICT` while `main` conflicts with the saved state. It succeeds once `main` no longer conflicts,
 and after the conflict of a branch that moved since the save. Either needs the document still in the state the
-transition entered, entered from the source state of the release transition (`TransitionContext.enteredFrom`).
+transition entered, entered from the source state of the finalize transition (`TransitionContext.enteredFrom`).
 
 When another writer moved the document to another state meanwhile, the retry looks the transition up in that state
 first (`TransitionRunner.perform`). If the state allows it, the call runs as a new transition on the current document.
-Otherwise `TransitionRunner.resume` resumes only a release transition that leads to the current state. With no
-unreleased tip entered from the source of the transition, the retry is `TRANSITION_REFUSED`: choose a transition the
+Otherwise `TransitionRunner.resume` resumes only a finalize transition that leads to the current state. With no
+unfinalized tip entered from the source of the transition, the retry is `TRANSITION_REFUSED`: choose a transition the
 current state allows. The resume rule: xref:design.adoc#GDR-FORMS-5[`git-forms` Design, GDR-FORMS-5].
 
 === Exceptions and details
@@ -522,8 +523,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 
 == Known gaps
 
-* A numbered entry whose data cycle back to the byte-identical file of its highest release version reads as released.
-  A failed release of such a cycle is therefore not resumed (xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+* A numbered entry whose data cycle back to the byte-identical file of its highest version reads as finalized.
+  A failed finalize of such a cycle is therefore not resumed (xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 * The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
   that lands between its check and its write is overwritten.
 * `format` other than `gdr-link` is an annotation only: `"format": "date"` accepts any string.

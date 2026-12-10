@@ -48,7 +48,7 @@ over from its first client, link:doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 |link:git-store/README.adoc[`git-store`]
 (link:git-store/doc/usage.adoc[usage], link:git-store/doc/extending.adoc[extending])
 |The document store: registry, typed configuration, codecs, service interfaces for signing keys, anchor proofs and the
-person directory. Drafts, explicit save with lease, release with tag, draft expiry. In-memory index, snapshots,
+person directory. Drafts, explicit save with lease, finalize into a version, draft expiry. In-memory index, snapshots,
 post-commit listeners. Signed commits and their verification; anchoring with the built-in provider `signed`. Depends
 on `git-core` only.
 
@@ -60,7 +60,7 @@ verification; typed links; running numbers. Depends on `git-store` only.
 
 |link:git-timestamp/README.adoc[`git-timestamp`]
 (link:git-timestamp/doc/usage.adoc[usage], link:git-timestamp/doc/extending.adoc[extending])
-|The RFC 3161 anchor provider `rfc3161`: obtains a timestamp token for a release or checkpoint and verifies it against
+|The RFC 3161 anchor provider `rfc3161`: obtains a timestamp token for a version or checkpoint and verifies it against
 the configured trusted certificates. Own DER/CMS code; HTTPS through `cui-http` 3.2. Optional; depends on `git-store`
 only.
 

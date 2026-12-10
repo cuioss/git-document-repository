@@ -36,12 +36,12 @@ image::../resources/diagrams/store-classes-and-listeners.svg["Git as the source 
 |Gap |Solution |New infrastructure
 
 |History rewritten (force push by an administrator)
-|Anchoring of releases and periodic checkpoints: an own signed timestamp, or an RFC 3161 timestamp authority for an
+|Anchoring of versions and periodic checkpoints: an own signed timestamp, or an RFC 3161 timestamp authority for an
 independent proof
 |none for the own timestamp; a timestamp authority for RFC 3161
 
 |Approvals in the Git server's database
-|The release commit, merged and signed by the application, names the approver (see
+|The version commit, merged and signed by the application, names the approver (see
 xref:identity-and-signing.adoc[Identity and Signing])
 |none
 
@@ -75,7 +75,7 @@ a copy of the commits would add nothing. Anchoring is optional:
 Two kinds of subject are anchored, not every commit
 (xref:../requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]):
 
-* *Releases*: the commit of every release tag, once it exists, unless `anchor.releases` is `false`; the states
+* *Versions*: the commit of every version, once it exists, unless `anchor.versions` is `false`; the states
   auditors ask for.
 * *Checkpoints*: when `anchor.checkpoint-interval` (default one day) has passed and something changed, a commit
   listing every pushed reference with its object id, chained to the previous one and tagged
@@ -84,7 +84,7 @@ Two kinds of subject are anchored, not every commit
 
 The proofs are `git notes` on the anchored commit under `refs/notes/anchors/<provider>`, so they travel with the
 repository and verify without the application (xref:../requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]). A
-commit that is no release is proven only at the next checkpoint.
+commit that is no version is proven only at the next checkpoint.
 
 === Providers
 
@@ -110,7 +110,7 @@ further service
 qualified trust service provider is presumed accurate in date, time and data integrity (eIDAS, Regulation (EU)
 No 910/2014, Art. 41(2), 42). Any other RFC 3161 proof may not be denied legal effect solely for not being qualified
 (Art. 41(1))
-|A timestamp authority reachable over HTTPS; one call per release and checkpoint
+|A timestamp authority reachable over HTTPS; one call per version and checkpoint
 |===
 
 The own timestamp is not independent of the operator: whoever holds the anchor key and controls the clock can
@@ -124,7 +124,7 @@ back-date a statement. Though not qualified, it is useful:
 
 An auditor or court needing a proof independent of the organisation gets `rfc3161`. An in-house
 timestamp authority is independent only under a responsibility other than Git administration and application
-operation. Without a provider, the guarantee is that of signed commits, the server's protected branches and tags,
+operation. Without a provider, the guarantee is that of signed commits, the server's protected branches and Git tags,
 and its backup.
 
 === Detecting a Removed State
@@ -144,9 +144,9 @@ validate, and Sigstore points those who want no public entry to their own instan
 
 Git comes first; the rest derives from or references it.
 
-* *Post-commit listeners.* After every pushed save or release, and every fetch that moves a branch, the store hands
+* *Post-commit listeners.* After every pushed save or finalize, and every fetch that moves a branch, the store hands
   the new commits to its in-process listeners, such as the index. It keeps no progress: at start the index is rebuilt
-  and the anchoring finds unproven releases and checkpoints from its notes.
+  and the anchoring finds unproven versions and checkpoints from its notes.
 * *Complementary data by reference only.* Git holds `incident: TICKET-4711`; the ticket system holds no Git content.
 
 [cols="1,3"]

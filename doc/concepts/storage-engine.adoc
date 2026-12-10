@@ -101,7 +101,7 @@ is pushed, and the draft reference and the branch are unchanged.
 
 Draft references are never pushed
 (xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]): the push refspec carries
-`refs/heads/*`, the tags and `refs/notes/*` only. A returning user continues from
+`refs/heads/*`, the Git tags and `refs/notes/*` only. A returning user continues from
 `refs/drafts/<pseudonym>/`.
 
 When a newer draft commit arrived during a save, the clone-only reference `refs/applied/<pseudonym>/<collection>/<id>`
@@ -129,13 +129,14 @@ Others see a change when it is saved. Each user's draft lies above the branch a 
 * *Document*: one working branch `refs/heads/<collection>/<id>`, shared by all its editors.
 * *Numbered collection*: one collection branch `refs/heads/<collection>` for all entries (see
   xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]).
-* *`MAIN`*: content without release, such as the directory's person entries, saved onto `main`.
+* *`MAIN`*: content without versions, such as the directory's person entries, saved onto `main`.
 
 The client remembers the blob id it loaded, like an ETag, to detect a concurrent change of the same file.
 
-*Release* merges the working branch into `main` and sets the never-moved tag `<collection>/<id>/v<n>`, `n` counting
-the document's releases. For a numbered collection it merges only the entry's path, in core
-(xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The store pushes every release as the technical user,
+*Finalize* merges the working branch into `main` as the next version, stored as the never-moved Git tag
+`<collection>/<id>/v<n>`, `n` counting the document's versions. For a numbered collection it merges only the entry's
+path, in core (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The store pushes every version as the
+technical user,
 the only one allowed to push to the protected `main` (see
 xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]).
 
@@ -146,12 +147,12 @@ the right to edit.
 == Reading and Queries
 
 Dashboards, deadlines and evaluations are computed from an *in-memory index* of `main`, every working branch and the
-collection branches. It is rebuilt at start and after every fetch, save and release; a periodic fetch brings changes
+collection branches. It is rebuilt at start and after every fetch, save and finalize; a periodic fetch brings changes
 made on the Git server (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). For 500 documents of 90 fields
 it retains less than 16 MB of heap (xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1], measured by
 `IndexFootprintTest`).
 
-* *Reporting dates.* A view "as of 1 March" builds the index from that tag or commit.
+* *Reporting dates.* A view "as of 1 March" builds the index from that version or commit.
 * *No database.* It would need provisioning, backup and upgrades and duplicate Git's history. If ever wanted, it is a
   disposable cache rebuilt from Git, for example embedded SQLite, H2 or Lucene.
 

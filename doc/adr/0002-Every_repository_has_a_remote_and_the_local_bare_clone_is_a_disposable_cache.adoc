@@ -39,7 +39,7 @@ See xref:../concepts/storage-engine.adoc#_one_remote_one_code_path[Storage Engin
 
 The store writes its disk's bare repository directly, as the source of truth.
 
-*Rejected because* it adds a second path through save, release and anchoring, with its own failure cases. A local bare
+*Rejected because* it adds a second path through save, finalize and anchoring, with its own failure cases. A local bare
 repository as the remote serves a single server with the same code.
 
 === Saving locally when the remote is unreachable

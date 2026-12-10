@@ -22,7 +22,7 @@ Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has 
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`,
-`SAVED_NOT_RELEASED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
+`SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
 requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
@@ -498,7 +498,7 @@ message never carries it.
 
 Stages give a kind the conditional mandatory fields the schema cannot express, since `required` under `if`, `then` and
 `else` stays refused. For a workflow that declares `stages` (<<GDR-FORMS-5>>), `required` is checked at the transition
-out of the initial state and at every transition on `release`. It runs on the data joined with its parts, as always,
+out of the initial state and at every transition on `finalize`. It runs on the data joined with its parts, as always,
 and its result keeps only the pointers of the document part and of the parts of applicable stages. A pointer whose
 first segment is the part of a stage that does not apply is dropped. Every other pointer is kept, those of a split part
 of no stage included.
@@ -511,7 +511,7 @@ the open stages in workflow order (`stages: open: triage, response`); stage name
 * a completed applicable stage whose part lacks a mandatory field blocks with `MANDATORY_FIELDS_MISSING`.
 
 A workflow without `stages` checks `required` on the whole document. The same checks apply to the verification of a
-save that ran no step and to the release-time checks of a resumed release (<<GDR-FORMS-5>>).
+save that ran no step and to the finalize-time checks of a resumed finalize (<<GDR-FORMS-5>>).
 
 === `format` Is Not Asserted
 
@@ -765,18 +765,19 @@ states: [draft, review, approved, superseded]
 transitions:
   - { name: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
   - { name: submit,    from: draft,    to: review,     mechanism: save }
-  - { name: approve,   from: review,   to: approved,   mechanism: release }
+  - { name: approve,   from: review,   to: approved,   mechanism: finalize }
   - { name: rework,    from: review,   to: draft,      mechanism: save }
   - { name: revise,    from: approved, to: draft,      mechanism: save }
-  - { name: supersede, from: approved, to: superseded, mechanism: release }
+  - { name: supersede, from: approved, to: superseded, mechanism: finalize }
 deadlines:
   - { state: review,   within: P14D }
   - { state: approved, review-interval: P1Y }
 ----
 
 The example is the default workflow. `revise` starts the next version on the working branch while `main` keeps the
-last release until the next `approve`. `supersede` withdraws an approved document, for example one another document
-replaces, by a last release that records the state; the earlier tags stay. The current state is the field `state`,
+last version until the next `approve`. `supersede` withdraws an approved document, for example one another document
+replaces, by a last finalize that records the state; the earlier versions stay. Transition names are free: a
+transition such as `approve` or `publish` binds to the mechanism `finalize`. The current state is the field `state`,
 which the transition writes into `document.yaml` or the entry file. The workflow state `draft` is unrelated to the
 draft references of `git-store`, which hold intermediate saves in any state.
 
@@ -786,8 +787,8 @@ with its bounds. `Workflow.defaultWorkflow()` is the example above, available wi
 * `states`: a non-empty list of state names; the first is the initial state.
 * `transitions`: a list with the keys `name`, `from`, `to`, `mechanism` and the optional boolean `verify-identity`
   (<<GDR-FORMS-7>>). Each is read into the record `Transition` (`name`, `from`, `to`, `mechanism`,
-  `verifyIdentity`); the enum `Mechanism` holds `INTERMEDIATE_SAVE`, `SAVE` and `RELEASE`, spelled
-  `intermediate-save`, `save` and `release`.
+  `verifyIdentity`); the enum `Mechanism` holds `INTERMEDIATE_SAVE`, `SAVE` and `FINALIZE`, spelled
+  `intermediate-save`, `save` and `finalize`; `release` is an unknown mechanism.
 * `deadlines`, optional: entries with the key `state`, exactly one of `within`, `review-interval` and `field`, and the
   optional condition `when` (<<GDR-FORMS-6>>). Each is read into the record `Deadline` and evaluated by `Deadlines`.
   `within` and `review-interval` must be positive ISO 8601 durations, read by `java.time.Period.parse` and, with a time
@@ -836,7 +837,7 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] and the mess
 The current state is the field
 `state` of `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the
 initial state. After the lookup of the transition and, where required, the identity verification (<<GDR-FORMS-7>>), the
-mechanism runs. Every save and release commit it writes carries the attestation, marked as verified when the
+mechanism runs. Every save and version commit it writes carries the attestation, marked as verified when the
 transition was verified.
 
 * `intermediate-save` writes the caller's edits as a draft through `StoreWriter.draft`
@@ -849,41 +850,42 @@ transition was verified.
    `from`;
 ** writes `document.yaml` or the entry file by the merge rule below;
 ** validates the data (<<GDR-FORMS-2>>) and applies the stage checks of the attempt (<<stages>>);
-** checks the open stages and `required` when the transition leaves the initial state or has the mechanism `release`
+** checks the open stages and `required` when the transition leaves the initial state or has the mechanism `finalize`
    (<<GDR-FORMS-2>>);
 ** regenerates the output (<<GDR-FORMS-4>>).
-* `release` is the same single save, its commit carrying the state and the regenerated output, followed by
-  `StoreWriter.release(author, attestation, key, expectedCommitId)`
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The release is pinned to the saved commit: a
-  new release commit is written only from it, and the release is refused when the working or collection branch moved
-  after it, for example by another writer's or clone's save of the same document.
+* `finalize` is the same single save, its commit carrying the state and the regenerated output, followed by
+  `StoreWriter.finalizeVersion(author, attestation, key, expectedCommitId)`
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The finalize is pinned to the saved commit:
+  a new version commit is written only from it, and the finalize is refused when the working or collection branch
+  moved after it, for example by another writer's or clone's save of the same document.
 
-The pin guards only the writing of a new release commit. When an earlier release of the document is merged into `main`
-but its tag is missing, the store completes that release by its tag, whose commit holds an older state, and reports
-`Release.branchMovedOn()`. The transition then returns `NotPerformed` with `SAVED_NOT_RELEASED` and the detail
-`release: an earlier release was completed, the saved state is not released`. `Performed` is returned only for a
-release of the saved state. A release that fails after the save is returned as the passed-on outcome of the store and
-leaves the saved state in place, with no compensating write. The pin's refusal is the passed-on `CONFLICT` with the
+The pin guards only the writing of a new version commit. When an earlier finalize of the document is merged into
+`main` but its version is missing, the store completes that finalize by creating the version, whose commit holds an
+older state, and reports `Version.newerSaveExists()`. The transition then returns `NotPerformed` with
+`SAVED_NOT_FINALIZED` and the detail `finalize: an earlier finalize was completed, the saved state is not finalized`.
+`Performed` is returned only for a version of the saved state. A finalize that fails after the save is returned as the
+passed-on outcome of the store and leaves the saved state in place, with no compensating write. The pin's refusal is the passed-on `CONFLICT` with the
 detail `<branch>: no longer points to the saved commit`.
 
-=== Resuming a Release
+=== Resuming an Incomplete Finalize
 
-Performing the transition again releases the saved state left in place: the resume rule. The transition's `from` is no
-longer the current state, so the lookup fails. When the workflow has a transition of that name on `release` whose `to`
+Performing the transition again finalizes the saved state left in place: the resume rule. The transition's `from` is
+no longer the current state, so the lookup fails. When the workflow has a transition of that name on `finalize` whose
+`to`
 is the current state (`Workflow.transition(name)` finds it by name alone):
 
 . Its identity verification runs once, when required (<<GDR-FORMS-7>>), before the fetch and before anything is
   written. A refusal ends the call as on every perform.
 . The writer fetches (`StoreWriter.fetch`, a failed fetch passed on). The clone then mirrors the remote's branches and
-  release tags and holds no local tag of a failed release attempt the remote never accepted.
-. The transition is resumed when the clone shows its release not complete and its saved state entered through that
+  versions and holds no local version reference of a failed finalize attempt the remote never accepted.
+. The transition is resumed when the clone shows its finalize not complete and its saved state entered through that
   transition.
 
 The saved state was entered through the transition when the newest commit that changed the file to another state holds
 `from`. That is the start of the trailing run of target-branch commits whose file holds `to`, read with
 `RepositoryReader.history` of `git-core` from the tip, as <<GDR-FORMS-6>> reads the entering of a state. An absent
 file, before the commit that created it or after one that deleted it, counts as the initial state. A state reached by
-another transition, such as a `save` from another state to the release's `to`, is not resumed and stays
+another transition, such as a `save` from another state to the finalize's `to`, is not resumed and stays
 `TRANSITION_REFUSED`.
 
 A file version whose state cannot be read, the tip's included, or an unreadable history ends the
@@ -892,34 +894,34 @@ on its tip, or when that readable file's `state` is not the transition's `to`.
 
 Completeness is decided per kind of key:
 
-* *Per-document key*, by commit ancestry: the release is complete when a release tag of the key points at a commit
-  with the working branch's tip in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a release
-  commit with the saved tip as its second parent, or onto an absent `main` as its only parent
-  (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). So the release of exactly that saved commit
-  is recognised, and file content is not compared. A cycle back to data byte-identical to an earlier release, such as
-  `revise`, `submit` and an `approve` with unchanged data whose release failed, is a new saved commit and is resumed
-  and released as the next version.
-* *Numbered key*, by the file, since its release commit has `main` as its only parent and does not name the saved
-  commit. The release is complete when the entry file of the release tag of the key's highest version equals, byte for
-  byte, the entry file on the collection branch's tip. Older tags are ignored, so data changed back to that of a lower
-  version is resumed. The remaining limit: a cycle whose entry file is byte-identical to the highest version's still
-  reads as released and is not resumed, until the store records the released source commit.
+* *Per-document key*, by commit ancestry: the finalize is complete when a version of the key points at a commit with
+  the working branch's tip in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a version commit
+  with the saved tip as its second parent, or onto an absent `main` as its only parent
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). So the version of exactly that saved
+  commit is recognised, and file content is not compared. A cycle back to data byte-identical to an earlier version,
+  such as `revise`, `submit` and an `approve` with unchanged data whose finalize failed, is a new saved commit and is
+  resumed and finalized as the next version.
+* *Numbered key*, by the file, since its version commit has `main` as its only parent and does not name the saved
+  commit. The finalize is complete when the entry file of the key's highest version equals, byte for byte, the entry
+  file on the collection branch's tip. Older versions are ignored, so data changed back to that of a lower version is
+  resumed. The remaining limit: a cycle whose entry file is byte-identical to the highest version's still reads as
+  finalized and is not resumed, until the store records the finalized source commit.
 
-The resumed path saves nothing and so runs no step. It first applies the release-time checks to the tip's data: the
+The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
-link fields checked and `required` checked as for every transition on `release` (<<GDR-FORMS-2>>). A save in the `to`
-state after the failed release can change the tip without touching `document.yaml`, from which the entering of the
+link fields checked and `required` checked as for every transition on `finalize` (<<GDR-FORMS-2>>). A save in the `to`
+state after the failed finalize can change the tip without touching `document.yaml`, from which the entering of the
 state is read. For example, a `save` of `approved` to `approved` can remove a required field of a split part. Such a
-tip ends the call with the outcome and findings a release of it through a save returns (`MANDATORY_FIELDS_MISSING` for
+tip ends the call with the outcome and findings a finalize of it through a save returns (`MANDATORY_FIELDS_MISSING` for
 a missing required field), and nothing is written.
 
-A tip that passes runs only `StoreWriter.release(author, attestation, key, tip)`, pinned to that tip: no second state
-write, no draft, none of the caller's edits, no second verification. The release fetches first, so a branch that moved
-since the clone was read is refused by the pin, nothing written. Each failure of the first release is thus repaired by
-a retry, or ends with the passed-on failure and nothing written: `UNREACHABLE`, a lease lost on every attempt,
-`REJECTED`, an `INCOMPLETE` tag push, `REFUSED` of the signing key source, the `CONFLICT` of the pin. After
-`SAVED_NOT_RELEASED` the retry releases the saved state. Every other transition whose `from` is not the current state
-stays `TRANSITION_REFUSED`, and so does a release transition whose release is complete.
+A tip that passes runs only `StoreWriter.finalizeVersion(author, attestation, key, tip)`, pinned to that tip: no second
+state write, no draft, none of the caller's edits, no second verification. The finalize fetches first, so a branch that
+moved since the clone was read is refused by the pin, nothing written. Each failure of the first finalize is thus
+repaired by a retry, or ends with the passed-on failure and nothing written: `UNREACHABLE`, a lease lost on every
+attempt, `REJECTED`, an `INCOMPLETE` push of the version, `REFUSED` of the signing key source, the `CONFLICT` of the
+pin. After `SAVED_NOT_FINALIZED` the retry finalizes the saved state. Every other transition whose `from` is not the
+current state stays `TRANSITION_REFUSED`, and so does a finalize transition whose finalize is complete.
 
 === The Merge Rule
 
@@ -946,16 +948,16 @@ is DRAFT under the same rule. A caller that needs a concurrent change of the fil
 
 === Saves Without a Step
 
-A self-loop with no change, such as `approved` to `approved` with identical content, is verified before release. Its
+A self-loop with no change, such as `approved` to `approved` with identical content, is verified before finalize. Its
 draft changes nothing, so the store calls no step and returns the tip unchanged
 (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]). `DocumentTransitions` therefore applies the
 step's checks to the files of the saved commit: the state, the validation, `required` where it applies, and the output
-regenerated from exactly those data and fragments. A refusal is returned as a step's refusal would be, nothing released
+regenerated from exactly those data and fragments. A refusal is returned as a step's refusal would be, nothing finalized
 or written.
 
 When the regenerated files equal those of the saved commit, the transition continues with it. When the
 output there is stale, the regenerated files are written through a second draft and save with a fresh step, and the
-transition continues with, and releases, that commit. A save that ran the step is not verified again.
+transition continues with, and finalizes, that commit. A save that ran the step is not verified again.
 
 === Result
 
@@ -966,14 +968,14 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data, as 
 |===
 | Variant | Carries
 
-| `Performed` | The commit the transition wrote (draft, save or release commit), the key of the document or entry after
-the transition (<<GDR-FORMS-9>>), and the `Release` of a release.
+| `Performed` | The commit the transition wrote (draft, save or version commit), the key of the document or entry after
+the transition (<<GDR-FORMS-9>>), and the `Version` of a finalize (`version()`).
 | `Refused` | The `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations or JSON Pointers as
 data.
 | `Conflicting` | The conflicting paths of the save.
-| `NotPerformed` | `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_RELEASED`, `STAGES_OPEN`, or the passed-on
+| `NotPerformed` | `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED`, `STAGES_OPEN`, or the passed-on
 outcome of the store or Git. `allocatedKey` holds the running number's key this call's save allocated, when that save
-succeeded and its release failed or released no saved state (<<GDR-FORMS-9>>); `null` for every other result. The
+succeeded and its finalize failed or finalized no saved state (<<GDR-FORMS-9>>); `null` for every other result. The
 constructor of outcome and detail stays and passes `null`.
 |===
 
@@ -1078,7 +1080,7 @@ schema must accept `state`. A part schema that refuses it makes every `complete`
 
 `DocumentTransitions.complete(author, attestation, key, stage, change)` and
 `DocumentTransitions.reopen(author, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
-<<GDR-FORMS-5>>. Each is an operation over the mechanism `save` that keeps the state and never releases. It:
+<<GDR-FORMS-5>>. Each is an operation over the mechanism `save` that keeps the state and never finalizes. It:
 
 . reads the current state as `perform` does;
 . refuses a stage the workflow does not have with `TRANSITION_REFUSED` and the detail `stage: not in the workflow`;
@@ -1165,7 +1167,7 @@ and `listenerThrowingAfterRecreatingDraftKeepsIt` of `StageOperationsTest`.
 
 ==== Rules on Every Other Save
 
-Every other save, a `save` or `release` transition and a `complete` or `reopen` of another stage included, applies two
+Every other save, a `save` or `finalize` transition and a `complete` or `reopen` of another stage included, applies two
 rules on every attempt against that attempt's tip. Each breach is a `Violation` that refuses the attempt as `INVALID`:
 
 * *Read-only.* The part of a stage that holds `completion` on the tip, and each of its narrative fragments, must equal
@@ -1298,7 +1300,7 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]
 ----
 transitions:
   - { name: submit,  from: draft,  to: review,   mechanism: save,    verify-identity: true }
-  - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
+  - { name: approve, from: review, to: approved, mechanism: finalize, verify-identity: false }
 ----
 
 The example deviates from the default both ways: submission into review requires identity verification, approval
@@ -1307,7 +1309,7 @@ decision
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 
 `Workflow.parse` resolves every `Transition`'s `verifyIdentity` when it loads the file, from the declaration or the
-default (`Transition.defaultVerifyIdentity`: required for `release`, not for the others). It refuses
+default (`Transition.defaultVerifyIdentity`: required for `finalize`, not for the others). It refuses
 `verify-identity: true` on an `intermediate-save` transition (<<GDR-FORMS-5>>). The library has no verification
 setting of its own: no switch, no accepted method, no maximum age. An application that wants no verification declares
 `verify-identity: false` on every transition, or passes its own verifier that returns `VERIFIED`.
@@ -1353,11 +1355,11 @@ or collection branch and `main` unchanged. No detail names an attested value or 
 
 *Fail-closed construction.* The constructor of `DocumentTransitions` takes the verifier as its last argument. It
 refuses `null` with an `IllegalArgumentException` when a transition of the workflow requires verification, as the
-default workflow's `release` transitions do, naming the transition. It refuses `null` too when a stage operation
+default workflow's `finalize` transitions do, naming the transition. It refuses `null` too when a stage operation
 requires verification, naming the stage. So "no verification" is only ever a verifier the application wrote.
 
-*The evidence.* After `VERIFIED` every save and release commit of the transition carries the caller's attestation
-marked through `Attestation.verified`. That includes a second save that rewrites a stale output and the release of a
+*The evidence.* After `VERIFIED` every save and version commit of the transition carries the caller's attestation
+marked through `Attestation.verified`. That includes a second save that rewrites a stale output and the finalize of a
 resumed transition. The store then writes the trailer `Identity-Verification: performed`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The draft commit of an `intermediate-save`,
 which never requires verification, carries no trailer. Every commit is signed the same way, verified or not
@@ -1415,7 +1417,7 @@ as the store's passed-on `FAILED` (`<target>: step: java.io.UncheckedIOException
 I/O. Every other exception propagates to the caller of the `DocumentTransitions` operation, nothing pushed
 (<<failure-analysis>>).
 
-The check runs in the per-attempt step of a `save` or `release` (<<GDR-FORMS-5>>), on the attempt's data joined with
+The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>>), on the attempt's data joined with
 its parts, after validation and before `required`. It thus applies on every save and on the verification of a save
 that ran no step. The link fields are found by the annotations of the one evaluation of the schema without `required`
 (`SchemaValidator`), checked against the `dev.harrel:json-schema` 1.9.1 source:
@@ -1482,16 +1484,17 @@ committed, for a counter that:
 * needs more digits than the numbering has;
 * is behind its entries: the tip already holds the next number's entry file.
 
-After that save the transition continues under the number's key. A `release` releases the entry under it, with tags
-`refs/tags/<collection>/<number>/v<n>`. `DocumentTransitions.Result.Performed` carries the component `key`: the
+After that save the transition continues under the number's key. A `finalize` finalizes the entry under it, its versions
+stored as the Git tags `refs/tags/<collection>/<number>/v<n>`. `DocumentTransitions.Result.Performed` carries the component `key`: the
 document's or entry's key after the transition. After a new entry's first save that is its running number's key, used
 by the caller from then on. A key that already carries a running number is saved under it and allocates nothing.
 
-When that save succeeded and the release after it failed or released no saved state (`SAVED_NOT_RELEASED`), the number
+When that save succeeded and the finalize after it failed or finalized no saved state (`SAVED_NOT_FINALIZED`), the
+number
 is allocated and committed all the same. `DocumentTransitions.Result.NotPerformed` then carries it as `allocatedKey`,
 `null` for every other result, a failed save included. The caller performs the transition again under that key, not
-the draft's ULID. The entry is then in the release transition's `to` state on the collection branch, so the retry
-resumes the release (<<GDR-FORMS-5>>), releases the entry under its number and allocates no second number.
+the draft's ULID. The entry is then in the finalize transition's `to` state on the collection branch, so the retry
+resumes the finalize (<<GDR-FORMS-5>>), finalizes the entry under its number and allocates no second number.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`
@@ -1615,19 +1618,19 @@ types. It handles a failure of called code at these sites; the `dev.harrel:json-
 exception is not caught: it propagates unchanged to the caller of `perform`, `complete` or `reopen`, before anything is
 written (<<GDR-FORMS-7>>).
 
-| `TransitionSave.checkResumed`, the release-time checks on the tip of a resumed release
+| `TransitionSave.checkResumed`, the finalize-time checks on the tip of a resumed finalize
 | The clone cannot be read (`CloneReader.ReadFailure`, the specific wrapper of an `IOException`); a callback of the
 checks, a `CatalogResolver`, fails on its I/O (`UncheckedIOException`); a callback throws otherwise.
 | A `ReadFailure` ends the call with the passed-on `FAILED` (`read: <simple class name of the cause>`); an
 `UncheckedIOException`
 with the passed-on `FAILED` and the detail `<target>: step: java.io.UncheckedIOException`, the result the store gives a
-step that fails on its I/O. Every other exception propagates to the caller of `perform` before the release, so nothing
+step that fails on its I/O. Every other exception propagates to the caller of `perform` before the finalize, so nothing
 is written (<<GDR-FORMS-5>>).
 
 | `UnchangedSave.verifySaved`, the checks of a save that ran no step
 | As for `TransitionSave.checkResumed`.
 | As for `TransitionSave.checkResumed`; every other exception propagates to the caller of the operation, nothing
-released and no stale output rewritten (<<GDR-FORMS-5>>).
+finalized and no stale output rewritten (<<GDR-FORMS-5>>).
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,

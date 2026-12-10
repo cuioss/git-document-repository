@@ -61,7 +61,7 @@ catalog file changes by a commit to `main`; the attached `Catalogs` reads it wit
   catalogs stay served.
 * The schema validation's one declared exception, an `IllegalArgumentException` for data outside the JSON data model,
   makes the catalog unreadable the same way. Any other exception of the validation propagates: out of `attach`, or
-  from a read after a commit of `main` to the caller of the `save`, `release` or `fetch` that delivered it.
+  from a read after a commit of `main` to the caller of the `save`, `finalizeVersion` or `fetch` that delivered it.
 * An unreadable tip or blob of `main` marks the catalogs stale (`GIT_DIRECTORY-102`; see
   xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 * The id of an entry file reaches the log in its path, so an id must name no person.

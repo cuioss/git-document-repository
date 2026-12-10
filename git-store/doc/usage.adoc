@@ -14,8 +14,8 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 
 * *Configuration and providers*: `StoreConfiguration` with the repository registry; `StoreProviders` selects the
   signing key source, the person directory and the optional anchor provider.
-* *Write path* (`StoreWriter`): drafts, the explicit save with lease and optional `SaveStep`, the release with its tag,
-  the draft expiry, fetch and anchoring.
+* *Write path* (`StoreWriter`): drafts, the explicit save with lease and optional `SaveStep`, the finalize into a
+  version, the draft expiry, fetch and anchoring.
 * *Read side*: the index `StoreIndex` over the consumer's `IndexContributor`, snapshots, and the per-branch
   `CommitListener`.
 * *Verification from CI*: the main classes `VerifySignatures` and `VerifyAnchors`, which run without the application.
@@ -49,7 +49,7 @@ declares it with `provides` (xref:extending.adoc[Extending `git-store`]).
 |Dependency |Scope and reason
 
 |`de.cuioss:git-core` |`compile`; `requires transitive`, since `GitOutcome`, `GitResult`, `RemotePolicy`,
-`RepositoryOperations`, `TreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
+`RepositoryOperations`, `GitTreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
 |`de.cuioss:cui-java-tools` |`compile`; `requires transitive`: logging through `CuiLogger`, and the public holder
 `GitStoreLogMessages` exposes its `LogRecord`
 |`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
@@ -76,7 +76,7 @@ Configuration].
 |`commit.email`, `commit.required-trailers` |no |`false`, none
 |`signing.key-source`, `signing.key`, `signing.allowed-signers` |`signing.key` for `StoreWriter.open` |`file`, -, -
 |`anchor.provider` |no |none: nothing is anchored
-|`anchor.releases`, `anchor.checkpoint-interval`, `anchor.retry-interval` |no |`true`, `P1D`, `PT15M`
+|`anchor.versions`, `anchor.checkpoint-interval`, `anchor.retry-interval` |no |`true`, `P1D`, `PT15M`
 |`anchor.signed.key-source`, `anchor.signed.key`, `anchor.signed.allowed-signers`, `anchor.signed.max-clock-skew` |for
 `anchor.provider` `signed` |`file`, -, -, `PT5M`
 |`directory.persons.provider` |no |`git`
@@ -138,13 +138,13 @@ declared collections.
 . Schedule the periodic work on an executor of the application: `writer.fetchPeriodically(executor)` and, with an
   anchor provider, `writer.anchorPeriodically(executor)`. The writer starts no thread of its own.
 . At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the application's own operations, close
-  the indexes and close the writer. `close()` does not wait for a save, release or draft write running on another
+  the indexes and close the writer. `close()` does not wait for a save, finalize or draft write running on another
   thread.
 
 == Tasks
 
 The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudonym)`), a `key` and an `attestation`
-(<<_attest_a_save_or_release>>).
+(<<_attest_a_save_or_finalize>>).
 
 === Write a draft
 
@@ -152,7 +152,7 @@ The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudony
 ----
 var collection = value(DocumentCollection.of(collectionName, DocumentCollection.Kind.PER_DOCUMENT));
 var key = value(DocumentKey.of(collection, Ulid.next()));
-var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(path, content)), message));
+var commitId = value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, content)), message));
 ----
 
 Source: `StoreWriterDraftTest.key` and `StoreWriterDraftTest.IntermediateSaves#draftOnTargetBranch`. An entry of a
@@ -184,7 +184,7 @@ The `SaveResult` is branched on with a `switch`:
 [source,java]
 ----
 SaveResult result = writer.save(author, attestation, key, Map.of(), message,
-        attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(path, content))));
+        attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content))));
 ----
 
 Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each attempt and the tree the draft produces
@@ -194,8 +194,8 @@ on it (`SaveStep.Attempt`). Its edits land in the one save commit.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
 
-[[_attest_a_save_or_release]]
-=== Attest a save or release
+[[_attest_a_save_or_finalize]]
+=== Attest a save or finalize
 
 [source,java]
 ----
@@ -203,61 +203,64 @@ Attestation attestation = Objects.requireNonNull(Attestation.of(new Trailer("Exa
         new Trailer("Example-Level", "2")).value(), "a well-formed attestation");
 ----
 
-Source: `ExplicitSaveTest`, constants `TRAILERS` and `ATTESTATION`. Every save and release takes an `Attestation`,
+Source: `ExplicitSaveTest`, constants `TRAILERS` and `ATTESTATION`. Every save and finalize takes an `Attestation`,
 whose trailers follow the trailer `Actor` verbatim. `Attestation.empty()` carries none;
 `Attestation.verified(attestation)` adds `Identity-Verification: performed`. Every value stays in the history for
 good, so what an attestation holds is the application's duty.
 
-=== Release a document
+=== Finalize a document into a version
 
 [source,java]
 ----
-Release release = value(writer.release(author, attestation, key));
+Version version = value(writer.finalizeVersion(author, attestation, key));
 ----
 
-Source: `CommitListenerTest.calledAfterSaveAndRelease`. The release merges the working branch into `main`; for a
-numbered collection it copies the entry's paths. It tags `refs/tags/<collection>/<id>/v<n>` and returns a `Release`
-with the tag, the commit, the version and `branchMovedOn`.
+Source: `CommitListenerTest.calledAfterSaveAndFinalize`. The finalize merges the working branch into `main`; for a
+numbered collection it copies the entry's paths. The version commit carries the subject
+`Finalize <collection>/<id> v<n>` and is stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. The returned
+`Version` holds the reference, the commit id, the number and `newerSaveExists`.
 
-The pinned form releases the commit a `Saved` returned, with one exception (see
-<<_a_pinned_release_can_complete_an_earlier_release>>):
+The pinned form finalizes the commit a `Saved` returned, with one exception (see
+<<_a_pinned_finalize_can_complete_an_earlier_finalize>>):
 
 [source,java]
 ----
-StoreResult<Release> pinned = writer.release(author, attestation, key, saved.commitId());
+StoreResult<Version> pinned = writer.finalizeVersion(author, attestation, key, saved.commitId());
 ----
 
-Source: `ReleaseTest.Pinned#pinnedTipIsReleased`, through its helper `Fixture.release`; `saved` is the
-`SaveResult.Saved` of the save. A branch that moved on after the save is `CONFLICT`, nothing written
-(`ReleaseTest.Pinned#movedBranchIsRefused`).
+Source: `FinalizeVersionTest.Pinned#pinnedTipIsFinalized`, through its helper `Fixture.finalizeVersion`; `saved` is
+the `SaveResult.Saved` of the save. A branch that moved on after the save is `CONFLICT`, nothing written
+(`FinalizeVersionTest.Pinned#movedBranchIsRefused`).
 
-An `INCOMPLETE` release whose tag push failed is repaired by releasing again, which creates only the missing tag
-(`ReleaseTest.Pushes#incompleteThenRepeatCreatesOnlyTheTag`). For a pinned release, see the next section.
+An `INCOMPLETE` finalize whose push of the version failed is repaired by finalizing again, which creates only the
+missing version (`FinalizeVersionTest.Pushes#incompleteThenRepeatCreatesOnlyTheReference`). For a pinned finalize, see
+the next section.
 
-A tag the remote already holds at another commit is not repaired that way. The store never moves or deletes a tag on
-the remote. A repeated release takes the next version, one more than the highest release tag of the document, that
-tag included, so it never completes the refused tag (`DocumentRelease`). The operator of the remote decides what the
-conflicting tag means.
+A version reference the remote already holds at another commit is not repaired that way. The store never moves or
+deletes a version on the remote. A repeated finalize takes the next number, one more than the highest version of the
+document, that reference included, so it never completes the refused version (`DocumentFinalization`). The operator
+of the remote decides what the conflicting reference means.
 
-`ReleaseTest.Outcomes#refusedTagAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the unmoved remote tag.
-No test releases a second time; that statement rests on `DocumentRelease` alone.
+`FinalizeVersionTest.Outcomes#refusedReferenceAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the
+unmoved remote reference. No test finalizes a second time; that statement rests on `DocumentFinalization` alone.
 
-[[_a_pinned_release_can_complete_an_earlier_release]]
-==== A pinned release can complete an earlier release instead
+[[_a_pinned_finalize_can_complete_an_earlier_finalize]]
+==== A pinned finalize can complete an earlier finalize instead
 
-When `main` holds the merge of an earlier release A whose tag is missing, and a later save B moved the branch,
-`release(…, B)` completes the tag of A without checking the pin. It returns `OK` with the `Release` of A
-(`branchMovedOn` `true` for a document); B is not released and nothing else is written. So `OK` does not prove
-that B was released: `branchMovedOn` does not show it, and `Release.commitId()` is the release commit, never B.
+When `main` holds the merge of an earlier finalize A whose version is missing, and a later save B moved the branch,
+`finalizeVersion(…, B)` completes the version of A without checking the pin. It returns `OK` with the `Version` of A
+(`newerSaveExists` `true` for a document); B is not finalized and nothing else is written. So `OK` does not prove
+that B was finalized: `newerSaveExists` does not show it, and `Version.commitId()` is the version commit, never B.
 
-* *Document.* A release commit of B merges B onto `main`: B is its second parent, or its only parent while `main` does
-  not exist (`DocumentRelease.parents`). The caller reads the parents of `Release.commitId()` and releases again,
-  pinned to B, only when they do not hold B. That call is `CONFLICT` once the branch moved past B
-  (`ReleaseTest.Pinned#tagOnlyRecoveryAfterTheBranchMoved`, whose assertion on these parents is the check).
-* *Numbered entry.* The release commit has at most one parent and never names B. Only the entry bytes can be compared,
-  not the attestation. If B restored the bytes of A, the call returns `branchMovedOn` `false`, as a release of B itself
-  would, so the caller cannot tell whether B was released as a version of its own. This guide gives no procedure for
-  this known limit.
+* *Document.* A version commit of B merges B onto `main`: B is its second parent, or its only parent while `main` does
+  not exist (`DocumentFinalization.parents`). The caller reads the parents of `Version.commitId()` and finalizes
+  again, pinned to B, only when they do not hold B. That call is `CONFLICT` once the branch moved past B
+  (`FinalizeVersionTest.Pinned#referenceOnlyRecoveryAfterTheBranchMoved`, whose assertion on these parents is the
+  check).
+* *Numbered entry.* The version commit has at most one parent and never names B. Only the entry bytes can be compared,
+  not the attestation. If B restored the bytes of A, the call returns `newerSaveExists` `false`, as a finalize of B
+  itself would, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
+  procedure for this known limit.
 
 === Expire drafts
 
@@ -276,11 +279,11 @@ var index = value(StoreIndex.open(writer, contributors));
 ----
 
 Source: `StoreIndexTest.open`. The contributor turns the files of one document into the value the index keeps. The
-index reads `main`, every working and collection branch, and refreshes after every fetch, save and release.
+index reads `main`, every working and collection branch, and refreshes after every fetch, save and finalize.
 
 * `entries(source, collection)` reads the values of one source.
 * `sourceEntries(source, collection)` reads the values together with the indexed commit.
-* `snapshot(tagOrCommit)` builds a separate index of a reporting date.
+* `snapshot(versionOrCommit)` builds a separate index of a reporting date.
 
 === Fetch
 
@@ -302,15 +305,15 @@ through a contributor or a listener, ends the schedule: `FetchSchedule.isDone()`
 [source,java]
 ----
 try (var subscription = writer.subscribe("main", (branch, commitId) -> handle(branch, commitId))) {
-    // saves, releases and fetches that move main call the listener
+    // saves, finalizes and fetches that move main call the listener
 }
 ----
 
-Source: `CommitListenerTest.calledAfterSaveAndRelease`; `handle` stands for the application's code. The listener
-receives every new commit of its branch, oldest first, after a save, release or fetch moved the branch. Closing the
+Source: `CommitListenerTest.calledAfterSaveAndFinalize`; `handle` stands for the application's code. The listener
+receives every new commit of its branch, oldest first, after a save, finalize or fetch moved the branch. Closing the
 `CommitListener.Subscription` unsubscribes. Nothing is kept across a restart: a new writer starts at the current tips.
 
-A listener handles its own failures. An exception it throws propagates to the caller of the save, release or fetch,
+A listener handles its own failures. An exception it throws propagates to the caller of the save, finalize or fetch,
 whose commit stays pushed; the remaining listeners of that commit are not called.
 
 === Anchor
@@ -327,11 +330,11 @@ Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 
 * `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
 * `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
-  also runs one after a save that saved, a release that is `OK` or `INCOMPLETE` and a successful fetch.
+  also runs one after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch.
 
-A refusing or throwing provider never fails a save, release or fetch: their due checks run on the executor. A
+A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor. A
 provider's exception propagates out of `anchor()`. On the executor it ends the periodic anchoring when the periodic
-due check threw, and only the one due check when a save, release or fetch handed it over.
+due check threw, and only the one due check when a save, finalize or fetch handed it over.
 
 === Verify signatures and anchors from CI
 
@@ -368,17 +371,17 @@ Not retryable with the same input.
 |`REFUSED` |A step, key source or provider refused, or the call came from a callback holding a lock of the clone; call
 again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
-|`INCOMPLETE` |A release whose tag push failed, or a due check that ended early: release again, or let the next due
-check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
+|`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
+the next due check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
 |`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
-or release commit has no note of the provider (<<_findings_of_the_anchor_verification>>).
+or version commit has no note of the provider (<<_findings_of_the_anchor_verification>>).
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
 the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
 (<<_findings_of_the_anchor_verification>>).
 |`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
 entries or a binding (`NOT_SUPPORTED`), and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the
 change, an erasure included, in that source.
-|`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting release merge, a
+|`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
 draft write that lost every attempt, or a skipped garbage collection: read again, resolve and retry.
 |`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, or the remote refused the push
 permanently (a protected branch, a hook); the draft is kept.
@@ -390,7 +393,8 @@ names the class of the failure, or a reference with what was reported for it.
 [[_incomplete_endings_a_retry_does_not_repair]]
 === `INCOMPLETE` endings a retry does not repair
 
-Releasing again does not repair a tag the remote holds at another commit (<<_release_a_document>>). A later due
+Finalizing again does not repair a version the remote holds at another commit
+(<<_finalize_a_document_into_a_version>>). A later due
 check does not repair these endings, because the store does not change the remote state behind them; the operator
 corrects the remote:
 
@@ -414,9 +418,9 @@ boundary changed` from `SignatureVerification.verify`, `anchors: history is shal
 === Findings of the anchor verification
 
 *`NO_PROOF`.* A due check (`anchor()` or `anchorPeriodically`) takes as pending the commits without a note of the
-provider on the remote: checkpoint commits and, unless `anchor.releases` is false, release commits. A later due check
-with that provider active obtains their proofs. With `anchor.releases` false, releases are never pending: the
-verification reports one lasting `NO_PROOF` per release, which the caller filters (<<_limits>>).
+provider on the remote: checkpoint commits and, unless `anchor.versions` is false, version commits. A later due check
+with that provider active obtains their proofs. With `anchor.versions` false, versions are never pending: the
+verification reports one lasting `NO_PROOF` per version, which the caller filters (<<_limits>>).
 
 *`PROOF_REJECTED`.* A `verify` that throws ends the verification with its exception. The verification writes nothing,
 and no due check replaces the proof, since a commit with a note is not pending. The same provider and trust
@@ -434,21 +438,21 @@ configuration report the finding again; the stored proof is the operator's to ex
   What they throw propagates to the caller of the operation; on the caller's executor it ends the periodic fetch or
   anchoring. What each leaves behind: xref:design.adoc#failure-analysis[Failure analysis].
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
-  file can be written to a draft but not saved, released or indexed. A blob within the bound stored as a delta against
+  file can be written to a draft but not saved, finalized or indexed. A blob within the bound stored as a delta against
   a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or
   delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
   xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
   as `git verify-commit` does; the anchoring closes that gap.
-* *A pinned release of a numbered entry.* The returned `Release` cannot show whether the pinned save was released as
-  a version of its own (see <<_a_pinned_release_can_complete_an_earlier_release>>).
-* *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or release as
-  `REJECTED` without a retry.
-* *Close does not wait.* `close()` waits for a running due check only, not for a save, release, draft write or event
+* *A pinned finalize of a numbered entry.* The returned `Version` cannot show whether the pinned save was finalized as
+  a version of its own (see <<_a_pinned_finalize_can_complete_an_earlier_finalize>>).
+* *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or finalize
+  as `REJECTED` without a retry.
+* *Close does not wait.* `close()` waits for a running due check only, not for a save, finalize, draft write or event
   delivery on another thread.
-* *`anchor.releases` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per release of
-  a repository anchored without its releases.
+* *`anchor.versions` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per version of
+  a repository anchored without its versions.
 
 == Known gaps
 

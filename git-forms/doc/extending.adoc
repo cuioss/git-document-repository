@@ -61,7 +61,7 @@ application with its own `Attestation` type reads its values back from `request.
 
 *Registration.* The last argument of `new DocumentTransitions(writer, clone, definition, links, verifier)`.
 When the workflow requires verification, the constructor refuses `null` with an `IllegalArgumentException` naming
-the transition or stage. Verification is required by default on every transition on `release`, otherwise where
+the transition or stage. Verification is required by default on every transition on `finalize`, otherwise where
 `verify-identity: true` is declared on a transition or on `complete` or `reopen` of a stage. To verify nothing,
 declare `verify-identity: false` everywhere or pass a verifier that returns `VERIFIED`.
 
@@ -73,7 +73,7 @@ declare `verify-identity: false` everywhere or pass a verifier that returns `VER
   `reopen`, before anything is written. So keep attested values and secrets out of its message.
 * Every result but `VERIFIED`, and every exception, leaves the draft, the branch and `main` unchanged.
 
-After `VERIFIED`, every save and release commit of the call carries the trailer `Identity-Verification: performed`
+After `VERIFIED`, every save and version commit of the call carries the trailer `Identity-Verification: performed`
 after the attestation.
 
 === `CatalogResolver`
@@ -86,7 +86,7 @@ after the attestation.
 
 The id is data of the document; a detail never names it. The call runs in the per-attempt step of a save, under the
 store's save locks, once per catalog link and attempt. It also runs outside every save, without those locks, when a save
-that changed nothing has its saved commit checked, and when a resumed release checks the tip (`UnchangedSave`,
+that changed nothing has its saved commit checked, and when a resumed finalize checks the tip (`UnchangedSave`,
 `TransitionSave`). An implementation therefore must not rely on the locks for its own synchronisation. It must return
 within milliseconds, read only in-memory state, and call no remote service and no store operation.
 
@@ -112,7 +112,7 @@ Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalo
 * An `UncheckedIOException` it throws ends the save with the passed-on `FAILED` and the detail
   `<target>: step: java.io.UncheckedIOException`, naming the class only, as the store does for a step failing on its
   I/O. The save is not retried.
-* The verification of a save that ran no step and the release-time checks of a resumed release run outside a store
+* The verification of a save that ran no step and the finalize-time checks of a resumed finalize run outside a store
   step; they catch it the same way, with the same result.
 * Every other exception propagates to the caller of the `DocumentTransitions` operation, with nothing pushed
   (xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
@@ -186,7 +186,8 @@ These parts are fixed:
   xref:usage.adoc#_write_a_schema[Using `git-forms`, Write a schema]. `format` asserts nothing; the only keywords of
   `git-forms` are the annotation `gdr-split` and the format `gdr-link`. No validator, vocabulary or format evaluator
   can be registered.
-* *The mechanisms.* A transition runs on `intermediate-save`, `save` or `release` of the store; `Mechanism` is an enum.
+* *The mechanisms.* A transition runs on `intermediate-save`, `save` or `finalize` of the store; `Mechanism` is an
+  enum. An application's own transition name, such as `approve` or `publish`, binds to one of them.
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` are fixed; `Deadline.Rule` is sealed over
   `within`, `review-interval` and `field`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A
