@@ -97,9 +97,9 @@ in its history, every clone and every Git server backup, readable by anyone who 
 installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
 Without `directory.persons.repository` they lie in `directory.repository`.
 
-By design, a rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). No operation rotates
-today. Each operator agrees with its data protection officer whether the history suffices between rotations, or without
-one. Erasure without any history needs a provider whose source offers it.
+By design, a rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). Each operator agrees
+with its data protection officer whether the history suffices between rotations, or without one. Erasure without any
+history needs a provider whose source offers it.
 
 === What Has to Be Done Right
 
@@ -141,12 +141,9 @@ The documented default installation has two repositories
 * *`content`* holds the configuration, the catalogs and the documents.
 * *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
 
-*`persons` is rotated* so erased data leave its history. This is design that a later plan implements. Until then,
-rotating is a manual task of the operator, for which the libraries give no operation or procedure. A rotation keeps the
-current files and pseudonyms and drops the history; ADR-0012 has the design.
-
-A repository holding person entries beside documents is not rotated, so erased entries stay in its history
-(ADR-0012, D15).
+*`persons` is rotated*: its current files and pseudonyms stay, its history goes, and erased data with it. A repository
+holding person entries beside documents is not rotated. ADR-0012 has the design, which a later plan implements; until
+then the libraries offer no rotation.
 
 == Repositories per Confidentiality and Retention Class
 

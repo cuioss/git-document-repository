@@ -14,7 +14,8 @@ its own design (see <<_layout>>). A statement about an external product, standar
 checked against; a statement without one is a defect.
 
 `PLAN-n` names a work package of the plan epic `libraries-iteration-2`, specified under
-`.plan/orchestrator/libraries-iteration-2/plans/`. Text naming one for a design says what that package is to build.
+`.plan/orchestrator/libraries-iteration-2/plans/`. Text naming one for a design assigns that work to the package. Its
+specification may not list the work yet.
 
 [NOTE]
 ====
@@ -261,9 +262,12 @@ xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, resolution, confirmation, erasure, wiring, catalog files, display attributes, tag
 catalogs, tags on persons, person and catalog search, tags on catalog entries
-a|* xref:requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] to
+a|* xref:requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] and
+xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11] to
 xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15], and the field `tags` that
 xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] now allows: design, implemented by PLAN-19.
+* xref:requirements/git-directory.adoc#GDR-DIR-10[GDR-DIR-10]: met in part. `description` exists; `color` and `icon`
+are design of PLAN-19.
 * xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
 |===

@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Above git-core a read is either a lookup by key, which returns one subject as a result, or a search, which is find(<query record>) of a Finder<T, Q> declared in git-store: read-only, no loose parameters, a stated fixed order, a malformed or unknown criterion refused as MALFORMED naming the position and never the value, a stale source UNAVAILABLE, no exception for an expected outcome. PersonDirectory becomes a Finder over PersonQuery, Catalogs gains find(CatalogQuery), which leaves out retired entries unless asked, and one library index entry with DocumentQuery replaces Deadlines.Entry, Stages.Entry and Deadlines.due. A finder of drafts replaces StoreWriter.drafts. All of it breaks before 1.0.
+// summary: Above git-core a read is either a lookup by key, which returns one subject as a result, or a search, which is find(<query record>) of a Finder<T, Q> declared in git-store: read-only, no loose parameters, a stated fixed order, a malformed or unknown criterion refused as MALFORMED naming the position and never the value, a stale source UNAVAILABLE, no exception for an expected outcome. PersonDirectory becomes a Finder over PersonQuery, Catalogs gains find(CatalogQuery), which leaves out retired entries unless asked, and one library index entry with DocumentQuery replaces Deadlines.Entry, Stages.Entry and Deadlines.due. A finder of drafts replaces StoreWriter.drafts. A document search fails as a whole on a document it cannot read. All of it breaks before 1.0.
 // tags: search, finder, query, read-access, person-directory, catalogs, index
 // affects: git-store, git-forms, git-directory
 // supersedes:
@@ -57,16 +57,18 @@ The owner's decisions of 2026-12-08 that this ADR records:
 * *D5, an unknown or malformed tag is refused.* A query naming a malformed reference, or a tag no tag catalog holds,
   is `MALFORMED`. It is never answered with an empty result, so a typo cannot pass as "nobody".
 * *D6, the existing searches move now.* The migration below is breaking before 1.0. Stored data needs no migration
-  (owner's answer to Q36).
+  (owner's answer of 2026-12-08).
 * *D7, one library index entry for documents.* It carries the state, the name, the stage status, the deadline fields
   and the tags, and `find(DocumentQuery)` searches it. The name is the property a kind's schema marks with `gdr-title`,
   a design of PLAN-14; a kind without it has none.
 
-The owner added two points later:
+The owner added three points later:
 
 * *A catalog search leaves out retired entries* unless the query asks for them (2026-12-09).
 * *Due deadlines and drafts move to `find` too* (2026-12-10). `find(DocumentQuery)` answers due deadlines, and a finder
-  of drafts in `git-store` lists a user's drafts.
+  of drafts in `git-store` lists a user's drafts. A match of a due search names each due deadline and its due instant.
+* *A document search fails as a whole* on a stored document it cannot read (2026-12-10). It returns `MALFORMED`, naming
+  the document's key and the problem, never a partial list. This keeps the decision made for `Deadlines.due`.
 
 The migration, made by PLAN-19 and PLAN-20:
 
@@ -101,12 +103,11 @@ The migration, made by PLAN-19 and PLAN-20:
 
 The owner also settled four details on 2026-12-08:
 
-* *No paging until a consumer needs it* (Q13). A finder reading the in-memory index returns at most what it holds. A
+* *No paging until a consumer needs it.* A finder reading the in-memory index returns at most what it holds. A
   provider over the operator's own source has no such bound and returns every match its source holds.
-* *A finder answers for one repository* (Q25). Merging the sorted lists of several repositories is the application's
-  task.
-* *The document finder returns the key with its library entry* (Q11), so the caller can open the document.
-* *The inbox of PLAN-10 follows the convention* (Q20) with `find(InboxQuery)`.
+* *A finder answers for one repository.* Merging the sorted lists of several repositories is the application's task.
+* *The document finder returns the key with its library entry*, so the caller can open the document.
+* *The inbox of PLAN-10 follows the convention* with `find(InboxQuery)`.
 
 `Finder`, the query records `PersonQuery`, `CatalogQuery`, `DocumentQuery`, `DraftQuery` and `TagCriteria`, and the
 library index entry are design. PLAN-19 builds them in `git-store` and `git-directory`, PLAN-20 in `git-forms`. The
@@ -164,6 +165,7 @@ provider must honour.
 * A provider over the operator's own source must answer the person search, mapping its attributes to the query record.
 * Results are not paged. Only a finder reading the in-memory index has a bound on its result.
 * A search spanning several repositories is merged by the application.
+* One unreadable document fails every document search that meets it, until the document is repaired.
 
 === When this is revisited
 

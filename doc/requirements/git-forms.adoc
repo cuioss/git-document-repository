@@ -155,7 +155,8 @@ NOTE: Not met: design, implemented by PLAN-20.
 
 Source:
 xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
-owner's decisions D6, D7 and Q11 of 2026-12-08 and the owner's decision of 2026-12-10.
+owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on the match and the owner's decisions of
+2026-12-10.
 
 * The module must keep one library index entry per document, carrying its state, its name, its stage status, its
   deadline fields and its tags.
@@ -168,6 +169,11 @@ owner's decisions D6, D7 and Q11 of 2026-12-08 and the owner's decision of 2026-
   xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23].
 * The search must find the documents with a deadline due at or before an instant, and replace `Deadlines.due`.
 * Each match must carry the document's key with its library index entry.
+* A match of a search for due deadlines must also name each due deadline and its due instant. Such matches must be
+  ordered by their earliest due instant, then key.
+* A search that meets a document it cannot read must fail as a whole with `MALFORMED`, never return a partial list. The
+  detail must name the document's key and the problem.
+* An unreadable state history must end a search for due deadlines with its Git outcome passed on.
 
 NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` is design of PLAN-14.
 
@@ -179,5 +185,7 @@ Source: ADR-0013, operator's requirement D14 R1 of 2026-12-09.
 * A schema must be able to restrict a link field to references of the catalogs it names.
 * Every save must check the restriction and refuse another reference with a field error naming the field's path, not
   its value.
+* A retired target the document already holds in such a field must stay valid. A save must refuse a newly assigned
+  retired one the same way.
 
 NOTE: Not met: design, implemented by PLAN-20.

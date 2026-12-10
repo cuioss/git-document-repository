@@ -65,7 +65,7 @@
   <line class="sep" x1="372" y1="248" x2="620" y2="248"/>
   <text x="372" y="276" class="file-sub">An erasure drops the tags;</text>
   <text x="372" y="294" class="file-sub">erasures.yaml records none.</text>
-  <text x="496" y="362" class="col-sub">personal data, rotated</text>
+  <text x="496" y="362" class="col-sub">personal data; rotation is design</text>
 
   <!-- arrow persons -> content -->
   <line class="arrow" x1="354" y1="218" x2="302" y2="218" marker-end="url(#arrow)"/>

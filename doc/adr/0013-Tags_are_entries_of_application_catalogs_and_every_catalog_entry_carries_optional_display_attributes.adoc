@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is never newly set, a catalog search leaves out retired entries unless asked, and no right derives from a tag. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. PLAN-19 and PLAN-20 implement it.
+// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is never newly set, a catalog search leaves out retired entries unless asked, and no right derives from a tag. An unreadable tag catalog leaves the catalogs carrying its tags usable. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. PLAN-19 and PLAN-20 implement it.
 // tags: tags, catalogs, display-attributes, i18n, search, data-protection
 // affects: git-directory, git-store, git-forms
 // supersedes:
@@ -53,7 +53,13 @@ it?
   memberships of a bound entry stay as before.
 * *A catalog search leaves out retired entries* unless the query asks for them.
 * *A retired tag is never newly set* on a person, an entry or a document. Existing references still resolve, and a
-  document already holding one stays saveable. On catalog entries this binds whoever edits a catalog.
+  document already holding one stays saveable. On catalog entries this binds whoever edits a catalog; the libraries
+  cannot enforce it there.
+
+*The owner's decision of 2026-12-10 on a tag catalog that cannot be read:*
+
+* *The catalogs carrying its tags stay usable.* Their entries are read and resolve as before.
+* *Only those tags cannot be checked or searched.* A search naming one is `UNAVAILABLE`, never an unknown tag.
 
 A document carries tags in a field of the schema format `gdr-tag`. The search over tags is the `TagCriteria` of
 xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
@@ -62,13 +68,16 @@ xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_l
 *Audit-Notary's requirements R1 to R5 (operator, 2026-12-09, D14):*
 
 * *R1, a link field restricted to named catalogs.* A schema may restrict a link field to references of the catalogs it
-  names. Every save checks it and refuses another reference with a field error naming the path.
+  names. Every save checks it and refuses another reference with a field error naming the path. A retired target
+  already held there stays valid; a newly assigned retired one is refused.
 * *R2, per-language texts.* A catalog entry and a catalog may carry a `name` and a `description` per language. The
   plain `name` stays the fallback; the library validates the shape and never chooses the language.
 * *R3, a declared order.* A catalog may declare the order of its entries; id order is the fallback.
-* *R4, a text criterion.* `PersonQuery` matches the name and the initials, `CatalogQuery` the name. The initials are
-  the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
-  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* *R4, a text criterion.* `PersonQuery` matches name or initials, `CatalogQuery` the name. The text is contained in the
+  value, a prefix included; case and diacritics are ignored.
+** A blank or over-long text is refused as `MALFORMED`.
+** The initials are the unique initials PLAN-07 adds to a person entry (design).
+** The text never appears in a log line (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *R5, sub-teams.* `anyMembership`, the membership criterion of `PersonQuery`, takes pairs of team and role. A
   membership matches its named team only; the option `includeSubTeams` widens it along the `parent` chain.
 

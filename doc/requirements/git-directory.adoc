@@ -183,6 +183,7 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08 and the owner's decisions of
   <<GDR-DIR-1>> and <<GDR-DIR-4>> state.
 * A retired tag must not be newly set on a person, a catalog entry or a document; existing references must still
   resolve.
+* On a catalog entry that rule binds whoever edits the catalog. The module only reads catalogs and cannot enforce it.
 
 NOTE: Not met: design, implemented by PLAN-19.
 
@@ -197,6 +198,7 @@ Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08 and the owner's deci
 * The tags of a bound entry must change by an attested write of their own, by that user or an administrator, at any
   time.
 * A write must refuse a retired tag that the entry does not already hold.
+* A first login must take no tags. Binding a prefilled entry (<<GDR-DIR-3>>) must keep the tags it holds.
 * The periodic confirmation (<<GDR-DIR-5>>) must cover the tags.
 * No right may derive from a tag.
 * A tag of a person must never appear in a commit message, trailer, log line or exception message.
@@ -212,7 +214,10 @@ xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_
 and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 R4 and R5.
 
 * The provider `git` must answer every criterion of `PersonQuery` (xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24]).
-* A text criterion must match the name and the unique initials of an entry. The text must never appear in a log line
+* A text criterion must match an entry whose name or unique initials contain the text, a prefix included. Case and
+  diacritics must be ignored.
+* A blank or over-long text must be refused as `MALFORMED`, the detail naming the criterion's position.
+* The text must never appear in a log line, exception message or result detail
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * A membership criterion must take memberships, pairs of team and role, and match a person holding any of them.
 * A membership must match its named team only. With the option `includeSubTeams` it must also match every team whose
@@ -229,7 +234,8 @@ decisions of 2026-12-09.
 * `Catalogs` must be a `Finder` of catalog entries over the query record `CatalogQuery`
   (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]), so a catalog can be listed for picking.
 * `CatalogQuery` must name the catalog and may hold tag criteria (xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23]) and a
-  text criterion matching the entry's name, never logged.
+  text criterion on the entry's name.
+* That text criterion must follow the matching, refusal and logging rules of <<GDR-DIR-13>>.
 * Tag criteria must match the tags the entry itself holds (<<GDR-DIR-15>>).
 * A search must leave out retired entries unless the query asks for them.
 * The matches must follow the catalog's declared order (<<GDR-DIR-9>>).
@@ -239,7 +245,7 @@ NOTE: Not met: design, implemented by PLAN-19.
 [#GDR-DIR-15]
 == GDR-DIR-15: Tags on Catalog Entries
 
-Source: ADR-0013, owner's decisions of 2026-12-09.
+Source: ADR-0013, owner's decisions of 2026-12-09 and 2026-12-10.
 
 * An entry of any catalog other than a tag catalog may hold the field `tags`. These are references to tag catalogs
   that apply to `entries`, within each catalog's `cardinality`.
@@ -247,5 +253,8 @@ Source: ADR-0013, owner's decisions of 2026-12-09.
 * An invalid tag must make the entry's catalog unreadable, as other invalid catalog content does (<<GDR-DIR-9>>).
 * A tag is invalid when it is malformed, unknown, of a catalog not applying to `entries`, or above the
   `cardinality`.
+* While a tag catalog cannot be read, the catalogs whose entries carry its tags must stay readable and usable. Only
+  whether those tags exist goes unchecked.
+* A search naming such a tag must answer as xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23] states.
 
 NOTE: Not met: design, implemented by PLAN-19.

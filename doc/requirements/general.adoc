@@ -330,17 +330,24 @@ owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
   checkpoint. This holds for types, methods, configuration keys, outcomes and documents.
 * Above `git-core`, neither "release" nor "tag" may name a version, and "tag" must name only a tag of a tag catalog
   (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
+* Exempt are "Git tag" in design text explaining how a version is stored, and the template language's "template tag".
+* The Maven release of these libraries, and releasing a lock or reservation, are not affected.
 * The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
 
 [NOTE]
 ====
 Not met. PLAN-22 renames these names, which stay until then:
 
-* above `git-core`: `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter`, the mechanism `release` of
-  `git-forms` and the configuration key `anchor.releases`;
+* in `git-store`: `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter` and the configuration key
+  `anchor.releases`;
+* the helpers and constants of `StoreReferences` naming a release tag, where they reach the public interface;
+* the mechanism `release` of `git-forms`, with the outcomes and configuration keys naming it;
+* text of documents above `git-core` that says release or tag for a version;
 * in `git-core`, types naming a Git object without the prefix: `CommitMetadata`, `CommitSigning`, `TreeEdit`,
   `TreeOperation`, `RepositoryOperations.CommitInfo`, `RepositoryOperations.FetchCommitInput` and
-  `WorktreeOperations.CommitInput`.
+  `WorktreeOperations.CommitInput`;
+* also in `git-core`, the non-public `InCoreWriter.TreeSource`, `InCoreWriter.TreeBuilder` and
+  `ReferenceUpdater.NextCommit`.
 ====
 
 [#GDR-GEN-7]

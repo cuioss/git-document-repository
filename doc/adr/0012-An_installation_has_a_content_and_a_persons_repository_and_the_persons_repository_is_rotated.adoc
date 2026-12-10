@@ -24,7 +24,7 @@ entry in the history
 (xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]).
 How many repositories does an installation have by default, what lies where, and how does erased data leave the history?
 
-*The decision (owner, 2026-12-08, Q10 to Q14):*
+*The decision (owner, 2026-12-08):*
 
 * *D10, two repositories by default.* More stay possible.
 ** `content` holds the configuration (`kinds.yaml`, schemas, workflows, templates), the catalogs and the documents.

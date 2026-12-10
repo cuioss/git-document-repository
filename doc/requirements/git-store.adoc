@@ -294,7 +294,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[GDR-STORE-21].
 
 Source:
 xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
-owner's decisions D6 of 2026-12-08 and Q11, Q13, Q25.
+owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on paging and repositories.
 
 * The store must define the service interface `Finder<T, Q>` with one operation `find(Q)`, `T` the type of a match and
   `Q` a query record.
@@ -313,7 +313,7 @@ NOTE: Not met: design, implemented by PLAN-19.
 
 Source:
 xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
-and ADR-0010, owner's decision D5 of 2026-12-08.
+and ADR-0010, owner's decision D5 of 2026-12-08 and the owner's decision of 2026-12-10.
 
 * The store must define the query component `TagCriteria` with three lists of tag references `<catalog>:<id>`:
 ** `allOf`, matching a subject that holds every tag listed;
@@ -322,6 +322,8 @@ and ADR-0010, owner's decision D5 of 2026-12-08.
 * A subject must match every non-empty list; empty lists must not restrict the match.
 * A finder must refuse a malformed reference, or one naming a tag no tag catalog holds, as `MALFORMED`, never as an
   empty result.
+* A finder must answer a criterion naming a tag of a tag catalog it cannot read as `UNAVAILABLE`, never as an unknown
+  tag. The detail must name the criterion's position.
 
 NOTE: Not met: design, implemented by PLAN-19.
 
@@ -338,6 +340,7 @@ Source: ADR-0010, owner's decision D3 of 2026-12-08.
 ** a text criterion;
 ** unbound entries;
 ** entries due for confirmation.
+* Each match, and the entry the directory returns for a pseudonym (<<GDR-STORE-19>>), must hold the person's tags.
 * The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
 * A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
 

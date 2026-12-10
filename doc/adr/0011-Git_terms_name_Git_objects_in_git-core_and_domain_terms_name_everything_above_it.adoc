@@ -72,6 +72,7 @@ types are renamed too:
 ** `CommitMetadata`, `CommitSigning`, `TreeEdit` and `TreeOperation`;
 ** `RepositoryOperations.CommitInfo` and `RepositoryOperations.FetchCommitInput`;
 ** `WorktreeOperations.CommitInput`;
+** the non-public `InCoreWriter.TreeSource`, `InCoreWriter.TreeBuilder` and `ReferenceUpdater.NextCommit`;
 * the types `Release` and `DocumentRelease` of `git-store`, and the methods of `StoreWriter` that finalize;
 * the configuration key `anchor.releases` of `git-store`;
 * the helpers and constants of `StoreReferences` that call a version's Git tag a release tag, where they reach the
