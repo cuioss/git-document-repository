@@ -26,15 +26,15 @@
  * <li>the service interfaces {@code SigningKeySource}, {@code AnchorProvider} and {@code PersonDirectory} and their
  * selection at start ({@code StoreProviders});</li>
  * <li>the write path ({@code StoreWriter}): drafts per user and document, the explicit save with lease and an
- * optional per-attempt {@code SaveStep}, the release of a document with its version tag ({@code Release}), the draft
- * expiry, and the fetch on demand or on the caller's schedule (GDR-STORE-2 to GDR-STORE-8);</li>
+ * optional per-attempt {@code SaveStep}, the finalizing of a document into a {@code Version}, stored as a Git tag, the
+ * draft expiry, and the fetch on demand or on the caller's schedule (GDR-STORE-2 to GDR-STORE-8);</li>
  * <li>the in-memory index ({@code StoreIndex}) over the consumer's {@code IndexContributor} per collection, refreshed
- * after every fetch, save and release, with snapshots of a tag or commit (GDR-STORE-9);</li>
+ * after every fetch, save and finalize, with snapshots of a version or commit (GDR-STORE-9);</li>
  * <li>the in-process {@code CommitListener}s of a branch (GDR-STORE-10);</li>
- * <li>the signing of every save and release commit in the SSH signature format with its identity trailers, and the
+ * <li>the signing of every save and version commit in the SSH signature format with its identity trailers, and the
  * verification of those signatures ({@code SignatureVerification}, {@code VerifySignatures}, GDR-STORE-12 to
  * GDR-STORE-14);</li>
- * <li>the anchoring of releases and checkpoints with proofs as notes, the built-in provider {@code signed} and the
+ * <li>the anchoring of versions and checkpoints with proofs as notes, the built-in provider {@code signed} and the
  * anchor verification ({@code AnchorVerification}, {@code VerifyAnchors}, GDR-STORE-15 to GDR-STORE-18).</li>
  * </ul>
  * <p>

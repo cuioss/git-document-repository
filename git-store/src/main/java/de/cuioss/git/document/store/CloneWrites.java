@@ -25,9 +25,9 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The writes of one opened clone ({@link StoreClone}): the drafts, their listing, the explicit save, the release and
- * the draft expiry, over {@link DraftReferences}, {@link ExplicitSave}, {@link DocumentRelease} and
- * {@link DraftExpiry}. A successful save and a complete or incomplete release hand one due check of the anchoring to
+ * The writes of one opened clone ({@link StoreClone}): the drafts, their listing, the explicit save, the finalizing
+ * and the draft expiry, over {@link DraftReferences}, {@link ExplicitSave}, {@link DocumentFinalization} and
+ * {@link DraftExpiry}. A successful save and a complete or incomplete finalize hand one due check of the anchoring to
  * the schedules of the clone ({@link CloneSchedules#triggerDueCheck()}) once every lock of the operation was released.
  * The locks and their order are those {@link StoreWriter} documents; this class adds none.
  */
@@ -41,26 +41,26 @@ final class CloneWrites {
     /**
      * The parts that write to the clone.
      *
-     * @param drafts   the drafts
-     * @param saves    the explicit save
-     * @param releases the release
-     * @param expiry   the draft expiry
+     * @param drafts        the drafts
+     * @param saves         the explicit save
+     * @param finalizations the finalizing
+     * @param expiry        the draft expiry
      */
-    record Parts(DraftReferences drafts, ExplicitSave saves, DocumentRelease releases, DraftExpiry expiry) {
+    record Parts(DraftReferences drafts, ExplicitSave saves, DocumentFinalization finalizations, DraftExpiry expiry) {
 
         /**
          * Checks the parts.
          *
-         * @param drafts   the drafts
-         * @param saves    the explicit save
-         * @param releases the release
-         * @param expiry   the draft expiry
+         * @param drafts        the drafts
+         * @param saves         the explicit save
+         * @param finalizations the finalizing
+         * @param expiry        the draft expiry
          * @throws NullPointerException if a part is {@code null}
          */
         Parts {
             Objects.requireNonNull(drafts, "drafts");
             Objects.requireNonNull(saves, "saves");
-            Objects.requireNonNull(releases, "releases");
+            Objects.requireNonNull(finalizations, "finalizations");
             Objects.requireNonNull(expiry, "expiry");
         }
     }
@@ -72,7 +72,7 @@ final class CloneWrites {
      * @param parts    the parts that write to the clone
      * @param dueCheck         hands one due check of the anchoring to the registered schedule, after the locks were
      *                         released
-     * @param requiredTrailers the keys every save and release commit must carry ({@code commit.required-trailers})
+     * @param requiredTrailers the keys every save and version commit must carry ({@code commit.required-trailers})
      * @throws NullPointerException if an argument or a required key is {@code null}
      */
     CloneWrites(ExplicitSave.Clone clone, Parts parts, Runnable dueCheck, List<String> requiredTrailers) {
@@ -116,12 +116,13 @@ final class CloneWrites {
     }
 
     /**
-     * Releases a document or entry, pinned to a commit or not; see
-     * {@link StoreWriter#release(Author, Attestation, DocumentKey, String)} and
-     * {@link StoreWriter#release(Author, Attestation, DocumentKey)}. The trailers of the attestation are read once and
-     * checked before anything is read from or written to the clone; every attempt writes that checked snapshot.
+     * Finalizes a document or entry into its next version, pinned to a commit or not; see
+     * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey, String)} and
+     * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey)}. The trailers of the attestation are read
+     * once and checked before anything is read from or written to the clone; every attempt writes that checked
+     * snapshot.
      */
-    StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
+    StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
@@ -129,7 +130,7 @@ final class CloneWrites {
         if (!checked.isOk()) {
             return new StoreResult<>(checked.outcome(), null, checked.detail());
         }
-        var result = parts.releases().release(author, Objects.requireNonNull(checked.value()), key,
+        var result = parts.finalizations().finalizeVersion(author, Objects.requireNonNull(checked.value()), key,
                 expectedCommitId);
         if (result.isOk() || result.outcome() == StoreOutcome.INCOMPLETE) {
             dueCheck.run();

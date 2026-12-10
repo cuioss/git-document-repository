@@ -78,9 +78,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * GDR-TSA-1, GDR-TSA-2 and GDR-STORE-15 end to end: with {@code anchor.provider = rfc3161}, the store selects the
- * configured provider among its candidates, releases a document onto a {@code git-testing} local remote, anchors the
- * release through the in-process test authority, and {@link AnchorVerification#verifyAnchors} verifies every proof with
- * the same provider. An unreachable authority leaves the subject pending without failing the release. No test needs
+ * configured provider among its candidates, finalizes a document onto a {@code git-testing} local remote, anchors the
+ * finalize through the in-process test authority, and {@link AnchorVerification#verifyAnchors} verifies every proof with
+ * the same provider. An unreachable authority leaves the subject pending without failing the finalize. No test needs
  * network access.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
@@ -215,29 +215,29 @@ class Rfc3161AnchoringTest {
     }
 
     @Test
-    @DisplayName("GDR-TSA-1, GDR-TSA-2, GDR-STORE-15: a release is anchored with rfc3161 and every proof verifies")
-    void shouldAnchorAndVerifyRelease(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-TSA-1, GDR-TSA-2, GDR-STORE-15: a finalize is anchored with rfc3161 and every proof verifies")
+    void shouldAnchorAndVerifyFinalize(@Remote LocalRemote remote) throws Exception {
         var key = document(remote.repository());
 
         try (var opened = open(remote, authority.url())) {
-            var release = value(opened.writer().release(author(), ATTESTATION, key));
+            var version = value(opened.writer().finalizeVersion(author(), ATTESTATION, key));
             var anchoring = value(opened.writer().anchor());
 
             var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
 
             assertAll(
                     () -> assertEquals(List.of(), anchoring.pending(), "nothing left pending"),
-                    () -> assertTrue(anchoring.anchored().contains(release.commitId()),
-                            () -> "the release commit is anchored: " + anchoring.anchored()),
+                    () -> assertTrue(anchoring.anchored().contains(version.commitId()),
+                            () -> "the version commit is anchored: " + anchoring.anchored()),
                     () -> assertEquals(List.of(), report.findings(), "no finding"),
                     () -> assertTrue(report.clean(), "a complete anchoring"),
                     () -> assertEquals(report.subjects(), report.proofs(), "every subject has a verified proof"),
-                    () -> assertTrue(report.subjects() >= 1, "the release commit is a subject"));
+                    () -> assertTrue(report.subjects() >= 1, "the version commit is a subject"));
         }
     }
 
     @Test
-    @DisplayName("GDR-TSA-1, GDR-STORE-15: an unreachable authority leaves the subject pending and the release stands")
+    @DisplayName("GDR-TSA-1, GDR-STORE-15: an unreachable authority leaves the subject pending and the finalize stands")
     void shouldLeaveSubjectPendingWhenUnreachable(@Remote LocalRemote remote) throws Exception {
         var key = document(remote.repository());
         int port;
@@ -246,22 +246,22 @@ class Rfc3161AnchoringTest {
         }
 
         try (var opened = open(remote, URI.create("https://127.0.0.1:" + port + "/tsa"))) {
-            var release = value(opened.writer().release(author(), ATTESTATION, key));
+            var version = value(opened.writer().finalizeVersion(author(), ATTESTATION, key));
             var anchoring = value(opened.writer().anchor());
 
             var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
 
             assertAll(
-                    () -> assertEquals(release.commitId(),
-                            remote.repository().exactRef(release.tag()).getObjectId().name(),
-                            "the release tag is on the remote"),
-                    () -> assertTrue(anchoring.pending().contains(release.commitId()),
-                            () -> "the release commit stays pending: " + anchoring.pending()),
+                    () -> assertEquals(version.commitId(),
+                            remote.repository().exactRef(version.reference()).getObjectId().name(),
+                            "the version reference is on the remote"),
+                    () -> assertTrue(anchoring.pending().contains(version.commitId()),
+                            () -> "the version commit stays pending: " + anchoring.pending()),
                     () -> assertEquals(List.of(), anchoring.anchored(), "nothing anchored"),
-                    () -> assertFalse(report.clean(), "the release commit has no proof"),
+                    () -> assertFalse(report.clean(), "the version commit has no proof"),
                     () -> assertTrue(report.findings().contains(new AnchorVerification.Finding(
-                                    AnchorVerification.Kind.NO_PROOF, release.commitId(), null, null)),
-                            () -> "the release commit is listed without a proof: " + report.findings()));
+                                    AnchorVerification.Kind.NO_PROOF, version.commitId(), null, null)),
+                            () -> "the version commit is listed without a proof: " + report.findings()));
         }
     }
 }

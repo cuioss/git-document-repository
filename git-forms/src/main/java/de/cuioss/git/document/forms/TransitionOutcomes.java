@@ -138,7 +138,7 @@ final class TransitionOutcomes {
 
     /**
      * The result of a release that completed only an earlier, incomplete release of an older state, the branch having
-     * moved on since ({@link de.cuioss.git.document.store.Release#branchMovedOn()}): the state the transition saved is
+     * moved on since ({@link de.cuioss.git.document.store.Version#newerSaveExists()}): the state the transition saved is
      * not released (GDR-FORMS-5).
      *
      * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), under which the

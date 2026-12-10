@@ -45,7 +45,7 @@ import org.jspecify.annotations.Nullable;
  * clone: among them one {@link CommitSignatures} per clone over the
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
- * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentRelease} with the {@link LeasePause}
+ * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentFinalization} with the {@link LeasePause}
  * of the arguments.
  */
 final class CloneOpening {
@@ -85,7 +85,7 @@ final class CloneOpening {
      * @param collections     the declared collections of the repository, checked before anything is cloned
      * @param operations      the repository operations of {@code git-core}
      * @param clock           the clock of every commit time and of the due checks of the anchoring
-     * @param pause           the pause of a save or release between two attempts after a lost lease;
+     * @param pause           the pause of a save or finalize between two attempts after a lost lease;
      *                        {@link LeasePause#backoff()} for the public {@code open}, a pause that never sleeps for
      *                        the tests of the package
      */
@@ -182,7 +182,7 @@ final class CloneOpening {
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
                         new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events),
-                        new DocumentRelease(bareClone, operations, user, committing, attempts, pause, events),
+                        new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());

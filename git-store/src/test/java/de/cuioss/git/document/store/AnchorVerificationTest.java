@@ -237,9 +237,9 @@ class AnchorVerificationTest {
         return found.getObjectId();
     }
 
-    private static String releaseTag() {
+    private static String versionReference() {
         var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
-        return StoreReferences.releaseTag(value(DocumentKey.of(collection, Ulid.next())), 1);
+        return StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1);
     }
 
     /** Anchors {@code count} checkpoints, moving {@code main} and the clock between them. */
@@ -360,7 +360,7 @@ class AnchorVerificationTest {
         void cleanChain(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-            commit(repository, releaseTag(), Instant.ofEpochSecond(200_000));
+            commit(repository, versionReference(), Instant.ofEpochSecond(200_000));
 
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 2);
@@ -371,7 +371,7 @@ class AnchorVerificationTest {
                     () -> assertEquals(List.of(), report.findings(), "no finding"),
                     () -> assertTrue(report.clean(), "clean"),
                     () -> assertEquals(2, report.checkpoints(), "two checkpoints"),
-                    () -> assertEquals(3, report.subjects(), "two checkpoints and a release commit"),
+                    () -> assertEquals(3, report.subjects(), "two checkpoints and a version commit"),
                     () -> assertEquals(3, report.proofs(), "three proofs in chain order"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitStoreLogMessages.INFO.ANCHORS_VERIFIED.resolveIdentifierString()));
@@ -434,38 +434,38 @@ class AnchorVerificationTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a release commit without a note is listed as without a proof")
+        @DisplayName("GDR-STORE-17: a version commit without a note is listed as without a proof")
         void subjectWithoutProof(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 1);
             }
-            var release = commit(repository, releaseTag(), Instant.ofEpochSecond(200_000));
+            var version = commit(repository, versionReference(), Instant.ofEpochSecond(200_000));
 
             var report = verify(remote);
 
             assertAll(
-                    () -> assertEquals(List.of(new Finding(Kind.NO_PROOF, release.name(), null, null)),
-                            report.findings(), "the release commit has no proof"),
-                    () -> assertEquals(2, report.subjects(), "the checkpoint and the release commit"));
+                    () -> assertEquals(List.of(new Finding(Kind.NO_PROOF, version.name(), null, null)),
+                            report.findings(), "the version commit has no proof"),
+                    () -> assertEquals(2, report.subjects(), "the checkpoint and the version commit"));
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: an annotated release tag on a commit is peeled and verifies clean")
-        void annotatedReleaseTagVerifies(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: an annotated version reference on a commit is peeled and verifies clean")
+        void annotatedVersionReferenceVerifies(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-            var release = commit(repository, "refs/heads/" + word(), Instant.ofEpochSecond(200_000));
+            var version = commit(repository, "refs/heads/" + word(), Instant.ofEpochSecond(200_000));
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 var annotated = new TagBuilder();
-                annotated.setObjectId(release, Constants.OBJ_COMMIT);
+                annotated.setObjectId(version, Constants.OBJ_COMMIT);
                 annotated.setTag(word());
                 annotated.setTagger(new PersonIdent(word(), "", Instant.ofEpochSecond(200_000), ZoneOffset.UTC));
                 annotated.setMessage(word());
                 var tagObject = inserter.insert(annotated);
                 inserter.flush();
-                setRef(repository, releaseTag(), tagObject);
+                setRef(repository, versionReference(), tagObject);
             }
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 1);
@@ -475,12 +475,12 @@ class AnchorVerificationTest {
 
             assertAll(
                     () -> assertEquals(List.of(), report.findings(), "no finding"),
-                    () -> assertEquals(2, report.subjects(), "the checkpoint and the peeled release commit"));
+                    () -> assertEquals(2, report.subjects(), "the checkpoint and the peeled version commit"));
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a release-shaped tag on a blob is no subject, as the due check skips it")
-        void releaseTagOnBlobIsSkipped(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: a version-shaped tag on a blob is no subject, as the due check skips it")
+        void versionReferenceOnBlobIsSkipped(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
@@ -490,7 +490,7 @@ class AnchorVerificationTest {
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 var blob = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
                 inserter.flush();
-                setRef(repository, releaseTag(), blob);
+                setRef(repository, versionReference(), blob);
             }
 
             var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));

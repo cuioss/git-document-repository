@@ -50,122 +50,127 @@ import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The release of a document or numbered entry of one bare clone (GDR-STORE-6): the saved state merged into
- * {@code main} as one release commit, tagged {@code refs/tags/<collection>/<id>/v<n>}, and both pushed.
+ * The finalizing of a document or numbered entry of one bare clone into a version (GDR-STORE-6): the saved state
+ * merged into {@code main} as one version commit, stored as the Git tag {@code refs/tags/<collection>/<id>/v<n>}, and
+ * both pushed.
  * <p>
- * A release runs under the shared side of the clone's maintenance lock, and each of its attempts under the clone's
- * transport lock ({@link RepositoryGuard}), from the fetch to the push of the tag, so no fetch of another operation of
- * the process prunes the local tag before it is pushed. An attempt fetches with
+ * A finalize runs under the shared side of the clone's maintenance lock, and each of its attempts under the clone's
+ * transport lock ({@link RepositoryGuard}), from the fetch to the push of the version reference, so no fetch of another
+ * operation of the process prunes the local reference before it is pushed. An attempt fetches with
  * {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS} and the credentials of the technical user, pruning what the
- * remote deleted, and reads {@code main}, the working or collection branch and the release tags of the document once.
- * The version {@code n} is one more than the highest {@code v<k>} below the document's tag prefix
- * ({@link StoreReferences#releaseTags}); the message of the release commit is always {@code Release <collection>/<id>
- * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the releasing user's pseudonym and the
+ * remote deleted, and reads {@code main}, the working or collection branch and the versions of the document once.
+ * The number {@code n} is one more than the highest {@code v<k>} below the document's version prefix
+ * ({@link StoreReferences#versions}); the message of the version commit is always {@code Finalize <collection>/<id>
+ * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the finalizing user's pseudonym and the
  * checked trailers of the caller's {@link Attestation} (GDR-STORE-13).
  * <p>
  * A commit on the first-parent chain of {@code main}, after the commit of {@code v<n-1>}, whose first paragraph (the
- * text before the first blank line) is that store-composed subject and that has the shape of a release of the document
- * is a release {@code v<n>} whose tag is missing: the attempt creates and pushes only the tag on that commit and never
- * merges again. No trailer is read for that decision, and a save refuses a message whose first paragraph is a release
- * subject of its document ({@link #isReleaseSubject}), and a save onto {@code main} one with the form of a release
- * subject of any document ({@link #isAnyReleaseSubject}), so no caller-written message can make a save commit a
- * release, however it imitates the subject and the trailers. The shape tells a release from a commit written before that
- * refusal or by another writer: a per-document release has the tip of the working branch at its time as its second parent (or, onto an
- * absent {@code main}, as its only parent with the same tree), reachable from the working branch now; a numbered release
- * has at most one parent and changes no path outside the entry. Such a repair of an {@link StoreOutcome#INCOMPLETE}
- * release reports in {@link Release#branchMovedOn()} whether the working or collection branch moved on since the
- * released commit, so the caller learns that the release does not hold the latest saved state. Otherwise the attempt
- * merges in core: for a per-document collection {@link InCoreMerger} merges the working branch into
- * {@code main}, and the release commit has the tip of {@code main} and the tip of the working branch as its parents and
- * the edits from the tree of {@code main} to the merged tree; for a numbered collection only the paths of the entry
- * ({@link DocumentPaths}) are taken from the collection branch onto {@code main}, the only parent, a path-level copy
- * with conflict check: every path the copy would change is first compared on {@code main} with the commit of the
- * previous release {@code v<n-1>} (with the empty tree for the first release), and a path {@code main} changed since
- * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of such paths, nothing written.
- * Every changed file keeps its mode, so an executable file or a symbolic link of the source stays one
- * ({@link GitTreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}), and
- * onto an absent {@code main} a gitlink anywhere in the tree of the working branch the release commit keeps, ends the
- * release with {@link StoreOutcome#MALFORMED} and the detail {@value #GITLINK}, before any blob is read:
- * {@link GitTreeEdit.Mode} carries no gitlink, so {@code git-core} cannot write one. A conflicting merge
- * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of conflicting paths. The commit is
- * written by {@link InCoreWriter} with the author and committer of {@link CommitIdentities}, the trailers, and the
- * signing of {@link CommitSignatures} (GDR-STORE-12); {@link #metadata} is the one place that builds its metadata. The
- * signing is prepared at most once per release, by the first attempt that writes a release commit, and re-used by the
- * later ones, so the public key is fetched once and a release that only pushes a missing tag never asks the source; a
- * source that refuses or cannot be reached ends the release with {@link StoreOutcome#REFUSED} or
- * {@link StoreOutcome#UNAVAILABLE} after the fetch of that attempt and before anything is written, and a signature that
- * fails while an attempt writes its commit ends it with the outcome of the source, nothing pushed.
+ * text before the first blank line) is that store-composed subject and that has the shape of a version commit of the
+ * document is a version {@code v<n>} whose reference is missing: the attempt creates and pushes only the reference on
+ * that commit and never merges again. No trailer is read for that decision, and a save refuses a message whose first
+ * paragraph is a finalize subject of its document ({@link #isFinalizeSubject}), and a save onto {@code main} one with
+ * the form of a finalize subject of any document ({@link #isAnyFinalizeSubject}), so no caller-written message can make
+ * a save commit a version commit, however it imitates the subject and the trailers. The shape tells a version commit
+ * from a commit written before that refusal or by another writer: a per-document version commit has the tip of the
+ * working branch at its time as its second parent (or, onto an absent {@code main}, as its only parent with the same
+ * tree), reachable from the working branch now; a numbered version commit has at most one parent and changes no path
+ * outside the entry. Such a repair of an {@link StoreOutcome#INCOMPLETE} finalize reports in
+ * {@link Version#newerSaveExists()} whether the working or collection branch moved on since the finalized commit, so
+ * the caller learns that the version does not hold the latest saved state. Otherwise the attempt merges in core: for a
+ * per-document collection {@link InCoreMerger} merges the working branch into {@code main}, and the version commit has
+ * the tip of {@code main} and the tip of the working branch as its parents and the edits from the tree of {@code main}
+ * to the merged tree; for a numbered collection only the paths of the entry ({@link DocumentPaths}) are taken from the
+ * collection branch onto {@code main}, the only parent, a path-level copy with conflict check: every path the copy
+ * would change is first compared on {@code main} with the commit of the previous version {@code v<n-1>} (with the
+ * empty tree for the first version), and a path {@code main} changed since ends the finalize with the passed-on
+ * {@link GitOutcome#CONFLICT} naming the number of such paths, nothing written. Every changed file keeps its mode, so
+ * an executable file or a symbolic link of the source stays one ({@link GitTreeEdit.Mode}). A path the finalize would
+ * set to a gitlink (a submodule entry, mode {@code 160000}), and onto an absent {@code main} a gitlink anywhere in the
+ * tree of the working branch the version commit keeps, ends the finalize with {@link StoreOutcome#MALFORMED} and the
+ * detail {@value #GITLINK}, before any blob is read: {@link GitTreeEdit.Mode} carries no gitlink, so {@code git-core}
+ * cannot write one. A conflicting merge ends the finalize with the passed-on {@link GitOutcome#CONFLICT} naming the
+ * number of conflicting paths. The commit is written by {@link InCoreWriter} with the author and committer of
+ * {@link CommitIdentities}, the trailers, and the signing of {@link CommitSignatures} (GDR-STORE-12); {@link #metadata}
+ * is the one place that builds its metadata. The signing is prepared at most once per finalize, by the first attempt
+ * that writes a version commit, and re-used by the later ones, so the public key is fetched once and a finalize that
+ * only pushes a missing reference never asks the source; a source that refuses or cannot be reached ends the finalize
+ * with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} after the fetch of that attempt and before
+ * anything is written, and a signature that fails while an attempt writes its commit ends it with the outcome of the
+ * source, nothing pushed.
  * <p>
- * A release may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
+ * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
  * before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
- * the pinned commit and refuses the release with the passed-on {@link GitOutcome#CONFLICT} when they differ, so a lease
- * refusal of {@code main} that is retried after a further save moved the branch is refused as well, not released. The
- * merge input of a pinned release is the pinned commit itself, not the branch: the second parent and the merged tree
- * of a per-document release, and the entry paths of a numbered one, are those of the pinned commit, so the released
- * content is the saved commit even when the branch moves after the fetch of the attempt, because a moved branch cannot
- * change what an object id names. The pin is that comparison of the fetched tip with the saved commit id plus the use
- * of that id as the merge input; it is no lease on the branch reference, and the only compare-and-swap of the release
- * is the push of {@code main} against the lease of its fetched tip. The pin guards the writing of a new release commit
- * only: a merged release of the same version whose tag is missing is completed by its tag, as above, whatever the pin,
- * because that publishes nothing new. The {@link Release} of such a completion names the earlier release commit and
- * its version, not the pinned commit, and its {@link Release#branchMovedOn()} compares the fetched tip of the branch
- * with what that earlier release merged, as for an unpinned release; a pinned release whose saved commit came after the
- * earlier release therefore gets {@code branchMovedOn} {@code true}, and the caller releases again to publish its saved
- * commit as the next version. Refusing the completion instead would never end: nothing else completes the earlier tag,
- * so every retry of the pinned release would find the same untagged release commit and be refused again.
+ * the pinned commit and refuses the finalize with the passed-on {@link GitOutcome#CONFLICT} when they differ, so a
+ * lease refusal of {@code main} that is retried after a further save moved the branch is refused as well, not
+ * finalized. The merge input of a pinned finalize is the pinned commit itself, not the branch: the second parent and
+ * the merged tree of a per-document version, and the entry paths of a numbered one, are those of the pinned commit, so
+ * the finalized content is the saved commit even when the branch moves after the fetch of the attempt, because a moved
+ * branch cannot change what an object id names. The pin is that comparison of the fetched tip with the saved commit id
+ * plus the use of that id as the merge input; it is no lease on the branch reference, and the only compare-and-swap of
+ * the finalize is the push of {@code main} against the lease of its fetched tip. The pin guards the writing of a new
+ * version commit only: a merged version of the same number whose reference is missing is completed by its reference,
+ * as above, whatever the pin, because that publishes nothing new. The {@link Version} of such a completion names the
+ * earlier version commit and its number, not the pinned commit, and its {@link Version#newerSaveExists()} compares the
+ * fetched tip of the branch with what that earlier version merged, as for an unpinned finalize; a pinned finalize whose
+ * saved commit came after the earlier version therefore gets {@code newerSaveExists} {@code true}, and the caller
+ * finalizes again to publish its saved commit as the next version. Refusing the completion instead would never end:
+ * nothing else completes the earlier reference, so every retry of the pinned finalize would find the same version
+ * commit without its reference and be refused again.
  * <p>
- * The local tag is written by an update that expects it absent and writes no reflog. Then {@code main} is pushed with
- * the lease of the fetched tip (the zero id for an absent {@code main}), and after that the tag against the zero-id
- * lease. {@code git-core} pushes one reference per call, so the two pushes are not atomic. When the remote refuses
- * the tag ({@link GitOutcome#LEASE_REFUSED} or {@link GitOutcome#REJECTED}), the attempt fetches that one tag, still
- * under the transport lock, and reads it from the result of that fetch: a tag the remote already holds at the released
- * commit, for example pushed by an earlier attempt whose answer was lost, makes the release complete
- * ({@link StoreOutcome#OK}); a tag the remote holds at another commit, or a tag push that failed for another reason,
- * leaves the release {@link StoreOutcome#INCOMPLETE}. A repeated release creates the missing tag when its push failed;
- * it does not complete a tag the remote holds at another commit, because the version of a release is one more than the
- * highest release tag of the document, and that tag is now among them. A lease refusal
- * of {@code main} starts the next attempt from the fetch, up to the configured attempts, then the release is
- * {@link GitOutcome#REJECTED}. Between two attempts the release pauses through its {@link LeasePause}, after the
- * transport lock was released and never after the last attempt, with the bounded backoff of
- * {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again and ends the
- * release as {@link GitOutcome#REJECTED} with the detail {@code refs/heads/main: lease refused, retry interrupted}.
- * Every other failure of the push of {@code main}, for example a rejection by a protected branch, ends the release at
- * once with its passed-on outcome. Every failure of the push of {@code main}, a lost lease included, deletes the local
- * tag of the attempt at once, expecting the release commit, that of the last attempt included, best effort: a delete
- * that fails is only logged and leaves the tag, which points at a commit the remote never accepted, to the next pruning
- * fetch; the local {@code main} is not moved, and the unreferenced release commit is left to the garbage collection. No tag on the remote is ever moved or deleted.
+ * The local version reference is written by an update that expects it absent and writes no reflog. Then {@code main}
+ * is pushed with the lease of the fetched tip (the zero id for an absent {@code main}), and after that the version
+ * reference against the zero-id lease. {@code git-core} pushes one reference per call, so the two pushes are not
+ * atomic. When the remote refuses the version reference ({@link GitOutcome#LEASE_REFUSED} or
+ * {@link GitOutcome#REJECTED}), the attempt fetches that one reference, still under the transport lock, and reads it
+ * from the result of that fetch: a reference the remote already holds at the version commit, for example pushed by an
+ * earlier attempt whose answer was lost, makes the finalize complete ({@link StoreOutcome#OK}); a reference the remote
+ * holds at another commit, or a push of the reference that failed for another reason, leaves the finalize
+ * {@link StoreOutcome#INCOMPLETE}. A repeated finalize creates the missing reference when its push failed; it does not
+ * complete a reference the remote holds at another commit, because the number of a version is one more than the
+ * highest version of the document, and that reference is now among them. A lease refusal of {@code main} starts the
+ * next attempt from the fetch, up to the configured attempts, then the finalize is {@link GitOutcome#REJECTED}.
+ * Between two attempts the finalize pauses through its {@link LeasePause}, after the transport lock was released and
+ * never after the last attempt, with the bounded backoff of {@link LeasePause#backoff()} by default; a pause that is
+ * interrupted sets the interrupt flag again and ends the finalize as {@link GitOutcome#REJECTED} with the detail
+ * {@code refs/heads/main: lease refused, retry interrupted}. Every other failure of the push of {@code main}, for
+ * example a rejection by a protected branch, ends the finalize at once with its passed-on outcome. Every failure of the
+ * push of {@code main}, a lost lease included, deletes the local version reference of the attempt at once, expecting
+ * the version commit, that of the last attempt included, best effort: a delete that fails is only logged and leaves the
+ * reference, which points at a commit the remote never accepted, to the next pruning fetch; the local {@code main} is
+ * not moved, and the unreferenced version commit is left to the garbage collection. No version reference on the remote
+ * is ever moved or deleted.
  * <p>
- * After the release released every lock, the references its fetches moved in the clone, the release commit its push
- * placed on {@code main} and its pushed tag are emitted to the {@link StoreEvents} of the writer, so the index
- * refreshes (GDR-STORE-9). An exception of an {@link IndexContributor} or a {@link CommitListener} called by that
- * emission propagates unchanged to the caller of the release, whose result is then not returned; what the release
+ * After the finalize released every lock, the references its fetches moved in the clone, the version commit its push
+ * placed on {@code main} and its pushed version reference are emitted to the {@link StoreEvents} of the writer, so the
+ * index refreshes (GDR-STORE-9). An exception of an {@link IndexContributor} or a {@link CommitListener} called by that
+ * emission propagates unchanged to the caller of the finalize, whose result is then not returned; what the finalize
  * pushed stays pushed, and the remaining indexes and listeners are not called (GDR-STORE-10).
  * <p>
- * Every blob the release copies from the fetched working or collection branch is read bounded by
+ * Every blob the finalize copies from the fetched working or collection branch is read bounded by
  * {@link ExplicitSave#BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the passed-on
  * {@link GitOutcome#FAILED} naming the class of the exception.
  * <p>
  * A detail names a reference or a field, never a path, a content or a pseudonym, and an exception by its class name
  * ({@link Class#getName()}) only (GDR-NFR-3).
  */
-final class DocumentRelease {
+final class DocumentFinalization {
 
-    private static final CuiLogger LOGGER = new CuiLogger(DocumentRelease.class);
+    private static final CuiLogger LOGGER = new CuiLogger(DocumentFinalization.class);
 
-    /** The detail of a key of content without release. */
-    private static final String NO_RELEASE = "key: content without release";
+    /** The detail of a key of content without versions. */
+    private static final String NO_VERSIONS = "key: content without versions";
 
-    /** The detail of a release that would write a gitlink; it names the class of the path, never the path. */
-    static final String GITLINK = "entry: a gitlink path cannot be released";
+    /** The detail of a finalize that would write a gitlink; it names the class of the path, never the path. */
+    static final String GITLINK = "entry: a gitlink path cannot be finalized";
 
-    /** The detail suffix of a numbered release whose paths {@code main} changed since the previous release. */
-    private static final String CHANGED_ON_MAIN = " paths changed on main since the previous release";
+    /** The detail suffix of a numbered finalize whose paths {@code main} changed since the previous version. */
+    private static final String CHANGED_ON_MAIN = " paths changed on main since the previous version";
 
     /**
-     * The form of the subject of a release of any document: a collection name ({@code [a-z0-9-]+}), an id
-     * ({@code [A-Za-z0-9-]+}, which a ULID fits) and a version.
+     * The form of the subject of a finalize of any document: a collection name ({@code [a-z0-9-]+}), an id
+     * ({@code [A-Za-z0-9-]+}, which a ULID fits) and a version number.
      */
-    private static final Pattern ANY_RELEASE_SUBJECT = Pattern.compile("Release [a-z0-9-]+/[A-Za-z0-9-]+ v\\d+");
+    private static final Pattern ANY_FINALIZE_SUBJECT = Pattern.compile("Finalize [a-z0-9-]+/[A-Za-z0-9-]+ v\\d+");
 
     /** The form of a full commit id as the store writes one: 40 lower-case hexadecimal digits. */
     private static final Pattern FULL_COMMIT_ID = Pattern.compile("[0-9a-f]{40}");
@@ -181,20 +186,20 @@ final class DocumentRelease {
     private final InCoreMerger merger = new InCoreMerger();
 
     /**
-     * Creates the release of a clone.
+     * Creates the finalizing of a clone.
      *
      * @param clone      the bare clone
      * @param operations the repository operations of {@code git-core}, for fetch and push
      * @param user       the technical user, holder of the credentials of every fetch and push
-     * @param committing the identities, the signing seam and the clock of the release commits
-     * @param attempts   the attempts of a release ({@code save.max-attempts}), at least 1
+     * @param committing the identities, the signing seam and the clock of the version commits
+     * @param attempts   the attempts of a finalize ({@code save.max-attempts}), at least 1
      * @param pause      the pause between two attempts after a lost lease of {@code main}
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
-    DocumentRelease(ExplicitSave.Clone clone, RepositoryOperations operations, TechnicalUser user,
+    DocumentFinalization(ExplicitSave.Clone clone, RepositoryOperations operations, TechnicalUser user,
             ExplicitSave.Committing committing, int attempts, LeasePause pause, StoreEvents events) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
@@ -209,41 +214,41 @@ final class DocumentRelease {
     }
 
     /**
-     * Releases a document or numbered entry.
+     * Finalizes a document or numbered entry into its next version.
      *
-     * @param author           the author of the release commit, the user who releases
+     * @param author           the author of the version commit, the user who finalizes
      * @param identity         the checked trailers of the caller's attestation, written after {@code Actor}, and
      *                         whether it was marked as verified
      * @param key              the document or entry
      * @param expectedCommitId the full commit id the working or collection branch must point to on every attempt that
-     *                         writes a release commit, which is then the merge input; {@code null} to release the tip
+     *                         writes a version commit, which is then the merge input; {@code null} to finalize the tip
      *                         of the branch as each attempt finds it. It is not compared when the attempt only
-     *                         completes the missing tag of a merged release of the same version
-     * @return {@link StoreOutcome#OK} with the {@link Release}, also when the remote refused the tag because it already
-     *         holds it at the released commit, and also when the attempt only completed the missing tag of a merged
-     *         release, whose commit the {@link Release} then names, pinned or not, with
-     *         {@link Release#branchMovedOn()} {@code true} when the branch moved on since that release;
-     *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the tag is
-     *         missing or held at another commit; {@link StoreOutcome#MALFORMED} for content without release, an
-     *         invalid pseudonym, an expected commit id that is no full commit id or a gitlink among the paths
-     *         ({@value #GITLINK}); {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key
-     *         source; the passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
+     *                         completes the missing reference of a merged version of the same number
+     * @return {@link StoreOutcome#OK} with the {@link Version}, also when the remote refused the version reference
+     *         because it already holds it at the version commit, and also when the attempt only completed the missing
+     *         reference of a merged version, whose commit the {@link Version} then names, pinned or not, with
+     *         {@link Version#newerSaveExists()} {@code true} when the branch moved on since that version;
+     *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the version reference is missing or held at
+     *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
+     *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
+     *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key source; the
+     *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
-     *         commit, or a numbered entry whose paths {@code main} changed since the previous release,
+     *         commit, or a numbered entry whose paths {@code main} changed since the previous version,
      *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease or when
-     *         the pause after a lost lease was interrupted, or
-     *         the passed-on outcome that ended the release, for example {@link GitOutcome#UNREACHABLE}. An exception of
-     *         an index contributor or a commit listener called after the locks were released propagates unchanged
+     *         the pause after a lost lease was interrupted, or the passed-on outcome that ended the finalize, for
+     *         example {@link GitOutcome#UNREACHABLE}. An exception of an index contributor or a commit listener called
+     *         after the locks were released propagates unchanged
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
-    StoreResult<Release> release(Author author, IdentityTrailers.Checked identity, DocumentKey key,
+    StoreResult<Version> finalizeVersion(Author author, IdentityTrailers.Checked identity, DocumentKey key,
             @Nullable String expectedCommitId) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(identity, "identity");
         Objects.requireNonNull(key, "key");
         String source = StoreReferences.target(key);
         if (key.collection().kind() == DocumentCollection.Kind.MAIN) {
-            return report(source, StoreResult.of(StoreOutcome.MALFORMED, NO_RELEASE));
+            return report(source, StoreResult.of(StoreOutcome.MALFORMED, NO_VERSIONS));
         }
         if (!StoreReferences.isPseudonym(author.pseudonym())) {
             return report(source, StoreResult.of(StoreOutcome.MALFORMED, StoreReferences.INVALID_PSEUDONYM));
@@ -261,17 +266,17 @@ final class DocumentRelease {
     }
 
     /**
-     * Runs the attempts of a release, each under the transport lock; the signing is prepared by the first attempt that
-     * writes a release commit and re-used by the later ones.
+     * Runs the attempts of a finalize, each under the transport lock; the signing is prepared by the first attempt that
+     * writes a version commit and re-used by the later ones.
      */
-    private StoreResult<Release> attempts(Request request) {
+    private StoreResult<Version> attempts(Request request) {
         CommitSignatures.Lazy signing = committing.signatures().lazy(request.source());
         for (int attempt = 1; attempt <= attempts; attempt++) {
-            Optional<StoreResult<Release>> done = clone.guard().transport(() -> attempt(request, signing));
+            Optional<StoreResult<Version>> done = clone.guard().transport(() -> attempt(request, signing));
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("A release in %s lost its lease on %s, its local tag deleted, attempt %s of %s",
+            LOGGER.debug("A finalize in %s lost its lease on %s, its local version reference deleted, attempt %s of %s",
                     clone.alias(), StoreReferences.MAIN, attempt, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
             if (attempt < attempts && !pause.pause(attempt)) {
@@ -283,13 +288,13 @@ final class DocumentRelease {
     }
 
     /**
-     * Runs one attempt: fetches, reads the state once, then pushes the missing tag of a merged release, or merges,
-     * tags and pushes.
+     * Runs one attempt: fetches, reads the state once, then pushes the missing reference of a merged version, or
+     * merges, writes the reference and pushes.
      *
-     * @return the result of the release, or empty when the push of {@code main} lost its lease and the next attempt
+     * @return the result of the finalize, or empty when the push of {@code main} lost its lease and the next attempt
      *         starts from the fetch
      */
-    private Optional<StoreResult<Release>> attempt(Request request, CommitSignatures.Lazy lazySigning) {
+    private Optional<StoreResult<Version>> attempt(Request request, CommitSignatures.Lazy lazySigning) {
         Repository repository = clone.repository();
         try {
             var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
@@ -305,38 +310,38 @@ final class DocumentRelease {
                 return Optional.of(passedOn(GitOutcome.NOT_FOUND, request.source() + ": not found"));
             }
             Versions versions = versions(repository, request.key());
-            int version = versions.next();
-            String tag = StoreReferences.releaseTag(request.key(), version);
-            String message = message(request.key(), version);
+            int number = versions.next();
+            String reference = StoreReferences.version(request.key(), number);
+            String message = message(request.key(), number);
             @Nullable ObjectId merged = main == null ? null
-                    : mergedRelease(repository, main, versions.previous(), message, request.key(), source);
+                    : mergedVersion(repository, main, versions.previous(), message, request.key(), source);
             if (merged != null) {
-                LOGGER.debug("A release in %s is on %s without its tag; pushing the tag only", clone.alias(),
-                        StoreReferences.MAIN);
-                return Optional.of(tagAndPush(request, merged, tag, version,
+                LOGGER.debug("A version in %s is on %s without its reference; pushing the reference only",
+                        clone.alias(), StoreReferences.MAIN);
+                return Optional.of(referenceAndPush(request, merged, reference, number,
                         movedOn(repository, merged, request.key(), source)));
             }
             return checkedAndWritten(request,
-                    new Attempt(main, source, versions.previous(), version, tag, message), lazySigning);
+                    new Attempt(main, source, versions.previous(), number, reference, message), lazySigning);
         } catch (IOException e) {
             String type = e.getClass().getName();
-            LOGGER.debug("I/O failure of a release in %s: %s", clone.alias(), type);
+            LOGGER.debug("I/O failure of a finalize in %s: %s", clone.alias(), type);
             return Optional.of(passedOn(GitOutcome.FAILED, request.source() + ": " + type));
         }
     }
 
     /**
-     * Writes a new release commit after the pin check: a pinned release whose branch no longer points to the pinned
+     * Writes a new version commit after the pin check: a pinned finalize whose branch no longer points to the pinned
      * commit is refused before the signing is prepared and before anything is written; otherwise the signing is
      * prepared and the pinned commit itself, which equals the fetched tip, is the merge input.
      *
-     * @return the result of the release, or empty when the push of {@code main} lost its lease
+     * @return the result of the finalize, or empty when the push of {@code main} lost its lease
      */
-    private Optional<StoreResult<Release>> checkedAndWritten(Request request, Attempt state,
+    private Optional<StoreResult<Version>> checkedAndWritten(Request request, Attempt state,
             CommitSignatures.Lazy lazySigning) throws IOException {
         @Nullable ObjectId pinned = request.pinned();
         if (pinned != null && !pinned.equals(state.source())) {
-            LOGGER.debug("A pinned release in %s is refused: the branch moved", clone.alias());
+            LOGGER.debug("A pinned finalize in %s is refused: the branch moved", clone.alias());
             return Optional.of(passedOn(GitOutcome.CONFLICT,
                     request.source() + ": no longer points to the saved commit"));
         }
@@ -344,23 +349,25 @@ final class DocumentRelease {
         if (!prepared.isOk()) {
             return Optional.of(new StoreResult<>(prepared.outcome(), null, prepared.detail()));
         }
-        // A pinned release merges the pinned commit itself: an object id names one commit, whatever the branch does
+        // A pinned finalize merges the pinned commit itself: an object id names one commit, whatever the branch does
         // after this attempt's fetch.
         Attempt input = pinned == null ? state
-                : new Attempt(state.main(), pinned, state.previous(), state.version(), state.tag(), state.message());
+                : new Attempt(state.main(), pinned, state.previous(), state.number(), state.reference(),
+                        state.message());
         return mergeAndPush(request, input, Objects.requireNonNull(prepared.value()));
     }
 
     /**
-     * Writes the signed release commit, tags it and pushes {@code main} with the lease of the fetched tip, then the tag.
-     * Every failure of the push of {@code main}, a lost lease included, deletes the local tag again.
+     * Writes the signed version commit, writes its reference and pushes {@code main} with the lease of the fetched tip,
+     * then the reference. Every failure of the push of {@code main}, a lost lease included, deletes the local reference
+     * again.
      *
-     * @return the result of the release, or empty when the push of {@code main} lost its lease
+     * @return the result of the finalize, or empty when the push of {@code main} lost its lease
      */
-    private Optional<StoreResult<Release>> mergeAndPush(Request request, Attempt state,
+    private Optional<StoreResult<Version>> mergeAndPush(Request request, Attempt state,
             CommitSignatures.Prepared signing) throws IOException {
         Repository repository = clone.repository();
-        StoreResult<List<GitTreeEdit>> edits = releaseEdits(repository, request, state);
+        StoreResult<List<GitTreeEdit>> edits = versionEdits(repository, request, state);
         if (!edits.isOk()) {
             return Optional.of(new StoreResult<>(edits.outcome(), null, edits.detail()));
         }
@@ -368,13 +375,13 @@ final class DocumentRelease {
                 metadata(request.author(), request.identity(), state.message(), signing),
                 Objects.requireNonNull(edits.value()));
         if (!written.isOk()) {
-            Optional<StoreResult<Release>> unsigned = committing.signatures().outcomeOf(written, signing,
+            Optional<StoreResult<Version>> unsigned = committing.signatures().outcomeOf(written, signing,
                     request.source());
             return Optional.of(unsigned.orElseGet(() -> StoreResult.passOn(written)));
         }
         ObjectId commit = ObjectId.fromString(Objects.requireNonNull(written.value()));
-        if (!createTag(repository, state.tag(), commit)) {
-            return Optional.of(passedOn(GitOutcome.REJECTED, state.tag() + ": exists"));
+        if (!createReference(repository, state.reference(), commit)) {
+            return Optional.of(passedOn(GitOutcome.REJECTED, state.reference() + ": exists"));
         }
         @Nullable ObjectId main = state.main();
         ObjectId lease = main == null ? ObjectId.zeroId() : main;
@@ -382,72 +389,73 @@ final class DocumentRelease {
                 .localRef(commit.name()).remoteRef(StoreReferences.MAIN).expectedRemoteHead(lease.name())
                 .credentials(user.credentials()).build());
         if (!pushed.isOk()) {
-            // no local tag may point at a release commit the remote never accepted, the last lost lease included
-            deleteTag(repository, state.tag(), commit);
+            // no local version reference may point at a commit the remote never accepted, the last lost lease included
+            deleteReference(repository, state.reference(), commit);
             return pushed.outcome() == GitOutcome.LEASE_REFUSED ? Optional.empty()
                     : Optional.of(StoreResult.passOn(pushed));
         }
         request.updates().add(StoreEvents.Update.pushed(StoreReferences.MAIN, lease.name(), commit.name()));
         moveMain(repository, lease, commit);
-        return Optional.of(pushTag(request, state.tag(), commit, state.version(), false));
+        return Optional.of(pushReference(request, state.reference(), commit, state.number(), false));
     }
 
-    /** Creates the missing local tag of a merged release and pushes it. */
-    private StoreResult<Release> tagAndPush(Request request, ObjectId commit, String tag, int version,
-            boolean branchMovedOn) throws IOException {
-        if (!createTag(clone.repository(), tag, commit)) {
-            return passedOn(GitOutcome.REJECTED, tag + ": exists");
+    /** Creates the missing local reference of a merged version and pushes it. */
+    private StoreResult<Version> referenceAndPush(Request request, ObjectId commit, String reference, int number,
+            boolean newerSaveExists) throws IOException {
+        if (!createReference(clone.repository(), reference, commit)) {
+            return passedOn(GitOutcome.REJECTED, reference + ": exists");
         }
-        return pushTag(request, tag, commit, version, branchMovedOn);
+        return pushReference(request, reference, commit, number, newerSaveExists);
     }
 
     /**
-     * Pushes the tag against the zero-id lease. A refused push reads the remote tag by a fetch of that one tag, under
-     * the transport lock the attempt holds: at the released commit the release is complete; otherwise, after
-     * {@code main} moved on the remote, a failure is {@link StoreOutcome#INCOMPLETE}.
+     * Pushes the version reference against the zero-id lease. A refused push reads the remote reference by a fetch of
+     * that one reference, under the transport lock the attempt holds: at the version commit the finalize is complete;
+     * otherwise, after {@code main} moved on the remote, a failure is {@link StoreOutcome#INCOMPLETE}.
      */
-    private StoreResult<Release> pushTag(Request request, String tag, ObjectId commit, int version,
-            boolean branchMovedOn) {
+    private StoreResult<Version> pushReference(Request request, String reference, ObjectId commit, int number,
+            boolean newerSaveExists) {
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN).localRef(commit.name())
-                .remoteRef(tag).expectedRemoteHead(ObjectId.zeroId().name()).credentials(user.credentials())
+                .remoteRef(reference).expectedRemoteHead(ObjectId.zeroId().name()).credentials(user.credentials())
                 .build());
         if (pushed.isOk()) {
-            request.updates().add(StoreEvents.Update.pushed(tag, ObjectId.zeroId().name(), commit.name()));
-            return StoreResult.ok(new Release(tag, commit.name(), version, branchMovedOn));
+            request.updates().add(StoreEvents.Update.pushed(reference, ObjectId.zeroId().name(), commit.name()));
+            return StoreResult.ok(new Version(reference, commit.name(), number, newerSaveExists));
         }
         boolean refused = pushed.outcome() == GitOutcome.LEASE_REFUSED || pushed.outcome() == GitOutcome.REJECTED;
-        if (refused && remoteTagAt(request, tag, commit)) {
-            LOGGER.debug("A release tag in %s was refused because the remote holds it at the released commit",
+        if (refused && remoteReferenceAt(request, reference, commit)) {
+            LOGGER.debug("A version reference in %s was refused because the remote holds it at the version commit",
                     clone.alias());
-            return StoreResult.ok(new Release(tag, commit.name(), version, branchMovedOn));
+            return StoreResult.ok(new Version(reference, commit.name(), number, newerSaveExists));
         }
-        LOGGER.debug("The push of a release tag in %s failed: %s", clone.alias(), pushed.outcome());
-        LOGGER.warn(GitStoreLogMessages.WARN.RELEASE_INCOMPLETE, clone.alias(), tag, commit.name());
-        return StoreResult.of(StoreOutcome.INCOMPLETE, tag + ": not pushed (" + pushed.outcome().name() + ")");
+        LOGGER.debug("The push of a version reference in %s failed: %s", clone.alias(), pushed.outcome());
+        LOGGER.warn(GitStoreLogMessages.WARN.FINALIZE_INCOMPLETE, clone.alias(), reference, commit.name());
+        return StoreResult.of(StoreOutcome.INCOMPLETE, reference + ": not pushed (" + pushed.outcome().name() + ")");
     }
 
     /**
-     * Whether the remote holds the tag at the commit: the result of a fetch of that one tag into the local tag, so the
-     * clone mirrors the remote tag afterwards. A failed fetch, a tag the remote lacks among it, is no evidence and
-     * answers {@code false}.
+     * Whether the remote holds the version reference at the commit: the result of a fetch of that one reference into
+     * the local reference, so the clone mirrors the remote reference afterwards. A failed fetch, a reference the remote
+     * lacks among it, is no evidence and answers {@code false}.
      */
-    private boolean remoteTagAt(Request request, String tag, ObjectId commit) {
+    private boolean remoteReferenceAt(Request request, String reference, ObjectId commit) {
         var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                .refSpecs(List.of("+" + tag + ":" + tag)).credentials(user.credentials()).prune(false).build());
+                .refSpecs(List.of("+" + reference + ":" + reference)).credentials(user.credentials()).prune(false)
+                .build());
         if (!fetched.isOk()) {
-            LOGGER.debug("A refused release tag in %s was not fetched: %s", clone.alias(), fetched.outcome());
+            LOGGER.debug("A refused version reference in %s was not fetched: %s", clone.alias(), fetched.outcome());
             return false;
         }
         StoreEvents.fetched(fetched.value(), request.updates());
         try {
-            return commit.equals(tip(clone.repository(), tag));
+            return commit.equals(tip(clone.repository(), reference));
         } catch (IOException e) {
-            LOGGER.debug("A fetched release tag in %s was not read: %s", clone.alias(), e.getClass().getName());
+            LOGGER.debug("A fetched version reference in %s was not read: %s", clone.alias(), e.getClass().getName());
             return false;
         }
     }
 
-    /** The parents of the release commit: {@code main} and, for a per-document collection, the working branch. */
+    /** The parents of the version commit: {@code main} and, for a per-document collection, the working branch. */
     private static List<String> parents(DocumentKey key, Attempt state) {
         @Nullable ObjectId main = state.main();
         if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
@@ -457,26 +465,26 @@ final class DocumentRelease {
     }
 
     /**
-     * The edits of the release commit: for a per-document collection those from {@code main} to the merge of the
-     * working branch into it (none onto an absent {@code main}, whose release commit keeps the tree of the working
-     * branch, so a gitlink anywhere in that tree ends the release as {@link StoreOutcome#MALFORMED}), for a numbered
+     * The edits of the version commit: for a per-document collection those from {@code main} to the merge of the
+     * working branch into it (none onto an absent {@code main}, whose version commit keeps the tree of the working
+     * branch, so a gitlink anywhere in that tree ends the finalize as {@link StoreOutcome#MALFORMED}), for a numbered
      * collection the entry's paths of the collection branch onto {@code main}, each first checked against the previous
-     * release.
+     * version.
      *
      * @return {@link StoreOutcome#OK} with the edits; {@link StoreOutcome#MALFORMED} with {@value #GITLINK}; or the
      *         passed-on {@link GitOutcome#CONFLICT} of a conflicting merge or of entry paths {@code main} changed since
-     *         the previous release, or the passed-on outcome of a merge that did not run
+     *         the previous version, or the passed-on outcome of a merge that did not run
      */
-    private StoreResult<List<GitTreeEdit>> releaseEdits(Repository repository, Request request, Attempt state)
+    private StoreResult<List<GitTreeEdit>> versionEdits(Repository repository, Request request, Attempt state)
             throws IOException {
         @Nullable ObjectId main = state.main();
         if (request.key().collection().kind() == DocumentCollection.Kind.NUMBERED) {
             return entryEdits(repository, request, state);
         }
         if (main == null) {
-            // the release commit keeps the tree of the working branch, so that whole tree is what is published
+            // the version commit keeps the tree of the working branch, so that whole tree is what is published
             if (holdsGitlink(repository, commitTree(repository, state.source()))) {
-                LOGGER.debug("A release would write a gitlink, which git-core cannot carry");
+                LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
                 return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
             }
             return StoreResult.ok(List.of());
@@ -491,8 +499,8 @@ final class DocumentRelease {
     }
 
     /**
-     * The metadata of a release commit, built in this one place: author and committer of {@link CommitIdentities},
-     * the store-composed subject followed by the identity trailers, and the signing prepared for the release.
+     * The metadata of a version commit, built in this one place: author and committer of {@link CommitIdentities},
+     * the store-composed subject followed by the identity trailers, and the signing prepared for the finalize.
      */
     private GitCommitMetadata metadata(Author author, IdentityTrailers.Checked identity, String subject,
             CommitSignatures.Prepared signing) {
@@ -506,8 +514,8 @@ final class DocumentRelease {
 
     /**
      * The edits that take the entry's paths of the collection branch onto {@code main}, a path-level copy with conflict
-     * check: every path the copy changes must be on {@code main} as it was in the previous release (absent before the
-     * first release), else {@code main} changed it since and the release ends with a conflict. The paths are compared
+     * check: every path the copy changes must be on {@code main} as it was in the previous version (absent before the
+     * first version), else {@code main} changed it since and the finalize ends with a conflict. The paths are compared
      * by mode and object id, before any blob is read.
      */
     private static StoreResult<List<GitTreeEdit>> entryEdits(Repository repository, Request request, Attempt state)
@@ -574,7 +582,7 @@ final class DocumentRelease {
                     continue;
                 }
                 if (FileMode.GITLINK.equals(mode)) {
-                    LOGGER.debug("A release would write a gitlink, which git-core cannot carry");
+                    LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
                     return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
                 }
                 changes.add(new Change(path, mode == FileMode.MISSING.getBits() ? null : walk.getObjectId(1), mode));
@@ -620,9 +628,9 @@ final class DocumentRelease {
     }
 
     /**
-     * The mode of the put of a source entry, so the release and the save keep an executable file and a symbolic link
+     * The mode of the put of a source entry, so the finalize and the save keep an executable file and a symbolic link
      * as the source tree holds them; every other blob is a regular file. A gitlink is no blob and never reaches this
-     * method: the release refuses one as {@link StoreOutcome#MALFORMED} and the view of a save step reports no mode for
+     * method: the finalize refuses one as {@link StoreOutcome#MALFORMED} and the view of a save step reports no mode for
      * one ({@link SaveStep.Attempt#mode}).
      *
      * @param rawMode the raw mode of the tree entry
@@ -639,20 +647,20 @@ final class DocumentRelease {
     }
 
     /**
-     * The commit of a merged release {@code v<n>} whose tag is missing: the first commit on the first-parent chain of
-     * {@code main}, after the commit of {@code v<n-1>}, whose first paragraph is the store-composed subject of
-     * {@code v<n>} and that has the shape of a release of the document ({@link #releaseShaped}), so a commit of an
-     * ordinary save that merely uses the subject, with or without imitated trailers, is never taken for it. The
+     * The commit of a merged version {@code v<n>} whose reference is missing: the first commit on the first-parent
+     * chain of {@code main}, after the commit of {@code v<n-1>}, whose first paragraph is the store-composed subject of
+     * {@code v<n>} and that has the shape of a version commit of the document ({@link #versionShaped}), so a commit of
+     * an ordinary save that merely uses the subject, with or without imitated trailers, is never taken for it. The
      * trailers after the first paragraph are never read.
      */
-    private static @Nullable ObjectId mergedRelease(Repository repository, ObjectId main, @Nullable ObjectId previous,
+    private static @Nullable ObjectId mergedVersion(Repository repository, ObjectId main, @Nullable ObjectId previous,
             String subject, DocumentKey key, ObjectId source) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             RevCommit commit = walk.parseCommit(main);
             while (commit != null && !commit.equals(previous)) {
                 walk.parseBody(commit);
                 if (subject.equals(firstParagraph(commit.getFullMessage()))
-                        && releaseShaped(repository, commit, key, source)) {
+                        && versionShaped(repository, commit, key, source)) {
                     return commit.copy();
                 }
                 commit = commit.getParentCount() == 0 ? null : walk.parseCommit(commit.getParent(0));
@@ -662,15 +670,15 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether the first paragraph of a message is the subject of a release of the document, {@code Release
+     * Whether the first paragraph of a message is the subject of a finalize of the document, {@code Finalize
      * <collection>/<id> v<digits>}. The save refuses such a message ({@link ExplicitSave}), so no save commit can be
-     * taken for a release whose tag is missing.
+     * taken for a version commit whose reference is missing.
      *
      * @param key     the document or entry
      * @param message the commit message
-     * @return whether the message carries a release subject of the key
+     * @return whether the message carries a finalize subject of the key
      */
-    static boolean isReleaseSubject(DocumentKey key, String message) {
+    static boolean isFinalizeSubject(DocumentKey key, String message) {
         String first = firstParagraph(message);
         String prefix = subjectPrefix(key);
         if (first.length() <= prefix.length() || !first.startsWith(prefix)) {
@@ -686,16 +694,17 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether the first paragraph of a message has the form of the subject of a release of any document,
-     * {@code Release <collection>/<id> v<digits>} with a collection name and an id of their alphabets. Every release
+     * Whether the first paragraph of a message has the form of the subject of a finalize of any document,
+     * {@code Finalize <collection>/<id> v<digits>} with a collection name and an id of their alphabets. Every version
      * commit lands on {@code main}, so a save onto {@code main} refuses such a message whatever its own key
-     * ({@link ExplicitSave}): no save commit on {@code main} can be taken for a release whose tag is missing.
+     * ({@link ExplicitSave}): no save commit on {@code main} can be taken for a version commit whose reference is
+     * missing.
      *
      * @param message the commit message
-     * @return whether the message carries the subject of a release of some document
+     * @return whether the message carries the subject of a finalize of some document
      */
-    static boolean isAnyReleaseSubject(String message) {
-        return ANY_RELEASE_SUBJECT.matcher(firstParagraph(message)).matches();
+    static boolean isAnyFinalizeSubject(String message) {
+        return ANY_FINALIZE_SUBJECT.matcher(firstParagraph(message)).matches();
     }
 
     /** The text of a commit message before its first blank line, stripped. */
@@ -705,12 +714,12 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether a commit has the shape a release of the document writes. For a per-document collection: two parents,
-     * the second reachable from the working branch, or the one parent of a release onto an absent {@code main}, reachable
-     * from the working branch and with the same tree. For a numbered collection: at most one parent, every changed path
-     * belonging to the entry ({@link DocumentPaths#belongs}).
+     * Whether a commit has the shape a finalize of the document writes. For a per-document collection: two parents,
+     * the second reachable from the working branch, or the one parent of a version commit onto an absent {@code main},
+     * reachable from the working branch and with the same tree. For a numbered collection: at most one parent, every
+     * changed path belonging to the entry ({@link DocumentPaths#belongs}).
      */
-    private static boolean releaseShaped(Repository repository, RevCommit commit, DocumentKey key, ObjectId source)
+    private static boolean versionShaped(Repository repository, RevCommit commit, DocumentKey key, ObjectId source)
             throws IOException {
         int parents = commit.getParentCount();
         if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
@@ -725,14 +734,15 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether the working or collection branch moved on since a merged release whose tag is missing: for a
-     * per-document collection, its tip is no longer the parent the release merged (or, onto an absent {@code main}, its
-     * only parent); for a numbered collection, a path of the entry differs between the release commit and the tip.
+     * Whether the working or collection branch moved on since a merged version whose reference is missing: for a
+     * per-document collection, its tip is no longer the parent the version commit merged (or, onto an absent
+     * {@code main}, its only parent); for a numbered collection, a path of the entry differs between the version
+     * commit and the tip.
      */
-    private static boolean movedOn(Repository repository, ObjectId release, DocumentKey key, ObjectId source)
+    private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit commit = walk.parseCommit(release);
+            RevCommit commit = walk.parseCommit(version);
             if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
                 return !onlyEntryUnchanged(repository, commit.getTree(), commitTree(repository, source), key);
             }
@@ -766,8 +776,8 @@ final class DocumentRelease {
     }
 
     /**
-     * Whether every path that changed from one tree to the other belongs to the entry. A release of an unchanged entry
-     * changes no path; a save, which writes no commit without changes, always changes one.
+     * Whether every path that changed from one tree to the other belongs to the entry. A finalize of an unchanged
+     * entry changes no path; a save, which writes no commit without changes, always changes one.
      */
     private static boolean onlyEntryChanged(Repository repository, @Nullable ObjectId from, ObjectId to,
             DocumentKey key) throws IOException {
@@ -790,68 +800,72 @@ final class DocumentRelease {
     }
 
     /**
-     * The release tags of the document after the fetch: the next version and the object the latest one points at, the
-     * release commit for the lightweight tags the store writes.
+     * The versions of the document after the fetch: the next number and the object the latest version reference
+     * points at, the version commit for the lightweight Git tags the store writes.
      */
     private static Versions versions(Repository repository, DocumentKey key) throws IOException {
         int highest = 0;
         @Nullable ObjectId previous = null;
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.releaseTags(key))) {
-            OptionalInt version = StoreReferences.releaseVersion(key, ref.getName());
-            if (version.isPresent() && version.getAsInt() > highest) {
-                highest = version.getAsInt();
+        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
+            OptionalInt number = StoreReferences.versionNumber(key, ref.getName());
+            if (number.isPresent() && number.getAsInt() > highest) {
+                highest = number.getAsInt();
                 previous = ref.getObjectId();
             }
         }
         return new Versions(highest + 1, previous);
     }
 
-    /** The message of a release commit, composed by the store. */
-    private static String message(DocumentKey key, int version) {
-        return subjectPrefix(key) + version;
+    /** The message of a version commit, composed by the store. */
+    private static String message(DocumentKey key, int number) {
+        return subjectPrefix(key) + number;
     }
 
-    /** The subject of a release commit of the document before its version: {@code Release <collection>/<id> v}. */
+    /** The subject of a version commit of the document before its number: {@code Finalize <collection>/<id> v}. */
     private static String subjectPrefix(DocumentKey key) {
-        return "Release " + key.collection().name() + "/" + key.id() + " v";
+        return "Finalize " + key.collection().name() + "/" + key.id() + " v";
     }
 
-    /** Writes the local tag by an update that expects it absent, without a reflog; whether it was created. */
-    private boolean createTag(Repository repository, String tag, ObjectId commit) throws IOException {
-        RefUpdate update = repository.updateRef(tag);
+    /**
+     * Writes the local version reference by an update that expects it absent, without a reflog; whether it was
+     * created.
+     */
+    private boolean createReference(Repository repository, String reference, ObjectId commit) throws IOException {
+        RefUpdate update = repository.updateRef(reference);
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW) {
-            LOGGER.debug("A local release tag in %s was not created: %s", clone.alias(), result);
+            LOGGER.debug("A local version reference in %s was not created: %s", clone.alias(), result);
             return false;
         }
         return true;
     }
 
     /**
-     * Deletes the local tag of a release whose push of {@code main} failed, expecting it at the release commit,
-     * without a reflog. A failed delete changes nothing the remote holds; the next fetch prunes the tag the remote
-     * lacks.
+     * Deletes the local version reference of a finalize whose push of {@code main} failed, expecting it at the version
+     * commit, without a reflog. A failed delete changes nothing the remote holds; the next fetch prunes the reference
+     * the remote lacks.
      */
-    private void deleteTag(Repository repository, String tag, ObjectId commit) {
+    private void deleteReference(Repository repository, String reference, ObjectId commit) {
         try {
-            RefUpdate update = repository.updateRef(tag);
+            RefUpdate update = repository.updateRef(reference);
             update.setExpectedOldObjectId(commit);
             update.setForceUpdate(true);
             update.disableRefLog();
             RefUpdate.Result result = update.delete();
             if (result != RefUpdate.Result.FORCED) {
-                LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), result);
+                LOGGER.debug("A local version reference in %s was not deleted: %s", clone.alias(), result);
             }
         } catch (IOException e) {
-            LOGGER.debug("A local release tag in %s was not deleted: %s", clone.alias(), e.getClass().getName());
+            LOGGER.debug("A local version reference in %s was not deleted: %s", clone.alias(),
+                    e.getClass().getName());
         }
     }
 
     /**
-     * Moves the local {@code main} to the accepted release commit, expecting the fetched tip, without a reflog. A failed
+     * Moves the local {@code main} to the accepted version commit, expecting the fetched tip, without a reflog. A failed
      * move changes nothing the remote holds; the next fetch mirrors the remote {@code main} into the clone.
      */
     private static void moveMain(Repository repository, ObjectId expected, ObjectId commit) {
@@ -862,10 +876,11 @@ final class DocumentRelease {
             update.disableRefLog();
             RefUpdate.Result result = update.update();
             if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
-                LOGGER.debug("The local main was not moved after the accepted release: %s", result);
+                LOGGER.debug("The local main was not moved after the accepted version commit: %s", result);
             }
         } catch (IOException e) {
-            LOGGER.debug("The local main was not moved after the accepted release: %s", e.getClass().getName());
+            LOGGER.debug("The local main was not moved after the accepted version commit: %s",
+                    e.getClass().getName());
         }
     }
 
@@ -881,15 +896,15 @@ final class DocumentRelease {
     }
 
     /**
-     * Logs the result of a release and returns it; an {@link StoreOutcome#INCOMPLETE} release was logged where its tag
-     * and commit are known.
+     * Logs the result of a finalize and returns it; an {@link StoreOutcome#INCOMPLETE} finalize was logged where its
+     * reference and commit are known.
      */
-    private StoreResult<Release> report(String source, StoreResult<Release> result) {
+    private StoreResult<Version> report(String source, StoreResult<Version> result) {
         if (result.isOk()) {
-            Release release = Objects.requireNonNull(result.value());
-            LOGGER.info(GitStoreLogMessages.INFO.RELEASED, clone.alias(), release.tag(), release.commitId());
+            Version version = Objects.requireNonNull(result.value());
+            LOGGER.info(GitStoreLogMessages.INFO.FINALIZED, clone.alias(), version.reference(), version.commitId());
         } else if (result.outcome() != StoreOutcome.INCOMPLETE) {
-            LOGGER.warn(GitStoreLogMessages.WARN.RELEASE_NOT_COMPLETED, clone.alias(), source,
+            LOGGER.warn(GitStoreLogMessages.WARN.FINALIZE_NOT_COMPLETED, clone.alias(), source,
                     StoreResult.name(result.outcome()));
         }
         return result;
@@ -900,16 +915,16 @@ final class DocumentRelease {
     }
 
     /**
-     * The input of a release.
+     * The input of a finalize.
      *
-     * @param author   the author of the release commit
+     * @param author   the author of the version commit
      * @param identity the checked trailers of the caller's attestation and whether it was marked as verified
      * @param key      the document or entry
      * @param source   the working or collection branch
-     * @param pinned   the commit the branch must point to on every attempt that writes a release commit, the merge
-     *                 input of the release; {@code null} for a release of the tip as each attempt finds it
-     * @param updates  the references the release moved, in the clone by its fetches and on the remote by its pushes,
-     *                 collected on the releasing thread and emitted after the locks were released
+     * @param pinned   the commit the branch must point to on every attempt that writes a version commit, the merge
+     *                 input of the finalize; {@code null} for a finalize of the tip as each attempt finds it
+     * @param updates  the references the finalize moved, in the clone by its fetches and on the remote by its pushes,
+     *                 collected on the finalizing thread and emitted after the locks were released
      */
     private record Request(Author author, IdentityTrailers.Checked identity, DocumentKey key, String source,
     @Nullable ObjectId pinned, List<StoreEvents.Update> updates) {
@@ -918,19 +933,19 @@ final class DocumentRelease {
     /**
      * What one attempt read after its fetch.
      *
-     * @param main     the fetched tip of {@code main}; {@code null} when {@code main} is absent
-     * @param source   the tip of the working or collection branch
-     * @param previous the commit of the previous release; {@code null} for the first release
-     * @param version  the version of this release
-     * @param tag      the full name of its tag
-     * @param message  the store-composed subject of the release commit
+     * @param main      the fetched tip of {@code main}; {@code null} when {@code main} is absent
+     * @param source    the tip of the working or collection branch
+     * @param previous  the commit of the previous version; {@code null} for the first version
+     * @param number    the number of this version
+     * @param reference the full name of its reference
+     * @param message   the store-composed subject of the version commit
      */
-    private record Attempt(@Nullable ObjectId main, ObjectId source, @Nullable ObjectId previous, int version,
-    String tag, String message) {
+    private record Attempt(@Nullable ObjectId main, ObjectId source, @Nullable ObjectId previous, int number,
+    String reference, String message) {
     }
 
     /**
-     * One path a release changes.
+     * One path a finalize changes.
      *
      * @param path the repository-relative path
      * @param blob the blob the path is set to; {@code null} for a delete
@@ -949,10 +964,10 @@ final class DocumentRelease {
     }
 
     /**
-     * The release tags of a document as the attempt found them.
+     * The versions of a document as the attempt found them.
      *
-     * @param next     the version of this release
-     * @param previous the commit of the latest release; {@code null} for the first release
+     * @param next     the number of this version
+     * @param previous the commit of the latest version; {@code null} for the first version
      */
     private record Versions(int next, @Nullable ObjectId previous) {
     }

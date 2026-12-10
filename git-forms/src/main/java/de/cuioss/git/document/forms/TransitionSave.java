@@ -24,12 +24,12 @@ import java.util.Objects;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.Release;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.Version;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -241,8 +241,8 @@ final class TransitionSave {
     /**
      * The release of a transition on {@code release}, pinned to the commit the transition saved, or that a resumed
      * transition found on the tip: a new release commit is written only from that commit, so it releases exactly the
-     * saved state. When an earlier release of the document is merged but its tag is missing, the store only completes
-     * that release and reports {@link Release#branchMovedOn()}: its commit holds an older state, so the transition is
+     * saved state. When an earlier version of the document is merged but its reference is missing, the store only
+     * completes that version and reports {@link Version#newerSaveExists()}: its commit holds an older state, so the transition is
      * {@link FormsOutcome#SAVED_NOT_RELEASED} and performing it again releases the saved state. A failure leaves the
      * saved state in place, and so does a branch that moved after the save, which the store refuses with the passed-on
      * outcome it returns; no compensating write is made. A failed release and a release of no saved state carry the key
@@ -254,14 +254,15 @@ final class TransitionSave {
      */
     private Result release(TransitionCall call, DocumentKey key, String savedCommitId,
             @Nullable DocumentKey allocated) {
-        StoreResult<Release> released = writer.release(call.author(), call.commitAttestation(), key, savedCommitId);
+        StoreResult<Version> released = writer.finalizeVersion(call.author(), call.commitAttestation(), key,
+                savedCommitId);
         if (!released.isOk()) {
             return TransitionOutcomes.passOn(released, allocated);
         }
-        Release release = Objects.requireNonNull(released.value());
-        if (release.branchMovedOn()) {
+        Version version = Objects.requireNonNull(released.value());
+        if (version.newerSaveExists()) {
             return TransitionOutcomes.savedNotReleased(allocated);
         }
-        return new Result.Performed(release.commitId(), key, release);
+        return new Result.Performed(version.commitId(), key, version);
     }
 }

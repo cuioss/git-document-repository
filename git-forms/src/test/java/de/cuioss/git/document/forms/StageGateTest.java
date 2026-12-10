@@ -240,12 +240,12 @@ class StageGateTest {
         }
     }
 
-    /** Asserts that {@code main} is unchanged and the document holds no release tag. */
+    /** Asserts that {@code main} is unchanged and the document holds no version reference. */
     private static void assertNothingReleased(LocalRemote remote, DocumentKey key, @Nullable ObjectId mainBefore) {
         assertAll(
                 () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
                         "nothing released onto main"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no release tag"));
+                () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version reference"));
     }
 
     @Test

@@ -465,10 +465,10 @@ class DocumentTransitionsTest {
                     () -> assertEquals("approved", state(remote.repository(), target, document), "saved approved"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "released approved"),
-                    () -> assertEquals(1, Objects.requireNonNull(approved.release()).version(), "v1"),
+                    () -> assertEquals(1, Objects.requireNonNull(approved.release()).number(), "v1"),
                     () -> assertEquals(approved.commitId(),
-                            Objects.requireNonNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1))).name(),
-                            "the tag on the release commit"));
+                            Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1))).name(),
+                            "the tag on the version commit"));
         }
     }
 
@@ -500,8 +500,8 @@ class DocumentTransitionsTest {
             assertAll("supersede is the last release",
                     () -> assertEquals("superseded", state(remote.repository(), StoreReferences.MAIN, document),
                             "released superseded"),
-                    () -> assertEquals(3, Objects.requireNonNull(superseded.release()).version(), "v3"),
-                    () -> assertNotNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                    () -> assertEquals(3, Objects.requireNonNull(superseded.release()).number(), "v3"),
+                    () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                             "the earlier tags stay"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_PERFORMED.resolveIdentifierString()));
@@ -687,7 +687,7 @@ class DocumentTransitionsTest {
                             .contains("State: approved"), "the output of the save commit carries the new state"),
                     () -> assertEquals(files, onMain, "main holds the saved document"),
                     () -> assertEquals(released.commitId(), Objects.requireNonNull(
-                            tip(remote.repository(), StoreReferences.MAIN)).name(), "the release commit"));
+                            tip(remote.repository(), StoreReferences.MAIN)).name(), "the version commit"));
         }
     }
 
@@ -718,9 +718,9 @@ class DocumentTransitionsTest {
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state is released"),
                     () -> assertEquals(retried.commitId(), Objects.requireNonNull(
-                            tip(remote.repository(), StoreReferences.MAIN)).name(), "the release commit"),
+                            tip(remote.repository(), StoreReferences.MAIN)).name(), "the version commit"),
                     () -> assertEquals(retried.commitId(), Objects.requireNonNull(
-                            tip(remote.repository(), StoreReferences.releaseTag(key, 1))).name(), "the tag v1"),
+                            tip(remote.repository(), StoreReferences.version(key, 1))).name(), "the tag v1"),
                     () -> assertEquals(List.of(main, saved), parents(remote.repository(),
                             ObjectId.fromString(retried.commitId())), "the saved commit is merged"));
         }
@@ -744,7 +744,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                             DocumentTransitions.NOT_IN_CURRENT_STATE), submit, "a save transition is not resumed"),
                     () -> assertEquals(released, tip(remote.repository(), StoreReferences.MAIN), "nothing released"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no second tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no second tag"));
         }
     }
 
@@ -782,7 +782,7 @@ class DocumentTransitionsTest {
                         () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
                                 notPerformed.outcome(), "the pin of the store refuses"),
                         () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing released"),
-                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
             }
         }
     }
@@ -915,7 +915,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "the validation of the saved commit"),
                     () -> assertInstanceOf(DocumentTransitions.Result.Refused.class, result, "findings as data"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing released"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"),
                     () -> assertEquals(working, tip(remote.repository(), target), "nothing written"));
         }
     }
@@ -936,7 +936,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
                             new ValidationResult.MandatoryFieldsMissing(List.of("/owner"))), result, "the pointer"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing released"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
         }
     }
 
@@ -954,7 +954,7 @@ class DocumentTransitionsTest {
 
             var release = ObjectId.fromString(republished.commitId());
             assertAll(
-                    () -> assertEquals(2, Objects.requireNonNull(republished.release()).version(), "v2"),
+                    () -> assertEquals(2, Objects.requireNonNull(republished.release()).number(), "v2"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no commit before the release"),
                     () -> assertEquals(saved, parents(remote.repository(), release).get(1),
                             "the saved commit released"));
@@ -1103,7 +1103,7 @@ class DocumentTransitionsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the release commit merges exactly the commit the transition saved")
+    @DisplayName("GDR-FORMS-5: the version commit merges exactly the commit the transition saved")
     void releaseMergesTheSavedCommit(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -1116,7 +1116,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(tip(remote.repository(), target), parents(remote.repository(), release).get(1),
                             "the save commit is the second parent"),
                     () -> assertEquals(approved.commitId(), Objects.requireNonNull(approved.release()).commitId(),
-                            "the result carries the release commit"));
+                            "the result carries the version commit"));
         }
     }
 
@@ -1149,7 +1149,7 @@ class DocumentTransitionsTest {
                         () -> assertEquals(target + ": no longer points to the saved commit", notPerformed.reason(),
                                 "the branch named, no data"),
                         () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing released"),
-                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"),
                         () -> assertEquals(List.of(saved[0]), parents(remote.repository(),
                                 tip(remote.repository(), target)), "the saved commit stays under the other save"));
             }

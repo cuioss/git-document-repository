@@ -49,7 +49,7 @@ public enum FormsOutcome implements FormsResult.Outcome {
 
     /**
      * Saved, not released: raised by a transition on {@code release} whose save succeeded but whose release only
-     * completed an earlier, incomplete release of an older state ({@code Release.branchMovedOn()}); the saved state
+     * completed an earlier, incomplete release of an older state ({@code Version.newerSaveExists()}); the saved state
      * stays on the working or collection branch, and performing the transition again releases it (GDR-FORMS-5).
      */
     SAVED_NOT_RELEASED,

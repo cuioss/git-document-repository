@@ -53,14 +53,14 @@ import org.jspecify.annotations.Nullable;
  * The in-memory index of one repository of the store (GDR-STORE-9): the value an {@link IndexContributor} returns for
  * every document of its collection, per source reference.
  * <p>
- * The sources of the index are the branches of the clone: {@code main}, holding the released documents of every
+ * The sources of the index are the branches of the clone: {@code main}, holding the finalized documents of every
  * collection that has a contributor; every working branch {@code refs/heads/<collection>/<id>} of a per-document
  * collection, holding the one document {@code <collection>/<id>}; and every collection branch
  * {@code refs/heads/<collection>} of a numbered collection, holding its entries. A document is found by the path
  * convention of {@link DocumentPaths}; the counter file of a numbered collection is no document. Every other branch,
  * and every collection without a contributor, is not indexed.
  * <p>
- * The index is built when it is opened and refreshed after every fetch, save and release of its {@link StoreWriter},
+ * The index is built when it is opened and refreshed after every fetch, save and finalize of its {@link StoreWriter},
  * once that operation released every lock of the store. A refresh reads the tips of the source branches and keeps a
  * source whose tip did not move; for a source whose tip moved, it re-reads only the documents with a path changed
  * between the indexed commit and the new tip ({@link RepositoryReader#changes}); a new source is read in full, and a
@@ -70,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A contributor is not isolated: an exception it throws ends the refresh, the previous index stays published and is
  * marked stale, and the exception propagates unchanged to the caller of the operation that refreshed the index, the
- * {@link #open(StoreWriter, Map)} of the index or the save, release or fetch of the writer, whose remaining observers
+ * {@link #open(StoreWriter, Map)} of the index or the save, finalize or fetch of the writer, whose remaining observers
  * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. Every index of
  * the writer is marked stale before an emission calls its first index, so another index the failed emission did not
  * reach is refreshed by the next operation of the writer as well, also one that moves nothing. On a
@@ -106,8 +106,8 @@ import org.jspecify.annotations.Nullable;
  * contributor of any index of the writer is called by two threads at once; the refreshes, retries and snapshots of the
  * indexes of one writer are serialised by that one lock.
  * <p>
- * {@link #snapshot(String)} builds a separate index of one tag or commit, for reporting, without changing the current
- * one.
+ * {@link #snapshot(String)} builds a separate index of one version or commit, for reporting, without changing the
+ * current one.
  *
  * @param <E> the type of the entry values
  * @since 0.1
@@ -243,7 +243,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * Opens the index of a writer's repository and builds it from the branches of the clone.
      *
-     * @param writer       the writer whose fetches, saves and releases refresh the index
+     * @param writer       the writer whose fetches, saves and finalizes refresh the index
      * @param contributors the contributor of every indexed collection
      * @param <E>          the type of the entry values
      * @return {@link StoreOutcome#OK} with the built index; {@link StoreOutcome#MALFORMED} with the detail
@@ -393,26 +393,29 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Builds a separate index of one tag or commit, as {@code main} would be indexed at it, without changing the
-     * current index (GDR-STORE-9). The contributors are called for every document of the tag or commit, under the
+     * Builds a separate index of one version or commit, as {@code main} would be indexed at it, without changing the
+     * current index (GDR-STORE-9). The contributors are called for every document of the version or commit, under the
      * lock of the index, so never at the same time as by a refresh or another snapshot.
      *
-     * @param tagOrCommit a tag, by its full name or its name below {@code refs/tags/}, or a full commit id
-     * @return {@link StoreOutcome#OK} with the snapshot; or the passed-on {@link GitOutcome#NOT_FOUND} for a tag or
+     * @param versionOrCommit a version, by the full name of the Git tag that stores it or its name below
+     *                        {@code refs/tags/} ({@code <collection>/<id>/v<n>}), or a full commit id; any other Git
+     *                        tag, such as a checkpoint tag, is accepted the same way
+     * @return {@link StoreOutcome#OK} with the snapshot; or the passed-on {@link GitOutcome#NOT_FOUND} for a version or
      *         commit the clone does not hold, {@link GitOutcome#AMBIGUOUS}, or {@link GitOutcome#FAILED} naming the
      *         class of the exception; the detail names the field {@code revision}, never the revision itself; or
      *         {@link StoreOutcome#REFUSED}, without waiting, when the calling thread holds a lock of the clone, inside a
      *         save step or an anchor provider call of the writer. An exception a contributor throws propagates
      *         unchanged and the current index stays as it is
-     * @throws NullPointerException if {@code tagOrCommit} is {@code null}
+     * @throws NullPointerException if {@code versionOrCommit} is {@code null}
      */
-    public StoreResult<Snapshot<E>> snapshot(String tagOrCommit) {
-        Objects.requireNonNull(tagOrCommit, "tagOrCommit");
+    public StoreResult<Snapshot<E>> snapshot(String versionOrCommit) {
+        Objects.requireNonNull(versionOrCommit, "versionOrCommit");
         if (events.insideClone()) {
             return StoreResult.of(StoreOutcome.REFUSED, IN_CALLBACK);
         }
-        String revision = GitIdentity.isFullCommitId(tagOrCommit) || tagOrCommit.startsWith(StoreReferences.TAGS)
-                ? tagOrCommit : StoreReferences.TAGS + tagOrCommit;
+        String revision = GitIdentity.isFullCommitId(versionOrCommit)
+                || versionOrCommit.startsWith(StoreReferences.GIT_TAGS)
+                ? versionOrCommit : StoreReferences.GIT_TAGS + versionOrCommit;
         var snapshot = reader.snapshot(repository, revision);
         if (!snapshot.isOk()) {
             return StoreResult.passOn(snapshot);
@@ -696,7 +699,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * A separate index of one tag or commit (GDR-STORE-9).
+     * A separate index of one version or commit (GDR-STORE-9).
      *
      * @param commitId the full id of the commit the snapshot was built from
      * @param entries  the entry values of every indexed document, by collection and key

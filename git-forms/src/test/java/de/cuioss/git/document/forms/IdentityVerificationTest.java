@@ -81,7 +81,7 @@ import org.junit.jupiter.api.io.TempDir;
  * an exception of the verifier, a {@link RuntimeException}, an {@link Error} or a {@link VirtualMachineError}, propagates
  * unchanged with nothing written; a workflow that requires
  * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
- * four-eyes rule; and the save and release commits of a verified transition carry the trailer
+ * four-eyes rule; and the save and version commits of a verified transition carry the trailer
  * {@code Identity-Verification: performed}, those of an unverified one do not.
  * <p>
  * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
@@ -90,7 +90,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions, the identity verification (GDR-FORMS-7)")
 class IdentityVerificationTest {
 
-    /** The trailer of a verified save or release commit (GDR-STORE-13). */
+    /** The trailer of a verified save or version commit (GDR-STORE-13). */
     private static final String EVIDENCE = "Identity-Verification: performed";
 
     private static final Author AUTHOR = Author.of("p-author");
@@ -186,7 +186,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
                             "the working branch unchanged"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
         }
     }
 
@@ -207,7 +207,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(List.of(Optional.empty()), verifier.draftsAtCall, "no draft at the call"),
                     () -> assertEquals(List.of(Optional.of(working)), verifier.targetsAtCall,
                             "the working branch untouched at the call"),
-                    () -> assertEquals(1, Objects.requireNonNull(released.release()).version(), "released as v1"));
+                    () -> assertEquals(1, Objects.requireNonNull(released.release()).number(), "released as v1"));
         }
     }
 
@@ -247,7 +247,7 @@ class IdentityVerificationTest {
                             "no second state write"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state released by the verified resumption"),
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "v1"));
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).number(), "v1"));
         }
     }
 
@@ -291,9 +291,9 @@ class IdentityVerificationTest {
                     () -> assertEquals(fetchesBefore, operations.fetches(), "no fetch before the refusal"),
                     () -> assertEquals(2, requests.size(), "the verifier called once per perform"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(incomplete, 1)),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(incomplete, 1)),
                             "the incomplete release stays without its tag"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(complete, 2)), "no v2"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(complete, 2)), "no v2"));
         }
     }
 
@@ -377,10 +377,10 @@ class IdentityVerificationTest {
                 () -> assertSame(runtimeFailure, changed, "the verifier's RuntimeException, not a wrapper"),
                 () -> assertSame(errorFailure, unchanged, "the verifier's Error, not a wrapper"),
                 () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "nothing released"),
+                () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "nothing released"),
                 () -> assertEquals(selfLoopTip, tip(remote.repository(), StoreReferences.target(selfLoop)),
                         "the unchanged save wrote nothing"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(selfLoop, 1)),
+                () -> assertNull(tip(remote.repository(), StoreReferences.version(selfLoop, 1)),
                         "nothing released"));
     }
 
@@ -535,7 +535,7 @@ class IdentityVerificationTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: the save and release commits of a verified transition carry the evidence trailer")
+    @DisplayName("GDR-FORMS-7: the save and version commits of a verified transition carry the evidence trailer")
     void evidenceTrailer(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();

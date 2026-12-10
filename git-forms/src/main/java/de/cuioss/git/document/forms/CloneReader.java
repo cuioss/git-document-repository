@@ -97,8 +97,8 @@ final class CloneReader {
 
     /**
      * The objects the release tags of a document or entry point at in the clone, as the last fetch mirrored them: every
-     * reference below {@link StoreReferences#releaseTags(DocumentKey)} that is a release version of the key
-     * ({@link StoreReferences#releaseVersion(DocumentKey, String)}). The store writes lightweight tags, so each is the id
+     * reference below {@link StoreReferences#versions(DocumentKey)} that is a version of the key
+     * ({@link StoreReferences#versionNumber(DocumentKey, String)}). The store writes lightweight tags, so each is the id
      * of a release commit; {@link #readAt(String, String)} peels an annotated tag to its commit.
      *
      * @param key the document or entry
@@ -108,9 +108,9 @@ final class CloneReader {
     List<String> releaseTagTargets(DocumentKey key) {
         List<String> targets = new ArrayList<>();
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.releaseTags(key))) {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
                 ObjectId id = ref.getObjectId();
-                if (id != null && StoreReferences.releaseVersion(key, ref.getName()).isPresent()) {
+                if (id != null && StoreReferences.versionNumber(key, ref.getName()).isPresent()) {
                     targets.add(id.name());
                 }
             }
@@ -123,7 +123,7 @@ final class CloneReader {
     /**
      * The object the release tag of the highest version of a document or entry points at in the clone, as the last
      * fetch mirrored it: of the references {@link #releaseTagTargets(DocumentKey)} reads, the one whose
-     * {@link StoreReferences#releaseVersion(DocumentKey, String)} is highest.
+     * {@link StoreReferences#versionNumber(DocumentKey, String)} is highest.
      *
      * @param key the document or entry
      * @return the full object id, or empty when the key has no release tag
@@ -133,9 +133,9 @@ final class CloneReader {
         int highest = 0;
         @Nullable String latest = null;
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.releaseTags(key))) {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
                 ObjectId id = ref.getObjectId();
-                OptionalInt version = StoreReferences.releaseVersion(key, ref.getName());
+                OptionalInt version = StoreReferences.versionNumber(key, ref.getName());
                 if (id != null && version.isPresent() && version.getAsInt() > highest) {
                     highest = version.getAsInt();
                     latest = id.name();

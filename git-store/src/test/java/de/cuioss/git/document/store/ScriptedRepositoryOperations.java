@@ -124,7 +124,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      * once; such an action is taken before one of {@link #beforeNextPush(Runnable)}, and the push of every other
      * reference is unaffected.
      *
-     * @param remoteRef the full name of the remote reference, for example a release tag
+     * @param remoteRef the full name of the remote reference, for example a version reference
      * @param action    the action, given the input of the push
      * @return this double
      */

@@ -50,14 +50,15 @@ import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The anchor verification of GDR-STORE-17 and GDR-STORE-18: checks the checkpoints, the release tags and the stored
+ * The anchor verification of GDR-STORE-17 and GDR-STORE-18: checks the checkpoints, the versions and the stored
  * proofs of one anchor provider in a repository, read only (checked against JGit 7.8.1).
  * <p>
  * {@link #verifyAnchors(Repository, AnchorProvider)} walks the checkpoint tags from {@code refs/tags/checkpoints/1}
- * upward and every release tag, and reports, as {@link Finding}s:
+ * upward and every version, stored as the Git tag {@code refs/tags/<collection>/<id>/v<n>}, and reports, as
+ * {@link Finding}s:
  * <ul>
  * <li>every missing checkpoint number below the highest one ({@link Kind#CHECKPOINT_MISSING}), one finding per gap;</li>
- * <li>every subject, the commit of a checkpoint or of a release tag, without a note in
+ * <li>every subject, the commit of a checkpoint or of a version, without a note in
  * {@code refs/notes/anchors/<provider>} ({@link Kind#NO_PROOF});</li>
  * <li>every stored proof the provider does not verify with {@link StoreOutcome#OK} ({@link Kind#PROOF_REJECTED}): the
  * proofs are verified in chain order, the order in which the notes commits of the notes reference added them along its
@@ -65,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreOutcome#SIGNATURE_INVALID};</li>
  * <li>every reference a checkpoint lists in its file {@value Checkpoints#REFS_FILE} whose listed object id is no longer
  * reachable from the reference ({@link Kind#REFERENCE_UNREACHABLE}, also for a reference that no longer exists), and
- * every listed tag that no longer points at the listed object id ({@link Kind#TAG_RETARGETED});</li>
+ * every listed Git tag that no longer points at the listed object id ({@link Kind#TAG_RETARGETED});</li>
  * <li>the chain of the checkpoints (GDR-STORE-16): a checkpoint whose only parent is not the commit of the checkpoint
  * before it ({@link Kind#CHECKPOINT_CHAIN_BROKEN}), so a moved checkpoint tag or a history rewritten between two
  * checkpoints is reported; a checkpoint tag on the commit of a lower one ({@link Kind#CHECKPOINT_DUPLICATE}); and a
@@ -76,21 +77,21 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * A repository with a shallow boundary (JGit 7.8.1 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
- * beyond it. A release-shaped tag on a blob or a tree is no subject, as the due check of the anchoring skips it. A
- * checkpoint or release tag that points at a missing object cannot be verified and ends the verification as a
- * failure, never as a clean report. Every note is read bounded by {@link ExplicitSave#BLOB_LIMIT}, as the file of
+ * beyond it. A version-shaped Git tag on a blob or a tree is no subject, as the due check of the anchoring skips it. A
+ * checkpoint tag or version reference that points at a missing object cannot be verified and ends the verification as
+ * a failure, never as a clean report. Every note is read bounded by {@link ExplicitSave#BLOB_LIMIT}, as the file of
  * every checkpoint; a larger one ends the verification as a failure. The reachability of a reference that several
  * checkpoints list at the same object id is decided once. The verification changes no reference and writes no object.
  * A finished verification is logged once as {@code GIT_STORE-10} with the provider id and the counts only.
  * <p>
- * Every release tag is a subject: a repository anchored with {@code anchor.releases} set to {@code false} reports a
- * {@link Kind#NO_PROOF} for each release, which the caller of a CI run that knows the setting filters; the
+ * Every version is a subject: a repository anchored with {@code anchor.versions} set to {@code false} reports a
+ * {@link Kind#NO_PROOF} for each version, which the caller of a CI run that knows the setting filters; the
  * verification reads no configuration.
  * <p>
  * The provider is not isolated: an exception of its {@code id} or {@code verify} ends the verification and propagates
  * unchanged to its caller. A repository that cannot be read, an {@link IOException}, also one wrapped as an
  * {@link UncheckedIOException} by the reachability check, a commit JGit cannot parse (in the notes chain, the
- * checkpoint chain, behind a release tag or in the history a reachability check walks), which is read as a
+ * checkpoint chain, behind a version reference or in the history a reachability check walks), which is read as a
  * {@code CorruptObjectException} as {@link SignatureVerification} reads it, or a {@code LargeObjectException} of JGit
  * for an object too large to load, ends it with the passed-on {@link GitOutcome#FAILED} naming the class of the
  * exception only; every other exception propagates.
@@ -115,13 +116,13 @@ public final class AnchorVerification {
     public enum Kind {
         /** A checkpoint number below the highest one has no tag; the subject names the gap. */
         CHECKPOINT_MISSING,
-        /** A checkpoint or release commit has no note under the notes reference of the provider. */
+        /** A checkpoint or version commit has no note under the notes reference of the provider. */
         NO_PROOF,
         /** The provider did not verify a stored proof; the outcome says why. */
         PROOF_REJECTED,
         /** A reference a checkpoint lists no longer reaches the listed object id, or no longer exists. */
         REFERENCE_UNREACHABLE,
-        /** A tag a checkpoint lists no longer points at the listed object id, or no longer exists. */
+        /** A Git tag a checkpoint lists no longer points at the listed object id, or no longer exists. */
         TAG_RETARGETED,
         /**
          * A checkpoint does not follow the one before it: checkpoint {@code n} does not have the commit of checkpoint
@@ -175,7 +176,7 @@ public final class AnchorVerification {
      * The report of an anchor verification.
      *
      * @param checkpoints the number of checkpoint tags
-     * @param subjects    the number of subjects: checkpoint and release commits
+     * @param subjects    the number of subjects: checkpoint and version commits
      * @param proofs      the number of proofs verified in chain order
      * @param findings    the findings, empty when the anchoring is complete and every proof verifies
      * @since 0.1
@@ -206,14 +207,14 @@ public final class AnchorVerification {
     }
 
     /**
-     * Verifies the checkpoints, the release tags and the stored proofs of a provider.
+     * Verifies the checkpoints, the versions and the stored proofs of a provider.
      *
      * @param repository the repository, read only
      * @param provider   the anchor provider whose notes reference {@code refs/notes/anchors/<id>} holds the proofs
      * @return {@link StoreOutcome#OK} with the report; {@link StoreOutcome#INCOMPLETE} with {@value #SHALLOW} for a
      *         repository with a shallow boundary; the passed-on {@link GitOutcome#FAILED} with
-     *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint or
-     *         release tag included that points at a missing object, a commit or notes tree JGit cannot parse
+     *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint tag
+     *         or version reference included that points at a missing object, a commit or notes tree JGit cannot parse
      *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
      *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository and
      *         {@link AnchorProvider#verify} is called only after every read of the repository
@@ -271,13 +272,13 @@ public final class AnchorVerification {
         Map<Integer, ObjectId> checkpoints = new TreeMap<>();
         Set<ObjectId> subjects = new LinkedHashSet<>();
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            List<ObjectId> releases = new ArrayList<>();
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.TAGS)) {
+            List<ObjectId> versions = new ArrayList<>();
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
                 OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
                 if (number.isPresent()) {
                     checkpoints.put(number.getAsInt(), ref.getObjectId());
-                } else if (StoreReferences.isReleaseTag(ref.getName())) {
-                    releases.add(ref.getObjectId());
+                } else if (StoreReferences.isVersionReference(ref.getName())) {
+                    versions.add(ref.getObjectId());
                 }
             }
             missingCheckpoints(checkpoints, checkpointFindings);
@@ -291,8 +292,8 @@ public final class AnchorVerification {
                 }
             }
             checkpointChain(repository, checkpointCommits, checkpointFindings);
-            for (ObjectId target : releases) {
-                releaseCommit(walk, target).ifPresent(commit -> subjects.add(commit.copy()));
+            for (ObjectId target : versions) {
+                versionCommit(walk, target).ifPresent(commit -> subjects.add(commit.copy()));
             }
             List<Finding> laterFindings = new ArrayList<>();
             List<StoredProof> proofs = storedProofs(repository, reader, walk, StoreReferences.anchorNotes(providerId),
@@ -510,11 +511,11 @@ public final class AnchorVerification {
     }
 
     /**
-     * The commit a release tag points at, an annotated tag peeled; a release-shaped tag on a blob or a tree is no
-     * subject, as the due check of the anchoring skips it. A missing object propagates and ends the verification as a
-     * failure.
+     * The commit a version reference points at, an annotated Git tag peeled; a version-shaped Git tag on a blob or a
+     * tree is no subject, as the due check of the anchoring skips it. A missing object propagates and ends the
+     * verification as a failure.
      */
-    private static Optional<RevCommit> releaseCommit(RevWalk walk, @Nullable ObjectId target) throws IOException {
+    private static Optional<RevCommit> versionCommit(RevWalk walk, @Nullable ObjectId target) throws IOException {
         try {
             return Optional.of(commit(walk, target));
         } catch (IncorrectObjectTypeException e) {
@@ -570,7 +571,7 @@ public final class AnchorVerification {
         String name = line.substring(space + 1);
         Ref ref = repository.exactRef(name);
         @Nullable ObjectId now = ref == null ? null : ref.getObjectId();
-        if (name.startsWith(StoreReferences.TAGS)) {
+        if (name.startsWith(StoreReferences.GIT_TAGS)) {
             if (!listed.equals(now)) {
                 findings.add(new Finding(Kind.TAG_RETARGETED, checkpoint.name(), name, null));
             }
@@ -605,7 +606,7 @@ public final class AnchorVerification {
     }
 
     /**
-     * The commit a checkpoint or release tag points at, an annotated tag peeled. A tag that points at no commit or at a
+     * The commit a checkpoint tag or version reference points at, an annotated Git tag peeled. A tag that points at no commit or at a
      * missing object cannot be verified, so its exception ends the verification as {@link GitOutcome#FAILED} and never
      * as a clean report.
      */

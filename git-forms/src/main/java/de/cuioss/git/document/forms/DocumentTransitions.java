@@ -28,9 +28,9 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.Release;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.Version;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -70,10 +70,10 @@ import org.jspecify.annotations.Nullable;
  * and is the draft's file of the merge; a caller who needs a concurrent change of it detected passes
  * {@link Change#expectedBlobIds()} (GDR-STORE-4).</li>
  * <li>{@code release} is the same single save, whose commit carries the state and the regenerated output, followed by
- * {@link StoreWriter#release(Author, Attestation, DocumentKey, String)}, pinned to the commit the transition saved,
- * so a new release commit is written only from that commit. When an earlier release of the document is merged into
- * {@code main} but its tag is missing, the store only completes that earlier release, whose commit holds an older
- * state, and reports {@link Release#branchMovedOn()}: the transition is then {@link FormsOutcome#SAVED_NOT_RELEASED},
+ * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey, String)}, pinned to the commit the transition
+ * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
+ * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds an
+ * older state, and reports {@link Version#newerSaveExists()}: the transition is then {@link FormsOutcome#SAVED_NOT_RELEASED},
  * and {@link Result.Performed} is returned only for a release of the saved state. A release that fails after the save
  * is passed on and leaves the saved state in place; a branch that moved after the save refuses the release with the
  * passed-on outcome of the store, the saved state stays in place, and no compensating write is made.</li>
@@ -484,10 +484,10 @@ public final class DocumentTransitions {
          * @param key      the key of the document or entry after the transition: the key of the call, or, after the
          *                 first save of a new entry of a numbered kind whose key was the ULID of its draft, the key of
          *                 its running number (GDR-FORMS-9), under which the entry is found from then on
-         * @param release  the release of a {@code release}; {@code null} otherwise
+         * @param release  the {@link Version} a {@code release} finalized; {@code null} otherwise
          * @since 0.1
          */
-        record Performed(String commitId, DocumentKey key, @Nullable Release release) implements Result {
+        record Performed(String commitId, DocumentKey key, @Nullable Version release) implements Result {
 
             /**
              * Checks the commit id and the key.

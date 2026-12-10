@@ -81,12 +81,12 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The commit signature of GDR-STORE-12 against a {@code git-testing} local remote: every save commit, a save commit
- * carrying the edits of a {@link SaveStep}, a per-document release commit and a numbered release commit carry a
+ * carrying the edits of a {@link SaveStep}, a per-document version commit and a numbered version commit carry a
  * {@code gpgsig} header in the SSH signature format that verifies, over the commit without that header, under the
  * public key of the {@link TestKeys} source; draft commits carry none. A source that refuses or cannot be reached, for
- * the public key or for the signature, and a source that hands out an {@code ssh-rsa} key end the save and the release
+ * the public key or for the signature, and a source that hands out an {@code ssh-rsa} key end the save and the finalize
  * with that outcome, nothing pushed, draft and branches unchanged; a source that throws on either call makes the save
- * and the release propagate its exception unchanged, nothing pushed, and leaves the writer usable; the public key is
+ * and the finalize propagate its exception unchanged, nothing pushed, and leaves the writer usable; the public key is
  * fetched once across a save with
  * several attempts; and {@link StoreWriter#open} without {@code signing.key} is {@link StoreOutcome#MALFORMED}.
  * {@link ScriptedRepositoryOperations} refuses leases and records the transport inputs.
@@ -102,7 +102,7 @@ class CommitSignatureTest {
     /** The attempts of every test: enough for two lost leases. */
     private static final int ATTEMPTS = 3;
 
-    /** The fixed attestation of every save and release. */
+    /** The fixed attestation of every save and finalize. */
     private static final Attestation ATTESTATION = Objects.requireNonNull(Attestation.of(
                     new Trailer("Example-Key", "example value"), new Trailer("Example-Level", "2")).value(),
             "a well-formed attestation");
@@ -474,22 +474,22 @@ class CommitSignatureTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-12: a per-document release commit is signed")
-        void perDocumentReleaseIsSigned(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-12: a per-document version commit is signed")
+        void perDocumentFinalizeIsSigned(@Remote LocalRemote remote) throws Exception {
             var key = document();
             fork(remote.repository(), key);
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
 
-                assertSignedBy(remote.repository(), ObjectId.fromString(release.commitId()), source.key());
+                assertSignedBy(remote.repository(), ObjectId.fromString(version.commitId()), source.key());
             }
         }
 
         @Test
-        @DisplayName("GDR-STORE-12: a numbered release commit is signed")
-        void numberedReleaseIsSigned(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-12: a numbered version commit is signed")
+        void numberedFinalizeIsSigned(@Remote LocalRemote remote) throws Exception {
             var collection = collection(Kind.NUMBERED);
             var key = value(DocumentKey.of(collection, "R-" + Generators.integers(1, 99_999).next()));
             var base = files(word());
@@ -499,9 +499,9 @@ class CommitSignatureTest {
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
 
-                assertSignedBy(remote.repository(), ObjectId.fromString(release.commitId()), source.key());
+                assertSignedBy(remote.repository(), ObjectId.fromString(version.commitId()), source.key());
             }
         }
 
@@ -532,7 +532,7 @@ class CommitSignatureTest {
     @DisplayName("Refused signing")
     class Refused {
 
-        /** Asserts that a refused save and release left the remote, the local branch and the draft as they were. */
+        /** Asserts that a refused save and finalize left the remote, the local branch and the draft as they were. */
         private void assertNothingChanged(Fixture fixture, LocalRemote remote, DocumentKey key, Author author,
                 String draft, ObjectId targetTip, ObjectId mainTip) {
             var target = StoreReferences.target(key);
@@ -540,7 +540,7 @@ class CommitSignatureTest {
                     () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
                     () -> assertEquals(targetTip, tip(remote.repository(), target), "the remote target is unchanged"),
                     () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN), "main is unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version reference"),
                     () -> assertEquals(targetTip, fixture.localTip(target), "the local target is unchanged"),
                     () -> assertEquals(ObjectId.fromString(draft),
                             fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
@@ -551,7 +551,7 @@ class CommitSignatureTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(value = StoreOutcome.class, names = {"REFUSED", "UNAVAILABLE"})
-        @DisplayName("GDR-STORE-12: a source without a public key ends save and release with its outcome")
+        @DisplayName("GDR-STORE-12: a source without a public key ends save and finalize with its outcome")
         void publicKeyNotHandedOut(StoreOutcome outcome, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -565,11 +565,11 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, detail), saved, "the save"),
-                        () -> assertEquals(StoreResult.of(outcome, detail), released, "the release"),
+                        () -> assertEquals(StoreResult.of(outcome, detail), finalized, "the finalize"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(),
                                 "the key is asked for after the fetch, and nothing is pushed"));
                 assertNothingChanged(fixture, remote, key, author, draft, targetTip, mainTip);
@@ -577,7 +577,7 @@ class CommitSignatureTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-12: the refusing test source ends save and release with REFUSED")
+        @DisplayName("GDR-STORE-12: the refusing test source ends save and finalize with REFUSED")
         void refusingTestSource(@Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -588,20 +588,20 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
                                 "signing: key source refused"), saved, "the save"),
                         () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, "signing: key source refused"),
-                                released, "the release"));
+                                finalized, "the finalize"));
                 assertNothingChanged(fixture, remote, key, author, draft, targetTip, mainTip);
             }
         }
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(value = StoreOutcome.class, names = {"REFUSED", "UNAVAILABLE"})
-        @DisplayName("GDR-STORE-12: a signature the source does not make ends save and release with its outcome")
+        @DisplayName("GDR-STORE-12: a signature the source does not make ends save and finalize with its outcome")
         void signatureNotMade(StoreOutcome outcome, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -614,20 +614,20 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, target + ": signing: not signed"), saved,
                                 "the save names the target only"),
-                        () -> assertEquals(StoreResult.of(outcome, target + ": signing: not signed"), released,
-                                "the release names the working branch only"));
+                        () -> assertEquals(StoreResult.of(outcome, target + ": signing: not signed"), finalized,
+                                "the finalize names the working branch only"));
                 assertNothingChanged(fixture, remote, key, author, draft, targetTip, mainTip);
             }
         }
 
         @ParameterizedTest(name = "throws on {0}")
         @EnumSource(Throwing.Call.class)
-        @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates out of save and release, nothing pushed")
+        @DisplayName("GDR-STORE-12, GDR-NFR-3: a source that throws propagates out of save and finalize, nothing pushed")
         void throwingSource(Throwing.Call call, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -641,22 +641,22 @@ class CommitSignatureTest {
 
                 var fromSave = assertThrows(IllegalStateException.class, () -> fixture.save(author, key),
                         "the exception of the source propagates out of the save");
-                // the release on the same writer also shows that the save released its locks on the way out
+                // the finalize on the same writer also shows that the save finalized its locks on the way out
                 var writer = fixture.writer();
-                var fromRelease = assertThrows(IllegalStateException.class,
-                        () -> writer.release(author, ATTESTATION, key),
-                        "the exception of the source propagates out of the release");
+                var fromFinalize = assertThrows(IllegalStateException.class,
+                        () -> writer.finalizeVersion(author, ATTESTATION, key),
+                        "the exception of the source propagates out of the finalize");
 
                 var logged = SourceSignerTest.logged();
                 assertAll(
                         () -> assertSame(source.thrown(), fromSave, "the save passes the exception on unchanged"),
-                        () -> assertSame(source.thrown(), fromRelease, "the release passes it on unchanged"),
+                        () -> assertSame(source.thrown(), fromFinalize, "the finalize passes it on unchanged"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
                         () -> assertEquals(targetTip, tip(remote.repository(), target),
                                 "the remote target is unchanged"),
                         () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN),
                                 "main is unchanged"),
-                        () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version reference"),
                         () -> assertEquals(targetTip, fixture.localTip(target), "the local target is unchanged"),
                         () -> assertEquals(ObjectId.fromString(draft),
                                 fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
@@ -689,7 +689,7 @@ class CommitSignatureTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-12: a source handing out an ssh-rsa key ends save and release with REFUSED")
+        @DisplayName("GDR-STORE-12: a source handing out an ssh-rsa key ends save and finalize with REFUSED")
         void rsaKeyRefused(@Remote LocalRemote remote) throws Exception {
             var key = document();
             var mainTip = fork(remote.repository(), key);
@@ -703,13 +703,13 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var released = fixture.writer().release(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
                                 "signing: key type not supported"), saved, "the save"),
                         () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, "signing: key type not supported"),
-                                released, "the release"),
+                                finalized, "the finalize"),
                         () -> assertEquals(0, keys.signCalls(), "nothing is signed"));
                 assertNothingChanged(fixture, remote, key, author, draft, targetTip, mainTip);
             }

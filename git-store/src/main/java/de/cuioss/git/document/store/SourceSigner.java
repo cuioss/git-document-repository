@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  * at construction before it is encoded: a key replaced between the read of the public key and the signing (the source
  * {@code file} reads its key file on every call) is captured as {@link StoreOutcome#REFUSED} with the detail
  * {@value #KEY_MISMATCH}, so no commit carries a key that did not make its signature. An instance serves one save or
- * release on one thread.
+ * finalize on one thread.
  */
 final class SourceSigner implements Signer {
 

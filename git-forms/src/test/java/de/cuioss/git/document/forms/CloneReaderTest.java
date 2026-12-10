@@ -54,7 +54,7 @@ import org.junit.jupiter.api.Test;
  * The read side of the bare clone of a writer for the transitions: a saved commit read as an attempt reports the mode
  * of a path as the view of the store does (GDR-STORE-3, the contract of {@code SaveStep.Attempt.mode}), a regular file,
  * an executable file and a symbolic link by their mode and a gitlink or a directory by none; the tip of a reference
- * and the release tags of a key with the one of its highest version, and whether a commit is in the history of
+ * and the version references of a key with the one of its highest version, and whether a commit is in the history of
  * another, the reads the resumption of a release needs (GDR-FORMS-5).
  * <p>
  * The modes and the reference layout are the contract and kept as literals; paths and contents are generated.
@@ -142,17 +142,17 @@ class CloneReaderTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the tip of a reference and the release tags of a key, other tags ignored")
+    @DisplayName("GDR-FORMS-5: the tip of a reference and the version references of a key, other tags ignored")
     void tipAndReleaseTags(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.PER_DOCUMENT), Ulid.next());
         var other = new DocumentKey(key.collection(), Ulid.next());
         var first = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         point(repository, StoreReferences.target(key), second);
-        point(repository, StoreReferences.releaseTag(key, 1), first);
-        point(repository, StoreReferences.releaseTag(key, 2), second);
-        point(repository, StoreReferences.releaseTag(other, 1), first);
-        point(repository, StoreReferences.releaseTags(key) + "latest", second);
+        point(repository, StoreReferences.version(key, 1), first);
+        point(repository, StoreReferences.version(key, 2), second);
+        point(repository, StoreReferences.version(other, 1), first);
+        point(repository, StoreReferences.versions(key) + "latest", second);
 
         var reader = new CloneReader(repository);
 
@@ -164,15 +164,15 @@ class CloneReaderTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the release tag of the highest version, by number and not by name")
+    @DisplayName("GDR-FORMS-5: the version reference of the highest version, by number and not by name")
     void latestReleaseTag(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.NUMBERED), "R-001");
         var other = new DocumentKey(key.collection(), "R-002");
         var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         var tenth = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        point(repository, StoreReferences.releaseTag(key, 2), second);
-        point(repository, StoreReferences.releaseTag(key, 10), tenth);
-        point(repository, StoreReferences.releaseTag(other, 11), second);
+        point(repository, StoreReferences.version(key, 2), second);
+        point(repository, StoreReferences.version(key, 10), tenth);
+        point(repository, StoreReferences.version(other, 11), second);
 
         var reader = new CloneReader(repository);
 
@@ -181,7 +181,7 @@ class CloneReaderTest {
                         "v10 is higher than v2, whose name sorts after it"),
                 () -> assertEquals(Optional.empty(),
                         reader.latestReleaseTagTarget(new DocumentKey(key.collection(), "R-003")),
-                        "a key without a release tag"));
+                        "a key without a version reference"));
     }
 
     @Test

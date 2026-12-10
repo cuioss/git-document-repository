@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  * <li>under the shared side of the maintenance lock and the transport lock: a fetch that mirrors the remote and
  * prunes; the push of the tag of a checkpoint and of the note of a proof an earlier due check kept because its push
  * failed; a new checkpoint when one is due ({@link Checkpoints#due}) and no kept checkpoint waits for its tag push; and
- * the pending subjects, derived from Git state only: the commit of every release tag (unless {@code anchor.releases}
+ * the pending subjects, derived from Git state only: the commit of every version (unless {@code anchor.versions}
  * is {@code false}) and every checkpoint without a note in the notes reference of the provider as the fetch mirrored
  * it, oldest commit time first;</li>
  * <li>without any lock of the clone: the provider obtains the proof of each pending subject in turn, with the commit time
@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * the newest proof.</li>
  * </ol>
  * The order of the locks is the anchoring lock, the shared side of the maintenance lock, the transport lock; a save, a
- * release and a fetch take no anchoring lock, so no cycle arises, and a slow provider holds no lock a save needs. A
+ * finalize and a fetch take no anchoring lock, so no cycle arises, and a slow provider holds no lock a save needs. A
  * refusal of the provider or a failed push leaves the subject pending, ends the due check, is logged once with the
  * alias and the outcome only, a failed push as {@code GIT_STORE-112} by the part that pushed and every other failure
  * as {@code GIT_STORE-111}, and is retried by the next due check. A provider that returns an empty proof is refused
@@ -75,7 +75,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * An exception of the provider is not caught: it ends the due check with the subject pending and propagates to the
  * caller of {@link StoreWriter#anchor()}, or to the executor of the periodic anchoring, which ends that schedule. It
- * never reaches the caller of a save, a release or a fetch, which hand their due check to the executor of the
+ * never reaches the caller of a save, a finalize or a fetch, which hand their due check to the executor of the
  * registered schedule. In phase one an {@link IOException} of the clone, a malformed fetched commit included (a commit
  * JGit cannot parse, or whose committer line it cannot read, read as a {@code CorruptObjectException} through
  * {@link CommitParsing}), and a {@code LargeObjectException} of JGit for an object too large to load, end the due check
@@ -460,16 +460,16 @@ final class AnchorEngine {
     }
 
     /**
-     * The subjects of the anchoring with their commit time: the commit of every release tag unless
-     * {@code anchor.releases} is {@code false}, and every checkpoint. A tag that points at no commit is no subject.
+     * The subjects of the anchoring with their commit time: the commit of every version unless
+     * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag that points at no commit is no subject.
      */
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
         Repository repository = clone.repository();
         try (RevWalk walk = new RevWalk(repository)) {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.TAGS)) {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
                 boolean subject = StoreReferences.checkpointNumber(ref.getName()).isPresent()
-                        || configuration.releases() && StoreReferences.isReleaseTag(ref.getName());
+                        || configuration.versions() && StoreReferences.isVersionReference(ref.getName());
                 @Nullable ObjectId target = ref.getObjectId();
                 if (subject && target != null) {
                     Optional<RevCommit> commit = commit(walk, target);
@@ -484,7 +484,7 @@ final class AnchorEngine {
     }
 
     /**
-     * The commit a tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
+     * The commit a Git tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
      *
      * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link CommitParsing})
      */

@@ -32,7 +32,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
  * with lease, conflicts and change detection and an optional per-attempt step (GDR-STORE-3, GDR-STORE-4,
- * GDR-STORE-5), the release of a document onto {@code main} with its version tag (GDR-STORE-6), the expiry of
+ * GDR-STORE-5), the finalizing of a document onto {@code main} into a version (GDR-STORE-6), the expiry of
  * drafts (GDR-STORE-7), and the fetch of the remote, on demand or on the caller's schedule, that keeps the clone and
  * every {@link StoreIndex} over the writer current (GDR-STORE-9), and the subscription of in-process
  * {@link CommitListener}s to the new commits of a branch (GDR-STORE-10).
@@ -48,24 +48,24 @@ import de.cuioss.git.document.core.GitTreeEdit;
  * a clone of another repository at the path is refused. Every commit identity comes from the section {@code commit}
  * of the configuration and the technical user.
  * <p>
- * Every save commit and every release commit is signed in the SSH signature format through the active
+ * Every save commit and every version commit is signed in the SSH signature format through the active
  * {@link SigningKeySource} under the key reference {@code signing.key} (GDR-STORE-12), and carries the trailer
  * {@code Actor} with the author's pseudonym followed by the trailers of the {@link Attestation} of the call, verbatim
  * and in their order, and, for an attestation marked by {@link Attestation#verified(Attestation)}, the trailer
  * {@code Identity-Verification: performed} (GDR-STORE-13). The store reads the trailers of the attestation once per
- * save or release, before anything is read from or written to the clone, and never interprets them: a malformed
+ * save or finalize, before anything is read from or written to the clone, and never interprets them: a malformed
  * attestation, or one that lacks a key {@code commit.required-trailers} names, ends the call with
  * {@link StoreOutcome#MALFORMED} and a detail naming the position and the rule, never a key or a value, and the
  * exception an {@link Attestation#trailers()} throws propagates unchanged to the caller, nothing written in either
  * case. The public key is fetched at most once per save
- * or release, by the first attempt that writes a commit. A source that refuses or cannot be reached ends the save or
- * release with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, nothing pushed. Draft commits stay
+ * or finalize, by the first attempt that writes a commit. A source that refuses or cannot be reached ends the save or
+ * finalize with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, nothing pushed. Draft commits stay
  * unsigned and carry no trailers.
  * <p>
  * Every expected non-success is a {@link StoreResult} or a {@link SaveResult}; a Git outcome is passed on. Draft writes,
- * saves and releases take the shared side of the clone's maintenance lock, every save the lock of its draft, so the
- * saves of one draft run one after the other, and every save or release attempt and every fetch the transport lock;
- * the moved references of a save, a release or a fetch reach the index and then the listeners only after every lock
+ * saves and finalizes take the shared side of the clone's maintenance lock, every save the lock of its draft, so the
+ * saves of one draft run one after the other, and every save or finalize attempt and every fetch the transport lock;
+ * the moved references of a save, a finalize or a fetch reach the index and then the listeners only after every lock
  * was released; the expiry, its
  * deletes and its garbage
  * collection, takes the exclusive side. The locks belong to the clone, not to the
@@ -76,11 +76,11 @@ import de.cuioss.git.document.core.GitTreeEdit;
  * <p>
  * Opened with the {@link StoreProviders} of the start, the writer anchors through the active
  * {@link AnchorProvider} (GDR-STORE-15 to GDR-STORE-17): {@link #anchor()} runs a due check on demand, and
- * {@link #anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, release and fetch on
+ * {@link #anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, finalize and fetch on
  * the caller's executor. A due check pushes checkpoint tags {@code refs/tags/checkpoints/<n>} and notes under
  * {@code refs/notes/anchors/<provider>} in their own pushes, separately from save commits, under the transport lock;
  * the checkpoint and notes commits are signed like save commits and carry no identity trailers. A refusing or
- * unreachable provider never blocks or fails a save, a release or a fetch, which hand their due check to the executor
+ * unreachable provider never blocks or fails a save, a finalize or a fetch, which hand their due check to the executor
  * of the registered schedule.
  * <p>
  * The writer isolates none of the code it calls back: an exception of an {@link Attestation}, a {@link SaveStep}, an
@@ -120,7 +120,7 @@ public final class StoreWriter implements AutoCloseable {
      * @param collections     the declared collections of the repository, in declaration order; no name twice
      *                        (GDR-STORE-2)
      * @param signing         the active signing key source ({@link StoreProviders#signing()}), which signs every save
-     *                        and release commit under {@code signing.key}
+     *                        and version commit under {@code signing.key}
      * @param operations      the repository operations of {@code git-core}
      * @param clock           the clock of every commit time
      * @return {@link StoreOutcome#OK} with the writer; {@link StoreOutcome#MALFORMED} with the detail
@@ -147,8 +147,8 @@ public final class StoreWriter implements AutoCloseable {
     /**
      * Opens the write path of a repository like
      * {@link #open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, SigningKeySource, RepositoryOperations, Clock)},
-     * with the providers selected at start: the signing key source signs every save and release commit, and the anchor
-     * provider, when one is active, anchors the release commits and checkpoints of the repository (GDR-STORE-15).
+     * with the providers selected at start: the signing key source signs every save and version commit, and the anchor
+     * provider, when one is active, anchors the version commits and checkpoints of the repository (GDR-STORE-15).
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -263,7 +263,7 @@ public final class StoreWriter implements AutoCloseable {
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
      * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
      * (GDR-STORE-13); a blank message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
-     * subject of a release of the document ({@code Release <collection>/<id> v<n>}) is
+     * subject of a finalize of the document ({@code Finalize <collection>/<id> v<n>}) is
      * {@link StoreOutcome#MALFORMED}. The public key is fetched once, by the first attempt that writes a commit, so a
      * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
@@ -289,7 +289,7 @@ public final class StoreWriter implements AutoCloseable {
      *         example {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
-     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a release
+     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize
      *         subject as the message or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
      *         kept), {@link StoreOutcome#REFUSED} for a
@@ -352,109 +352,113 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Releases a document or numbered entry (GDR-STORE-6): merges its saved state into {@code main} as one release
-     * commit, tags that commit {@code refs/tags/<collection>/<id>/v<n>}, {@code n} counting the releases of the
-     * document from 1, and pushes {@code main} with lease and then the tag. For a per-document collection the release
-     * commit merges the working branch into {@code main}, with both tips as its parents; for a numbered collection it
-     * takes only the entry's paths from the collection branch onto {@code main}, its only parent. Its message is
-     * {@code Release <collection>/<id> v<n>}, composed by the store, followed by the trailer {@code Actor} of the user
-     * who releases and the trailers of the attestation (GDR-STORE-13); its author is that user, and it is signed through the active signing key source
-     * (GDR-STORE-12), whose public key is fetched once, by the first attempt that writes a release commit; a release
-     * that only pushes the missing tag of a merged release never asks the source.
+     * Finalizes a document or numbered entry into its next version (GDR-STORE-6): merges its saved state into
+     * {@code main} as one version commit, stores the version as the Git tag {@code refs/tags/<collection>/<id>/v<n>}
+     * on that commit, {@code n} counting the versions of the document from 1, and pushes {@code main} with lease and
+     * then the version reference. For a per-document collection the version commit merges the working branch into
+     * {@code main}, with both tips as its parents; for a numbered collection it takes only the entry's paths from the
+     * collection branch onto {@code main}, its only parent. Its message is {@code Finalize <collection>/<id> v<n>},
+     * composed by the store, followed by the trailer {@code Actor} of the user who finalizes and the trailers of the
+     * attestation (GDR-STORE-13); its author is that user, and it is signed through the active signing key source
+     * (GDR-STORE-12), whose public key is fetched once, by the first attempt that writes a version commit; a finalize
+     * that only pushes the missing reference of a merged version never asks the source.
      * <p>
-     * The release runs under the shared side of the clone's maintenance lock, each attempt, from the fetch to the push
-     * of the tag, under its transport lock. A lost lease of {@code main} starts the next attempt, up to
+     * The finalize runs under the shared side of the clone's maintenance lock, each attempt, from the fetch to the push
+     * of the version reference, under its transport lock. A lost lease of {@code main} starts the next attempt, up to
      * {@code save.max-attempts}, after a pause with a bounded backoff and jitter, outside the transport lock and never
      * after the last attempt: at most 94.26 s together for 100 attempts. When {@code main} moved on the remote and the
-     * tag is missing there, a repeated release creates and pushes the missing tag on the release commit instead of
-     * merging again, and reports in {@link Release#branchMovedOn()} whether the working or collection branch moved on
-     * since that commit. A tag
-     * push the remote refuses is checked by a fetch of that tag: when the remote holds it at the released commit
-     * already, the release is complete. A release tag on the remote is never moved or deleted; a local tag whose push of
-     * {@code main} failed for any reason, a lost lease included, is deleted again at once, best effort: a delete that
-     * fails is only logged and leaves the tag to the next pruning fetch. A numbered release copies the entry's paths
-     * onto {@code main} only when {@code main} did not change them since the previous release.
+     * version reference is missing there, a repeated finalize creates and pushes the missing reference on the version
+     * commit instead of merging again, and reports in {@link Version#newerSaveExists()} whether the working or
+     * collection branch moved on since that commit. A push of the version reference the remote refuses is checked by a
+     * fetch of that reference: when the remote holds it at the version commit already, the finalize is complete. A
+     * version reference on the remote is never moved or deleted; a local version reference whose push of {@code main}
+     * failed for any reason, a lost lease included, is deleted again at once, best effort: a delete that fails is only
+     * logged and leaves the reference to the next pruning fetch. A numbered finalize copies the entry's paths onto
+     * {@code main} only when {@code main} did not change them since the previous version.
      * <p>
-     * This form releases the tip of the working or collection branch as each attempt finds it after its fetch, so a
-     * save that moves the branch between a caller's save and this release is released with it. A caller that releases
-     * what it saved uses {@link #release(Author, Attestation, DocumentKey, String)}, pinned to the commit of that
-     * save.
+     * This form finalizes the tip of the working or collection branch as each attempt finds it after its fetch, so a
+     * save that moves the branch between a caller's save and this finalize is finalized with it. A caller that
+     * finalizes what it saved uses {@link #finalizeVersion(Author, Attestation, DocumentKey, String)}, pinned to the
+     * commit of that save.
      * <p>
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
      * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
-     * release pushed propagates unchanged as well, in place of the result: the references the release pushed stay
-     * pushed, and the remaining indexes and listeners of the release are not called. When {@code main} was pushed and
-     * the push of the tag failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE}, so only
-     * {@code main} is pushed. While the remote lacks the tag, a later release of the same key pushes it on that release
-     * commit; when the remote holds the tag at another commit, the later release counts that tag and releases as the
-     * next version. An exception of the {@link SigningKeySource} propagates
+     * finalize pushed propagates unchanged as well, in place of the result: the references the finalize pushed stay
+     * pushed, and the remaining indexes and listeners of the finalize are not called. When {@code main} was pushed and
+     * the push of the version reference failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE},
+     * so only {@code main} is pushed. While the remote lacks the version reference, a later finalize of the same key
+     * pushes it on that version commit; when the remote holds the reference at another commit, the later finalize counts
+     * that version and finalizes into the next one. An exception of the {@link SigningKeySource} propagates
      * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
      * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
      * as suppressed.
+     * <p>
+     * The method is not named {@code finalize}, which would read as {@link Object}'s finalizer.
      *
-     * @param author      the user who releases, author of the release commit and its trailer {@code Actor}
+     * @param author      the user who finalizes, author of the version commit and its trailer {@code Actor}
      * @param attestation what the application attests about that user, written after {@code Actor}
      * @param key         the document or numbered entry
-     * @return {@link StoreOutcome#OK} with the {@link Release}; {@link StoreOutcome#INCOMPLETE} with the detail
-     *         {@code <tag>: not pushed (<outcome>)} when {@code main} moved and the tag push failed or the remote holds
-     *         the tag at another commit; {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
-     *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
-     *         {@code attestation: required trailer <n>: missing}), content without release, a pseudonym outside
-     *         {@code [A-Za-z0-9-]+} or a gitlink among the paths the release would write (detail
-     *         {@code entry: a gitlink path cannot be released}); {@link StoreOutcome#REFUSED} or
+     * @return {@link StoreOutcome#OK} with the {@link Version}; {@link StoreOutcome#INCOMPLETE} with the detail
+     *         {@code <reference>: not pushed (<outcome>)} when {@code main} moved and the push of the version reference
+     *         failed or the remote holds the reference at another commit; {@link StoreOutcome#MALFORMED} for a
+     *         malformed attestation (detail {@code attestation: trailer <n>: <rule>}), an attestation without a
+     *         required trailer (detail {@code attestation: required trailer <n>: missing}), content without versions,
+     *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
+     *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the number of conflicting paths for a
-     *         conflicting merge or with the number of entry paths {@code main} changed since the previous release,
+     *         conflicting merge or with the number of entry paths {@code main} changed since the previous version,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} for a refused push of
      *         {@code main}, after every attempt lost its lease (detail
      *         {@code refs/heads/main: lease refused on every attempt (<n>)}) or when the pause after a lost lease was
      *         interrupted (detail {@code refs/heads/main: lease refused, retry interrupted}, the interrupt flag set
-     *         again), or the passed-on outcome that ended the release, for
+     *         again), or the passed-on outcome that ended the finalize, for
      *         example {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}; no detail names a path, a content or
      *         a pseudonym
      * @throws NullPointerException if an argument is {@code null}
      */
-    public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key) {
-        return clone.writes().release(author, attestation, key, null);
+    public StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key) {
+        return clone.writes().finalizeVersion(author, attestation, key, null);
     }
 
     /**
-     * Releases a document or numbered entry pinned to the commit a save wrote (GDR-STORE-6), as
-     * {@link #release(Author, Attestation, DocumentKey)} does, with one difference: every attempt, after its fetch
-     * and before it writes anything, compares the tip of the working or collection branch with
-     * {@code expectedCommitId} and refuses the release when they differ, and the merge input is that commit itself, so
-     * the release publishes exactly the saved commit. A save of the same document by another writer or clone after the
-     * caller's save therefore refuses the release instead of being released under the caller's attestation; the check
-     * is a comparison of the fetched tip, not a lease on the branch. The pin guards the writing of a new release commit
-     * only: a merged release of the same version whose tag is missing is completed by its tag as before, whatever the
-     * pin, since that publishes nothing new. The {@link Release} of such a completion names that earlier release commit
-     * and its version, not {@code expectedCommitId}, and {@link Release#branchMovedOn()} tells whether the branch moved on
-     * since that release, comparing its fetched tip as the unpinned form does; a caller that gets
-     * {@code branchMovedOn} {@code true} releases again to publish its saved commit as the next version. This is the form
-     * for a caller that saves and then releases what it saved.
+     * Finalizes a document or numbered entry pinned to the commit a save wrote (GDR-STORE-6), as
+     * {@link #finalizeVersion(Author, Attestation, DocumentKey)} does, with one difference: every attempt, after its
+     * fetch and before it writes anything, compares the tip of the working or collection branch with
+     * {@code expectedCommitId} and refuses the finalize when they differ, and the merge input is that commit itself, so
+     * the version holds exactly the saved commit. A save of the same document by another writer or clone after the
+     * caller's save therefore refuses the finalize instead of being finalized under the caller's attestation; the check
+     * is a comparison of the fetched tip, not a lease on the branch. The pin guards the writing of a new version commit
+     * only: a merged version of the same number whose reference is missing is completed by its reference as before,
+     * whatever the pin, since that publishes nothing new. The {@link Version} of such a completion names that earlier
+     * version commit and its number, not {@code expectedCommitId}, and {@link Version#newerSaveExists()} tells whether
+     * the branch moved on since that version, comparing its fetched tip as the unpinned form does; a caller that gets
+     * {@code newerSaveExists} {@code true} finalizes again to publish its saved commit as the next version. This is the
+     * form for a caller that saves and then finalizes what it saved.
      *
-     * @param author           the user who releases, author of the release commit and its trailer {@code Actor}
+     * @param author           the user who finalizes, author of the version commit and its trailer {@code Actor}
      * @param attestation      what the application attests about that user, written after {@code Actor}
      * @param key              the document or numbered entry
-     * @param expectedCommitId the full id of the commit to release, 40 lower-case hexadecimal digits, as
+     * @param expectedCommitId the full id of the commit to finalize, 40 lower-case hexadecimal digits, as
      *                         {@link SaveResult.Saved} returns it
-     * @return the results of {@link #release(Author, Attestation, DocumentKey)}, among them {@link StoreOutcome#OK}
-     *         with a {@link Release} that names an earlier release commit whose missing tag this release completed, and
-     *         {@link StoreOutcome#MALFORMED} with the detail {@code expectedCommitId: not a full commit id} for an id of
-     *         another form, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
+     * @return the results of {@link #finalizeVersion(Author, Attestation, DocumentKey)}, among them
+     *         {@link StoreOutcome#OK} with a {@link Version} that names an earlier version commit whose missing
+     *         reference this finalize completed, and {@link StoreOutcome#MALFORMED} with the detail
+     *         {@code expectedCommitId: not a full commit id} for an id of another form, or the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed;
      *         an exception of an {@link IndexContributor} or a {@link CommitListener} replaces the result as in
-     *         {@link #release(Author, Attestation, DocumentKey)}: the references the release pushed stay pushed, after
-     *         an {@link StoreOutcome#INCOMPLETE} release {@code main} without the tag, which a later release of the same
-     *         key pushes while the remote lacks it; when the remote holds the tag at another commit, the later release
-     *         counts that tag and takes the next version
+     *         {@link #finalizeVersion(Author, Attestation, DocumentKey)}: the references the finalize pushed stay
+     *         pushed, after an {@link StoreOutcome#INCOMPLETE} finalize {@code main} without the version reference,
+     *         which a later finalize of the same key pushes while the remote lacks it; when the remote holds the
+     *         reference at another commit, the later finalize counts that version and takes the next number
      * @throws NullPointerException if an argument is {@code null}
      */
-    public StoreResult<Release> release(Author author, Attestation attestation, DocumentKey key,
+    public StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return clone.writes().release(author, attestation, key,
+        return clone.writes().finalizeVersion(author, attestation, key,
                 Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
     }
 
@@ -530,8 +534,8 @@ public final class StoreWriter implements AutoCloseable {
      * active anchor provider nothing is anchored. Otherwise the due check fetches, pushes the checkpoint tag and the
      * notes a former due check kept because their push failed, creates a checkpoint when
      * {@code anchor.checkpoint-interval} has passed since the previous one and a reference it lists changed, and asks
-     * the provider for a proof of every pending subject, the commit of each release tag (unless
-     * {@code anchor.releases} is {@code false}) and each checkpoint without a note in
+     * the provider for a proof of every pending subject, the commit of each version (unless
+     * {@code anchor.versions} is {@code false}) and each checkpoint without a note in
      * {@code refs/notes/anchors/<provider>}, oldest first; each proof is written as a base64 note and pushed with lease
      * right after. A refusal of the provider or a failed push leaves the subject pending and is logged once
      * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. An exception of the provider is not
@@ -561,7 +565,7 @@ public final class StoreWriter implements AutoCloseable {
 
     /**
      * Schedules the due check of {@link #anchor()} on the caller's executor at {@code anchor.retry-interval}, the
-     * first run one interval from now, and registers the executor for the due checks that follow every save, release
+     * first run one interval from now, and registers the executor for the due checks that follow every save, finalize
      * and fetch of this writer: those are handed to the executor once the operation released every lock, coalesced
      * while one is waiting, so a slow, refusing or throwing provider never delays or fails the operation. The writer
      * starts no thread of its own; a due check that returns a non-success is logged and the schedule goes on. An
@@ -605,7 +609,7 @@ public final class StoreWriter implements AutoCloseable {
 
     /**
      * Subscribes an in-process listener to the new commits of a branch (GDR-STORE-10). The listener is called with each
-     * new commit of the branch, oldest first, after every save or release this writer pushed onto it and after every
+     * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
      * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
      * and the indexes over this writer were refreshed. The subscription starts at the tip the branch has in the clone
      * now, or at the tip of every branch of the clone when the branch does not exist yet; every commit reachable from
@@ -613,12 +617,12 @@ public final class StoreWriter implements AutoCloseable {
      * in. The subscription is registered before its start is read, so a commit an operation moved the branch to while
      * the listener subscribes is never missed. What the subscription delivered is kept in memory only, so nothing older
      * than the subscription is delivered, also not by a new writer over the same clone. A listener is not isolated
-     * (GDR-STORE-10): an exception it throws propagates unchanged to the caller of the save, release or fetch that
+     * (GDR-STORE-10): an exception it throws propagates unchanged to the caller of the save, finalize or fetch that
      * triggered it, or of this method when the subscription delivers a move queued while it started; the commit stays
      * pushed and the remaining listeners of that commit are not called. Every commit of the move the listener was
      * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
      * move stay queued and are delivered, oldest first, by the next delivery of the subscription, after the next save,
-     * release or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
+     * finalize or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
      * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
      * ({@link #fetchPeriodically}).

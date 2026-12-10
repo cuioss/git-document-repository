@@ -151,7 +151,7 @@ class DocumentTransitionsReleaseRetryTest {
 
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), target);
-            var tagAfterFirst = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
+            var tagAfterFirst = tip(remote.repository(), StoreReferences.version(key, 1));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             var mainTip = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
@@ -162,8 +162,8 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state is on main"),
-                    () -> assertEquals(mainTip.name(), retried.commitId(), "the release commit is the tip of main"),
-                    () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                    () -> assertEquals(mainTip.name(), retried.commitId(), "the version commit is the tip of main"),
+                    () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "the tag v1 points at it"));
         }
     }
@@ -185,7 +185,7 @@ class DocumentTransitionsReleaseRetryTest {
 
             var notReleased = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), target);
-            var tagV1 = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
+            var tagV1 = tip(remote.repository(), StoreReferences.version(key, 1));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             assertAll(
@@ -199,7 +199,7 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name(),
                             retried.commitId(), "the retry releases onto main"),
                     () -> assertEquals(ObjectId.fromString(retried.commitId()),
-                            tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "as v2"),
+                            tip(remote.repository(), StoreReferences.version(key, 2)), "as v2"),
                     () -> assertEquals(files(remote.repository(), target).get(document),
                             files(remote.repository(), StoreReferences.MAIN).get(document),
                             "main holds the saved state"));
@@ -228,7 +228,7 @@ class DocumentTransitionsReleaseRetryTest {
         try (var fixture = open(remote, operations)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            var v1 = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
+            var v1 = tip(remote.repository(), StoreReferences.version(key, 1));
             List<GitTreeEdit> edits = changed ? List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))
                     : List.of();
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
@@ -243,13 +243,13 @@ class DocumentTransitionsReleaseRetryTest {
             assertAll(
                     () -> assertEquals(expected, first.outcome(), "the failure of the release of v2, passed on"),
                     () -> assertEquals(!changed,
-                            Objects.equals(files(remote.repository(), StoreReferences.releaseTag(key, 1)).get(document),
+                            Objects.equals(files(remote.repository(), StoreReferences.version(key, 1)).get(document),
                                     savedFile), "the saved file is byte-identical to v1 exactly without a change"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"),
-                    () -> assertEquals(2, Objects.requireNonNull(retried.release()).version(), "released as v2"),
+                    () -> assertEquals(2, Objects.requireNonNull(retried.release()).number(), "released as v2"),
                     () -> assertEquals(ObjectId.fromString(retried.commitId()),
-                            tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "the tag v2 points at it"),
-                    () -> assertEquals(v1, tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                            tip(remote.repository(), StoreReferences.version(key, 2)), "the tag v2 points at it"),
+                    () -> assertEquals(v1, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "v1 is never moved"),
                     () -> assertEquals(savedFile, files(remote.repository(), StoreReferences.MAIN).get(document),
                             "main holds the saved state"));
@@ -271,7 +271,7 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                             DocumentTransitions.NOT_IN_CURRENT_STATE), again, "the release is complete"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 2)), "no v2"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"));
         }
     }
 
@@ -314,7 +314,7 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(fetched, tip(remote.repository(), target), "no commit on the branch"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
                             "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
         }
     }
 
@@ -359,20 +359,20 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                             DocumentTransitions.NOT_IN_CURRENT_STATE), refused, "the release is not resumed"),
                     () -> assertEquals(mainBefore, mainAfterRefusal, "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(bySave, 1)), "no tag"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(bySave, 1)), "no tag"),
                     () -> assertEquals(savedApproved, tip(remote.repository(), StoreReferences.target(bySave)),
                             "no second save"),
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
                             failed.outcome(), "the release from review failed after its save"),
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).number(),
                             "a state entered from review is resumed and released as v1"),
                     () -> assertEquals(ObjectId.fromString(resumed.commitId()),
-                            tip(remote.repository(), StoreReferences.releaseTag(fromReview, 1)), "the tag v1"));
+                            tip(remote.repository(), StoreReferences.version(fromReview, 1)), "the tag v1"));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a per-document release commit has the saved tip as its second parent and ancestor")
+    @DisplayName("GDR-FORMS-5: a per-document version commit has the saved tip as its second parent and ancestor")
     void perDocumentReleaseTopology(@Remote LocalRemote remote) {
         var key = inReview(remote);
         try (var fixture = open(remote, new ScriptedOperations())) {
@@ -467,7 +467,7 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(amended, tip(remote.repository(), target), "no commit on the branch"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
                             "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
         }
     }
 
@@ -491,14 +491,14 @@ class DocumentTransitionsReleaseRetryTest {
 
             var releaseCommit = ObjectId.fromString(resumed.commitId());
             assertAll(
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "released as v1"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).number(), "released as v1"),
                     () -> assertEquals(amended, tip(remote.repository(), target), "no second save"),
                     () -> assertEquals(amended, parents(remote.repository(), releaseCommit).get(1),
-                            "the release commit has the saved tip as its second parent"),
+                            "the version commit has the saved tip as its second parent"),
                     () -> assertEquals("risk: low\nnote: second\n",
                             files(remote.repository(), StoreReferences.MAIN).get(details),
                             "main holds the split part of the saved tip"),
-                    () -> assertEquals(releaseCommit, tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                    () -> assertEquals(releaseCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "the tag v1 points at the release"));
         }
     }
@@ -534,7 +534,7 @@ class DocumentTransitionsReleaseRetryTest {
                             first.outcome(), "the failed release, passed on"),
                     () -> assertEquals(number, first.allocatedKey(), "the allocated key is reported"),
                     () -> assertEquals(number, retried.key(), "the retry releases the entry under its number"),
-                    () -> assertEquals(1, Objects.requireNonNull(retried.release()).version(), "as v1"),
+                    () -> assertEquals(1, Objects.requireNonNull(retried.release()).number(), "as v1"),
                     () -> assertEquals("1\n", onBranch.get(COLLECTION + "/" + DocumentLayout.COUNTER_FILE),
                             "the counter advanced once"),
                     () -> assertTrue(onBranch.containsKey(COLLECTION + "/R-001.yaml"), "the entry R-001"),
@@ -575,13 +575,13 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals(rejected, failedV3.outcome(), "the release of v3 failed"),
                     () -> assertEquals(rejected, failedV4.outcome(), "the release of v4 failed"),
                     () -> assertEquals(1, parents(remote.repository(), ObjectId.fromString(v1.commitId())).size(),
-                            "a numbered release commit has one parent"),
-                    () -> assertEquals(3, Objects.requireNonNull(v3.release()).version(),
+                            "a numbered version commit has one parent"),
+                    () -> assertEquals(3, Objects.requireNonNull(v3.release()).number(),
                             "data changed back to v1 is resumed and released as v3"),
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                                     DocumentTransitions.NOT_IN_CURRENT_STATE), identicalToV3,
                             "the limit: a cycle byte-identical to the highest version reads as released"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 4)), "no v4"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 4)), "no v4"));
         }
     }
 

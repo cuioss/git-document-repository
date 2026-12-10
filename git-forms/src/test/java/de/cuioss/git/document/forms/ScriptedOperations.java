@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * {@code StoreWriter.open}: it delegates every call to the real {@link JGitRepositoryOperations} of a local-only policy
  * and fails the calls of a scripted kind with a scripted outcome, without touching the remote, as often as scripted.
  * <p>
- * The kinds are those a release makes and a save does not: the push of {@code main} and the push of a release tag, and
+ * The kinds are those a release makes and a save does not: the push of {@code main} and the push of a version reference, and
  * the fetch of one tag a release makes when the remote refused its tag. A save pushes its working or collection branch
  * only, so a script never fails the save before the release. Besides failing calls, the double runs an action once
  * right before the next push of a named reference reaches the remote, as a rival writer that wins the race for that
@@ -153,7 +153,7 @@ final class ScriptedOperations implements RepositoryOperations {
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
         fetches++;
         boolean oneTag = input.refSpecs().size() == 1
-                && input.refSpecs().getFirst().startsWith("+" + StoreReferences.TAGS);
+                && input.refSpecs().getFirst().startsWith("+" + StoreReferences.GIT_TAGS);
         @Nullable GitOutcome outcome = oneTag ? next(Call.FETCH_TAG) : null;
         return outcome == null ? delegate.fetch(input) : GitResult.of(outcome, "scripted fetch of a tag");
     }
@@ -168,7 +168,7 @@ final class ScriptedOperations implements RepositoryOperations {
         @Nullable GitOutcome outcome = null;
         if (StoreReferences.MAIN.equals(input.remoteRef())) {
             outcome = next(Call.PUSH_MAIN);
-        } else if (input.remoteRef().startsWith(StoreReferences.TAGS)) {
+        } else if (input.remoteRef().startsWith(StoreReferences.GIT_TAGS)) {
             outcome = next(Call.PUSH_TAG);
         }
         return outcome == null ? delegate.push(input) : GitResult.of(outcome, "scripted push of " + input.remoteRef());

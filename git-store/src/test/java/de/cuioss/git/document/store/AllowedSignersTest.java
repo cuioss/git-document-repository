@@ -88,7 +88,7 @@ class AllowedSignersTest {
         var key = TestKeys.ed25519();
         var other = TestKeys.ed25519();
 
-        var signers = value(read("# the release signers\n\n   \n" + principal() + " " + key.publicKeyLine() + "\n"));
+        var signers = value(read("# the version signers\n\n   \n" + principal() + " " + key.publicKeyLine() + "\n"));
 
         assertAll(
                 () -> assertEquals(1, signers.size(), "one entry"),

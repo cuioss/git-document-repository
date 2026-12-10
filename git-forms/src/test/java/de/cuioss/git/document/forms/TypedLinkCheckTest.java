@@ -564,7 +564,7 @@ class TypedLinkCheckTest {
                             "no log record carries the message of the exception"),
                     () -> assertEquals(approvedTip, tip(remote.repository(), StoreReferences.target(key)),
                             "the working branch unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                             "nothing released"));
         });
     }
@@ -589,7 +589,7 @@ class TypedLinkCheckTest {
                                     "the detail names the class of the exception only"),
                             () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                                     "no log record carries the message of the exception"),
-                            () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
+                            () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                                     "nothing released"));
                 });
     }

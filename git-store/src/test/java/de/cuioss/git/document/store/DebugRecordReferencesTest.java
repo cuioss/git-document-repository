@@ -77,9 +77,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The debug records of the write path name the alias of the repository and the outcome or the class of an exception,
- * never a reference that carries a document: not the working or collection branch, not a release tag, not a draft
+ * never a reference that carries a document: not the working or collection branch, not a version reference, not a draft
  * reference, each of which names the document id, and a draft reference also the pseudonym (GDR-NFR-3). Every path
- * that wrote such a record before is driven once: a release that loses its lease and one that only completes its tag,
+ * that wrote such a record before is driven once: a finalize that loses its lease and one that only completes its version reference,
  * a save that loses its lease and one whose step throws, a draft write that loses its draft, an expiry that keeps a
  * draft changed meanwhile, and a listener whose new commits cannot be read. Every lost lease uses the
  * {@link RecordingLeasePause} that never sleeps.
@@ -239,8 +239,8 @@ class DebugRecordReferencesTest {
     }
 
     @Test
-    @DisplayName("a release that loses its lease of main names the alias, not the branch or the tag")
-    void releaseLosingItsLease(@Remote LocalRemote remote) {
+    @DisplayName("a finalize that loses its lease of main names the alias, not the branch or the version reference")
+    void finalizeLosingItsLease(@Remote LocalRemote remote) {
         commit(remote.repository(), StoreReferences.MAIN, time());
         var key = key();
         commit(remote.repository(), StoreReferences.target(key), time());
@@ -249,33 +249,33 @@ class DebugRecordReferencesTest {
         try (var fixture = open(remote)) {
             fixture.operations().failPushTo(StoreReferences.MAIN, GitOutcome.LEASE_REFUSED);
 
-            var released = fixture.writer().release(author, Attestation.empty(), key);
+            var finalized = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
 
             assertAll(
-                    () -> assertTrue(released.isOk(), () -> "released on the second attempt: " + released.detail()),
+                    () -> assertTrue(finalized.isOk(), () -> "finalized on the second attempt: " + finalized.detail()),
                     () -> assertEquals(List.of(1), fixture.pause().calls(), "one lost lease"),
                     () -> assertAliasOnly(fixture.alias(), documentValues(key, author)));
         }
     }
 
     @Test
-    @DisplayName("a release that only completes its tag names the alias, not the tag")
-    void releaseCompletingItsTag(@Remote LocalRemote remote) {
+    @DisplayName("a finalize that only completes its version reference names the alias, not the reference")
+    void finalizeCompletingItsVersionReference(@Remote LocalRemote remote) {
         commit(remote.repository(), StoreReferences.MAIN, time());
         var key = key();
         commit(remote.repository(), StoreReferences.target(key), time());
         var author = Author.of(pseudonym());
 
         try (var fixture = open(remote)) {
-            fixture.operations().failPushTo(StoreReferences.releaseTag(key, 1), GitOutcome.REJECTED);
-            var incomplete = fixture.writer().release(author, Attestation.empty(), key);
+            fixture.operations().failPushTo(StoreReferences.version(key, 1), GitOutcome.REJECTED);
+            var incomplete = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
 
-            var completed = fixture.writer().release(author, Attestation.empty(), key);
+            var completed = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
 
             assertAll(
-                    () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "the tag was not pushed"),
-                    () -> assertEquals(StoreReferences.releaseTag(key, 1), value(completed).tag(),
-                            "the second release completes the tag of the first"),
+                    () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "the version reference was not pushed"),
+                    () -> assertEquals(StoreReferences.version(key, 1), value(completed).reference(),
+                            "the second finalize completes the version reference of the first"),
                     () -> assertAliasOnly(fixture.alias(), documentValues(key, author)));
         }
     }
