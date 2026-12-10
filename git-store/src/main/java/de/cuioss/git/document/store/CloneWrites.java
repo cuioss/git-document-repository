@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -83,7 +83,7 @@ final class CloneWrites {
     }
 
     /** Writes a draft under the shared side of the maintenance lock; see {@link StoreWriter#draft}. */
-    StoreResult<String> draft(Author author, DocumentKey key, List<TreeEdit> edits, String message) {
+    StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
         return clone.guard().shared(() -> parts.drafts().write(author, key, edits, message));
     }
 

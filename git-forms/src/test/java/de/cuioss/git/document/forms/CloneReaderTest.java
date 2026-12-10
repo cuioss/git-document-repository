@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
@@ -132,10 +132,10 @@ class CloneReaderTest {
         var attempt = new CloneReader(repository).savedCommit(commit.name());
 
         assertAll(
-                () -> assertEquals(Optional.of(TreeEdit.Mode.REGULAR_FILE), attempt.mode(regular), "a regular file"),
-                () -> assertEquals(Optional.of(TreeEdit.Mode.EXECUTABLE_FILE), attempt.mode(executable),
+                () -> assertEquals(Optional.of(GitTreeEdit.Mode.REGULAR_FILE), attempt.mode(regular), "a regular file"),
+                () -> assertEquals(Optional.of(GitTreeEdit.Mode.EXECUTABLE_FILE), attempt.mode(executable),
                         "an executable file"),
-                () -> assertEquals(Optional.of(TreeEdit.Mode.SYMLINK), attempt.mode(link), "a symbolic link"),
+                () -> assertEquals(Optional.of(GitTreeEdit.Mode.SYMLINK), attempt.mode(link), "a symbolic link"),
                 () -> assertEquals(Optional.empty(), attempt.mode(gitlink), "a gitlink has no mode"),
                 () -> assertEquals(Optional.empty(), attempt.mode(directory), "a directory has no mode"),
                 () -> assertEquals(Optional.empty(), attempt.mode(word()), "an absent path has no mode"));

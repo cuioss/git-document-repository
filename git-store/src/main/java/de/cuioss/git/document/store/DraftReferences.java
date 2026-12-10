@@ -24,13 +24,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
+import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
-import de.cuioss.git.document.core.TreeEdit;
-import de.cuioss.git.document.core.TreeOperation;
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.GitTreeOperation;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.ObjectId;
@@ -110,10 +110,10 @@ final class DraftReferences {
      *         its race or its draft, {@link GitOutcome#FAILED} for an I/O failure)
      * @throws NullPointerException if an argument is {@code null}
      */
-    StoreResult<String> write(Author author, DocumentKey key, List<TreeEdit> edits, String message) {
+    StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
-        List<TreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
+        List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
         Objects.requireNonNull(message, "message");
         var draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
@@ -139,7 +139,7 @@ final class DraftReferences {
      * @return the result of the write, or empty when the draft vanished before its compare-and-swap, or its creation
      *         met a held lock or a draft another writer published first, so the next attempt reads the draft again
      */
-    private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, List<TreeEdit> edits,
+    private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
             String message) {
         try {
             if (repository.exactRef(refName) == null) {
@@ -148,7 +148,7 @@ final class DraftReferences {
         } catch (IOException e) {
             return Optional.of(StoreResult.passOn(failure(alias, refName, e)));
         }
-        TreeOperation operation = current -> {
+        GitTreeOperation operation = current -> {
             if (current == null) {
                 // deleted since it was read, e.g. by a save: a root commit would drop the draft's base
                 throw new DraftVanished();
@@ -173,7 +173,7 @@ final class DraftReferences {
      * @return the result of the write, or empty when the publication met a held lock or a draft another writer
      *         published first; JGit 7.8.1 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
      */
-    private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, List<TreeEdit> edits,
+    private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
             String message) throws IOException {
         Optional<ObjectId> base = tip(StoreReferences.target(key));
         if (base.isEmpty()) {
@@ -202,9 +202,9 @@ final class DraftReferences {
     }
 
     /** The metadata of a draft commit, its times read from the clock now. */
-    private CommitMetadata metadata(Author author, String message) {
+    private GitCommitMetadata metadata(Author author, String message) {
         var now = clock.instant();
-        return new CommitMetadata(identities.author(author, now), identities.committer(now), message, null);
+        return new GitCommitMetadata(identities.author(author, now), identities.committer(now), message, null);
     }
 
     /**

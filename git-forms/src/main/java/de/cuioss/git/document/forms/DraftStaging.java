@@ -23,7 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
@@ -103,7 +103,7 @@ final class DraftStaging {
         } catch (ReadFailure e) {
             return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
-        List<TreeEdit> edits = new ArrayList<>(split.others);
+        List<GitTreeEdit> edits = new ArrayList<>(split.others);
         TransitionCall.@Nullable StageOperation operation = call.stageOperation();
         if (operation != null) {
             @Nullable Result staged = stagePart(call, operation, draftRef, edits);
@@ -121,7 +121,7 @@ final class DraftStaging {
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
         document.put(TransitionStep.STATE, call.transition().to());
-        edits.add(new TreeEdit.Put(documentPath, context.codec().encode(document)));
+        edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
         List<PathRestore> restore;
         try {
             restore = operation == null ? List.of() : restoring(draftRef, call.key(), edits);
@@ -168,7 +168,7 @@ final class DraftStaging {
             return Restoration.NOTHING;
         }
         CloneReader clone = context.reader();
-        List<TreeEdit> edits = new ArrayList<>(restoring.paths().size());
+        List<GitTreeEdit> edits = new ArrayList<>(restoring.paths().size());
         try {
             Optional<String> tip = clone.tip(restoring.draftRef());
             if (tip.isEmpty()) {
@@ -260,21 +260,21 @@ final class DraftStaging {
      *
      * @throws ReadFailure for an I/O failure while reading the clone, a gitlink at a path included
      */
-    private List<PathRestore> restoring(String draftRef, DocumentKey key, List<TreeEdit> edits) {
-        Map<String, TreeEdit> last = new LinkedHashMap<>();
-        for (TreeEdit edit : edits) {
+    private List<PathRestore> restoring(String draftRef, DocumentKey key, List<GitTreeEdit> edits) {
+        Map<String, GitTreeEdit> last = new LinkedHashMap<>();
+        for (GitTreeEdit edit : edits) {
             last.put(edit.path(), edit);
         }
         CloneReader clone = context.reader();
         String heldRef = heldRef(draftRef, key);
         List<PathRestore> restore = new ArrayList<>(last.size());
-        for (TreeEdit edit : last.values()) {
-            Optional<TreeEdit.Put> held = clone.file(heldRef, edit.path());
-            TreeEdit.@Nullable Put staged = edit instanceof TreeEdit.Put put ? put : null;
+        for (GitTreeEdit edit : last.values()) {
+            Optional<GitTreeEdit.Put> held = clone.file(heldRef, edit.path());
+            GitTreeEdit.@Nullable Put staged = edit instanceof GitTreeEdit.Put put ? put : null;
             if (held.isPresent()) {
                 restore.add(new PathRestore(held.get(), staged));
             } else if (staged != null) {
-                restore.add(new PathRestore(new TreeEdit.Delete(edit.path()), staged));
+                restore.add(new PathRestore(new GitTreeEdit.Delete(edit.path()), staged));
             }
         }
         return restore;
@@ -298,7 +298,7 @@ final class DraftStaging {
      *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded
      */
     private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
-            List<TreeEdit> edits) {
+            List<GitTreeEdit> edits) {
         Stage stage = operation.stage();
         String partPath = context.partPath(call.key(), stage);
         edits.removeIf(edit -> edit.path().equals(partPath));
@@ -323,7 +323,7 @@ final class DraftStaging {
         } else {
             part.remove(Stages.COMPLETION);
         }
-        edits.add(new TreeEdit.Put(partPath, partCodec.encode(part)));
+        edits.add(new GitTreeEdit.Put(partPath, partCodec.encode(part)));
         return null;
     }
 
@@ -385,7 +385,7 @@ final class DraftStaging {
      * @param restore the edit that puts back what the draft held before the call, with its mode
      * @param staged  the put the call staged, with its content and its mode, {@code null} for a deletion
      */
-    record PathRestore(TreeEdit restore, TreeEdit.@Nullable Put staged) {
+    record PathRestore(GitTreeEdit restore, GitTreeEdit.@Nullable Put staged) {
 
         /** The path. */
         String path() {
@@ -398,8 +398,8 @@ final class DraftStaging {
          *
          * @param current the file the draft holds now with its mode, empty when it holds none
          */
-        boolean holdsStaged(Optional<TreeEdit.Put> current) {
-            TreeEdit.@Nullable Put expected = staged;
+        boolean holdsStaged(Optional<GitTreeEdit.Put> current) {
+            GitTreeEdit.@Nullable Put expected = staged;
             return expected == null ? current.isEmpty() : current.filter(expected::equals).isPresent();
         }
     }
@@ -429,16 +429,16 @@ final class DraftStaging {
      */
     private static final class EditSplit {
 
-        private final List<TreeEdit> others = new ArrayList<>();
+        private final List<GitTreeEdit> others = new ArrayList<>();
         private boolean edited;
         private Optional<byte[]> content = Optional.empty();
 
-        static EditSplit of(List<TreeEdit> edits, String documentPath) {
+        static EditSplit of(List<GitTreeEdit> edits, String documentPath) {
             var split = new EditSplit();
-            for (TreeEdit edit : edits) {
+            for (GitTreeEdit edit : edits) {
                 if (edit.path().equals(documentPath)) {
                     split.edited = true;
-                    split.content = edit instanceof TreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
+                    split.content = edit instanceof GitTreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
                 } else {
                     split.others.add(edit);
                 }

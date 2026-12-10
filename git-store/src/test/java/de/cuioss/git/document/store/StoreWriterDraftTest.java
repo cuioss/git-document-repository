@@ -48,11 +48,11 @@ import java.util.stream.StreamSupport;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -189,8 +189,8 @@ class StoreWriterDraftTest {
         }
     }
 
-    private static List<TreeEdit> put(String path) {
-        return List.of(new TreeEdit.Put(path, content()));
+    private static List<GitTreeEdit> put(String path) {
+        return List.of(new GitTreeEdit.Put(path, content()));
     }
 
     /** The writer under test together with its clone directory, its technical user and its clock. */
@@ -388,7 +388,7 @@ class StoreWriterDraftTest {
             var message = word();
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(author, key, List.of(new TreeEdit.Put(path, content)),
+                var commitId = value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path, content)),
                         message));
 
                 var commit = fixture.parse(commitId);
@@ -449,9 +449,9 @@ class StoreWriterDraftTest {
 
             try (var fixture = open(remote)) {
                 var first = value(fixture.writer().draft(author, key,
-                        List.of(new TreeEdit.Put(firstPath, firstContent)), word()));
+                        List.of(new GitTreeEdit.Put(firstPath, firstContent)), word()));
                 var second = value(fixture.writer().draft(author, key,
-                        List.of(new TreeEdit.Put(secondPath, secondContent)), word()));
+                        List.of(new GitTreeEdit.Put(secondPath, secondContent)), word()));
 
                 assertAll(
                         () -> assertEquals(List.of(ObjectId.fromString(first)),
@@ -489,7 +489,7 @@ class StoreWriterDraftTest {
                 var message = word();
                 Author nullAuthor = nullValue();
                 DocumentKey nullKey = nullValue();
-                List<TreeEdit> nullEdits = nullValue();
+                List<GitTreeEdit> nullEdits = nullValue();
                 String nullText = nullValue();
                 assertAll(
                         () -> assertThrows(NullPointerException.class,
@@ -542,7 +542,7 @@ class StoreWriterDraftTest {
                         word()));
                 var clock = new DeletingClock(repository, draftRef, time(), 1);
 
-                var commitId = value(drafts(repository, clock).write(author, key, List.of(new TreeEdit.Delete(gone)),
+                var commitId = value(drafts(repository, clock).write(author, key, List.of(new GitTreeEdit.Delete(gone)),
                         word()));
 
                 var commit = parse(repository, commitId);
@@ -604,7 +604,7 @@ class StoreWriterDraftTest {
                 var drafts = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC));
 
                 var result = drafts.write(author, key,
-                        List.of(new TreeEdit.Put(path, content()), new TreeEdit.Put(path, content())), word());
+                        List.of(new GitTreeEdit.Put(path, content()), new GitTreeEdit.Put(path, content())), word());
 
                 assertAll(
                         () -> assertFalse(result.isOk(), () -> "the write is refused: " + result),

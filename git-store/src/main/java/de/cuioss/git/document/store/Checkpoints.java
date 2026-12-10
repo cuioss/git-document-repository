@@ -27,11 +27,11 @@ import java.util.Objects;
 import java.util.OptionalInt;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
+import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
@@ -50,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * order ({@link StoreReferences#listedByCheckpoint}: the branches, tags and notes, without the checkpoint tags and the
  * notes of anchor proofs), whose parent is the previous checkpoint (none for the first), whose author and committer is
  * the technical user and whose message is {@code Checkpoint <n>}. It is signed through {@link CommitSignatures} with
- * {@code CommitSigning(signer, null, null)} and carries no identity trailers (GDR-STORE-12, GDR-STORE-13).
+ * {@code GitCommitSigning(signer, null, null)} and carries no identity trailers (GDR-STORE-12, GDR-STORE-13).
  * <p>
  * The commit is reachable only through its tag {@code refs/tags/checkpoints/<n>}, {@code n} from 1, which is written
  * locally by an update that expects it absent and pushed against the zero-id lease, so a tag on the remote is never
@@ -286,8 +286,8 @@ final class Checkpoints {
         var identity = committing.identities().committer(now);
         @Nullable ObjectId parent = latest.commit();
         var written = writer.write(clone.repository(), parent == null ? List.of() : List.of(parent.name()),
-                new CommitMetadata(identity, identity, MESSAGE + number, signing.signing()),
-                List.of(new TreeEdit.Put(REFS_FILE, listed, TreeEdit.Mode.REGULAR_FILE)));
+                new GitCommitMetadata(identity, identity, MESSAGE + number, signing.signing()),
+                List.of(new GitTreeEdit.Put(REFS_FILE, listed, GitTreeEdit.Mode.REGULAR_FILE)));
         if (!written.isOk()) {
             return committing.signatures().<Standing>outcomeOf(written, signing, tag)
                     .orElseGet(() -> StoreResult.passOn(written));

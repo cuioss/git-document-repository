@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.SaveResult;
@@ -75,11 +75,11 @@ final class UnchangedSave {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);
         var check = context.step(call, Map.of());
         SaveStep.Outcome outcome;
-        List<TreeEdit> stale = List.of();
+        List<GitTreeEdit> stale = List.of();
         try {
             // the tip and the produced tree are both the saved commit, so the merge takes its file whatever the base
             outcome = check.check(view);
-            if (outcome instanceof SaveStep.Edits(List<TreeEdit> edits)) {
+            if (outcome instanceof SaveStep.Edits(List<GitTreeEdit> edits)) {
                 stale = stale(view, edits);
             }
         } catch (ReadFailure e) {
@@ -97,7 +97,7 @@ final class UnchangedSave {
     }
 
     /** Writes the regenerated edits of a stale saved commit through a second draft and save with a fresh step. */
-    private Result rewrite(TransitionCall call, SaveStep.Attempt view, List<TreeEdit> stale) {
+    private Result rewrite(TransitionCall call, SaveStep.Attempt view, List<GitTreeEdit> stale) {
         StoreResult<Map<String, @Nullable Object>> saved;
         try {
             saved = context.codec().decode(view.content(call.documentPath()).orElseThrow());
@@ -119,10 +119,10 @@ final class UnchangedSave {
     }
 
     /** The edits whose content differs from the file the saved commit holds at their path. */
-    private static List<TreeEdit> stale(SaveStep.Attempt view, List<TreeEdit> edits) {
-        List<TreeEdit> stale = new ArrayList<>();
-        for (TreeEdit edit : edits) {
-            if (edit instanceof TreeEdit.Put put
+    private static List<GitTreeEdit> stale(SaveStep.Attempt view, List<GitTreeEdit> edits) {
+        List<GitTreeEdit> stale = new ArrayList<>();
+        for (GitTreeEdit edit : edits) {
+            if (edit instanceof GitTreeEdit.Put put
                     && !Arrays.equals(view.content(put.path()).orElse(null), put.content())) {
                 stale.add(put);
             }

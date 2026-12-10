@@ -166,12 +166,12 @@ class InCoreWriterTest {
      *
      * @return the metadata
      */
-    static CommitMetadata metadata() {
-        return new CommitMetadata(person(), person(), message(), null);
+    static GitCommitMetadata metadata() {
+        return new GitCommitMetadata(person(), person(), message(), null);
     }
 
-    static TreeEdit put(String path, String content) {
-        return new TreeEdit.Put(path, content.getBytes(UTF_8));
+    static GitTreeEdit put(String path, String content) {
+        return new GitTreeEdit.Put(path, content.getBytes(UTF_8));
     }
 
     static RevCommit parse(Repository repository, String id) throws IOException {
@@ -256,7 +256,7 @@ class InCoreWriterTest {
             var addedContent = content();
 
             var result = writer.write(repository, List.of(parent), metadata(), List.of(
-                    put(replaced, replacedContent), put(added, addedContent), new TreeEdit.Delete(deleted)));
+                    put(replaced, replacedContent), put(added, addedContent), new GitTreeEdit.Delete(deleted)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertAll(
@@ -277,9 +277,9 @@ class InCoreWriterTest {
             var parent = writeRoot(repository, Map.of(regular, content()));
 
             var result = writer.write(repository, List.of(parent), metadata(), List.of(
-                    new TreeEdit.Put(regular, content.getBytes(UTF_8), TreeEdit.Mode.EXECUTABLE_FILE),
-                    new TreeEdit.Put(executable, content.getBytes(UTF_8), TreeEdit.Mode.EXECUTABLE_FILE),
-                    new TreeEdit.Put(link, regular.getBytes(UTF_8), TreeEdit.Mode.SYMLINK)));
+                    new GitTreeEdit.Put(regular, content.getBytes(UTF_8), GitTreeEdit.Mode.EXECUTABLE_FILE),
+                    new GitTreeEdit.Put(executable, content.getBytes(UTF_8), GitTreeEdit.Mode.EXECUTABLE_FILE),
+                    new GitTreeEdit.Put(link, regular.getBytes(UTF_8), GitTreeEdit.Mode.SYMLINK)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             Map<String, FileMode> modes = new TreeMap<>();
@@ -289,13 +289,13 @@ class InCoreWriterTest {
                     modes.put(walk.getPathString(), walk.getFileMode(0));
                 }
             }
-            var put = new TreeEdit.Put(regular, content.getBytes(UTF_8));
+            var put = new GitTreeEdit.Put(regular, content.getBytes(UTF_8));
             assertAll(
                     () -> assertEquals(Map.of(regular, FileMode.EXECUTABLE_FILE, executable, FileMode.EXECUTABLE_FILE,
                             link, FileMode.SYMLINK), modes, "every put with its mode, a regular file made executable"),
-                    () -> assertEquals(TreeEdit.Mode.REGULAR_FILE, put.mode(), "a regular file by default"),
-                    () -> assertNotEquals(new TreeEdit.Put(regular, content.getBytes(UTF_8),
-                            TreeEdit.Mode.EXECUTABLE_FILE), put, "the mode is part of the value"),
+                    () -> assertEquals(GitTreeEdit.Mode.REGULAR_FILE, put.mode(), "a regular file by default"),
+                    () -> assertNotEquals(new GitTreeEdit.Put(regular, content.getBytes(UTF_8),
+                            GitTreeEdit.Mode.EXECUTABLE_FILE), put, "the mode is part of the value"),
                     () -> assertTrue(put.toString().endsWith("mode=REGULAR_FILE]"), "the mode is rendered"));
         }
 
@@ -331,8 +331,8 @@ class InCoreWriterTest {
         void signedCommit(@InMemory Repository repository) throws Exception {
             var signer = TestSigner.signing();
             var plain = metadata();
-            var metadata = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(signer, TestSigner.KEY, null));
+            var metadata = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(signer, TestSigner.KEY, null));
 
             var result = writer.write(repository, List.of(), metadata, List.of(put(TestCommits.name(), content())));
 
@@ -356,8 +356,8 @@ class InCoreWriterTest {
         void signingFailure(@InMemory Repository repository) throws Exception {
             var marker = TestCommits.name();
             var plain = metadata();
-            var metadata = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(failingSigner(marker), null, null));
+            var metadata = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(failingSigner(marker), null, null));
 
             var result = writer.write(repository, List.of(), metadata, List.of(put(TestCommits.name(), content())));
 
@@ -374,8 +374,8 @@ class InCoreWriterTest {
             // a distinct value: a letters-only name could occur by chance in the binary class name of the detail
             var marker = DISTINCT_CONTENTS.next();
             var plain = metadata();
-            var metadata = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(anonymouslyFailing(marker), null, null));
+            var metadata = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(anonymouslyFailing(marker), null, null));
 
             var result = writer.write(repository, List.of(), metadata, List.of(put(TestCommits.name(), content())));
 
@@ -392,8 +392,8 @@ class InCoreWriterTest {
         void nullArguments(@InMemory Repository repository) {
             var metadata = metadata();
             List<String> parents = List.of();
-            List<TreeEdit> edits = List.of();
-            List<@Nullable TreeEdit> nullEdit = new ArrayList<>();
+            List<GitTreeEdit> edits = List.of();
+            List<@Nullable GitTreeEdit> nullEdit = new ArrayList<>();
             nullEdit.add(null);
 
             assertAll(Stream.<Executable>of(
@@ -497,7 +497,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(), metadata(),
-                    List.of(put(TestCommits.name(), content), new TreeEdit.Delete(".git/config")));
+                    List.of(put(TestCommits.name(), content), new GitTreeEdit.Delete(".git/config")));
 
             assertNothingWritten(repository, result, "edits: invalid path", content);
         }
@@ -509,7 +509,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(), metadata(),
-                    List.of(put(path, content), new TreeEdit.Delete(path)));
+                    List.of(put(path, content), new GitTreeEdit.Delete(path)));
 
             assertNothingWritten(repository, result, "edits: duplicate path", content);
         }
@@ -520,16 +520,16 @@ class InCoreWriterTest {
             // a distinct value: a letters-only name could occur by chance in the fixed words of a detail
             var marker = DISTINCT_CONTENTS.next();
             var plain = metadata();
-            var metadata = new CommitMetadata(new PersonIdent(marker, marker + "@example.invalid"),
+            var metadata = new GitCommitMetadata(new PersonIdent(marker, marker + "@example.invalid"),
                     new PersonIdent(marker, marker + "@example.invalid"), marker + "\n", null);
-            var signed = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(failingSigner(marker), marker, null));
+            var signed = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(failingSigner(marker), marker, null));
             var markedPut = put(marker, marker);
 
             var results = List.of(
                     writer.write(repository, List.of(marker + "@example.invalid"), metadata, List.of(markedPut)),
                     writer.write(repository, List.of(), metadata, List.of(put(marker + "/../" + marker, marker))),
-                    writer.write(repository, List.of(), metadata, List.of(markedPut, new TreeEdit.Delete(marker))),
+                    writer.write(repository, List.of(), metadata, List.of(markedPut, new GitTreeEdit.Delete(marker))),
                     writer.write(repository, List.of(), signed, List.of(markedPut)));
 
             assertAll(results.stream().<Executable>map(result -> () -> assertAll(
@@ -739,7 +739,7 @@ class InCoreWriterTest {
             var composed = directory + "é";
             var decomposed = directory + "é";
             var content = distinctContent();
-            List<List<TreeEdit>> twoSpellings = List.of(
+            List<List<GitTreeEdit>> twoSpellings = List.of(
                     List.of(put(directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
                             put(directory + "/" + TestCommits.name(), "lower-" + content)),
                     List.of(put(composed + "/" + TestCommits.name(), content),
@@ -777,7 +777,7 @@ class InCoreWriterTest {
             var upper = "ΑΣ";
             var lower = "ασ";
             var content = distinctContent();
-            List<List<TreeEdit>> twoCases = List.of(
+            List<List<GitTreeEdit>> twoCases = List.of(
                     List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
                     List.of(put(upper, content), put(lower, "lower-" + content)),
                     // the final small sigma is a third spelling of the same name on a case-insensitive file system
@@ -795,7 +795,7 @@ class InCoreWriterTest {
             var upper = "İ";
             var lower = "i̇";
             var content = distinctContent();
-            List<List<TreeEdit>> twoCases = List.of(
+            List<List<GitTreeEdit>> twoCases = List.of(
                     List.of(put(upper + "/x", content), put(lower + "/y", "lower-" + content)),
                     List.of(put(upper, content), put(lower, "lower-" + content)),
                     // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE is the composed form of the capital pair
@@ -861,14 +861,14 @@ class InCoreWriterTest {
             var below = directory + "/" + TestCommits.name();
             var deeper = below + "/" + TestCommits.name();
             var content = distinctContent();
-            List<List<TreeEdit>> overlapping = List.of(
+            List<List<GitTreeEdit>> overlapping = List.of(
                     List.of(put(directory, content), put(below, content)),
                     List.of(put(below, content), put(directory, content)),
                     List.of(put(directory, content), put(deeper, content)),
-                    List.of(put(directory, content), new TreeEdit.Delete(below)),
-                    List.of(new TreeEdit.Delete(directory), new TreeEdit.Delete(below), put(deeper, content)),
+                    List.of(put(directory, content), new GitTreeEdit.Delete(below)),
+                    List.of(new GitTreeEdit.Delete(directory), new GitTreeEdit.Delete(below), put(deeper, content)),
                     List.of(put(directory.toUpperCase(Locale.ROOT), content), put(below, content)),
-                    List.of(new TreeEdit.Delete(directory), put(directory.toUpperCase(Locale.ROOT), content),
+                    List.of(new GitTreeEdit.Delete(directory), put(directory.toUpperCase(Locale.ROOT), content),
                             put(below, content)));
 
             assertAll(overlapping.stream().<Executable>map(edits -> () -> NotFound.assertNothingWritten(repository,
@@ -916,7 +916,7 @@ class InCoreWriterTest {
             var parent = commitWithTree(repository, Map.of(name, content(), kept, keptContent));
 
             var result = writer.write(repository, List.of(parent.name()), metadata(),
-                    List.of(new TreeEdit.Delete(name)));
+                    List.of(new GitTreeEdit.Delete(name)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertAll(
@@ -936,7 +936,7 @@ class InCoreWriterTest {
             TestCommits.setRef(repository, refName, parent);
 
             var result = updater.compareAndSwap(repository, refName, metadata(),
-                    tree -> List.of(new TreeEdit.Delete(name)), 1);
+                    tree -> List.of(new GitTreeEdit.Delete(name)), 1);
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertAll(
@@ -968,7 +968,7 @@ class InCoreWriterTest {
 
             var results = Stream.of(".GIT", "git~1", "dir/..", "")
                     .map(path -> writer.write(repository, List.of(parent), metadata(),
-                            List.of(put(TestCommits.name(), content), new TreeEdit.Delete(path))))
+                            List.of(put(TestCommits.name(), content), new GitTreeEdit.Delete(path))))
                     .toList();
 
             assertAll(results.stream().<Executable>map(result -> () -> NotFound.assertNothingWritten(repository,
@@ -1035,7 +1035,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(directory), put(below, content)));
+                    List.of(new GitTreeEdit.Delete(directory), put(below, content)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertAll(
@@ -1052,7 +1052,7 @@ class InCoreWriterTest {
             var parent = writeRoot(repository, Map.of(file, content()));
             var content = distinctContent();
 
-            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new GitTreeEdit.Delete(file),
                     put(file + "/" + directory.toUpperCase(Locale.ROOT) + "/" + TestCommits.name(), content),
                     put(file + "/" + directory + "/" + TestCommits.name(), "lower-" + content)));
 
@@ -1069,7 +1069,7 @@ class InCoreWriterTest {
             var firstContent = "first-" + content();
             var secondContent = "second-" + content();
 
-            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(file),
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new GitTreeEdit.Delete(file),
                     put(first, firstContent), put(second, secondContent)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
@@ -1086,11 +1086,11 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var withDelete = writer.write(repository, List.of(parent), metadata(),
-                    List.of(put(directory, content), new TreeEdit.Delete(below)));
+                    List.of(put(directory, content), new GitTreeEdit.Delete(below)));
             var withPut = writer.write(repository, List.of(parent), metadata(),
                     List.of(put(directory, content), put(below, "below-" + content)));
             var putAndDelete = writer.write(repository, List.of(parent), metadata(),
-                    List.of(put(below, content), new TreeEdit.Delete(below)));
+                    List.of(put(below, content), new GitTreeEdit.Delete(below)));
 
             assertAll(
                     () -> NotFound.assertNothingWritten(repository, withDelete, "edits: overlapping path", content),
@@ -1109,9 +1109,9 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var deleteFirst = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(existing), put(renamed, content)));
+                    List.of(new GitTreeEdit.Delete(existing), put(renamed, content)));
             var putFirst = writer.write(repository, List.of(parent), metadata(),
-                    List.of(put(renamed, content), new TreeEdit.Delete(existing)));
+                    List.of(put(renamed, content), new GitTreeEdit.Delete(existing)));
 
             assertAll(Stream.of(deleteFirst, putFirst).<Executable>map(result -> () -> assertEquals(
                     Map.of(renamed, content, kept, keptContent),
@@ -1130,7 +1130,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(composed), put(decomposed, content)));
+                    List.of(new GitTreeEdit.Delete(composed), put(decomposed, content)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the rename is written"));
             assertEquals(Map.of(decomposed, content), files(repository, commit),
@@ -1147,7 +1147,7 @@ class InCoreWriterTest {
 
             var putOnly = writer.write(repository, List.of(parent.name()), metadata(), List.of(put(lower, content)));
             var repaired = writer.write(repository, List.of(parent.name()), metadata(),
-                    List.of(new TreeEdit.Delete(upper), put(lower, content)));
+                    List.of(new GitTreeEdit.Delete(upper), put(lower, content)));
 
             var commit = parse(repository, Objects.requireNonNull(repaired.value(), "the repair is written"));
             assertAll(
@@ -1167,7 +1167,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(file), put(below, content)));
+                    List.of(new GitTreeEdit.Delete(file), put(below, content)));
 
             var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
             assertEquals(Map.of(below, content), files(repository, commit),
@@ -1185,9 +1185,9 @@ class InCoreWriterTest {
             var belowFile = "below-" + content();
 
             var belowOtherCase = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(otherCase), put(otherCase + "/" + name, content)));
+                    List.of(new GitTreeEdit.Delete(otherCase), put(otherCase + "/" + name, content)));
             var belowSameCase = writer.write(repository, List.of(parent), metadata(),
-                    List.of(new TreeEdit.Delete(otherCase), put(file + "/" + name, belowFile)));
+                    List.of(new GitTreeEdit.Delete(otherCase), put(file + "/" + name, belowFile)));
 
             var commit = parse(repository, Objects.requireNonNull(belowSameCase.value(), "the commit is written"));
             assertAll(
@@ -1207,7 +1207,7 @@ class InCoreWriterTest {
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(parent.name()), metadata(),
-                    List.of(new TreeEdit.Delete(decoded), put(decoded.toUpperCase(Locale.ROOT), content)));
+                    List.of(new GitTreeEdit.Delete(decoded), put(decoded.toUpperCase(Locale.ROOT), content)));
 
             NotFound.assertNothingWritten(repository, result, "edits: duplicate path", content);
         }
@@ -1219,7 +1219,7 @@ class InCoreWriterTest {
             var parent = writeRoot(repository, Map.of(existing, content()));
             var content = distinctContent();
 
-            var result = writer.write(repository, List.of(parent), metadata(), List.of(new TreeEdit.Delete(existing),
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(new GitTreeEdit.Delete(existing),
                     put(existing.toUpperCase(Locale.ROOT), content), put(existing + "/" + TestCommits.name(), content)));
 
             NotFound.assertNothingWritten(repository, result, "edits: overlapping path", content);
@@ -1266,8 +1266,8 @@ class InCoreWriterTest {
                     ConfigConstants.CONFIG_KEY_FORMAT, "bogus-" + TestCommits.name());
             var signer = TestSigner.signing();
             var plain = metadata();
-            var signed = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(signer, TestSigner.KEY, null));
+            var signed = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(signer, TestSigner.KEY, null));
             var content = distinctContent();
 
             var result = writer.write(repository, List.of(), signed, List.of(put(TestCommits.name(), content)));
@@ -1291,8 +1291,8 @@ class InCoreWriterTest {
         void signerExceptionPropagates(@InMemory Repository repository) {
             var failure = new IllegalStateException(TestCommits.name());
             var plain = metadata();
-            var signed = new CommitMetadata(plain.author(), plain.committer(), plain.message(),
-                    new CommitSigning(throwing(failure), null, null));
+            var signed = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(throwing(failure), null, null));
             var content = distinctContent();
             var edits = List.of(put(TestCommits.name(), content));
             List<String> parents = List.of();
@@ -1415,7 +1415,7 @@ class InCoreWriterTest {
     /**
      * A tree source that inserts a tree of one regular file and records the parent trees it is called with.
      */
-    static final class SingleFileSource implements InCoreWriter.TreeSource {
+    static final class SingleFileSource implements InCoreWriter.GitTreeSource {
 
         private final String path;
         private final String content;

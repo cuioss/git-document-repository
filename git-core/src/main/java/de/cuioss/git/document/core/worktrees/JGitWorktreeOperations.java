@@ -42,7 +42,7 @@ import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RefusingFS;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.api.CommitCommand;
@@ -879,7 +879,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     @Override
-    public GitResult<CommitInfo> commit(CommitInput input) {
+    public GitResult<GitCommitInfo> commit(GitCommitInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
             for (String hook : COMMIT_HOOKS) {
@@ -1092,11 +1092,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         return new FileRepositoryBuilder().setFS(fs).setMustExist(true).setGitDir(commonDir.toFile()).build();
     }
 
-    private static CommitInfo toInfo(RevCommit commit) {
+    private static GitCommitInfo toInfo(RevCommit commit) {
         var parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
         PersonIdent author = commit.getAuthorIdent();
         PersonIdent committer = commit.getCommitterIdent();
-        return CommitInfo.builder()
+        return GitCommitInfo.builder()
                 .id(commit.name())
                 .parents(parents)
                 .author(new Identity(author.getName(), author.getEmailAddress()))

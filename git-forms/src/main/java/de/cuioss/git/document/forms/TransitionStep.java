@@ -22,7 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -197,12 +197,12 @@ final class TransitionStep implements SaveStep {
             return refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null);
         }
         Map<String, @Nullable Object> tipData = Objects.requireNonNull(tip.value());
-        FormsResult<Optional<TreeEdit.Put>> operated = checks.operate(tipData, attempt);
+        FormsResult<Optional<GitTreeEdit.Put>> operated = checks.operate(tipData, attempt);
         if (!operated.isOk()) {
             return refuse(operated.outcome(), Objects.requireNonNull(operated.detail()), null);
         }
-        TreeEdit.@Nullable Put part = Objects.requireNonNull(operated.value()).orElse(null);
-        List<TreeEdit> further = part == null ? List.of() : List.of(part);
+        GitTreeEdit.@Nullable Put part = Objects.requireNonNull(operated.value()).orElse(null);
+        List<GitTreeEdit> further = part == null ? List.of() : List.of(part);
         return checkedEdits(new Overlay(attempt, documentPath, content, part), content, unit, documentPath, further,
                 new StagePass(checks, tipData, attempt));
     }
@@ -266,7 +266,7 @@ final class TransitionStep implements SaveStep {
                     counterPath + ": behind the entries of the collection", null);
         }
         Outcome outcome = checkedEdits(new Overlay(attempt, entryPath, content, null), content, assigned, entryPath,
-                List.of(new TreeEdit.Delete(documentPath), new TreeEdit.Put(counterPath, COUNTER.encode(next))), null);
+                List.of(new GitTreeEdit.Delete(documentPath), new GitTreeEdit.Put(counterPath, COUNTER.encode(next))), null);
         if (outcome instanceof Edits) {
             allocated = assigned;
         }
@@ -334,7 +334,7 @@ final class TransitionStep implements SaveStep {
      *                a kind without stages and for the checks of a saved commit
      */
     private Outcome checkedEdits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
-            List<TreeEdit> further, @Nullable StagePass staged) {
+            List<GitTreeEdit> further, @Nullable StagePass staged) {
         FormsResult<Map<String, @Nullable Object>> data = output.data(files, name);
         if (!data.isOk()) {
             return refuse(data.outcome(), Objects.requireNonNull(data.detail()), null);
@@ -406,16 +406,16 @@ final class TransitionStep implements SaveStep {
      * edits; a refusal when the output cannot be generated.
      */
     private Outcome edits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
-            List<TreeEdit> further) {
-        List<TreeEdit> edits = new ArrayList<>();
-        edits.add(new TreeEdit.Put(path, written));
+            List<GitTreeEdit> further) {
+        List<GitTreeEdit> edits = new ArrayList<>();
+        edits.add(new GitTreeEdit.Put(path, written));
         if (output.generates()) {
             FormsResult<byte[]> generated = output.generate(files, name);
             if (!generated.isOk()) {
                 return refuse(generated.outcome(), Objects.requireNonNull(generated.detail()), null);
             }
             String outputPath = Objects.requireNonNull(output.outputPath(name).value());
-            edits.add(new TreeEdit.Put(outputPath, Objects.requireNonNull(generated.value())));
+            edits.add(new GitTreeEdit.Put(outputPath, Objects.requireNonNull(generated.value())));
         }
         edits.addAll(further);
         return new Edits(edits);
@@ -535,9 +535,9 @@ final class TransitionStep implements SaveStep {
         private final Attempt attempt;
         private final String path;
         private final byte[] content;
-        private final TreeEdit.@Nullable Put part;
+        private final GitTreeEdit.@Nullable Put part;
 
-        Overlay(Attempt attempt, String path, byte[] content, TreeEdit.@Nullable Put part) {
+        Overlay(Attempt attempt, String path, byte[] content, GitTreeEdit.@Nullable Put part) {
             this.attempt = attempt;
             this.path = path;
             this.content = content;
@@ -549,7 +549,7 @@ final class TransitionStep implements SaveStep {
             if (path.equals(requested)) {
                 return Optional.of(content.clone());
             }
-            TreeEdit.@Nullable Put written = part;
+            GitTreeEdit.@Nullable Put written = part;
             if (written != null && written.path().equals(requested)) {
                 return Optional.of(written.content());
             }

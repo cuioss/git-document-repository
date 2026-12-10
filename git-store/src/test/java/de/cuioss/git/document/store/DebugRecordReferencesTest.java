@@ -44,10 +44,10 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -137,8 +137,8 @@ class DebugRecordReferencesTest {
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
     }
 
-    private static List<TreeEdit> put() {
-        return List.of(new TreeEdit.Put(word(), content()));
+    private static List<GitTreeEdit> put() {
+        return List.of(new GitTreeEdit.Put(word(), content()));
     }
 
     /** Writes a commit with one generated file at the committer time onto a reference, forced, without a reflog. */

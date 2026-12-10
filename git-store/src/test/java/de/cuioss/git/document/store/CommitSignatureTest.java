@@ -44,8 +44,8 @@ import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -356,7 +356,7 @@ class CommitSignatureTest {
         }
 
         String draft(Author author, DocumentKey key) {
-            return value(writer.draft(author, key, List.of(new TreeEdit.Put(word() + "x",
+            return value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
                     content().getBytes(StandardCharsets.UTF_8))), word()));
         }
 
@@ -461,7 +461,7 @@ class CommitSignatureTest {
                 fixture.draft(author, key);
 
                 var saved = assertInstanceOf(SaveResult.Saved.class, fixture.writer().save(author, ATTESTATION, key,
-                        Map.of(), word(), attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(stepped,
+                        Map.of(), word(), attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(stepped,
                                 content().getBytes(StandardCharsets.UTF_8))))));
 
                 var commit = ObjectId.fromString(saved.commitId());

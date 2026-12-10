@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the caller sets on a commit written in core (GDR-CORE-4): author, committer, message and, optionally, the
  * signing. The parents are passed to {@link InCoreWriter#write(org.eclipse.jgit.lib.Repository, java.util.List,
- * CommitMetadata, java.util.List)} beside it.
+ * GitCommitMetadata, java.util.List)} beside it.
  * <p>
  * {@link #toString()} renders neither an identity nor the message, because both may carry a person name or an e-mail
  * address (GDR-NFR-3).
@@ -35,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * @param signing   the signing of the commit; {@code null} for an unsigned commit
  * @since 0.1
  */
-public record CommitMetadata(PersonIdent author, PersonIdent committer, String message,
-@Nullable CommitSigning signing) {
+public record GitCommitMetadata(PersonIdent author, PersonIdent committer, String message,
+@Nullable GitCommitSigning signing) {
 
     /**
      * Checks the components.
@@ -47,7 +47,7 @@ public record CommitMetadata(PersonIdent author, PersonIdent committer, String m
      * @param signing   the signing, {@code null} for an unsigned commit
      * @throws NullPointerException if {@code author}, {@code committer} or {@code message} is {@code null}
      */
-    public CommitMetadata {
+    public GitCommitMetadata {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(committer, "committer");
         Objects.requireNonNull(message, "message");
@@ -60,6 +60,6 @@ public record CommitMetadata(PersonIdent author, PersonIdent committer, String m
      */
     @Override
     public String toString() {
-        return "CommitMetadata[signed=" + (signing != null) + "]";
+        return "GitCommitMetadata[signed=" + (signing != null) + "]";
     }
 }

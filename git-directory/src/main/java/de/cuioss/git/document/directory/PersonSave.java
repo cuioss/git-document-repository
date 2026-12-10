@@ -31,7 +31,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -159,7 +159,7 @@ final class PersonSave {
         if (appended.length > DirectoryYaml.MAX_FILE_BYTES) {
             return new Refuse(Reason.ERASURES_TOO_LARGE, null);
         }
-        return new Proceed(List.of(new TreeEdit.Put(PersonIndex.ERASURES, appended)));
+        return new Proceed(List.of(new GitTreeEdit.Put(PersonIndex.ERASURES, appended)));
     }
 
     /** What the check of a save decides about one attempt. */
@@ -171,7 +171,7 @@ final class PersonSave {
      *
      * @param edits the edits added to the save commit, possibly none
      */
-    record Proceed(List<TreeEdit> edits) implements Decision {
+    record Proceed(List<GitTreeEdit> edits) implements Decision {
 
         Proceed {
             edits = List.copyOf(edits);
@@ -256,8 +256,8 @@ final class PersonSave {
     // the nine arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Author author, String pseudonym, Attestation attestation,
-            List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
-        List<TreeEdit> draftEdits = edits;
+            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+        List<GitTreeEdit> draftEdits = edits;
         try {
             StoreResult<MainTip> local = MainTip.read(clone);
             if (!local.isOk()) {
@@ -295,7 +295,7 @@ final class PersonSave {
      *         the edits the check added
      * @throws IOException if a blob cannot be read
      */
-    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, List<TreeEdit> edits,
+    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, List<GitTreeEdit> edits,
             @Nullable PersonIndex index, Check check) throws IOException {
         StoreResult<?> fetched = writer.fetch();
         if (!fetched.isOk()) {
@@ -314,7 +314,7 @@ final class PersonSave {
         if (decision instanceof Refuse(Reason reason, String holder)) {
             return new Unchanged(new Refused(reason, holder), edits);
         }
-        List<TreeEdit> checked = ((Proceed) decision).edits();
+        List<GitTreeEdit> checked = ((Proceed) decision).edits();
         if (changesNothing(tip, checked)) {
             return new Unchanged(new Saved(commitId, false), edits);
         }
@@ -327,14 +327,14 @@ final class PersonSave {
      * @param result the result that ends the save, or {@code null} when the draft is to be saved
      * @param edits  the edits of the draft
      */
-    private record Unchanged(@Nullable Result result, List<TreeEdit> edits) {
+    private record Unchanged(@Nullable Result result, List<GitTreeEdit> edits) {
     }
 
     /** Saves the draft of the edits, its step checking the tip of every attempt. */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     private static Result saveDraft(Target target, Author author, String pseudonym, Attestation attestation,
-            List<TreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
         StoreResult<String> drafted = writer.draft(author, key, edits, message);
@@ -356,13 +356,13 @@ final class PersonSave {
      * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, and
      * every delete names a path the tip holds no file at.
      */
-    private static boolean changesNothing(MainTip tip, List<TreeEdit> edits) throws IOException {
-        for (TreeEdit edit : edits) {
+    private static boolean changesNothing(MainTip tip, List<GitTreeEdit> edits) throws IOException {
+        for (GitTreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
                 // the mode is not compared: an unchanged content keeps the file
-                case TreeEdit.Put(String path, byte[] content, TreeEdit.Mode mode) -> tip.has(path)
+                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
-                case TreeEdit.Delete(String path) -> !tip.has(path);
+                case GitTreeEdit.Delete(String path) -> !tip.has(path);
             };
             if (!unchanged) {
                 return false;
@@ -372,8 +372,8 @@ final class PersonSave {
     }
 
     /** The edits of a draft, each replaced by the edit of the same path the check added, then the check's others. */
-    private static List<TreeEdit> merged(List<TreeEdit> edits, List<TreeEdit> checked) {
-        Map<String, TreeEdit> merged = new LinkedHashMap<>();
+    private static List<GitTreeEdit> merged(List<GitTreeEdit> edits, List<GitTreeEdit> checked) {
+        Map<String, GitTreeEdit> merged = new LinkedHashMap<>();
         edits.forEach(edit -> merged.put(edit.path(), edit));
         checked.forEach(edit -> merged.put(edit.path(), edit));
         return List.copyOf(merged.values());

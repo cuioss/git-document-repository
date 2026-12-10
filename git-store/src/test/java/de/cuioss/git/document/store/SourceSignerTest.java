@@ -37,12 +37,12 @@ import java.util.List;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
-import de.cuioss.git.document.core.CommitSigning;
+import de.cuioss.git.document.core.GitCommitMetadata;
+import de.cuioss.git.document.core.GitCommitSigning;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -89,9 +89,9 @@ class SourceSignerTest {
     }
 
     private GitResult<String> write(Repository repository, SourceSigner signer) {
-        return writer.write(repository, List.of(), new CommitMetadata(person(), person(), "subject\n",
-                        new CommitSigning(signer, null, null)),
-                List.of(new TreeEdit.Put("file.txt", Generators.letterStrings(1, 40).next().getBytes(UTF_8))));
+        return writer.write(repository, List.of(), new GitCommitMetadata(person(), person(), "subject\n",
+                        new GitCommitSigning(signer, null, null)),
+                List.of(new GitTreeEdit.Put("file.txt", Generators.letterStrings(1, 40).next().getBytes(UTF_8))));
     }
 
     private static RevCommit parse(Repository repository, String id) throws IOException {

@@ -55,8 +55,8 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -584,7 +584,7 @@ class StoreIndexTest {
 
     /** Writes a draft of one file of the document and saves it. */
     private static String save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
-        value(writer.draft(author, key, List.of(new TreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
+        value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
                 word()));
         var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
         return assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved).commitId();

@@ -45,7 +45,7 @@ import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
@@ -114,7 +114,7 @@ class ConcurrentNumberingTest {
         for (int entry = 0; entry < ENTRIES_PER_THREAD; entry++) {
             documents.add(RunningNumbers.newKey(perDocument()));
             DocumentKey draft = RunningNumbers.newKey(numbered());
-            List<TreeEdit> edits = List.of(new TreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml",
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml",
                     data("Entry " + draft.id(), "owner", null)));
             DocumentTransitions.@Nullable Result result = null;
             for (int attempt = 0; attempt < TRIES; attempt++) {
@@ -188,8 +188,8 @@ class ConcurrentNumberingTest {
     }
 
     /** The edit of the draft of a new entry under its ULID key. */
-    private static List<TreeEdit> newEntry(DocumentKey draft, String title) {
-        return List.of(new TreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null)));
+    private static List<GitTreeEdit> newEntry(DocumentKey draft, String title) {
+        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null)));
     }
 
     @Test

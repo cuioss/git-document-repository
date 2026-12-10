@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * The change a compare-and-swap update applies to a reference's tree (GDR-CORE-5): from the tree the reference
  * currently points at, it derives the edits of the next commit.
  * <p>
- * {@link ReferenceUpdater#compareAndSwap(org.eclipse.jgit.lib.Repository, String, CommitMetadata, TreeOperation, int)}
- * calls the operation once per attempt, each time with the tree of the commit it has just read; after a lost race it is
+ * {@link ReferenceUpdater#compareAndSwap(org.eclipse.jgit.lib.Repository, String, GitCommitMetadata,
+ * GitTreeOperation, int)} calls the operation once per attempt, each time with the tree of the commit it has just read; after a lost race it is
  * called again with the tree the concurrent writer left. The operation must therefore be free of side effects on the
  * repository and must derive its edits from the tree it is given, not from a tree it read earlier.
  * <p>
@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 @FunctionalInterface
-public interface TreeOperation {
+public interface GitTreeOperation {
 
     /**
      * Derives the edits of the next commit from the reference's current tree.
@@ -47,5 +47,5 @@ public interface TreeOperation {
      * @return the edits to apply; empty to keep the tree unchanged; never {@code null} and without {@code null}
      *         elements
      */
-    List<TreeEdit> apply(@Nullable String currentTreeId);
+    List<GitTreeEdit> apply(@Nullable String currentTreeId);
 }

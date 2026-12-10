@@ -47,8 +47,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.LogRecord;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -288,7 +288,7 @@ class CommitListenerTest {
 
     /** Writes a draft of one file of the document and saves it. */
     private static SaveResult save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
-        value(writer.draft(author, key, List.of(new TreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
+        value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
                 word()));
         return writer.save(author, ATTESTATION, key, Map.of(), word());
     }
@@ -492,7 +492,7 @@ class CommitListenerTest {
 
         try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), onWorking)) {
             value(writer.draft(author, layout.key(),
-                    List.of(new TreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
+                    List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
             var moved = commit(remote.repository(), layout.working(), tree, layout.workingTip());
@@ -530,7 +530,7 @@ class CommitListenerTest {
 
         try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), throwing)) {
             value(writer.draft(author, layout.key(),
-                    List.of(new TreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
+                    List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
             commit(remote.repository(), layout.working(), tree, layout.workingTip());

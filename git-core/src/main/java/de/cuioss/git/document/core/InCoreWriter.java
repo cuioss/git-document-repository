@@ -59,26 +59,26 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The new tree is built from the first parent's tree, read into an in-core {@link DirCache} through
  * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
- * are applied through a {@link DirCacheEditor}: a {@link TreeEdit.Put} as a {@link PathEdit} that sets a file of its
- * {@link TreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link TreeEdit.Delete} as a
+ * are applied through a {@link DirCacheEditor}: a {@link GitTreeEdit.Put} as a {@link PathEdit} that sets a file of its
+ * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.Delete} as a
  * {@link DeletePath}. Blobs, the tree
  * ({@code DirCache.writeTree(ObjectInserter)}) and the commit go through one {@link ObjectInserter}, which is flushed
- * once, after the commit was inserted. With a {@link CommitSigning}, the commit is signed through JGit's
+ * once, after the commit was inserted. With a {@link GitCommitSigning}, the commit is signed through JGit's
  * {@code Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String, CredentialsProvider)} before it
  * is inserted.
  * <p>
  * The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
  * Moving a reference to the new commit is the caller's step (GDR-CORE-5).
  * <p>
- * The path a {@link TreeEdit.Put} creates is checked with one strictness on every host: a JGit {@link ObjectChecker}
+ * The path a {@link GitTreeEdit.Put} creates is checked with one strictness on every host: a JGit {@link ObjectChecker}
  * with {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so
  * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.1 {@code SystemReader.checkPath} would apply
  * the checks of the running platform only. A put that overwrites an existing entry whose name is invalid on one of the
- * platforms is refused as well, since the put names the created name. The path a {@link TreeEdit.Delete} removes is
+ * platforms is refused as well, since the put names the created name. The path a {@link GitTreeEdit.Delete} removes is
  * checked with a plain {@link ObjectChecker} only, the rules JGit 7.8.1 applies on every host (an empty segment,
  * {@code .}, {@code ..}, {@code .git} and {@code git~1} in any case), so a name that is valid on Linux and invalid on
  * Windows, such as {@code aux.txt}, {@code trailing.} or {@code a:b}, which another writer left in the tree, can be
- * deleted. {@link TreeEdit} has no rename, so no other edit creates a name.
+ * deleted. {@link GitTreeEdit} has no rename, so no other edit creates a name.
  * <p>
  * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
  * no full Unicode case folding: two edits with equal paths are
@@ -95,7 +95,7 @@ import org.jspecify.annotations.Nullable;
  * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
  * them, such as HFS+, which stores names decomposed.
  * <p>
- * Code of the caller runs on the caller's contract: an unchecked exception of the {@link CommitSigning#signer()}
+ * Code of the caller runs on the caller's contract: an unchecked exception of the {@link GitCommitSigning#signer()}
  * other than a {@link JGitInternalException} propagates unchanged, as does a {@code null} the caller passes.
  * <p>
  * A detail names the input field and the reason, never the caller's value, and a failure detail names the exception
@@ -150,12 +150,12 @@ public final class InCoreWriter {
      * @return the full id of the new commit, or the outcome that prevented it
      * @throws NullPointerException if an argument or an element of a list is {@code null}
      */
-    public GitResult<String> write(Repository repository, List<String> parents, CommitMetadata metadata,
-            List<TreeEdit> edits) {
+    public GitResult<String> write(Repository repository, List<String> parents, GitCommitMetadata metadata,
+            List<GitTreeEdit> edits) {
         Objects.requireNonNull(repository, "repository");
         List<String> parentIds = List.copyOf(Objects.requireNonNull(parents, PARENTS));
         Objects.requireNonNull(metadata, "metadata");
-        List<TreeEdit> treeEdits = List.copyOf(Objects.requireNonNull(edits, EDITS));
+        List<GitTreeEdit> treeEdits = List.copyOf(Objects.requireNonNull(edits, EDITS));
         if (!parentIds.stream().allMatch(GitIdentity::isFullCommitId)) {
             return GitResult.of(GitOutcome.NOT_FOUND, PARENTS + ": not a full commit id");
         }
@@ -175,9 +175,9 @@ public final class InCoreWriter {
     }
 
     /**
-     * Writes a commit whose tree is the finished tree a {@link TreeSource} inserts (checked against JGit 7.8.1).
+     * Writes a commit whose tree is the finished tree a {@link GitTreeSource} inserts (checked against JGit 7.8.1).
      * <p>
-     * The parents are parsed as {@link #write(Repository, List, CommitMetadata, List)} parses them; the source is then
+     * The parents are parsed as {@link #write(Repository, List, GitCommitMetadata, List)} parses them; the source is then
      * called once with the reader and the inserter of the commit and the tree of the first parent, and the id it
      * returns becomes the commit's tree as it is. The source's objects, the commit and its signature go through the one
      * inserter, which is flushed once, after the commit was inserted. A source that fails prevents that flush and the
@@ -201,8 +201,8 @@ public final class InCoreWriter {
      * @return the full id of the new commit, or the outcome that prevented it
      * @throws NullPointerException if an argument or an element of {@code parents} is {@code null}
      */
-    GitResult<String> writeTree(Repository repository, List<String> parents, CommitMetadata metadata,
-            TreeSource source) {
+    GitResult<String> writeTree(Repository repository, List<String> parents, GitCommitMetadata metadata,
+            GitTreeSource source) {
         Objects.requireNonNull(repository, "repository");
         List<String> parentIds = List.copyOf(Objects.requireNonNull(parents, PARENTS));
         Objects.requireNonNull(metadata, "metadata");
@@ -219,7 +219,7 @@ public final class InCoreWriter {
      * {@code write} variants, whose parent ids are already checked to be full commit ids.
      */
     private static GitResult<String> writeCommit(Repository repository, List<String> parentIds,
-            CommitMetadata metadata, TreeBuilder builder) {
+            GitCommitMetadata metadata, GitTreeBuilder builder) {
         try (ObjectReader reader = repository.newObjectReader();
              RevWalk walk = new RevWalk(reader);
              ObjectInserter inserter = repository.newObjectInserter()) {
@@ -256,14 +256,14 @@ public final class InCoreWriter {
 
     /**
      * Calls the builder for the commit's tree. An {@link InvalidPathException} or a {@link LargeObjectException} of the
-     * builder, of a {@link TreeSource} or of JGit reading the first parent's tree, is {@link GitOutcome#FAILED}, its
+     * builder, of a {@link GitTreeSource} or of JGit reading the first parent's tree, is {@link GitOutcome#FAILED}, its
      * detail the exception class only; an {@link IOException} and every other unchecked exception propagate to the
      * caller.
      *
      * @return the id of the inserted tree, or the outcome that prevented it
      * @throws IOException if the builder fails to read or insert an object
      */
-    private static GitResult<ObjectId> buildTree(TreeBuilder builder, ObjectReader reader, ObjectInserter inserter,
+    private static GitResult<ObjectId> buildTree(GitTreeBuilder builder, ObjectReader reader, ObjectInserter inserter,
             @Nullable ObjectId firstParentTree) throws IOException {
         try {
             return builder.build(reader, inserter, firstParentTree);
@@ -273,9 +273,9 @@ public final class InCoreWriter {
     }
 
     /**
-     * Checks every path of the edits before anything is read or written: the path of a {@link TreeEdit.Put} with a
+     * Checks every path of the edits before anything is read or written: the path of a {@link GitTreeEdit.Put} with a
      * strict {@link ObjectChecker}, the checks for Windows and macOS included on every host, the path of a
-     * {@link TreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.1 applies on
+     * {@link GitTreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.1 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, unless by a delete and a put in two spellings (a rename of case or composition), and so is
      * a path that is a directory of another edit's path, unless the directory is the path of a delete only and the
@@ -286,13 +286,13 @@ public final class InCoreWriter {
      * stores names decomposed; the edit keeps its own path. The comparison with the first parent's tree follows when
      * that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
-    private static Optional<String> checkPaths(List<TreeEdit> edits) {
+    private static Optional<String> checkPaths(List<GitTreeEdit> edits) {
         ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
         ObjectChecker plain = new ObjectChecker();
         Map<String, String> deletedByKey = new HashMap<>();
         Map<String, String> putByKey = new HashMap<>();
-        for (TreeEdit edit : edits) {
-            boolean delete = edit instanceof TreeEdit.Delete;
+        for (GitTreeEdit edit : edits) {
+            boolean delete = edit instanceof GitTreeEdit.Delete;
             try {
                 (delete ? plain : strict).checkPath(edit.path());
             } catch (CorruptObjectException e) {
@@ -330,16 +330,16 @@ public final class InCoreWriter {
     }
 
     /**
-     * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the names already known per
+     * Compares the path of every {@link GitTreeEdit.Put}, and each directory of it, with the names already known per
      * comparison key: a name whose key is known under another spelling is refused as {@code edits: duplicate path}.
      * The puts add their own names, so two puts below one directory spelled two ways ({@code Docs/x} and
      * {@code docs/y}) are refused, also when a delete of a directory admits both ({@code a} deleted with
      * {@code a/Docs/x} and {@code a/docs/y}); two puts below one directory in the same spelling stay valid. A delete's
      * spelling is not compared, since a delete creates no name.
      */
-    private static Optional<String> checkSpellings(Map<String, Set<String>> spellingsByKey, List<TreeEdit> edits) {
-        for (TreeEdit edit : edits) {
-            if (edit instanceof TreeEdit.Put put) {
+    private static Optional<String> checkSpellings(Map<String, Set<String>> spellingsByKey, List<GitTreeEdit> edits) {
+        for (GitTreeEdit edit : edits) {
+            if (edit instanceof GitTreeEdit.Put put) {
                 for (String name : prefixes(put.path())) {
                     Set<String> spellings = spellingsByKey.computeIfAbsent(comparisonKey(name),
                             key -> new HashSet<>());
@@ -354,9 +354,9 @@ public final class InCoreWriter {
     }
 
     /**
-     * Compares the path of every {@link TreeEdit.Put}, and each directory of it, with the entries and directories of
+     * Compares the path of every {@link GitTreeEdit.Put}, and each directory of it, with the entries and directories of
      * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
-     * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link TreeEdit.Delete} of the
+     * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link GitTreeEdit.Delete} of the
      * same write names in its exact spelling is left out, since JGit 7.8.1 {@code DirCacheEditor} removes it, so a
      * case-only rename ({@code readme} deleted, {@code README} put) passes. The spelling is compared as the bytes the
      * editor compares: the raw path of the entry with the UTF-8 bytes of the delete's path ({@code Constants.encode},
@@ -365,13 +365,13 @@ public final class InCoreWriter {
      * another spelling removes nothing and leaves the entry in the comparison. A tree that keeps two spellings of one
      * key refuses a put of either.
      */
-    private static Optional<String> checkAgainstTree(DirCache tree, List<TreeEdit> edits) {
-        if (tree.getEntryCount() == 0 || edits.stream().noneMatch(TreeEdit.Put.class::isInstance)) {
+    private static Optional<String> checkAgainstTree(DirCache tree, List<GitTreeEdit> edits) {
+        if (tree.getEntryCount() == 0 || edits.stream().noneMatch(GitTreeEdit.Put.class::isInstance)) {
             return Optional.empty();
         }
         Set<ByteBuffer> deleted = new HashSet<>();
-        for (TreeEdit edit : edits) {
-            if (edit instanceof TreeEdit.Delete(String path)) {
+        for (GitTreeEdit edit : edits) {
+            if (edit instanceof GitTreeEdit.Delete(String path)) {
                 deleted.add(ByteBuffer.wrap(Constants.encode(path)));
             }
         }
@@ -441,11 +441,11 @@ public final class InCoreWriter {
         }
     }
 
-    private static void applyEdits(DirCache tree, List<TreeEdit> edits, ObjectInserter inserter) throws IOException {
+    private static void applyEdits(DirCache tree, List<GitTreeEdit> edits, ObjectInserter inserter) throws IOException {
         DirCacheEditor editor = tree.editor();
-        for (TreeEdit edit : edits) {
+        for (GitTreeEdit edit : edits) {
             switch (edit) {
-                case TreeEdit.Put(String path, byte[] content, TreeEdit.Mode mode) -> {
+                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> {
                     ObjectId blob = inserter.insert(Constants.OBJ_BLOB, content);
                     FileMode fileMode = fileMode(mode);
                     editor.add(new PathEdit(path) {
@@ -457,14 +457,14 @@ public final class InCoreWriter {
                         }
                     });
                 }
-                case TreeEdit.Delete(String path) -> editor.add(new DeletePath(path));
+                case GitTreeEdit.Delete(String path) -> editor.add(new DeletePath(path));
             }
         }
         editor.finish();
     }
 
-    /** The JGit mode of a tree entry a {@link TreeEdit.Put} writes. */
-    private static FileMode fileMode(TreeEdit.Mode mode) {
+    /** The JGit mode of a tree entry a {@link GitTreeEdit.Put} writes. */
+    private static FileMode fileMode(GitTreeEdit.Mode mode) {
         return switch (mode) {
             case REGULAR_FILE -> FileMode.REGULAR_FILE;
             case EXECUTABLE_FILE -> FileMode.EXECUTABLE_FILE;
@@ -478,9 +478,9 @@ public final class InCoreWriter {
      * {@code Config.getEnum}, which throws an {@link IllegalArgumentException} for an unknown value. Only that
      * construction is guarded, so an unchecked exception of the caller's signer propagates.
      */
-    private static Optional<GitResult<String>> sign(Repository repository, CommitMetadata metadata,
+    private static Optional<GitResult<String>> sign(Repository repository, GitCommitMetadata metadata,
             CommitBuilder commit) throws IOException, GitAPIException {
-        CommitSigning signing = metadata.signing();
+        GitCommitSigning signing = metadata.signing();
         if (signing == null) {
             return Optional.empty();
         }
@@ -505,7 +505,7 @@ public final class InCoreWriter {
      * references and derive its tree from the tree it is handed, not from a tree it read earlier.
      */
     @FunctionalInterface
-    interface TreeSource {
+    interface GitTreeSource {
 
         /**
          * Inserts the finished tree and returns its id.
@@ -525,7 +525,7 @@ public final class InCoreWriter {
      * the write before the commit is written.
      */
     @FunctionalInterface
-    private interface TreeBuilder {
+    private interface GitTreeBuilder {
 
         GitResult<ObjectId> build(ObjectReader reader, ObjectInserter inserter, @Nullable ObjectId firstParentTree)
                 throws IOException;

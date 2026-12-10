@@ -31,9 +31,9 @@ import java.util.Locale;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.CloneInput;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
-import de.cuioss.git.document.core.RepositoryOperations.FetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
@@ -84,20 +84,20 @@ class RepositoryOperationsRecordsTest {
 
     @Test
     @DisplayName("the fetch-commit input builder builds the constructor value")
-    void fetchCommitInput() {
+    void gitFetchCommitInput() {
         var cache = path();
         var url = text();
         var commit = text();
         var policy = RemotePolicy.httpsOrigin(URI.create("https://" + text() + ".example.invalid"));
 
-        var built = FetchCommitInput.builder().cache(cache).url(url).commit(commit).policy(policy).build();
+        var built = GitFetchCommitInput.builder().cache(cache).url(url).commit(commit).policy(policy).build();
 
-        assertEquals(new FetchCommitInput(cache, url, commit, policy), built, "the builder builds the same input");
+        assertEquals(new GitFetchCommitInput(cache, url, commit, policy), built, "the builder builds the same input");
     }
 
     @Test
     @DisplayName("PLAN-02 (f), GDR-NFR-3: the fetch-commit input renders its URL without user information and query")
-    void fetchCommitInputRendersNoSecret() {
+    void gitFetchCommitInputRendersNoSecret() {
         var credential = GitGenerators.credentials().next();
         // distinct values: their marker occurs in no other part of the rendering, so a removed token or query cannot
         // reappear through it
@@ -109,7 +109,7 @@ class RepositoryOperationsRecordsTest {
         var commit = text();
         var url = "https://" + credential.username() + ":" + token + "@" + host + "/" + repositoryPath
                 + ".git?access_token=" + query;
-        var input = new FetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
 
         var rendered = input.toString();
 
@@ -124,7 +124,7 @@ class RepositoryOperationsRecordsTest {
 
     @Test
     @DisplayName("GDR-NFR-3: the fetch-commit input renders no user information of a URL with an upper-case scheme")
-    void fetchCommitInputUpperCaseSchemeRendersNoSecret() {
+    void gitFetchCommitInputUpperCaseSchemeRendersNoSecret() {
         // distinct values: their marker occurs in no other part of the rendering, so neither can appear through it
         var user = distinctTexts.next();
         var token = distinctTexts.next();
@@ -132,7 +132,7 @@ class RepositoryOperationsRecordsTest {
         var commit = text();
         var url = "HTTPS://" + user + ":" + token + "@" + text().toLowerCase(Locale.ROOT) + ".example.invalid/"
                 + text() + ".git";
-        var input = new FetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
 
         var rendered = input.toString();
 
@@ -148,9 +148,9 @@ class RepositoryOperationsRecordsTest {
 
     @Test
     @DisplayName("GDR-NFR-3: a local path is rendered as it is")
-    void fetchCommitInputRendersLocalPath() {
+    void gitFetchCommitInputRendersLocalPath() {
         var local = "/" + text() + "/" + text() + ".git";
-        var input = new FetchCommitInput(path(), local, text(), RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(path(), local, text(), RemotePolicy.localOnly());
 
         var rendered = input.toString();
 
@@ -160,7 +160,7 @@ class RepositoryOperationsRecordsTest {
     @Test
     @DisplayName("the fetch-commit input builder refuses a missing cache, and the read input a missing path")
     void cacheInputsRefuseMissingComponents() {
-        var builder = FetchCommitInput.builder().url(text()).commit(text()).policy(RemotePolicy.localOnly());
+        var builder = GitFetchCommitInput.builder().url(text()).commit(text()).policy(RemotePolicy.localOnly());
         var readCache = path();
         var readCommit = text();
 
@@ -191,7 +191,7 @@ class RepositoryOperationsRecordsTest {
 
     @Test
     @DisplayName("the commit info builder builds the constructor value and copies the parents")
-    void commitInfo() {
+    void gitCommitInfo() {
         var id = text();
         var parents = new ArrayList<>(List.of(text()));
         var author = identity();
@@ -200,9 +200,9 @@ class RepositoryOperationsRecordsTest {
         var committedAt = instant();
         var message = text();
 
-        var built = CommitInfo.builder().id(id).parents(parents).author(author).authoredAt(authoredAt)
+        var built = GitCommitInfo.builder().id(id).parents(parents).author(author).authoredAt(authoredAt)
                 .committer(committer).committedAt(committedAt).message(message).build();
-        var constructed = new CommitInfo(id, parents, author, authoredAt, committer, committedAt, message);
+        var constructed = new GitCommitInfo(id, parents, author, authoredAt, committer, committedAt, message);
         parents.add(text());
 
         assertAll(

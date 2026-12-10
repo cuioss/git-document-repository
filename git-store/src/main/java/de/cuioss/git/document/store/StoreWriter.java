@@ -27,7 +27,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -230,7 +230,7 @@ public final class StoreWriter implements AutoCloseable {
      *         pseudonym outside {@code [A-Za-z0-9-]+}, or the passed-on Git outcome that prevented the write
      * @throws NullPointerException if an argument is {@code null}
      */
-    public StoreResult<String> draft(Author author, DocumentKey key, List<TreeEdit> edits, String message) {
+    public StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");

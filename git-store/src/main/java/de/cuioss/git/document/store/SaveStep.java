@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -101,7 +101,7 @@ public interface SaveStep {
         /**
          * The mode of a file in the tree the draft's changes produce on the tip: the mode the draft or the tip holds
          * the path in, so the step sees an executable file or a symbolic link as the save writes it. The modes are
-         * those of {@link TreeEdit.Mode}: a regular file, an executable file and a symbolic link. A gitlink of the tip,
+         * those of {@link GitTreeEdit.Mode}: a regular file, an executable file and a symbolic link. A gitlink of the tip,
          * the entry of a submodule, names a commit of another repository and is no file, so it has no mode here; a
          * directory has none either.
          *
@@ -110,7 +110,7 @@ public interface SaveStep {
          *         gitlink
          * @throws NullPointerException if {@code path} is {@code null}
          */
-        Optional<TreeEdit.Mode> mode(String path);
+        Optional<GitTreeEdit.Mode> mode(String path);
 
         /**
          * The paths of every file below a directory of the tree the draft's changes produce on the tip, at any depth.
@@ -137,7 +137,7 @@ public interface SaveStep {
      * @param edits the edits, possibly none
      * @since 0.1
      */
-    record Edits(List<TreeEdit> edits) implements Outcome {
+    record Edits(List<GitTreeEdit> edits) implements Outcome {
 
         /**
          * Copies the edits.

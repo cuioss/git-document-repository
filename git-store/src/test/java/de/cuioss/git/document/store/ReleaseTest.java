@@ -50,8 +50,8 @@ import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -743,7 +743,7 @@ class ReleaseTest {
             var crafted = message(key, 1) + "\n\n" + trailers(author.pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(forger, key, List.of(new TreeEdit.Put(
+                value(fixture.writer().draft(forger, key, List.of(new GitTreeEdit.Put(
                         key.collection().name() + "/" + key.id() + ".json",
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 var refused = fixture.writer().save(forger, ATTESTATION, key, Map.of(), crafted);
@@ -774,7 +774,7 @@ class ReleaseTest {
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, key, List.of(new TreeEdit.Put(path,
+                value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path,
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 var refused = fixture.writer().save(author, ATTESTATION, key, Map.of(),
                         message(key, 1) + "\n\n" + word());
@@ -808,7 +808,7 @@ class ReleaseTest {
             var forged = content();
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, mainKey, List.of(new TreeEdit.Put(entryPath,
+                value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(entryPath,
                         forged.getBytes(StandardCharsets.UTF_8))), word()));
                 var refused = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), message(key, 1));
                 var mainAfterRefusal = tip(remote.repository(), StoreReferences.MAIN);
@@ -841,7 +841,7 @@ class ReleaseTest {
 
             try (var fixture = open(remote)) {
                 for (String subject : subjects) {
-                    value(fixture.writer().draft(author, mainKey, List.of(new TreeEdit.Put(word(),
+                    value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(word(),
                             content().getBytes(StandardCharsets.UTF_8))), word()));
                     var saved = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), subject);
 
@@ -1043,7 +1043,7 @@ class ReleaseTest {
             Thread.State[] parked = new Thread.State[1];
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(saver, saveKey, List.of(new TreeEdit.Put(word(),
+                value(fixture.writer().draft(saver, saveKey, List.of(new GitTreeEdit.Put(word(),
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 fixture.operations().beforeNextPush(() -> {
                     save[0] = new Thread(() -> saved.set(fixture.writer().save(saver, ATTESTATION, saveKey, Map.of(),

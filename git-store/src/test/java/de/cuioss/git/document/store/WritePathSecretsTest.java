@@ -42,9 +42,9 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -146,8 +146,8 @@ class WritePathSecretsTest {
         }
     }
 
-    private static List<TreeEdit> put(String path, String content) {
-        return List.of(new TreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
+    private static List<GitTreeEdit> put(String path, String content) {
+        return List.of(new GitTreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
     }
 
     /** Writes a commit holding one file onto a reference of the remote. */

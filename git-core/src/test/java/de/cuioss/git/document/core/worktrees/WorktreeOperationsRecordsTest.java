@@ -29,7 +29,7 @@ import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
-import de.cuioss.git.document.core.worktrees.WorktreeOperations.CommitInput;
+import de.cuioss.git.document.core.worktrees.WorktreeOperations.GitCommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeStatus;
@@ -238,13 +238,13 @@ class WorktreeOperationsRecordsTest {
         var author = identity();
         var committer = identity();
 
-        var built = CommitInput.builder()
+        var built = GitCommitInput.builder()
                 .root(root)
                 .message(message)
                 .author(author)
                 .committer(committer)
                 .build();
-        var constructed = new CommitInput(root, message, author, committer);
+        var constructed = new GitCommitInput(root, message, author, committer);
 
         assertEquals(constructed, built, "the builder builds the same commit input");
     }
@@ -258,13 +258,13 @@ class WorktreeOperationsRecordsTest {
         var committer = identity();
 
         var missingRoot = assertThrows(NullPointerException.class,
-                () -> new CommitInput(null, message, author, committer), "a missing root is refused");
+                () -> new GitCommitInput(null, message, author, committer), "a missing root is refused");
         var missingMessage = assertThrows(NullPointerException.class,
-                () -> new CommitInput(root, null, author, committer), "a missing message is refused");
+                () -> new GitCommitInput(root, null, author, committer), "a missing message is refused");
         var missingAuthor = assertThrows(NullPointerException.class,
-                () -> new CommitInput(root, message, null, committer), "a missing author is refused");
+                () -> new GitCommitInput(root, message, null, committer), "a missing author is refused");
         var missingCommitter = assertThrows(NullPointerException.class,
-                () -> new CommitInput(root, message, author, null), "a missing committer is refused");
+                () -> new GitCommitInput(root, message, author, null), "a missing committer is refused");
 
         assertAll(
                 () -> assertEquals("root", missingRoot.getMessage(), "the refusal names the missing root"),

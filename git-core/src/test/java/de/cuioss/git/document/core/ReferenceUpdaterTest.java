@@ -156,7 +156,7 @@ class ReferenceUpdaterTest {
     }
 
     /** An operation that records the tree ids it is called with and puts one file. */
-    private static final class Recording implements TreeOperation {
+    private static final class Recording implements GitTreeOperation {
 
         /** The tree ids of the calls, in order; {@code null} for a reference that did not exist. */
         private final List<@Nullable String> treeIds = new ArrayList<>();
@@ -164,7 +164,7 @@ class ReferenceUpdaterTest {
         private final String content = content();
 
         @Override
-        public List<TreeEdit> apply(@Nullable String currentTreeId) {
+        public List<GitTreeEdit> apply(@Nullable String currentTreeId) {
             treeIds.add(currentTreeId);
             return List.of(put(path, content));
         }
@@ -223,7 +223,7 @@ class ReferenceUpdaterTest {
             var initial = TestCommits.commitOn(repository, refName);
             var competing = new ArrayList<ObjectId>();
             var operation = new Recording();
-            TreeOperation racing = tree -> {
+            GitTreeOperation racing = tree -> {
                 if (competing.isEmpty()) {
                     competing.add(commitOnRef(repository, refName));
                 }
@@ -250,7 +250,7 @@ class ReferenceUpdaterTest {
             var refName = GitIdentity.branchRef(TestCommits.name());
             TestCommits.commitOn(repository, refName);
             var competing = new ArrayList<ObjectId>();
-            TreeOperation racing = tree -> {
+            GitTreeOperation racing = tree -> {
                 competing.add(commitOnRef(repository, refName));
                 return List.of(put(TestCommits.name(), content()));
             };
@@ -273,7 +273,7 @@ class ReferenceUpdaterTest {
             var refName = GitIdentity.branchRef(TestCommits.name());
             TestCommits.commitOn(repository, refName);
             var unrelated = new ArrayList<ObjectId>();
-            TreeOperation racing = tree -> {
+            GitTreeOperation racing = tree -> {
                 // a root commit: the reference no longer descends from the commit the attempt read
                 unrelated.add(moveRef(repository, refName, null));
                 return List.of(put(TestCommits.name(), content()));
@@ -456,7 +456,7 @@ class ReferenceUpdaterTest {
     }
 
     /** A tree source that records the tree ids it is called with and puts one file on the tree it is handed. */
-    private static final class RecordingSource implements InCoreWriter.TreeSource {
+    private static final class RecordingSource implements InCoreWriter.GitTreeSource {
 
         /** The tree ids of the calls, in order; {@code null} for a reference that did not exist. */
         private final List<@Nullable String> treeIds = new ArrayList<>();
@@ -538,7 +538,7 @@ class ReferenceUpdaterTest {
             var initial = TestCommits.commitOn(repository, refName);
             var competing = new ArrayList<ObjectId>();
             var source = new RecordingSource();
-            InCoreWriter.TreeSource racing = (reader, inserter, tree) -> {
+            InCoreWriter.GitTreeSource racing = (reader, inserter, tree) -> {
                 if (competing.isEmpty()) {
                     competing.add(commitOnRef(repository, refName));
                 }
@@ -568,7 +568,7 @@ class ReferenceUpdaterTest {
             TestCommits.commitOn(repository, refName);
             var competing = new ArrayList<ObjectId>();
             var source = new RecordingSource();
-            InCoreWriter.TreeSource racing = (reader, inserter, tree) -> {
+            InCoreWriter.GitTreeSource racing = (reader, inserter, tree) -> {
                 competing.add(commitOnRef(repository, refName));
                 return source.write(reader, inserter, tree);
             };
@@ -632,7 +632,7 @@ class ReferenceUpdaterTest {
             link(repository, alias, target);
             var competing = new ArrayList<ObjectId>();
             var source = new RecordingSource();
-            InCoreWriter.TreeSource racing = (reader, inserter, tree) -> {
+            InCoreWriter.GitTreeSource racing = (reader, inserter, tree) -> {
                 competing.add(commitOnRef(repository, target));
                 return source.write(reader, inserter, tree);
             };
@@ -692,7 +692,7 @@ class ReferenceUpdaterTest {
             link(repository, alias, target);
             var competing = new ArrayList<ObjectId>();
             var source = new RecordingSource();
-            InCoreWriter.TreeSource racing = (reader, inserter, tree) -> {
+            InCoreWriter.GitTreeSource racing = (reader, inserter, tree) -> {
                 if (competing.isEmpty()) {
                     competing.add(commitOnRef(repository, target));
                 }
@@ -1092,7 +1092,7 @@ class ReferenceUpdaterTest {
             int lostRaces = 5;
             var calls = new ArrayList<ObjectId>();
             var end = new IllegalStateException("the double ends the loop");
-            TreeOperation racing = tree -> {
+            GitTreeOperation racing = tree -> {
                 if (calls.size() == lostRaces) {
                     throw end;
                 }
@@ -1256,10 +1256,10 @@ class ReferenceUpdaterTest {
             var refName = GitIdentity.branchRef(TestCommits.name());
             var initial = TestCommits.commitOn(repository, refName);
             var metadata = metadata();
-            List<@Nullable TreeEdit> withNull = new ArrayList<>();
+            List<@Nullable GitTreeEdit> withNull = new ArrayList<>();
             withNull.add(null);
-            TreeOperation nullList = tree -> nonNull(null);
-            TreeOperation nullElement = tree -> nonNull(withNull);
+            GitTreeOperation nullList = tree -> nonNull(null);
+            GitTreeOperation nullElement = tree -> nonNull(withNull);
 
             assertAll(
                     () -> assertThrows(NullPointerException.class,
@@ -1535,7 +1535,7 @@ class ReferenceUpdaterTest {
     private List<GitResult<String>> runConcurrently(Repository repository, String refName, Map<String, String> files,
             int attempts) throws InterruptedException, ExecutionException {
         // generated before the updaters start, so no updater thread draws from the generators
-        var commitMetadata = new ArrayList<CommitMetadata>();
+        var commitMetadata = new ArrayList<GitCommitMetadata>();
         while (commitMetadata.size() < files.size()) {
             commitMetadata.add(metadata());
         }

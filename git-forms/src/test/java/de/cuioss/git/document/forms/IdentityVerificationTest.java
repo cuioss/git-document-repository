@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Author;
@@ -305,8 +305,8 @@ class IdentityVerificationTest {
         var verifier = new Recording(VerificationResult.NOT_VERIFIED);
         try (var fixture = open(remote, verifier)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "rework", List.of()));
 
@@ -460,8 +460,8 @@ class IdentityVerificationTest {
         };
         try (var fixture = open(remote, approverIsNotAuthor)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
             var byAuthor = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -542,8 +542,8 @@ class IdentityVerificationTest {
         var target = StoreReferences.target(key);
         try (var fixture = open(remote, new Recording(VerificationResult.VERIFIED))) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             var submitted = message(remote.repository(), tip(remote.repository(), target));
 

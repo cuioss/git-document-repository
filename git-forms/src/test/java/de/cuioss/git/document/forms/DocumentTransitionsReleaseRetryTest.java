@@ -50,7 +50,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Author;
@@ -180,7 +180,7 @@ class DocumentTransitionsReleaseRetryTest {
             var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var firstRelease = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise",
-                    List.of(new TreeEdit.Put(document, data("Second", "owner", null)))));
+                    List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
             var notReleased = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -229,7 +229,7 @@ class DocumentTransitionsReleaseRetryTest {
             value(fixture.writer().fetch());
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
             var v1 = tip(remote.repository(), StoreReferences.releaseTag(key, 1));
-            List<TreeEdit> edits = changed ? List.of(new TreeEdit.Put(document, data("Second", "owner", null)))
+            List<GitTreeEdit> edits = changed ? List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))
                     : List.of();
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
@@ -445,7 +445,7 @@ class DocumentTransitionsReleaseRetryTest {
             var documentAfterFailure = files(remote.repository(), target).get(directory(key)
                     + DocumentLayout.DOCUMENT_FILE);
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "amend",
-                    List.of(new TreeEdit.Put(directory(key) + DETAILS, bytes("note: second\n")))));
+                    List.of(new GitTreeEdit.Put(directory(key) + DETAILS, bytes("note: second\n")))));
             var amended = tip(remote.repository(), target);
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
@@ -484,7 +484,7 @@ class DocumentTransitionsReleaseRetryTest {
             operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
             fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "amend",
-                    List.of(new TreeEdit.Put(details, bytes("risk: low\nnote: second\n")))));
+                    List.of(new GitTreeEdit.Put(details, bytes("risk: low\nnote: second\n")))));
             var amended = tip(remote.repository(), target);
 
             var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
@@ -524,7 +524,7 @@ class DocumentTransitionsReleaseRetryTest {
             value(fixture.writer().fetch());
 
             var first = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
-                    fixture.perform(AUTHOR, ATTESTATION, draft, "approve", List.of(new TreeEdit.Put(
+                    fixture.perform(AUTHOR, ATTESTATION, draft, "approve", List.of(new GitTreeEdit.Put(
                             COLLECTION + "/" + draft.id() + ".yaml", data("Entry", "owner", null)))));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, number, "approve", List.of()));
 
@@ -554,13 +554,13 @@ class DocumentTransitionsReleaseRetryTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
-            var key = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new TreeEdit.Put(
+            var key = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
                     COLLECTION + "/" + draft.id() + ".yaml", data("Data A", "owner", null))))).key();
             var entry = COLLECTION + "/" + key.id() + ".yaml";
             var v1 = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            cycle(fixture, key, List.of(new TreeEdit.Put(entry, data("Data B", "owner", null))));
+            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data B", "owner", null))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            cycle(fixture, key, List.of(new TreeEdit.Put(entry, data("Data A", "owner", null))));
+            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data A", "owner", null))));
             operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
             var failedV3 = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
 
@@ -586,7 +586,7 @@ class DocumentTransitionsReleaseRetryTest {
     }
 
     /** Performs {@code revise} with the edits and {@code submit}, each asserted performed. */
-    private static void cycle(Fixture fixture, DocumentKey key, List<TreeEdit> edits) {
+    private static void cycle(Fixture fixture, DocumentKey key, List<GitTreeEdit> edits) {
         performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
         performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
     }

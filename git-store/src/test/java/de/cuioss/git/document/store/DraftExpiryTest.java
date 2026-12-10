@@ -55,11 +55,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -327,11 +327,11 @@ class DraftExpiryTest {
             String staleCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
                 staleCommitId = value(staleWriter.draft(staleAuthor, staleKey,
-                        List.of(new TreeEdit.Put(word(), staleContent)), word()));
+                        List.of(new GitTreeEdit.Put(word(), staleContent)), word()));
             }
             try (var writer = open(storeRepository, gitDir, configuration, now)) {
                 var freshCommitId = value(writer.draft(freshAuthor, freshKey,
-                        List.of(new TreeEdit.Put(word(), content())), word()));
+                        List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 ObjectId staleCommit = ObjectId.fromString(staleCommitId);
                 List<ObjectId> staleOnly = new ArrayList<>();
@@ -391,7 +391,8 @@ class DraftExpiryTest {
             var now = draftAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant().minusSeconds(1);
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
-                var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), content())), word()));
+                var commitId = value(
+                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var deleted = value(writer.expireDrafts(now));
 
@@ -424,7 +425,8 @@ class DraftExpiryTest {
 
             try (var writer = open(storeRepository, gitDir,
                          configuration(Period.parse(StoreConfigurationTest.LARGEST_EXPIRY)), now)) {
-                var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), content())), word()));
+                var commitId = value(
+                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var result = assertDoesNotThrow(() -> writer.expireDrafts(now), "the expiry throws nothing");
 
@@ -458,7 +460,8 @@ class DraftExpiryTest {
             var underflowing = LocalDateTime.MIN.toInstant(ZoneOffset.UTC);
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
-                var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), content())), word()));
+                var commitId = value(
+                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
                 var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
 
                 var beyond = assertDoesNotThrow(() -> writer.expireDrafts(Instant.MAX), "Instant.MAX throws nothing");
@@ -563,7 +566,7 @@ class DraftExpiryTest {
             var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
             String staleCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
-                staleCommitId = value(staleWriter.draft(author, key, List.of(new TreeEdit.Put(word(), content())),
+                staleCommitId = value(staleWriter.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())),
                         word()));
             }
             var clock = new PausingClock(now);
@@ -574,7 +577,7 @@ class DraftExpiryTest {
                          TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
                  ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 Future<StoreResult<String>> update = executor.submit(() -> writer.draft(author, key,
-                        List.of(new TreeEdit.Put(word(), content())), word()));
+                        List.of(new GitTreeEdit.Put(word(), content())), word()));
                 assertTrue(clock.awaitPaused(), "the update pauses before its compare-and-swap");
                 var expiryRun = new Thread(() -> expired.set(writer.expireDrafts(now)));
                 expiryRun.start();

@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * Moves a reference by compare-and-swap (GDR-CORE-5; checked against JGit 7.8.1).
  * <p>
  * An attempt reads the reference exactly ({@code Repository.exactRef(String)}), hands the tree of its commit to the
- * {@link TreeOperation}, writes the next commit through the {@link InCoreWriter} with the reference's commit as the
+ * {@link GitTreeOperation}, writes the next commit through the {@link InCoreWriter} with the reference's commit as the
  * only parent (none for a reference that does not exist yet), and moves the reference through a {@link RefUpdate} that
  * expects the id it read ({@code setExpectedOldObjectId}, {@link ObjectId#zeroId()} for a reference that must not
  * exist), never forces ({@code setForceUpdate} is never called) and writes no reflog ({@code disableRefLog()}).
@@ -77,7 +77,7 @@ import org.jspecify.annotations.Nullable;
  * decision JGit 7.8.1 {@code RefUpdate.updateImpl} answers a name conflict with {@code LOCK_FAILURE} (lines 714-718),
  * which the loop would retry as a lost race.
  * <p>
- * Code of the caller runs on the caller's contract: an exception the {@link TreeOperation} throws, and a
+ * Code of the caller runs on the caller's contract: an exception the {@link GitTreeOperation} throws, and a
  * {@code null} list or element it returns, propagates unchanged; the reference is not touched.
  * <p>
  * A detail names the reference and the {@link RefUpdate.Result}, never content or an identity (GDR-NFR-3).
@@ -146,8 +146,8 @@ public final class ReferenceUpdater {
      *                                  list with a {@code null} element
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
-    public GitResult<String> compareAndSwap(Repository repository, String refName, CommitMetadata metadata,
-            TreeOperation operation, int attempts) {
+    public GitResult<String> compareAndSwap(Repository repository, String refName, GitCommitMetadata metadata,
+            GitTreeOperation operation, int attempts) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(refName, REF_NAME);
         Objects.requireNonNull(metadata, "metadata");
@@ -162,11 +162,12 @@ public final class ReferenceUpdater {
      * writer moved the reference in between; a lost race is retried until the attempts are used up (GDR-CORE-5;
      * checked against JGit 7.8.1).
      * <p>
-     * The tree-level variant of {@link #compareAndSwap(Repository, String, CommitMetadata, TreeOperation, int)} for a
-     * caller that builds the whole tree itself, such as the notes of GDR-CORE-10, whose {@code NoteMap} decides its own
-     * fan-out: each attempt hands the tree of the reference's current commit to the {@link InCoreWriter.TreeSource}
-     * through {@link InCoreWriter#writeTree(Repository, List, CommitMetadata, InCoreWriter.TreeSource)}, and the
-     * commit is written with the returned tree as it is. After a lost race the source is called again with the tree the
+     * The tree-level variant of {@link #compareAndSwap(Repository, String, GitCommitMetadata, GitTreeOperation, int)}
+     * for a caller that builds the whole tree itself, such as the notes of GDR-CORE-10, whose {@code NoteMap} decides
+     * its own fan-out: each attempt hands the tree of the reference's current commit to the
+     * {@link InCoreWriter.GitTreeSource} through
+     * {@link InCoreWriter#writeTree(Repository, List, GitCommitMetadata, InCoreWriter.GitTreeSource)}, and the commit is
+     * written with the returned tree as it is. After a lost race the source is called again with the tree the
      * concurrent writer left.
      * <p>
      * The reference itself is moved, never the reference a symbolic one points at: the update is created with
@@ -201,8 +202,8 @@ public final class ReferenceUpdater {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
-    GitResult<String> compareAndSwapTree(Repository repository, String refName, CommitMetadata metadata,
-            InCoreWriter.TreeSource source, int attempts) {
+    GitResult<String> compareAndSwapTree(Repository repository, String refName, GitCommitMetadata metadata,
+            InCoreWriter.GitTreeSource source, int attempts) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(refName, REF_NAME);
         Objects.requireNonNull(metadata, "metadata");
@@ -219,7 +220,7 @@ public final class ReferenceUpdater {
      * @param detach whether the update replaces a symbolic reference instead of moving its target
      */
     private static GitResult<String> swap(Repository repository, String refName, int attempts, boolean detach,
-            NextCommit next) {
+            GitNextCommit next) {
         if (!Repository.isValidRefName(refName)) {
             return invalidName();
         }
@@ -603,7 +604,7 @@ public final class ReferenceUpdater {
 
     /** Writes the next commit of an attempt on the reference's current commit. */
     @FunctionalInterface
-    private interface NextCommit {
+    private interface GitNextCommit {
 
         /**
          * Writes the commit.

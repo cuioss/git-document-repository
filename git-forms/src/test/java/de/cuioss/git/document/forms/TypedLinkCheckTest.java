@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
@@ -169,15 +169,15 @@ class TypedLinkCheckTest {
             data.put("title", "Linking");
             data.put("owner", "owner");
             data.putAll(links);
-            List<TreeEdit> edits = List.of(
-                    new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+            List<GitTreeEdit> edits = List.of(
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                             new YamlDocumentCodec(schema()).encode(data)),
-                    new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                    new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
             return submit(key, edits);
         }
 
         /** Saves the given edits by {@code submit}. */
-        DocumentTransitions.Result submit(DocumentKey key, List<TreeEdit> edits) {
+        DocumentTransitions.Result submit(DocumentKey key, List<GitTreeEdit> edits) {
             return transitions.perform(Author.of("p-author"), ATTESTATION, key, "submit",
                     DocumentTransitions.Change.of(edits, "Submit"));
         }
@@ -208,7 +208,7 @@ class TypedLinkCheckTest {
      * The edits of a complete item of {@link #LOCATIONS_SCHEMA} with {@code link} at every link field, the second item
      * of {@code links} included, {@code present} as its first item, and {@code source} in the split part.
      */
-    private static List<TreeEdit> atEveryLocation(DocumentKey key, String present, String link) {
+    private static List<GitTreeEdit> atEveryLocation(DocumentKey key, String present, String link) {
         var codec = new YamlDocumentCodec(locationsSchema());
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Linking");
@@ -220,9 +220,9 @@ class TypedLinkCheckTest {
         Map<String, @Nullable Object> details = new LinkedHashMap<>();
         details.put("source", link);
         return List.of(
-                new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data)),
-                new TreeEdit.Put(directory(key) + "details.yaml", codec.part("details").encode(details)),
-                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data)),
+                new GitTreeEdit.Put(directory(key) + "details.yaml", codec.part("details").encode(details)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {

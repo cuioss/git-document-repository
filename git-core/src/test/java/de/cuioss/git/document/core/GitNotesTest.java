@@ -465,7 +465,7 @@ class GitNotesTest {
                 List<ObjectId> commits, List<byte[]> contents, int attempts)
                 throws InterruptedException, ExecutionException {
             // generated before the writers start, so no writer thread draws from the generators
-            List<CommitMetadata> commitMetadata = new ArrayList<>();
+            List<GitCommitMetadata> commitMetadata = new ArrayList<>();
             while (commitMetadata.size() < commits.size()) {
                 commitMetadata.add(metadata());
             }

@@ -31,7 +31,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
+import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.InCoreWriter;
@@ -43,7 +43,7 @@ import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -123,11 +123,11 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreOutcome#REFUSED} for a draft expiry ({@link RepositoryGuard#exclusive}) instead of a deadlock.
  * <p>
  * Every put of the draft keeps the mode the draft holds the path in: an executable file stays executable and a
- * symbolic link stays one ({@link TreeEdit.Mode}); the step's view reports that mode ({@link SaveStep.Attempt#mode}).
+ * symbolic link stays one ({@link GitTreeEdit.Mode}); the step's view reports that mode ({@link SaveStep.Attempt#mode}).
  * A gitlink among the added or modified paths of the draft (mode {@code 160000}, a submodule entry a foreign tool
  * wrote) ends the save, after the conflict check and before any blob of the draft is read, as
  * {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, nothing written or pushed and the draft kept:
- * {@link TreeEdit.Mode} carries no gitlink, as for the release ({@link DocumentRelease#GITLINK}).
+ * {@link GitTreeEdit.Mode} carries no gitlink, as for the release ({@link DocumentRelease#GITLINK}).
  * <p>
  * The save is a cooperative compare-and-swap against the remote: a lease refusal, which {@code git-core} also reports
  * for a push that lost a race on the remote reference after the advertisement, starts the next attempt from the fetch,
@@ -474,7 +474,7 @@ final class ExplicitSave {
                 if (!edited.isOk()) {
                     return Optional.of(SaveResult.NotSaved.of(edited));
                 }
-                List<TreeEdit> edits = Objects.requireNonNull(edited.value());
+                List<GitTreeEdit> edits = Objects.requireNonNull(edited.value());
                 @Nullable SaveStep step = request.step();
                 if (step == null) {
                     return apply(request, drafted, base, edits);
@@ -484,7 +484,7 @@ final class ExplicitSave {
                 if (ended != null) {
                     return Optional.of(ended);
                 }
-                List<TreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
+                List<GitTreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
                 List<String> overlapping = overlapping(repository, merged, baseCommit);
                 if (!overlapping.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(overlapping));
@@ -514,7 +514,7 @@ final class ExplicitSave {
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type));
         }
         return switch (outcome) {
-            case SaveStep.Edits(List<TreeEdit> edits) -> new Stepped(edits, null);
+            case SaveStep.Edits(List<GitTreeEdit> edits) -> new Stepped(edits, null);
             case SaveStep.Refusal refusal -> new Stepped(null,
                     new SaveResult.NotSaved(StoreOutcome.REFUSED, request.target() + STEP_REFUSED));
         };
@@ -524,8 +524,8 @@ final class ExplicitSave {
      * The edits of the save commit: the draft's edits, each replaced by the step's edit of the same path, followed by
      * the step's edits of every other path.
      */
-    private static List<TreeEdit> merge(List<TreeEdit> draftEdits, List<TreeEdit> stepEdits) {
-        Map<String, TreeEdit> merged = new LinkedHashMap<>();
+    private static List<GitTreeEdit> merge(List<GitTreeEdit> draftEdits, List<GitTreeEdit> stepEdits) {
+        Map<String, GitTreeEdit> merged = new LinkedHashMap<>();
         draftEdits.forEach(edit -> merged.put(edit.path(), edit));
         stepEdits.forEach(edit -> merged.put(edit.path(), edit));
         return List.copyOf(merged.values());
@@ -562,7 +562,7 @@ final class ExplicitSave {
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
      * clone.
      */
-    private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<TreeEdit> edits)
+    private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits)
             throws IOException {
         var prepared = drafted.signing().get();
         if (!prepared.isOk()) {
@@ -571,7 +571,7 @@ final class ExplicitSave {
         CommitSignatures.Prepared signing = Objects.requireNonNull(prepared.value());
         var now = committing.clock().instant();
         CommitIdentities identities = committing.identities();
-        var metadata = new CommitMetadata(identities.author(request.author(), now), identities.committer(now),
+        var metadata = new GitCommitMetadata(identities.author(request.author(), now), identities.committer(now),
                 request.message(), signing.signing());
         @Nullable ObjectId parent = base.commit();
         List<String> parents = parent == null ? List.of() : List.of(parent.name());
@@ -744,13 +744,13 @@ final class ExplicitSave {
      * directory what the edits do not resolve: another put at one of its parents or below it, or the base as
      * {@link #overlaps} checks it with every path of the edits counting as changed. Sorted and distinct.
      */
-    private static List<String> overlapping(Repository repository, List<TreeEdit> edits, @Nullable RevCommit base)
+    private static List<String> overlapping(Repository repository, List<GitTreeEdit> edits, @Nullable RevCommit base)
             throws IOException {
         Set<String> paths = new HashSet<>();
         Set<String> puts = new HashSet<>();
-        for (TreeEdit edit : edits) {
+        for (GitTreeEdit edit : edits) {
             paths.add(edit.path());
-            if (edit instanceof TreeEdit.Put) {
+            if (edit instanceof GitTreeEdit.Put) {
                 puts.add(edit.path());
             }
         }
@@ -795,13 +795,13 @@ final class ExplicitSave {
      * The edits of the save: the content of every added or modified path of the draft with the mode the draft holds it
      * in, so an executable file or a symbolic link stays one ({@link DocumentRelease#mode}), and a delete of every
      * other. A gitlink among the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote
-     * into the draft) names a commit of another repository, not a blob, and {@link TreeEdit.Mode} carries no gitlink: it
+     * into the draft) names a commit of another repository, not a blob, and {@link GitTreeEdit.Mode} carries no gitlink: it
      * ends the save as {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, which names the class of the
      * path, never the path, before any blob of the draft is read.
      *
      * @return {@link StoreOutcome#OK} with the edits, or {@link StoreOutcome#MALFORMED} with {@value #GITLINK}
      */
-    private static StoreResult<List<TreeEdit>> edits(Repository repository, List<PathChange> changed,
+    private static StoreResult<List<GitTreeEdit>> edits(Repository repository, List<PathChange> changed,
             RevTree draftTree) throws IOException {
         for (PathChange change : changed) {
             if (change.type() != ChangeType.DELETED
@@ -809,15 +809,15 @@ final class ExplicitSave {
                 return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
             }
         }
-        List<TreeEdit> edits = new ArrayList<>(changed.size());
+        List<GitTreeEdit> edits = new ArrayList<>(changed.size());
         for (PathChange change : changed) {
             if (change.type() == ChangeType.DELETED) {
-                edits.add(new TreeEdit.Delete(change.path()));
+                edits.add(new GitTreeEdit.Delete(change.path()));
             } else {
                 try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
                     TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
                     byte[] content = readBlob(repository, entry.getObjectId(0));
-                    edits.add(new TreeEdit.Put(change.path(), content, DocumentRelease.mode(entry.getRawMode(0))));
+                    edits.add(new GitTreeEdit.Put(change.path(), content, DocumentRelease.mode(entry.getRawMode(0))));
                 }
             }
         }
@@ -948,7 +948,7 @@ final class ExplicitSave {
      * @param edits the step's edits; {@code null} when the save ended
      * @param ended the result that ends the save; {@code null} when the step returned edits
      */
-    private record Stepped(@Nullable List<TreeEdit> edits, SaveResult.@Nullable NotSaved ended) {
+    private record Stepped(@Nullable List<GitTreeEdit> edits, SaveResult.@Nullable NotSaved ended) {
     }
 
     /**
@@ -960,9 +960,9 @@ final class ExplicitSave {
 
         private final Repository repository;
         private final @Nullable RevCommit base;
-        private final Map<String, TreeEdit> edits = new HashMap<>();
+        private final Map<String, GitTreeEdit> edits = new HashMap<>();
 
-        AttemptView(Repository repository, @Nullable RevCommit base, List<TreeEdit> draftEdits) {
+        AttemptView(Repository repository, @Nullable RevCommit base, List<GitTreeEdit> draftEdits) {
             this.repository = repository;
             this.base = base;
             draftEdits.forEach(edit -> edits.put(edit.path(), edit));
@@ -986,8 +986,8 @@ final class ExplicitSave {
         @Override
         public Optional<byte[]> content(String path) {
             Objects.requireNonNull(path, "path");
-            TreeEdit edit = edits.get(path);
-            if (edit instanceof TreeEdit.Put put) {
+            GitTreeEdit edit = edits.get(path);
+            if (edit instanceof GitTreeEdit.Put put) {
                 return Optional.of(put.content());
             }
             if (edit != null || replaced(path) || becameDirectory(path)) {
@@ -997,10 +997,10 @@ final class ExplicitSave {
         }
 
         @Override
-        public Optional<TreeEdit.Mode> mode(String path) {
+        public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
-            TreeEdit edit = edits.get(path);
-            if (edit instanceof TreeEdit.Put put) {
+            GitTreeEdit edit = edits.get(path);
+            if (edit instanceof GitTreeEdit.Put put) {
                 return Optional.of(put.mode());
             }
             if (edit != null || replaced(path) || becameDirectory(path) || base == null || path.isEmpty()) {
@@ -1044,7 +1044,7 @@ final class ExplicitSave {
                     throw new UncheckedIOException(e);
                 }
             }
-            edits.values().stream().filter(TreeEdit.Put.class::isInstance).map(TreeEdit::path)
+            edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
                     .filter(path -> path.startsWith(prefix)).forEach(paths::add);
             return List.copyOf(paths);
         }
@@ -1052,7 +1052,7 @@ final class ExplicitSave {
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
         private boolean replaced(String path) {
             for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-                if (edits.get(path.substring(0, slash)) instanceof TreeEdit.Put) {
+                if (edits.get(path.substring(0, slash)) instanceof GitTreeEdit.Put) {
                     return true;
                 }
             }
@@ -1063,7 +1063,7 @@ final class ExplicitSave {
         private boolean becameDirectory(String path) {
             String prefix = path + "/";
             return edits.values().stream()
-                    .anyMatch(edit -> edit instanceof TreeEdit.Put && edit.path().startsWith(prefix));
+                    .anyMatch(edit -> edit instanceof GitTreeEdit.Put && edit.path().startsWith(prefix));
         }
 
         private Optional<byte[]> baseContent(String path) throws IOException {

@@ -49,8 +49,8 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.CloneInput;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.core.RepositoryOperations.RefUpdate;
@@ -256,10 +256,10 @@ class JGitRepositoryOperationsTest {
 
             assertAll(
                     () -> assertEquals(List.of(third.name(), second.name(), first.name()),
-                            all.stream().map(CommitInfo::id).toList(), "the newest commit comes first"),
+                            all.stream().map(GitCommitInfo::id).toList(), "the newest commit comes first"),
                     () -> assertEquals(List.of(second.name()), all.getFirst().parents(),
                             "the parent of the newest commit is the one before it"),
-                    () -> assertEquals(List.of(third.name()), one.stream().map(CommitInfo::id).toList(),
+                    () -> assertEquals(List.of(third.name()), one.stream().map(GitCommitInfo::id).toList(),
                             "a count of one yields the newest commit"),
                     () -> assertEquals(1, atLeastOne.size(), "a count below one is taken as one"));
         }
@@ -282,7 +282,7 @@ class JGitRepositoryOperationsTest {
                     () -> assertEquals(GitOutcome.OK, limited.outcome(),
                             "a commit missing behind the parent of the last listed commit is never read"),
                     () -> assertEquals(List.of(newest.name()),
-                            Objects.requireNonNull(limited.value()).stream().map(CommitInfo::id).toList(),
+                            Objects.requireNonNull(limited.value()).stream().map(GitCommitInfo::id).toList(),
                             "the limit lists the newest commit only"),
                     () -> assertEquals(GitOutcome.FAILED, reaching.outcome(),
                             "a missing parent of a listed commit fails the log"),
@@ -374,7 +374,7 @@ class JGitRepositoryOperationsTest {
             assertAll(Stream.of(Constants.HEAD, Repository.shortenRefName(ref), ref, commit.name())
                     .<Executable>map(revision -> () -> assertEquals(List.of(commit.name()),
                             Objects.requireNonNull(operations.log(dir(repository), revision, 1).value(),
-                                    revision + " yields a history").stream().map(CommitInfo::id).toList(),
+                                    revision + " yields a history").stream().map(GitCommitInfo::id).toList(),
                             revision + " starts at the commit")));
         }
     }
