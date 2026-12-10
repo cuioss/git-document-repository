@@ -1,0 +1,159 @@
+= ADR-0012: An installation has a content and a persons repository, and the persons repository is rotated
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: The documented default installation has two repositories: content (kinds.yaml, schemas, workflows, templates, catalogs and documents) and persons (person entries, erasures.yaml and the inbox of PLAN-10). Catalogs stay in content so their audit history survives; persons is rotated, keeping its current files and dropping its history with a new root commit and a new checkpoint chain, while a running application stops, rotates and restarts. The registry of several repositories stays the escape hatch, and a persons repository that is not rotated remains possible. The rotation is designed here and implemented by a later plan.
+// tags: repositories, topology, rotation, data-protection, erasure, catalogs
+// affects: git-store, git-directory, git-forms
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+The libraries support a registry of any number of repositories, and the concepts describe a cut by confidentiality and
+retention class. An installation still needs a default to start from, and erasure leaves earlier versions of a person
+entry in the history
+(xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]).
+How many repositories does an installation have by default, what lies where, and how does erased data leave the history?
+
+*The decision (owner, 2026-12-08):*
+
+* *D10, two repositories by default.* More stay possible.
+** `content` holds the configuration (`kinds.yaml`, schemas, workflows, templates), the catalogs and the documents.
+** `persons` holds the person entries, `erasures.yaml` and the inbox of PLAN-10.
+* *D11, catalogs live in `content`*, not in `persons`, so a rotation keeps their audit history.
+* *D12, the inbox of PLAN-10 lives in `persons`*, beside the other personal data.
+* *D13, `persons` is rotated.* The rotation is designed below and implemented by a later plan outside this epic.
+
+The reasons for this cut:
+
+* Catalogs and configuration are no personal data. Their history belongs beside the documents for an audit: which
+  schema and which roles held when a version was finalized.
+* One repository for everything that is not personal means one anchoring chain, one set of CI checks and one fetch.
+* Personal data lie in one repository, which can be rotated without touching a signed document.
+
+The configuration needs no new key. `directory.persons.repository` names the alias of `persons`; it defaults to
+`directory.repository`, the alias that holds the catalogs.
+
+=== Rotating `persons`
+
+A rotation replaces the history of `persons` with one new commit, so erased data leave the history too.
+
+[cols="1,3"]
+|===
+|Aspect |Design
+
+|Kept
+|The current `persons/` entries, `erasures.yaml` and the open inbox items. Pseudonyms stay, so every reference from
+`content` still resolves.
+
+|Dropped
+|The history: every earlier version of every entry, erased ones included.
+
+|Signatures
+|A new root commit holds the kept files, signed by the application like every commit.
+
+|Anchoring
+|A new checkpoint chain starts at the new root; the chain of the old repository ends.
+
+|Precondition
+|An installation that keeps catalogs with the person entries moves them to `content` before it rotates, together with
+their history (owner's answer of 2026-12-10). The moved history holds the catalog files only and no person entry, so
+it is a rewrite of the old commits. The rewrite leaves the e-mail field of every author and committer empty, which
+holds an address where `commit.email` was `true` (owner's answer of 2026-12-10). The operator checks that the moved
+history is readable in `content` and holds no such address before deleting the old repository.
+
+|Switch-over
+|A running application stops its writes to `persons`, rotates, and restarts with the new remote (owner's answer of
+2026-12-09).
+
+|Old repository
+|The operator deletes it, its clones and its backups; until then the erased data remain there.
+|===
+
+=== A persons repository that is not rotated (D15)
+
+An application may place person entries in the repository of its documents, by setting `directory.persons.repository`
+to that alias. Rotating that repository would rewrite the signed history of its documents, so it is not rotated. An
+erased entry then stays in its history, which the application tells its administrator (operator, 2026-12-09).
+
+=== The escape hatch
+
+The registry of several repositories, the aliases and the links across repositories stay. An installation that needs
+Git-level confidentiality, or deletion by retention period, cuts further
+(xref:../concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection,
+Repositories per Confidentiality and Retention Class]).
+
+== Alternatives rejected
+
+=== One repository for everything
+
+Configuration, catalogs, documents and person entries lie in one repository.
+
+*Rejected because* erased person entries would stay in the history beside the documents, and rotating that history
+would rewrite every signed version.
+
+=== Catalogs in `persons`
+
+The directory keeps catalogs and persons together, as the concept described before this decision.
+
+*Rejected because* a rotation would drop the catalogs' history, which an auditor needs to see which roles and teams
+existed when a version was finalized.
+
+=== A repository per class by default
+
+The default follows the cut by confidentiality and retention class, with several repositories.
+
+*Rejected because* most installations need no more than two, and each further repository adds an anchoring chain, CI
+checks and a fetch. The cut stays available as the escape hatch.
+
+=== Rewriting the history of `persons` in place
+
+Erased entries are removed from every commit of the existing history.
+
+*Rejected because* a rewrite breaks every clone and signature, as ADR-0006 states; a new root commit is a clean break
+with a defined start.
+
+== Consequences
+
+=== Properties of the design
+
+* Erased data leave the history of `persons` with the next rotation and the deletion of the old repository.
+* The audit history of configuration, catalogs and documents is never touched by a rotation.
+* An installation set up as documented starts with two repositories, with `directory.persons.repository` naming
+  `persons`, and grows through the registry when it needs to.
+
+=== Accepted costs
+
+* A rotation stops the writes of a running application until it restarts with the new remote.
+* The history of `persons` before a rotation is gone: who bound or confirmed which entry when can no longer be read.
+* The old checkpoint chain ends; proofs of it remain valid for the old repository only.
+* A catalog history moved from `persons` into `content` does not keep the signatures of its original commits, because a
+  rewrite breaks them (ADR-0006), nor the e-mail addresses they held.
+* Until the later plan implements it, a rotation is a manual task of the operator. The libraries give no operation or
+  procedure for it.
+
+=== When this is revisited
+
+When an installation needs a rotation without stopping its writes, or a regulator accepts the history of the default
+provider as it is.
+
+== Links
+
+* xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
+  -- pseudonyms, the person directory and its erasure
+* xref:0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007] -- anchoring and
+  checkpoints
+* xref:../concepts/data-protection.adoc[Data Protection]
+* xref:../concepts/git-as-document-persistence.adoc[Git as the Persistence of Versioned Documents]
+* xref:../concepts/directory-and-catalogs.adoc#_layout[Directory and Catalogs, Layout]
+* xref:../requirements/general.adoc#GDR-GEN-7[GDR-GEN-7] -- the repositories of an installation
+* xref:../requirements/general.adoc#GDR-GEN-8[GDR-GEN-8] -- the rotation of `persons`

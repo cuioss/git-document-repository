@@ -157,6 +157,30 @@ exists: a document in the index of its alias's repository, a catalog entry throu
 `git-directory` (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store checks no link. A retired
 target stays resolvable, so old documents keep their meaning.
 
+*A link field restricted to named catalogs* is design that PLAN-20 implements
+(xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013],
+D14 R1). A schema names the catalogs a link field may point into, for example only `team`. Every save checks it and
+refuses a reference into another catalog with a field error naming the path. A retired target already held there stays
+valid; a newly assigned retired one is refused. The window of a retired tag applies here too
+(xref:directory-and-catalogs.adoc#_tags[Directory and Catalogs, Tags]).
+
+== Tags and Search
+
+Both are design that PLAN-20 implements:
+
+* *A tag field* has the schema format `gdr-tag`. Its value is a reference `<catalog>:<id>` into a tag catalog that
+  applies to documents
+  (xref:directory-and-catalogs.adoc#_tags_on_documents[Directory and Catalogs, Tags on Documents]).
+  A save refuses a retired tag that the document does not already hold, apart from the accepted window.
+* *The document search* is one call `find(DocumentQuery)` over the one library index entry of each document. It
+  filters by tags and by the entry's fields: state, name, stage status and deadlines
+  (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+* *Due deadlines* are answered by that search: which documents have a deadline due at or before an instant. Each match
+  names the due deadlines and their due instants.
+* *A document it cannot decode* fails the whole search as `MALFORMED`, naming the document's key (owner, 2026-12-10).
+  So nobody takes a partial list for a complete one.
+* *The name* is the property a kind's schema marks with `gdr-title`, a design of PLAN-14. A kind without it has none.
+
 == Running Numbers
 
 A collection is one of two kinds, since Git cannot nest a reference below another
@@ -191,4 +215,7 @@ a diagram editor, a spreadsheet -- gains nothing from this layer and is better l
   -- the decision for this shape.
 * xref:directory-and-catalogs.adoc[Directory and Catalogs] -- the catalogs that catalog links name, read by
   `git-directory`; not schema-driven documents.
-* xref:../requirements/git-forms.adoc[`git-forms` requirements].
+* xref:../requirements/git-forms.adoc[`git-forms` requirements], among them
+  xref:../requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
+  xref:../requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] for tags, the document search and the restricted
+  link field.

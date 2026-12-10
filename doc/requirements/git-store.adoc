@@ -26,6 +26,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 * The push refspec must carry `refs/heads/*`, the tags and `refs/notes/*`, never `refs/drafts/*`.
 * The store must list a user's drafts.
 
+NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-19 implements it.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 
 [#GDR-STORE-3]
@@ -76,7 +78,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 * When `main` moved but the tag is missing, the release must report incomplete. Repeating it must create the missing
   tag on the merged commit instead of merging again; a tag the remote holds at the released commit completes it.
 * An existing release tag must never be moved or deleted.
-* A release pinned to a saved commit must publish exactly it, and be refused with nothing written or pushed when the
+* A release pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
   working or collection branch no longer points to it.
 * `main` must be protected on the Git server: only the technical user pushes to it, nobody force-pushes.
 
@@ -184,7 +186,7 @@ With an active provider the store must:
 * anchor every release tag's commit once the tag exists, unless `anchor.releases` is `false`;
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since; checkpoint tags and anchor notes, which the anchoring moves, must not make a checkpoint due;
-* tag a checkpoint `refs/tags/checkpoints/<n>`, `n` from 1.
+* record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
 
 An existing checkpoint tag must never be moved or deleted, whether or not a provider is active.
 
@@ -242,6 +244,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 NOTE: Open defect: "The author pseudonym of every save must come from it" is not enforced: the caller passes the
 author. A fix is planned.
 
+NOTE: <<GDR-STORE-24>> replaces the holders of a role in a team and the unbound entries holding a membership with one
+search. Both stay required here until PLAN-19 implements that search.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 
 [#GDR-STORE-20]
@@ -283,3 +288,76 @@ the delta base of an object it reads. On 2026-12-03 the owner accepted this for 
 for blobs. A test of the blob case is planned.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[GDR-STORE-21].
+
+[#GDR-STORE-22]
+== GDR-STORE-22: Search Contract
+
+Source:
+xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
+owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on paging and repositories.
+
+* The store must define the service interface `Finder<T, Q>` with one operation `find(Q)`, `T` the type of a match and
+  `Q` a query record.
+* Above `git-core`, every search must be a `find` of a finder; a lookup by key must return one result.
+* The substrate `StoreIndex` with its index contributors is exempt from that rule; a finder is built on top of them.
+* A finder must only read, and its criteria must be the components of one query record.
+* A match must satisfy every criterion the record sets. An option that widens a search, such as retired entries,
+  restricts nothing.
+* It must return its matches in an order it states, the same for the same data, and answer for one repository.
+* It must refuse a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never
+  its value.
+* It must answer `UNAVAILABLE` when its source is stale or cannot be read, a failed read of a Git object included. A
+  document that was read but cannot be decoded is no such case; for the document search see
+  xref:git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
+* It must report every expected outcome as a result and throw for none.
+
+NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-STORE-23]
+== GDR-STORE-23: Tag Criteria
+
+Source:
+xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
+and ADR-0010, owner's decision D5 of 2026-12-08 and the owner's decision of 2026-12-10.
+
+* The store must define the query component `TagCriteria` with three lists of tag references `<catalog>:<id>`:
+** `allOf`, matching a subject that holds every tag listed;
+** `anyOf`, matching a subject that holds at least one;
+** `noneOf`, matching a subject that holds none.
+* A subject must match every non-empty list; empty lists must not restrict the match.
+* A finder must refuse a malformed reference, or one naming a tag no tag catalog holds, as `MALFORMED`, never as an
+  empty result.
+* A finder must answer a criterion naming a tag of a tag catalog it cannot read as `UNAVAILABLE`, never as an unknown
+  tag. The detail must name the criterion's position.
+
+NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-STORE-24]
+== GDR-STORE-24: Person Search
+
+Source: ADR-0010, owner's decision D3 of 2026-12-08.
+
+* `PersonDirectory` must be a `Finder` of persons over the query record `PersonQuery`, so every provider answers it.
+* `PersonQuery` must offer these criteria; what the provider `git` matches is in
+  xref:git-directory.adoc#GDR-DIR-13[GDR-DIR-13]:
+** tag criteria (<<GDR-STORE-23>>);
+** memberships, pairs of team and role, with the option to include sub-teams;
+** a text criterion;
+** unbound entries;
+** entries due for confirmation.
+* Each match, and the entry the directory returns for a pseudonym (<<GDR-STORE-19>>), must hold the person's tags.
+* The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
+* A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
+
+NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-STORE-25]
+== GDR-STORE-25: Draft Search
+
+Source: ADR-0010, owner's decision of 2026-12-10.
+
+* The store must offer a user's drafts (<<GDR-STORE-2>>) through a `Finder` over a query record naming the user's
+  pseudonym.
+* That search must replace `StoreWriter.drafts`.
+
+NOTE: Not met: design, implemented by PLAN-19.

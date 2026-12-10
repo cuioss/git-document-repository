@@ -1,0 +1,191 @@
+= ADR-0010: Every search above git-core is a find call over a query record, and a lookup by key returns one result
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: Above git-core a read is either a lookup by key, which returns one subject as a result, or a search, which is find(<query record>) of a Finder<T, Q> declared in git-store: read-only, no loose parameters, a stated fixed order, a malformed or unknown criterion refused as MALFORMED naming the position and never the value, a stale source UNAVAILABLE, no exception for an expected outcome. PersonDirectory becomes a Finder over PersonQuery, Catalogs gains find(CatalogQuery), which leaves out retired entries unless asked, and one library index entry with DocumentQuery replaces Deadlines.Entry, Stages.Entry and Deadlines.due. A finder of drafts replaces StoreWriter.drafts. A document search fails as a whole on a document it cannot read. All of it breaks before 1.0.
+// tags: search, finder, query, read-access, person-directory, catalogs, index
+// affects: git-store, git-forms, git-directory
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+The libraries offer no search contract. How does an application ask "every person of `company:gip`", and how is
+every later search shaped? The reads at the time of this decision fall into three kinds:
+
+* *Lookups by key:* `PersonDirectory.entry(pseudonym)`, `Catalogs.entry(reference)` and
+  `CatalogResolver.resolve(catalog, id)`.
+* *Searches wired to one criterion:*
+** `PersonDirectory.holders(team, role)`;
+** `GitPersonDirectory.unbound(memberships)` and `GitPersonDirectory.unconfirmed()`;
+** `Deadlines.due(index, clone, at)` and `StoreWriter.drafts(pseudonym)`.
+* *Index entries per feature:* `StoreIndex.entries(...)` leaves the filtering to the consumer, and `Deadlines` and
+  `Stages` each define their own entry type. An application that needs both composes a third.
+
+`Catalogs` cannot list a catalog, so an application cannot obtain the roles and teams it is to offer for picking. Each
+new criterion would add another method with loose parameters.
+
+*The decision:* above `git-core` a read is either a lookup or a search, and nothing else.
+
+* *A lookup by key returns one subject as a result.* `entry`, `resolve` and `pseudonym` stay lookups.
+* *A search is `find(<query record>)` of a `Finder<T, Q>`*, a service interface of `git-store`. `T` is the type of a
+  match, `Q` the query record. The contract of every finder:
+** it only reads;
+** its criteria are the components of one query record, never loose parameters;
+** a match satisfies every criterion the record sets, so the criteria combine with "and";
+** it returns the matches in an order it states, the same for the same data;
+** it refuses a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never its
+   value;
+** it answers `UNAVAILABLE` when its source is stale or cannot be read, a failed read of a Git object included; a
+   document that was read but cannot be decoded is no such case (below);
+** it reports every expected outcome as a result and throws for none.
+* *The convention applies to every module above `git-core`.* The low-level Git reads of `git-core` and the substrate
+  `StoreIndex` with its contributors stay as they are; a finder is built on top of them.
+
+The owner's decisions of 2026-12-08 that this ADR records:
+
+* *D3, the person search is mandatory.* `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, so every
+  provider answers it. A provider over the operator's own source, such as LDAP or SCIM, maps its own attributes. A
+  criterion it cannot answer, such as unbound entries, is `NOT_SUPPORTED`, as the interface states for unbound entries
+  today.
+* *D5, an unknown or malformed tag is refused.* A query naming a malformed reference, or a tag no tag catalog holds,
+  is `MALFORMED`. It is never answered with an empty result, so a typo cannot pass as "nobody".
+* *D6, the existing searches move now.* The migration below is breaking before 1.0. Moving the searches needs no
+  migration of stored data (owner's answer of 2026-12-08). The catalog list files change their root for another
+  reason and must be converted
+  (xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]).
+* *D7, one library index entry for documents.* It carries the state, the name, the stage status, the deadline fields
+  and the tags, and `find(DocumentQuery)` searches it. The name is the property a kind's schema marks with `gdr-title`,
+  a design of PLAN-14; a kind without it has none.
+
+The owner added three points later:
+
+* *A catalog search leaves out retired entries* unless the query asks for them (2026-12-09).
+* *Due deadlines and drafts move to `find` too* (2026-12-10). `find(DocumentQuery)` answers due deadlines, and a finder
+  of drafts in `git-store` lists a user's drafts. A match of a due search names each due deadline and its due instant.
+* *A document search fails as a whole* on a stored document it cannot decode (2026-12-10). It returns `MALFORMED`,
+  naming the document's key and the problem, never a partial list. This keeps the decision made for `Deadlines.due`.
+
+The migration, made by PLAN-19 and PLAN-20:
+
+[cols="2,3"]
+|===
+|Today |After this decision
+
+|`PersonDirectory.holders(team, role)`
+|`PersonDirectory.find(PersonQuery)` with a membership criterion
+
+|`GitPersonDirectory.unbound(memberships)`, `PersonDirectory.unbound`
+|`PersonDirectory.find(PersonQuery)` with the criterion "unbound"
+
+|`GitPersonDirectory.unconfirmed()`
+|`PersonDirectory.find(PersonQuery)` with the criterion "unconfirmed"
+
+|`Catalogs` without a listing
+|`Catalogs.find(CatalogQuery)`, which also lists a catalog
+
+|`Deadlines.Entry`, `Stages.Entry`
+|One library index entry for documents, searched by `find(DocumentQuery)`
+
+|`Deadlines.due(index, clone, at)`
+|`find(DocumentQuery)` with a criterion for deadlines due at or before an instant
+
+|`StoreWriter.drafts(pseudonym)`
+|`find` of the finder of drafts in `git-store`, over `DraftQuery`
+
+|`entry`, `resolve`, `pseudonym`
+|Unchanged: they are lookups
+|===
+
+The owner also settled four details on 2026-12-08:
+
+* *No paging until a consumer needs it.* A finder reading the in-memory index returns at most what it holds. A
+  provider over the operator's own source has no such bound and returns every match its source holds.
+* *A finder answers for one repository.* Merging the sorted lists of several repositories is the application's task.
+* *The document finder returns the key with its library entry*, so the caller can open the document.
+* *The inbox of PLAN-10 follows the convention* with `find(InboxQuery)`.
+
+`Finder`, the query records `PersonQuery`, `CatalogQuery`, `DocumentQuery`, `DraftQuery` and `TagCriteria`, and the
+library index entry are design. PLAN-19 builds them in `git-store` and `git-directory`, PLAN-20 in `git-forms`. The
+criteria of a tag search are part of
+xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013].
+
+This decision amends the interface list of
+xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]:
+`holders` and `unbound` give way to `find`. The rest of ADR-0006 stays.
+
+== Alternatives rejected
+
+=== One method per criterion
+
+Each new question gets its own method, as `holders` and `unbound` did.
+
+*Rejected because* every criterion adds a method to every provider, and a combination needs yet another. The
+interface grows with each question an application asks.
+
+=== A query language over the index
+
+A finder takes a string in a small query language, parsed by the library.
+
+*Rejected because* a string is parsed at run time, so a typo surfaces as a refusal instead of a compile error. The
+libraries would also own a grammar. A record is checked by the compiler and documents its criteria.
+
+=== Leaving the filtering to the consumer
+
+The consumer reads `StoreIndex.entries(...)` and filters itself, as today.
+
+*Rejected because* a provider over LDAP or SCIM has no index to read, so the person search belongs to the interface.
+Each consumer would also rewrite the same filters.
+
+=== Keeping the old methods beside `find`
+
+`holders`, `unbound`, `unconfirmed`, `drafts` and `due` stay, implemented on top of `find`.
+
+*Rejected because* the libraries are before 1.0, and two ways to ask the same question double the contract each
+provider must honour.
+
+== Consequences
+
+=== Properties of the design
+
+* Every search has one shape: one call, one record, a stated order, the same outcomes.
+* A new criterion is a new component of a query record, not a new method on every provider.
+* A refused query names where it is wrong and never echoes a value, which may be personal
+  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* An application lists a catalog for picking with `find(CatalogQuery)`.
+
+=== Accepted costs
+
+* Every consumer of `holders`, `unbound`, `unconfirmed`, `drafts`, `Deadlines.due` and the two entry types changes,
+  Audit-Notary included.
+* A provider over the operator's own source must answer the person search, mapping its attributes to the query record.
+* Results are not paged. Only a finder reading the in-memory index has a bound on its result.
+* A search spanning several repositories is merged by the application.
+* One unreadable document fails every document search that meets it, until the document is repaired.
+
+=== When this is revisited
+
+When a consumer needs paging, a search across repositories, or a criterion a query record cannot express.
+
+== Links
+
+* xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
+  -- the person directory, whose interface list this ADR amends
+* xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
+  -- tags and the tag criteria
+* xref:../concepts/directory-and-catalogs.adoc#_search[Directory and Catalogs, Search]
+* xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents]
+* xref:../concepts/storage-engine.adoc[The Storage Engine on Git] -- the in-memory index
+* xref:../requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] -- the search contract
+* xref:../requirements/git-store.adoc#GDR-STORE-24[GDR-STORE-24] -- the person search
+* xref:../requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25] -- the draft search
+* xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14] -- the catalog search
+* xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11] -- the library index entry and the document search

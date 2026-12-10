@@ -317,3 +317,73 @@ why).
 * No test may need network access.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-GEN-5[`git-core`, Design Shared by All Modules, GDR-GEN-5].
+
+[#GDR-GEN-6]
+== GDR-GEN-6: Git Terms and Domain Terms
+
+Source:
+xref:../adr/0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011],
+owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
+
+* `git-core` must name Git objects by their Git terms; a type naming a Git object must carry the prefix `Git`.
+* Every module above `git-core` must name the lifecycle of a document by the terms draft, save, finalize, version and
+  checkpoint. This holds for types, methods, configuration keys, outcomes and documents.
+* Above `git-core`, neither "release" nor "tag" may name a version, and "tag" must name only a tag of a tag catalog
+  (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
+* Exempt are "Git tag" and "checkpoint tag" where text explains what Git stores, and the template language's
+  "template tag".
+* The Maven release of these libraries, and releasing a lock or reservation, are not affected.
+* The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
+
+[NOTE]
+====
+Not met. PLAN-22 renames these names, which stay until then:
+
+* in `git-store`: `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter` and the configuration key
+  `anchor.releases`;
+* the helpers and constants of `StoreReferences` naming a release tag, where they reach the public interface;
+* the mechanism `release` of `git-forms`, with the outcomes and configuration keys naming it;
+* text of documents above `git-core` that says release or tag for a version;
+* in `git-core`, types naming a Git object without the prefix: `CommitMetadata`, `CommitSigning`, `TreeEdit`,
+  `TreeOperation`, `RepositoryOperations.CommitInfo`, `RepositoryOperations.FetchCommitInput` and
+  `WorktreeOperations.CommitInput`;
+* also in `git-core`, the non-public `InCoreWriter.TreeSource`, `InCoreWriter.TreeBuilder` and
+  `ReferenceUpdater.NextCommit`.
+====
+
+[#GDR-GEN-7]
+== GDR-GEN-7: Repositories of an Installation
+
+Source:
+xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012],
+owner's decisions D10, D11, D12 and D15 of 2026-12-08 and 2026-12-09.
+
+* The documented default installation must have two repositories:
+** `content`, holding the configuration, the catalogs and the documents;
+** `persons`, holding the person entries, `erasures.yaml` and the inbox.
+* The catalogs must stay in `content`, never in `persons`.
+* An installation must be able to add repositories through the registry
+  (xref:git-store.adoc#GDR-STORE-1[GDR-STORE-1]).
+* An installation must be able to keep the person entries in the repository of its documents; that repository is not
+  rotated.
+
+NOTE: Met in part: the inbox of PLAN-10 does not exist yet.
+
+[#GDR-GEN-8]
+== GDR-GEN-8: Rotation of `persons`
+
+Source: ADR-0012, owner's decision D13 of 2026-12-08, the owner's answer of 2026-12-09 on the switch-over and the
+owner's answers of 2026-12-10 on the catalog history and its e-mail addresses.
+
+* A rotation must replace the history of `persons` with one signed root commit holding its current files, so every
+  pseudonym still resolves.
+* It must start a new checkpoint chain at that root and end the chain of the old repository.
+* It must leave `content` untouched.
+* An installation that keeps catalogs with the person entries must move them to `content`, with their history, before
+  it rotates. The moved history must hold no person entry, and no e-mail address in an author or committer field.
+* The operator must check that history in `content` before deleting the old repository.
+* A running application must stop its writes to `persons`, rotate, and restart with the new remote.
+* The operator must delete the old repository, its clones and its backups; until then the erased data remain there.
+
+NOTE: Not met: the rotation is designed in ADR-0012 and implemented by a later plan. Until then it is a manual task of
+the operator, for which the libraries give no operation or procedure.

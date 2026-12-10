@@ -36,8 +36,8 @@ Commits and documents name no person; they hold pseudonyms, roles and ids.
 * *Pseudonyms and ids* instead of personal details: a field naming a person holds a pseudonym; details of affected
   or involved persons, such as an incident's, stay in the case system, referenced by id (`incident: TICKET-4711`).
   Documents have no encrypted field type.
-* *Repositories per retention period* (last section): after the period the operator deletes the repository; no
-  history is rewritten.
+* *Repositories per retention period* (<<_repositories_per_confidentiality_and_retention_class>>): after the period
+  the operator deletes the repository; no history is rewritten.
 
 After an erasure a pseudonym resolves to the person's team and role, without a name (see <<_erasing_a_person>>), so
 references and responsibilities through roles stay understandable.
@@ -54,9 +54,10 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 |Provider |Where names and memberships live |Erasure
 
 |`git` (`git-directory`), the default
-|One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository, by default the directory's. It
-holds only the SHA-256 of authority and subject, through which the login finds it. The user enters name and
-memberships at first login, or binds an entry an administrator prefilled, and keeps them current
+|One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository: `persons` in the documented default
+installation (<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which
+the login finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled,
+and confirms them periodically
 (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
 |A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
 
@@ -92,11 +93,14 @@ retired entries included, so readers still see the person's function. Without me
 member".
 
 The erasure removes the entry from the current state and every view. The persons' repository keeps earlier versions
-in its history, every clone and every Git server backup, readable by anyone who may read it. An organisation can
-therefore give the person entries their own repository with a small circle of readers.
+in its history, every clone and every Git server backup, readable by anyone who may read it. The documented default
+installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
+Without `directory.persons.repository` they lie in `directory.repository`.
 
-Each operator agrees with its data protection officer whether this suffices. Erasure without history needs a
-provider whose source offers it.
+By design, a rotation of `persons` starts a new history (<<_repositories_of_an_installation>>). The earlier one is
+gone only once the old repository, its clones and backups are deleted. Each operator agrees with its data protection
+officer whether the history suffices between rotations, or without one. Erasure without any history needs a provider
+whose source offers it.
 
 === What Has to Be Done Right
 
@@ -110,12 +114,18 @@ The application and the operator observe:
   identifier of a person or session. The application answers for carrying none it does not mean to keep
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
-* *Data minimisation.* Name and memberships only; the email address comes from the login when needed, never stored.
+* *Data minimisation.* Name, memberships and, by design, tags only. The email address comes from the login when needed,
+  never stored.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased
   entry, a sole holder's included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]), in the persons'
-  repository; the operator agrees with the data protection officer whether its circle of readers suffices.
+  repository. The operator agrees with the data protection officer whether its circle of readers suffices.
+* *A tag is personal data too.* Together with a team, a tag such as the company a person works for narrows who
+  someone is. Tags are design that PLAN-19 implements
+  (xref:directory-and-catalogs.adoc#_tags_on_persons[Directory and Catalogs, Tags on Persons]).
+** It never appears in a commit message, trailer, log line, exception message or result detail.
+** An erasure drops it with the entry, and `erasures.yaml` records none.
 * *Information duty.* The entry form carries the operator's information text (GDPR Art. 13): the directory's purpose
   and retention. A prefilled entry holds data not obtained from the person, which requires information within a
   reasonable period, at the latest one month (Art. 14(3)(a)). The first login may come later, so the operator informs
@@ -124,7 +134,24 @@ The application and the operator observe:
   necessary; the data subject learns of an extension and its reasons within the first month (Art. 12(3)). The erasure
   commit takes effect at once.
 
+== Repositories of an Installation
+
+The documented default installation has two repositories
+(xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
+
+* *`content`* holds the configuration, the catalogs and the documents.
+* *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
+
+*`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. The earlier history, with the
+erased entries in it, is gone only once the old repository, its clones and backups are deleted. `erasures.yaml` is one
+of the current files, so the memberships it keeps of erased entries stay. A repository holding person entries beside
+documents is not rotated. ADR-0012 has the design, which a later plan implements; until then the libraries offer no
+rotation.
+
 == Repositories per Confidentiality and Retention Class
+
+The two repositories of <<_repositories_of_an_installation>> are the default. This section is the escape hatch for an
+installation that needs Git-level confidentiality or deletion by retention period.
 
 The store manages a *registry of repositories*, each with a stable alias, a confidentiality class and an optional
 retention period. Cutting by confidentiality matches how Git servers grant read rights; cutting by retention period
@@ -143,8 +170,8 @@ so a branch can be hidden
 (link:https://gerrit-review.googlesource.com/Documentation/access-control.html[Gerrit access controls]). None of the
 five documents a read restriction per path.
 
-A typical cut separates widely readable policies, restricted registers and strongly restricted records of one year
-with a retention period. The concrete cut is the application's decision.
+A further cut can separate widely readable policies, restricted registers and strongly restricted records of one year
+with a retention period. The concrete cut beyond the default is the application's decision.
 
 * The application enforces rights per repository; the Git server sees only the technical user (see
   xref:identity-and-signing.adoc[Identity and Signing]).
@@ -175,6 +202,9 @@ with a retention period. The concrete cut is the application's decision.
 
 * xref:../requirements/git-store.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19] and
   xref:../requirements/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-8] -- the requirements.
+* xref:../requirements/general.adoc#GDR-GEN-7[GDR-GEN-7] and xref:../requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]
+  -- the repositories of an installation and the rotation of `persons`.
+* xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12] -- tags on persons.
 
 == Sources
 

@@ -13,6 +13,10 @@ This directory holds what spans the modules: concepts, requirements, decision re
 its own design (see <<_layout>>). A statement about an external product, standard or law cites the source it was
 checked against; a statement without one is a defect.
 
+`PLAN-n` names a work package of the plan epic `libraries-iteration-2`, specified under
+`.plan/orchestrator/libraries-iteration-2/plans/`. Text naming one for a design assigns that work to the package. Its
+specification may not list the work yet.
+
 [NOTE]
 ====
 https://github.com/cuioss/Audit-Notary[Audit-Notary], the application built on these libraries, is documented in its
@@ -98,16 +102,18 @@ the <<_architecture_decisions,decision records>>.
 for approvals
 
 |xref:concepts/data-protection.adoc[Data Protection: Pseudonyms, the Person Directory and Repository Cut]
-|Pseudonymous history, the pluggable person directory, erasure, repositories per class
+|Pseudonymous history, the pluggable person directory, erasure, tags as personal data, the `content` and `persons`
+repositories with the rotation of `persons`, repositories per class
 
 |xref:concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]
 |Derived, complementary and assuring stores, anchoring of releases and checkpoints, post-commit listeners
 
 |xref:concepts/schema-driven-documents.adoc[Schema-Driven Documents]
-|Schema, data and generated output, workflow, deadlines, links, running numbers
+|Schema, data and generated output, workflow, deadlines, links, tags and the document search, running numbers
 
 |xref:concepts/directory-and-catalogs.adoc[Directory and Catalogs]
-|Catalogs of roles, teams and those an application declares, the directory of persons under pseudonyms
+|Catalogs of roles, teams and those an application declares, their file format and display attributes, tags, the
+search over query records, the directory of persons under pseudonyms
 
 |xref:concepts/module-structure.adoc[Module Structure]
 |The modules and their dependencies, the foundation modules, the order of work
@@ -169,21 +175,37 @@ clients
 
 |xref:adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[0009]
 |The libraries record the attestation of an application and call its verifier, and never interpret either
+
+|xref:adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[0010]
+|Every search above `git-core` is a find call over a query record, and a lookup by key returns one result
+
+|xref:adr/0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[0011]
+|Git terms name Git objects in `git-core`, and domain terms name everything above it
+
+|xref:adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[0012]
+|An installation has a content and a persons repository, and the persons repository is rotated
+
+|xref:adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[0013]
+|Tags are entries of application catalogs, and every catalog entry carries optional display attributes
 |===
 
 [[_requirements]]
 == Requirements
 
 The general requirements and one document per module, each requirement with its "must" statements. The design that
-realises them is in the module's design document (see <<_modules>>). Every requirement is implemented; the State column
-names the open defects and limits, each explained in a note under its requirement.
+realises an implemented requirement is in the module's design document (see <<_modules>>). A requirement that is
+design only has no section there yet.
+
+The State column names the requirements not yet implemented; every other requirement is implemented. It also names the
+open defects and limits, each explained in a note under its requirement.
 
 [cols="2,4,4"]
 |===
 |Document |Content |State
 
 |xref:requirements/general.adoc[General]
-|Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach
+|Layering, platform modules, results and outcomes, logging, secrets, non-functional limits, test approach, Git terms
+and domain terms, repositories of an installation, rotation of `persons`
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: one open defect. No `git-forms` code checks a person field
 for a known pseudonym.
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
@@ -196,6 +218,12 @@ anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (con
 and `git-directory` (every write path).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
 none of their own. Whether a module works in a native image is verified by the consumer that builds one.
+* xref:requirements/general.adoc#GDR-GEN-6[GDR-GEN-6]: not met. Names saying release, and `git-core` types naming Git
+objects without the prefix `Git`, stay until PLAN-22 renames them.
+* xref:requirements/general.adoc#GDR-GEN-7[GDR-GEN-7]: met in part. The concepts document the default, and
+`directory.persons.repository` places the person entries in any registered repository; the inbox of PLAN-10 does not
+exist yet.
+* xref:requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]: not met. The rotation is design for a later plan.
 
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache
@@ -211,8 +239,10 @@ installs `RefusingFS.systemReader`, the recommended setup.
 |xref:requirements/git-store.adoc[git-store]
 |Registry, outcome list, the write path (drafts, explicit save, conflicts, draft expiry), release with tag, identity,
 index with contributors and snapshots, post-commit listeners, codecs, signature, verification, anchoring, own
-timestamp, person directory interface, configuration
-a|* xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]: one open defect. The store does not take a save's author pseudonym from the
+timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search
+a|* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
+xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-19.
+* xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]: one open defect. The store does not take a save's author pseudonym from the
 active person directory; the caller passes it.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 7.8.1.202611041320-r loads an object whole when a pack stores it
 as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs
@@ -220,16 +250,25 @@ as a delta, also for a blob or commit within the bound. The owner accepted this 
 
 |xref:requirements/git-forms.adoc[git-forms]
 |Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
-links, running numbers
-|Implemented.
+links, running numbers, tags on documents, the library index entry and document search, link fields restricted to
+named catalogs
+a|* xref:requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
+xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented by PLAN-20.
 
 |xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
 |Implemented.
 
 |xref:requirements/git-directory.adoc[git-directory]
-|Catalogs, persons, first login, resolution, confirmation, erasure, wiring
-a|* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
+|Catalogs, persons, first login, resolution, confirmation, erasure, wiring, catalog files, display attributes, tag
+catalogs, tags on persons, person and catalog search, tags on catalog entries
+a|* xref:requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] and
+xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11] to
+xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15], and the field `tags` that
+xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] now allows: design, implemented by PLAN-19.
+* xref:requirements/git-directory.adoc#GDR-DIR-10[GDR-DIR-10]: met in part. `description` exists; `color` and `icon`
+are design of PLAN-19.
+* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
 |===
 
