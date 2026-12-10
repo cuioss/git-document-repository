@@ -259,6 +259,21 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `cuioss/plan-marshall` PR #2128 (`255e9eb02`). `-001` to `-008` are PLAN-02's `-006` to `-013`; `-009` to `-011`
   are PLAN-05's `-003`, `-004`, `-006`. The Watch on their routing is retired.
 
+- 2026-12-10 — **The reply to Audit Notary is delivered** (operator: the CLA is optional, merge). `cuioss/Audit-Notary`
+  PR #132 went through the merge queue (`0aa2799`) with `license/cla` still pending, unsigned. The Watch on the reply
+  is retired. Audit Notary's rollover ADR still waits on PLAN-24's deliverable 1.
+
+- 2026-12-10 — **PLAN-18 shipped** (`plan-18-tags-concept-011`, PR #140, `6987ebe`; landings/PLAN-18.md). Documents
+  only: ADR-0010 to -0013, the tag concept, GDR-GEN-6 to 8, STORE-22 to 25, DIR-9 to 15, FORMS-10 to 12. Read on three
+  layers by one leaf: no blocker, **two majors**, both open decisions no document records (a stored person tag whose
+  catalog cannot be read; how the rewritten catalog history passes signature verification). Candidate lessons 001 and
+  003 promoted (`2026-12-10-13-001`, `-002`), 002 already covered, 004 to 010 concern `plan-marshall`.
+- 2026-12-10 — **Specs corrected to the landed requirements** (same landing). PLAN-22: deliverable 4, the `git-core`
+  type renames of ADR-0011 (owner, 2026-12-09), replaces "`git-core` is not touched"; surface widened by nine entries.
+  PLAN-19 and PLAN-20: "Inbound from PLAN-18's landing" sections.
+- 2026-12-10 — **PLAN-22 emitted** (operator: analyze, land and emit). Alone, as the owner decided; the only staged plan
+  whose dependencies are met. Not recorded as launched until the operator confirms the start.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -273,20 +288,24 @@ Done when every staged plan has landed and nothing the first epic left open is u
   re-verified); nothing was lost, but a plan-marshall lane in this plugin version leaves these keys unknown. Folds
   recurrences of the same three keys. **Recurred with PLAN-02** (`plan-02-core-leftovers-014.md`: the same three keys
   plus `sonar_open_new_issues`, all `unknown`); re-read by `review-gate` for #137: 0, 0, 0, `merge_allowed: true`.
+  **Recurred with PLAN-18** (`plan-18-tags-concept-011.md`: the same four plus `effort`); re-read by `review-gate`
+  for #140 after the merge: 0 open threads, 1 review-body finding, 0 disposed, `merge_allowed: false` (the finding is
+  minor and listed in the PR body).
   [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 ## Watches
 
-- **Reply to Audit Notary is pushed but not merged** (`audit-notary-ui-extensibility-001` and `-002`): the message
-  `inbox/libraries-iteration-2-001.md` of epic `ui-extensibility` answers R1 to R7 and the rotation note (R1 PLAN-20;
-  R2 to R5 PLAN-19; R6 PLAN-23; R7 PLAN-24; D15 in PLAN-18). The earlier 403 no longer occurs: the branch is on
-  `cuioss/Audit-Notary` and PR #132 is open (2026-12-10). The check `license/cla` is pending because the CLA is not
-  signed for the PR author's account; the operator signs it, then #132 goes through the merge queue. Retire when the
-  file is on that repository's `main`. Its rollover ADR waits on PLAN-24's deliverable 1.
-  [keep: open_item — the reply is not delivered]
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
+- **Work from PLAN-18 without a deliverable** (operator): GDR-STORE-25 (draft search), GDR-DIR-15 (tags on catalog
+  entries) and the own tag write for bound entries (GDR-DIR-12). PLAN-19 holds six of six; the choice is a new plan or
+  a PLAN-19 over the cap. Decide before PLAN-19 is emitted.
+  [keep: open_item — requirements with no plan]
+- **Rotation: signatures of the moved catalog history** (landings/PLAN-18.md M2): ADR-0012 and GDR-GEN-8 move the
+  catalog history into `content` by a rewrite that loses its signatures, and say nothing about verification there or
+  about author names. Retire when the later rotation plan, outside this epic, has decided it.
+  [keep: open_item — undecided, no plan in this epic]
 - **Owner question from PLAN-02's landing** (landings/PLAN-02.md L1-3): `doc/requirements/general.adoc:81` and
   `git-store.adoc:39` say a save or release whose push the remote refuses permanently ends at once; the owner accepted on
   2026-12-09 that a permanent `failed to update ref` is `LEASE_REFUSED` and retried. Does the requirement text name the

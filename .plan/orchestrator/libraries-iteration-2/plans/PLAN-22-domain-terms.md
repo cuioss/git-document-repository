@@ -62,6 +62,9 @@ keys, outcomes and the reference layout are all free to change, without migratio
    `doc/README.adoc`'s style section as the glossary.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+4. git-core types naming a commit or a tree carry the prefix Git (owner's decision of 2026-12-09, recorded in ADR-0011 on main; added from PLAN-18's landing, 2026-12-10): CommitMetadata, CommitSigning, TreeEdit, TreeOperation, RepositoryOperations.CommitInfo, RepositoryOperations.FetchCommitInput, WorktreeOperations.CommitInput and the non-public InCoreWriter.TreeSource, InCoreWriter.TreeBuilder and ReferenceUpdater.NextCommit. Adapt every user in the other modules and the documents, and rename the configuration key anchor.releases of git-store, which ADR-0011 lists too. Names only, no behaviour change, no alias or shim; releasing a lock or a reservation is not renamed.
+   - Skills: pm-dev-java:java-core, pm-dev-java:javadoc, pm-dev-java:junit-core
+   - Persona: implementer
 
 **Not renamed** (other meanings of "release"): the Maven release of these libraries (`.github/project.yml`,
 `release.current-version`, the `/release` runbook, `release.yml`), and releasing a lock or a branch reservation
@@ -79,7 +82,9 @@ keys, outcomes and the reference layout are all free to change, without migratio
 - **Owner decisions are applied, not re-asked:** PLAN-18's naming ADR and the vocabulary above; a question no spec
   settles goes to the owner through the question tool.
 - **Renames only:** no behaviour changes. No compatibility shim, no deprecated alias: the old names are removed.
-  `git-core` is not touched (its "release" is a lock or reservation).
+  In `git-core` only the type renames of deliverable 4 are made (corrected 2026-12-10: ADR-0011 records the owner's
+  decision of 2026-12-09; the earlier "`git-core` is not touched" no longer holds). Its "release" is a lock or a
+  reservation and stays.
 - **Documentation:** written to the rules of PLAN-01 (`doc/README.adoc` style section). No test verifies a document
   (owner, 2026-12-04).
 - **Never touch `.github/project.yml`** or the release workflow; a rename must not reach them.
@@ -100,16 +105,16 @@ keys, outcomes and the reference layout are all free to change, without migratio
   under "Not renamed" and the tags of WS-07. The PR lists every rename.
 - A `kinds.yaml` with the mechanism `release` is refused like any unknown mechanism; `finalize` is accepted.
 - The tests that asserted the old names pass under the new ones; the log message ids are unchanged.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; None of the ten listed git-core type names remains in code or documents outside decision records that quote the old name, the key anchor.releases is gone, every module builds against the new names, and the PR lists each old and new name.
 
 ## Claim Labels
 
 - OBSERVED: `Release.tag()`, `StoreReferences.TAGS`, `releaseTags`, `releaseTag` and `StoreIndex.snapshot(tagOrCommit)` are public (`Release.java` 39, `StoreReferences.java` 69, 142, 156, `StoreIndex.java` 400 at `a6d44c3`).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Release.java 39, StoreReferences.java 69, 142, 156, StoreIndex.java 400 snapshot(tagOrCommit) Javadoc
+  - verdict: corroborated | checked_at: 6987ebe | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: Release.java 39 record Release(tag, ...), StoreReferences.java 69, 142, 156, StoreIndex.java 409 snapshot(tagOrCommit)
 - OBSERVED: `Mechanism.RELEASE("release")` (`Mechanism.java` 36) and `FormsOutcome.SAVED_NOT_RELEASED` (55) at `a6d44c3`.
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Mechanism.java 36 RELEASE("release"), FormsOutcome.java 55 SAVED_NOT_RELEASED
+  - verdict: corroborated | checked_at: 6987ebe | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: Mechanism.java 36 RELEASE(release), FormsOutcome.java 55 SAVED_NOT_RELEASED
 - OBSERVED: "release" in `git-core` means releasing a branch reservation only (`GitCoreLogMessages.java` 74, 135 at `a6d44c3`).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: GitCoreLogMessages.java 74, 135 branch reservation released only
+  - verdict: corroborated | checked_at: 6987ebe | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: git-core main uses release only for reservations and locks (GitCoreLogMessages.java 74, 135, worktrees)
 
 ## Expected Surface
 
@@ -134,6 +139,15 @@ keys, outcomes and the reference layout are all free to change, without migratio
 - HYPOTHESIS: `git-timestamp/doc/`
 - HYPOTHESIS: `doc/resources/diagrams/`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/`
+- OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/`
+- OBSERVED: `git-core/doc/`
+- OBSERVED: `git-core/README.adoc`
+- OBSERVED: `git-store/README.adoc`
+- OBSERVED: `git-forms/README.adoc`
+- OBSERVED: `git-directory/README.adoc`
+- OBSERVED: `doc/clients/`
+- OBSERVED: `doc/adr/`
 
 ## Dependencies and Sequencing
 

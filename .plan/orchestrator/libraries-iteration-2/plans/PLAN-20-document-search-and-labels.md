@@ -52,6 +52,16 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 
+## Inbound from PLAN-18's landing (2026-12-10)
+
+Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where this spec differs, they apply.
+
+- **`Deadlines.due` goes:** deliverable 2 keeps it over the new entry. GDR-FORMS-11 replaces it with the document
+  search; a due match names each due deadline and its instant, ordered by earliest due instant, then key.
+- **A search fails as a whole** with `MALFORMED` on a document it cannot decode, never a partial list. A state history
+  that cannot be read answers a due search `UNAVAILABLE`.
+- **Stale statement, fix with deliverable 4:** `git-forms/README.adoc` names `GDR-FORMS-1` to `-9`.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
