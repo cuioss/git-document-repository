@@ -70,6 +70,9 @@ verified in the plan, against the same version, and stated in the design.
    `AGENTS.md` paragraphs of `git-core` and `git-store`.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+6. Caller tests for a FAILED identity lookup in git-core (PLAN-02 landing, finding L2-3, major; operator's decision of 2026-12-10 to append it here). Since PR #137 four callers return a FAILED lookup and no test reaches those branches: push and resolveRevision in JGitRepositoryOperations, and the worktreeAdd start point and existingBranchStart in JGitWorktreeOperations; only GitIdentity itself is tested (GitIdentityTest). Add one test per caller. How the failure is induced is the plan's choice (a damaged repository on disk, or an existing seam with the doubles of GitIdentityTest); a branch no test can reach is reported in the PR body with the reason. Tests only: change production code only where a new test shows a defect.
+   - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
+   - Persona: module-tester
 
 ## Standing Constraints
 
@@ -111,7 +114,7 @@ verified in the plan, against the same version, and stated in the design.
 - A garbage collection between upload and save keeps the blob; an upload reference older than the draft-expiry
   cutoff is deleted and its blob pruned (test).
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; Each of push, resolveRevision, the worktreeAdd start point and existingBranchStart has a test that reaches its FAILED lookup through the public operation and asserts the FAILED outcome and its detail (existingBranchStart: also that the addition is rolled back), or the PR body names the branch no test can reach and why.
 
 ## Claim Labels
 
