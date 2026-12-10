@@ -37,11 +37,11 @@ Setup].
 |`GitResult`, `GitOutcome` |Result of an operation: outcome, value, detail; the closed list of outcomes
 |`GitIdentity` |Classifies and resolves reference names and commit ids
 |`InCoreWriter` |Writes a commit from tree edits, without a working tree
-|`TreeEdit` |One edit of a commit's tree: `Put` or `Delete` of a path
-|`CommitMetadata` |Author, committer, message and optional signing of a commit
-|`CommitSigning` |The caller's JGit `Signer` with signing key and credentials
+|`GitTreeEdit` |One edit of a commit's tree: `Put` or `Delete` of a path
+|`GitCommitMetadata` |Author, committer, message and optional signing of a commit
+|`GitCommitSigning` |The caller's JGit `Signer` with signing key and credentials
 |`ReferenceUpdater` |Moves or deletes a reference by compare-and-swap
-|`TreeOperation` |The caller's code that derives the edits of one compare-and-swap attempt
+|`GitTreeOperation` |The caller's code that derives the edits of one compare-and-swap attempt
 |`InCoreMerger` |Merges two commits into a tree
 |`MergeResult` |Result of a merge: `Merged`, `Conflicting` or `NotMerged`
 |`RepositoryReader` |Snapshot of a revision, history of a path, changed paths between two commits

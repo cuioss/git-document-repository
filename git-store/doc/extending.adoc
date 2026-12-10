@@ -99,7 +99,8 @@ Nothing of a save or release is pushed. A due check keeps on the remote what it 
 still valid notes of earlier subjects; the next due check resumes with the subject still pending.
 
 One exception: `InCoreWriter` of `git-core` catches a `JGitInternalException` of `sign` while signing a save, release
-or checkpoint commit, and ends that write as the passed-on `FAILED` naming its class (`CommitSigning`). The provider
+or checkpoint commit, and ends that write as the passed-on `FAILED` naming the exception class (`GitCommitSigning`
+documents this). The provider
 `signed` calls `sign` directly for its anchor statement (`SignedAnchorProvider.obtain`), so there it propagates out of
 `anchor()` like any other exception of the source.
 
@@ -241,7 +242,7 @@ locks, so it reads its view only and calls no remote service.
 
 [source,java]
 ----
-SaveStep step = attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(path, content)));
+SaveStep step = attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content)));
 ----
 
 Source: `SaveStepTest.editsLandInTheSaveCommit`; `path` and `content` stand for the file the step writes. `git-forms`

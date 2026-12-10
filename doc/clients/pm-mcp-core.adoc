@@ -204,8 +204,12 @@ status) and `GitWorktreeListCompatibilityTest` (new: `git worktree list` of an i
   xref:../../git-core/doc/design.adoc#GDR-CORE-4[GDR-CORE-4],
   xref:../../git-core/doc/design.adoc#GDR-CORE-5[GDR-CORE-5],
   xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6] and
-  xref:../../git-core/doc/design.adoc#GDR-CORE-10[GDR-CORE-10]. An exception of the client's own `TreeOperation` or
+  xref:../../git-core/doc/design.adoc#GDR-CORE-10[GDR-CORE-10]. An exception of the client's own `GitTreeOperation` or
   `Signer` propagates unchanged.
+* *Type names.* A type naming a commit or a tree carries the prefix `Git`
+  (xref:../adr/0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]):
+  `RepositoryOperations.GitCommitInfo` and `RepositoryOperations.GitFetchCommitInput` are the records of `log` and
+  `fetchCommit`, and `WorktreeOperations.GitCommitInput` the input of `commit`, with no alias of an unprefixed name.
 
 [cols="2,3"]
 |===

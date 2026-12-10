@@ -49,7 +49,7 @@ declares it with `provides` (xref:extending.adoc[Extending `git-store`]).
 |Dependency |Scope and reason
 
 |`de.cuioss:git-core` |`compile`; `requires transitive`, since `GitOutcome`, `GitResult`, `RemotePolicy`,
-`RepositoryOperations`, `TreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
+`RepositoryOperations`, `GitTreeEdit` and JGit's `ObjectId` appear in the public API; JGit comes through it
 |`de.cuioss:cui-java-tools` |`compile`; `requires transitive`: logging through `CuiLogger`, and the public holder
 `GitStoreLogMessages` exposes its `LogRecord`
 |`org.jspecify:jspecify` |`compile`, `requires static`; null-safety annotations
@@ -152,7 +152,7 @@ The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudony
 ----
 var collection = value(DocumentCollection.of(collectionName, DocumentCollection.Kind.PER_DOCUMENT));
 var key = value(DocumentKey.of(collection, Ulid.next()));
-var commitId = value(writer.draft(author, key, List.of(new TreeEdit.Put(path, content)), message));
+var commitId = value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, content)), message));
 ----
 
 Source: `StoreWriterDraftTest.key` and `StoreWriterDraftTest.IntermediateSaves#draftOnTargetBranch`. An entry of a
@@ -184,7 +184,7 @@ The `SaveResult` is branched on with a `switch`:
 [source,java]
 ----
 SaveResult result = writer.save(author, attestation, key, Map.of(), message,
-        attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(path, content))));
+        attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content))));
 ----
 
 Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each attempt and the tree the draft produces

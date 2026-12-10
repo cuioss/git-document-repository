@@ -429,7 +429,7 @@ No row is an exception. These propagate unchanged:
 or modified paths (every tree entry without a merge base) ends the save after the conflict check, before any blob is
 read: `NotSaved`, `MALFORMED`, detail `draft: a gitlink path cannot be saved`, naming the class of the path, never the
 path. Nothing is written or pushed; the draft is kept. A gitlink names a commit of another repository, and
-`TreeEdit.Mode` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member. So the save
+`GitTreeEdit.Mode` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member. So the save
 refuses it as the release does (<<GDR-STORE-6>>), instead of failing to read an object the clone lacks.
 
 *No draft, no changes.* A save without a draft is the passed-on `NOT_FOUND`. A draft without changes is `Saved` with
@@ -453,16 +453,16 @@ The step receives a read-only `SaveStep.Attempt`, the tip's tree overlaid with t
 
 * the full id of the tip (`null` for a root commit);
 * the content of a path on the tip;
-* the content and mode (`TreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
+* the content and mode (`GitTreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
 * the paths of the files below a directory of that produced tree.
 
 Every put of the draft keeps its mode (an executable stays `100755`, a symbolic link `120000`), and the view reports
-it. The view knows only the modes of `TreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
+it. The view knows only the modes of `GitTreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
 mode. The view writes no object; the step gets no `Repository`, no credential and nothing the caller did not pass.
 
 The step returns the sealed `SaveStep.Outcome`:
 
-* `Edits`, a possibly empty list of `TreeEdit`, joined to the draft's edits; the only parent stays the tip. A step edit
+* `Edits`, a possibly empty list of `GitTreeEdit`, joined to the draft's edits; the only parent stays the tip. A step edit
   replaces the draft's edit of the same path. All edits are checked again for the file-directory overlap of
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
@@ -585,11 +585,11 @@ the passed-on `NOT_FOUND`, detail `<branch>: not found`.
 * *Without `main`.* A per-document release commit has the working branch as only parent and takes its tree; a
   numbered one is a root commit holding the entry's files.
 * *Gitlinks.* A path the release would set to a gitlink (mode `160000`) ends it before any blob is read: `MALFORMED`,
-  detail `entry: a gitlink path cannot be released`. `TreeEdit.Mode`
+  detail `entry: a gitlink path cannot be released`. `GitTreeEdit.Mode`
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4]) has no gitlink member, so `git-core` cannot write
   one; carrying gitlinks is left to a change of `git-core`. A per-document release onto an absent `main` publishes the
   whole working-branch tree, so a tree walk that reads no blob checks all of it; nothing is written, tagged or pushed.
-* *File modes.* Every put keeps the source mode (`TreeEdit.Mode`): an executable stays `100755`, a symbolic link
+* *File modes.* Every put keeps the source mode (`GitTreeEdit.Mode`): an executable stays `100755`, a symbolic link
   `120000`, a mode change alone is an edit, every other file is regular.
 * *Writing.* `InCoreWriter` writes the commit with the author and committer of <<GDR-STORE-8>>, signed
   (<<GDR-STORE-12>>), with the identity trailers (<<GDR-STORE-13>>); one method of `DocumentRelease` builds the
@@ -985,7 +985,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-1
 
 Save and release commits carry an SSH signature made by a configured key source. The package-private `SourceSigner`
 implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 7.8.1), reaches the in-core
-writing of `git-core` through `CommitSigning` and delegates to the source. `signing.key-source` names the source
+writing of `git-core` through `GitCommitSigning` and delegates to the source. `signing.key-source` names the source
 (default `file`); `signing.key` is the key reference passed to it, for `file` an SSH private key path. With a KMS or
 HSM the application never holds the private key.
 
@@ -1036,7 +1036,7 @@ keeps on the remote what it pushed before; the next one resumes with the subject
 such exception to a log record, so a source keeps key reference and key material out of its exception messages.
 
 One exception of `sign` does not propagate: `InCoreWriter` ends the write on a `JGitInternalException` as the
-passed-on `FAILED` naming its class (`CommitSigning` of `git-core`). `CommitSignatures.outcomeOf` does not map it, and
+passed-on `FAILED` naming the exception class (the contract of `GitCommitSigning` of `git-core`). `CommitSignatures.outcomeOf` does not map it, and
 it is not logged as `GIT_STORE-110`.
 
 [#GDR-STORE-13]

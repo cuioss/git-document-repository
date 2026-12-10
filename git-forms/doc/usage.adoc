@@ -205,9 +205,9 @@ data and its fragments:
 ----
 DocumentKey key = RunningNumbers.newKey(kind);
 String directory = kind.collection() + "/" + key.id() + "/";
-List<TreeEdit> edits = List.of(
-        new TreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
-        new TreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
+List<GitTreeEdit> edits = List.of(
+        new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
+        new GitTreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
 DocumentTransitions.Result result = transitions.perform(author, attestation, key, "submit",
         DocumentTransitions.Change.of(edits, "Transition submit"));
 ----
