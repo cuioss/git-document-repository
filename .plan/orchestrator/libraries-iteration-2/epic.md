@@ -249,6 +249,16 @@ Done when every staged plan has landed and nothing the first epic left open is u
   and PLAN-06); `-006` to `-013` concern `plan-marshall` components and are discarded for this epic (`wrong_store`).
   Expected surface: unchanged, no fold.
 
+- 2026-12-10 — **L2-3 is PLAN-21 deliverable 6** (operator: append). One caller test each for `push`,
+  `resolveRevision`, the `worktreeAdd` start point and `existingBranchStart`. PLAN-21 now holds six of six, so it takes
+  no further fix. No new surface path (`git-core/src/test/...` was declared). The tests arrive with PLAN-21, after
+  PLAN-17; the small test-only plan that could have used the free slot is not staged.
+
+- 2026-12-10 — **The eleven plugin lessons are sent** (operator: send the lessons). Filed as `candidate-lesson` messages
+  `libraries-iteration-2-001` to `-011` in the inbox of plan-marshall's `lessons-routing` epic and landed there as
+  `cuioss/plan-marshall` PR #2128 (`255e9eb02`). `-001` to `-008` are PLAN-02's `-006` to `-013`; `-009` to `-011`
+  are PLAN-05's `-003`, `-004`, `-006`. The Watch on their routing is retired.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -267,13 +277,12 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Watches
 
-- **Reply to Audit Notary is written but not delivered** (`audit-notary-ui-extensibility-001` and `-002`): the message
+- **Reply to Audit Notary is pushed but not merged** (`audit-notary-ui-extensibility-001` and `-002`): the message
   `inbox/libraries-iteration-2-001.md` of epic `ui-extensibility` answers R1 to R7 and the rotation note (R1 PLAN-20;
-  R2 to R5 PLAN-19; R6 PLAN-23; R7 PLAN-24; D15 in PLAN-18). It is committed locally in `~/git/Audit-Notary` as `af20f51` on
-  the branch `chore/libraries-iteration-2-reply` (cut from `origin/main` at `7a0a92f`), and the push was refused with
-  403: the signed-in account has no push right to `cuioss/Audit-Notary`. Someone with the right pushes the branch and
-  opens the PR, or Audit Notary's orchestrator reads the file from the checkout. Retire when it is on that repository's
-  `main`. Its rollover ADR waits on PLAN-24's deliverable 1.
+  R2 to R5 PLAN-19; R6 PLAN-23; R7 PLAN-24; D15 in PLAN-18). The earlier 403 no longer occurs: the branch is on
+  `cuioss/Audit-Notary` and PR #132 is open (2026-12-10). The check `license/cla` is pending because the CLA is not
+  signed for the PR author's account; the operator signs it, then #132 goes through the merge queue. Retire when the
+  file is on that repository's `main`. Its rollover ADR waits on PLAN-24's deliverable 1.
   [keep: open_item — the reply is not delivered]
 - **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
   landing that reports none retires it. — at each landing.
@@ -283,10 +292,6 @@ Done when every staged plan has landed and nothing the first epic left open is u
   2026-12-09 that a permanent `failed to update ref` is `LEASE_REFUSED` and retried. Does the requirement text name the
   limit, or stay? The usage guide and `git-store/doc/design.adoc` name one limit of three (a minor, kept in the record).
   [keep: open_item — owner question unanswered]
-- **Routing of the plugin's candidate lessons** (operator): eleven candidates concern `plan-marshall` components
-  (PLAN-05 `-003`, `-004`, `-006`; PLAN-02 `-006` to `-013`); `manage-lessons` refuses them in this repository. Route
-  them to the plugin repository with the `lessons` verb, or leave them in `inbox/archive/`.
-  [keep: open_item — the operator has not chosen]
 - **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
   `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
   is unstaged and asked at the next operator turn.

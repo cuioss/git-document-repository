@@ -123,8 +123,8 @@ Resolved with `orchestrator profile get`: `consolidating`, cap six deliverables.
 
 - **Becomes a deliverable: L2-3** (the one major). No open staged plan has the `git-core` surface and the WS-02 charter
   except **PLAN-21** (`git-core/src/test/...` declared; five deliverables, so one slot of six). The orchestrator proposes
-  it as PLAN-21 deliverable 6; the operator decides (profile: the operator owns every fix-plan decision). **Open at the
-  time of this record; see the decision line in epic.md.**
+  it as PLAN-21 deliverable 6; the operator decides (profile: the operator owns every fix-plan decision). **Appended on
+  2026-12-10 at the operator's word.**
 - **Stays here:** L1-1, L1-2, L2-4, L2-5, L3-6, L3-9, L3-11, L3-13 and the unverified leads (minors and infos).
 - **Owner question (not a plan):** L1-3. `general.adoc:81` and `git-store.adoc:39` say a permanent refusal ends a save at
   once; the owner accepted on 2026-12-09 that a permanent `failed to update ref` is `LEASE_REFUSED` and retried. Asked
@@ -163,7 +163,8 @@ Resolved with `orchestrator profile get`: `consolidating`, cap six deliverables.
 
 ## Follow-Ups
 
-- **Operator:** the routing of L2-3 (PLAN-21 deliverable 6, or another route).
+- **Operator:** L2-3 is routed: PLAN-21 deliverable 6 (2026-12-10). The eleven plugin candidates below are sent to
+  plan-marshall's `lessons-routing` inbox (`libraries-iteration-2-001` to `-011`, its PR #2128, 2026-12-10).
 - **Owner question:** L1-3 (requirement text against the accepted `failed to update ref` limit).
 - **Candidate lessons** (`plan-02-core-leftovers-001` to `-013`):
   - `-001` to `-005` (`git-core`) **promoted** as lessons `2026-12-09-20-001` to `-005`: rollback that catches by type inspects suppressed failures; a converted throwing path keeps the original outcome primary; guards over tree entries compare raw bytes; a result detail names its failing component; a structure test iterates the members. `-005` applies to the log-holder tests PLAN-03, PLAN-04 and PLAN-06 carry (HO-16): they start from `GitCoreLogMessagesTest` at `2f82075`.
