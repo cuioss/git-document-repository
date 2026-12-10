@@ -793,7 +793,7 @@ class FinalizeVersionTest {
                         () -> assertEquals(List.of(mainTip), parents(remote.repository(), commit),
                                 "a new version commit onto main"),
                         () -> assertTrue(parse(remote.repository(), commit).getFullMessage()
-                                .startsWith(message(key, 1) + "\n\n" + "Actor: "),
+                                        .startsWith(message(key, 1) + "\n\n" + "Actor: "),
                                 "the version commit carries the trailers"),
                         () -> assertEquals(commit, tip(remote.repository(), version.reference()),
                                 "the version reference on the version commit"));

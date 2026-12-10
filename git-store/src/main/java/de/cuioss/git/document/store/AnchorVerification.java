@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreOutcome#SIGNATURE_INVALID};</li>
  * <li>every reference a checkpoint lists in its file {@value Checkpoints#REFS_FILE} whose listed object id is no longer
  * reachable from the reference ({@link Kind#REFERENCE_UNREACHABLE}, also for a reference that no longer exists), and
- * every listed Git tag that no longer points at the listed object id ({@link Kind#TAG_RETARGETED});</li>
+ * every listed Git tag that no longer points at the listed object id ({@link Kind#GIT_TAG_RETARGETED});</li>
  * <li>the chain of the checkpoints (GDR-STORE-16): a checkpoint whose only parent is not the commit of the checkpoint
  * before it ({@link Kind#CHECKPOINT_CHAIN_BROKEN}), so a moved checkpoint tag or a history rewritten between two
  * checkpoints is reported; a checkpoint tag on the commit of a lower one ({@link Kind#CHECKPOINT_DUPLICATE}); and a
@@ -123,7 +123,7 @@ public final class AnchorVerification {
         /** A reference a checkpoint lists no longer reaches the listed object id, or no longer exists. */
         REFERENCE_UNREACHABLE,
         /** A Git tag a checkpoint lists no longer points at the listed object id, or no longer exists. */
-        TAG_RETARGETED,
+        GIT_TAG_RETARGETED,
         /**
          * A checkpoint does not follow the one before it: checkpoint {@code n} does not have the commit of checkpoint
          * {@code n-1} as its only parent, or the first checkpoint has a parent; a branch rewritten between two
@@ -148,7 +148,7 @@ public final class AnchorVerification {
      *                  {@link Kind#CHECKPOINT_MISSING} the missing tag, {@code refs/tags/checkpoints/<n>}, or the gap
      *                  {@code refs/tags/checkpoints/<n>..<m>}; for {@link Kind#CHECKPOINT_UNREADABLE} of a tag that
      *                  points at no commit the tag
-     * @param reference the listed reference for {@link Kind#REFERENCE_UNREACHABLE} and {@link Kind#TAG_RETARGETED};
+     * @param reference the listed reference for {@link Kind#REFERENCE_UNREACHABLE} and {@link Kind#GIT_TAG_RETARGETED};
      *                  the checkpoint tag for {@link Kind#CHECKPOINT_CHAIN_BROKEN}, {@link Kind#CHECKPOINT_DUPLICATE}
      *                  and {@link Kind#CHECKPOINT_UNREADABLE}, or {@value Checkpoints#REFS_FILE} for a malformed line
      *                  of that file; {@code null} otherwise
@@ -555,8 +555,8 @@ public final class AnchorVerification {
     }
 
     /**
-     * Checks one line of the file {@value Checkpoints#REFS_FILE} of a checkpoint: a listed tag that points elsewhere now
-     * is {@link Kind#TAG_RETARGETED}, a listed branch or note that is gone or no longer reaches the listed id is
+     * Checks one line of the file {@value Checkpoints#REFS_FILE} of a checkpoint: a listed Git tag that points elsewhere
+     * now is {@link Kind#GIT_TAG_RETARGETED}, a listed branch or note that is gone or no longer reaches the listed id is
      * {@link Kind#REFERENCE_UNREACHABLE}.
      *
      * @return whether the line is of the form {@code <object id> SP <reference name>}
@@ -573,7 +573,7 @@ public final class AnchorVerification {
         @Nullable ObjectId now = ref == null ? null : ref.getObjectId();
         if (name.startsWith(StoreReferences.GIT_TAGS)) {
             if (!listed.equals(now)) {
-                findings.add(new Finding(Kind.TAG_RETARGETED, checkpoint.name(), name, null));
+                findings.add(new Finding(Kind.GIT_TAG_RETARGETED, checkpoint.name(), name, null));
             }
         } else if (now == null || !reached.computeIfAbsent(listed.name() + ' ' + name + ' ' + now.name(),
                 pair -> reachesQuietly(walk, now, listed))) {

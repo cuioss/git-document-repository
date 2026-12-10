@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreMerger;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -34,7 +35,6 @@ import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.FileMode;
@@ -353,7 +353,7 @@ final class DocumentFinalization {
         // after this attempt's fetch.
         Attempt input = pinned == null ? state
                 : new Attempt(state.main(), pinned, state.previous(), state.number(), state.reference(),
-                        state.message());
+                state.message());
         return mergeAndPush(request, input, Objects.requireNonNull(prepared.value()));
     }
 

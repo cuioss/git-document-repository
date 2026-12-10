@@ -202,7 +202,7 @@ final class TransitionContext {
      * versions being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version still
      * reads as finalized, until the store records the finalized source commit.
      * <p>
-     * The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local version of a
+     * The caller fetches first, so the clone mirrors the remote's branches and Git tags, an unpushed local version of a
      * failed finalize attempt pruned; the finalize of the store fetches again and refuses, by its pin, a branch that
      * moved since. This method only locates the tip: its data, which a later save in the {@code to} state may have
      * changed, are checked as a finalize checks them, {@code required} included, before the finalize

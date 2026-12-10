@@ -25,9 +25,9 @@ import java.util.concurrent.ScheduledExecutorService;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.GitTreeEdit;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -491,10 +491,10 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Fetches the remote into the clone (GDR-STORE-9): every branch, tag and note of the remote mirrored, with the
-     * credentials of the technical user, and every local branch, tag and note the remote deleted pruned; drafts and
-     * applied-draft references are never pruned. The fetch runs under the shared side of the clone's maintenance lock
-     * and under its transport lock; after both were released, the moved references are handed to every
+     * Fetches the remote into the clone (GDR-STORE-9): every branch, Git tag and note of the remote mirrored, with the
+     * credentials of the technical user, and every local branch, Git tag and note the remote deleted pruned; drafts
+     * and applied-draft references are never pruned. The fetch runs under the shared side of the clone's maintenance
+     * lock and under its transport lock; after both were released, the moved references are handed to every
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
      * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
      * {@link IndexContributor} or a {@link CommitListener} propagates unchanged to the caller; the clone keeps what the

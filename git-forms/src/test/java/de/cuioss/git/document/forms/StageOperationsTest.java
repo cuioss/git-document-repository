@@ -775,7 +775,7 @@ class StageOperationsTest {
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
         var operations = new ScriptedOperations().beforePush(target, () -> value(Objects.requireNonNull(opened.get())
                 .writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))),
-                        "Autosave")));
+                "Autosave")));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);

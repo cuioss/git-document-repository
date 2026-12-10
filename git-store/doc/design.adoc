@@ -1479,7 +1479,7 @@ order in which the notes commits added them along their first parents), with the
 |`REFERENCE_UNREACHABLE` |a branch or notes reference a checkpoint lists that no longer reaches the listed id (JGit
 7.8.1 `RevWalk.isMergedInto`) or no longer exists. Decided once per verification for a (reference, object id) pair
 that several checkpoints list unchanged.
-|`TAG_RETARGETED` |a listed Git tag, a version or a checkpoint tag, that no longer points at the listed id
+|`GIT_TAG_RETARGETED` |a listed Git tag, a version or a checkpoint tag, that no longer points at the listed id
 |checkpoint chain kinds |defined in <<GDR-STORE-16>>
 |===
 

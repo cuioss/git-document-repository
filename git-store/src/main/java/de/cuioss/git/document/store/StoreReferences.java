@@ -53,7 +53,7 @@ public final class StoreReferences {
     public static final String APPLIED = "refs/applied/";
 
     /**
-     * The push reference specifications of the bare clone: the branches, the tags and the notes, each to the same name
+     * The push reference specifications of the bare clone: the branches, the Git tags and the notes, each to the same name
      * on the remote. They never carry {@code refs/drafts/*}, so no draft reaches the remote (ADR-0003).
      */
     public static final List<String> PUSH_REF_SPECS =
@@ -268,7 +268,7 @@ public final class StoreReferences {
 
     /**
      * Tells whether a reference is listed by a checkpoint: a reference in a namespace of {@link #PUSH_REF_SPECS} (a
-     * branch, a tag or a notes reference), but neither a checkpoint tag nor a notes reference of anchor proofs, which
+     * branch, a Git tag or a notes reference), but neither a checkpoint tag nor a notes reference of anchor proofs, which
      * the anchoring itself moves (GDR-STORE-16).
      *
      * @param ref the full name of a reference

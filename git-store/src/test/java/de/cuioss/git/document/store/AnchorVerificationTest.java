@@ -417,7 +417,7 @@ class AnchorVerificationTest {
 
             assertEquals(Set.of(new Finding(Kind.REFERENCE_UNREACHABLE, checkpoint, StoreReferences.MAIN, null),
                             new Finding(Kind.REFERENCE_UNREACHABLE, checkpoint, branch, null),
-                            new Finding(Kind.TAG_RETARGETED, checkpoint, tag, null)), Set.copyOf(report.findings()),
+                            new Finding(Kind.GIT_TAG_RETARGETED, checkpoint, tag, null)), Set.copyOf(report.findings()),
                     "the rewritten main, the deleted branch and the retargeted tag");
         }
 

@@ -34,6 +34,7 @@ import java.util.TreeSet;
 import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.ReferenceUpdater;
@@ -43,7 +44,6 @@ import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -188,7 +188,7 @@ final class ExplicitSave {
     static final String RETRY_INTERRUPTED = ": lease refused, retry interrupted";
 
     /**
-     * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, tag or note
+     * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, Git tag or note
      * controls, and of a draft blob, is bounded by it, so a remote cannot make the store allocate more for one object.
      */
     static final int BLOB_LIMIT = 16 * 1024 * 1024;
