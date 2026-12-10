@@ -69,6 +69,23 @@ without migration (owner, 2026-12-08, Q36).
    - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
    - Persona: implementer
 
+## Inbound from PLAN-18's landing (2026-12-10)
+
+Read the requirements on `main` first; where this spec differs, they apply.
+
+- **Catalog search order:** deliverable 3 says id order. GDR-DIR-9 adds an optional declared order; id order is the
+  fallback.
+- **Open, ask the owner with a recommendation:** what happens to a stored person tag whose tag catalog cannot be read
+  (GDR-DIR-12 calls an unknown tag invalid and ignored); whether a later write keeps, drops or refuses an ignored tag;
+  which outcome a write adding an invalid tag has. Dropping on a temporary read failure would lose data.
+- **Finder and a stale index:** a finder must answer `UNAVAILABLE` on a stale source, and `StoreIndex` has no public
+  way to ask whether it is stale. Say how the finder learns it.
+- **Stale statements, fix with deliverable 5:** `git-store/README.adoc` names `GDR-STORE-1` to `-21`,
+  `git-directory/README.adoc` `GDR-DIR-1` to `-8`, and `git-directory/doc/design.adoc` says every requirement is
+  implemented.
+- **Not assigned to a deliverable (the operator decides):** GDR-STORE-25 (draft search), GDR-DIR-15 (tags on catalog
+  entries) and the own tag write for bound entries of GDR-DIR-12.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
@@ -130,6 +147,7 @@ without migration (owner, 2026-12-08, Q36).
 - OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/`
 - OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/`
 - OBSERVED: `git-store/doc/`
+- OBSERVED: `git-store/README.adoc`
 - OBSERVED: `git-directory/doc/`
 - OBSERVED: `git-directory/README.adoc`
 - HYPOTHESIS: `doc/resources/diagrams/`
