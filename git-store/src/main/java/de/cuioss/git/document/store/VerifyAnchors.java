@@ -45,8 +45,8 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  * {@code <kind> <subject>}, followed by the listed reference for a reference finding, by the checkpoint tag for a
  * finding of the checkpoint chain ({@link AnchorVerification.Kind#CHECKPOINT_CHAIN_BROKEN},
  * {@link AnchorVerification.Kind#CHECKPOINT_DUPLICATE}, {@link AnchorVerification.Kind#CHECKPOINT_UNREADABLE}) and by
- * the outcome for a rejected proof. Every release tag is a subject; a repository anchored with
- * {@code anchor.releases} set to {@code false} reports a {@code NO_PROOF} line per release. It exits with
+ * the outcome for a rejected proof. Every version is a subject; a repository anchored with
+ * {@code anchor.versions} set to {@code false} reports a {@code NO_PROOF} line per version. It exits with
  * <ul>
  * <li>{@code 0} when the anchoring is complete and every proof verifies,</li>
  * <li>{@code 1} when there is a finding, and</li>

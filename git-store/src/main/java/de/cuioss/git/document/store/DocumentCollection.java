@@ -24,7 +24,7 @@ import java.util.Set;
  * <p>
  * The name is a segment of every reference of the collection, so it takes the alphabet of a repository alias,
  * {@code [a-z0-9-]+}, which contains no character git-check-ref-format(1) forbids, no dot and no slash. The names
- * {@value #MAIN_NAME} and {@value #CHECKPOINTS_NAME} are reserved: {@code refs/heads/main} is the released state, and
+ * {@value #MAIN_NAME} and {@value #CHECKPOINTS_NAME} are reserved: {@code refs/heads/main} is the finalized state, and
  * {@code refs/tags/checkpoints/<n>} are the checkpoints.
  *
  * @param name the name of the collection, of the form {@code [a-z0-9-]+} and neither {@value #MAIN_NAME} nor
@@ -34,7 +34,7 @@ import java.util.Set;
  */
 public record DocumentCollection(String name, Kind kind) {
 
-    /** The reserved name of the branch of the released state. */
+    /** The reserved name of the branch of the finalized state. */
     public static final String MAIN_NAME = "main";
 
     /** The reserved name of the tag namespace of the checkpoints. */
@@ -60,7 +60,7 @@ public record DocumentCollection(String name, Kind kind) {
          */
         NUMBERED,
 
-        /** Content without release, saved onto {@code refs/heads/main} itself. */
+        /** Content without versions, saved onto {@code refs/heads/main} itself. */
         MAIN
     }
 

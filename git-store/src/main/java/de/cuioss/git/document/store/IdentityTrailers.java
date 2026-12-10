@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Composes the identity trailers of a save or release commit (GDR-STORE-13): the caller's message, its trailing line
+ * Composes the identity trailers of a save or version commit (GDR-STORE-13): the caller's message, its trailing line
  * breaks stripped, a blank line, and the trailers
  *
  * <pre>
@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * in the trailer form of {@code git interpret-trailers} ({@code <key>: <value>}, one per line, after a blank line).
  * <p>
  * It also holds the syntax check of an {@link Attestation}, shared by {@link Attestation#of(Trailer...)} and by every
- * save and release ({@link #read}): a key consists of ASCII letters, digits and {@code -}, the form of a trailer key
+ * save and finalize ({@link #read}): a key consists of ASCII letters, digits and {@code -}, the form of a trailer key
  * that the manual of {@code git interpret-trailers} of Git 2.56.1 states ("The key consists of ASCII alphanumeric
  * characters and hyphens"), of at most {@value #MAX_KEY_LENGTH} characters; a value is on one line, without a control
  * character, of at most {@value #MAX_VALUE_LENGTH} characters; there are at most {@value #MAX_TRAILERS} trailers; no
@@ -114,7 +114,7 @@ final class IdentityTrailers {
     }
 
     /**
-     * The trailers of an attestation as one save or release read and checked them: what every attempt writes.
+     * The trailers of an attestation as one save or finalize read and checked them: what every attempt writes.
      *
      * @param trailers the checked trailers, immutable
      * @param verified whether the attestation was marked as verified
@@ -136,10 +136,10 @@ final class IdentityTrailers {
     /**
      * Reads the trailers of an attestation once and checks them: their syntax and the presence of every required key.
      * An exception that {@link Attestation#trailers()} throws is not caught: it propagates unchanged to the caller of
-     * the save or release, before anything is written.
+     * the save or finalize, before anything is written.
      *
      * @param attestation the attestation of the call
-     * @param required    the keys every save and release commit must carry ({@code commit.required-trailers})
+     * @param required    the keys every save and version commit must carry ({@code commit.required-trailers})
      * @return {@link StoreOutcome#OK} with the checked trailers;
      *         {@link StoreOutcome#MALFORMED} with the detail of {@link #check}, {@code attestation: no trailers} when
      *         {@code trailers()} returned {@code null}, or {@code attestation: required trailer <n>: missing} naming

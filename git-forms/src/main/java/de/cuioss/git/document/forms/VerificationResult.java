@@ -23,7 +23,7 @@ package de.cuioss.git.document.forms;
 public enum VerificationResult {
 
     /**
-     * The identity is verified: the transition runs, and every save and release commit it writes carries the trailer
+     * The identity is verified: the transition runs, and every save and version commit it writes carries the trailer
      * {@code Identity-Verification: performed} after the attestation.
      */
     VERIFIED,

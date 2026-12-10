@@ -100,10 +100,10 @@ class WorkflowTest {
                     () -> assertEquals(List.of(
                                     new Transition("edit", "draft", "draft", Mechanism.INTERMEDIATE_SAVE, false),
                                     new Transition("submit", "draft", "review", Mechanism.SAVE, false),
-                                    new Transition("approve", "review", "approved", Mechanism.RELEASE, true),
+                                    new Transition("approve", "review", "approved", Mechanism.FINALIZE, true),
                                     new Transition("rework", "review", "draft", Mechanism.SAVE, false),
                                     new Transition("revise", "approved", "draft", Mechanism.SAVE, false),
-                                    new Transition("supersede", "approved", "superseded", Mechanism.RELEASE, true)),
+                                    new Transition("supersede", "approved", "superseded", Mechanism.FINALIZE, true)),
                             workflow.transitions(), "the transitions with their mechanisms and identity verification"));
         }
 
@@ -148,7 +148,7 @@ class WorkflowTest {
             var workflow = workflow("""
                     states: [%1$s, %2$s]
                     transitions:
-                      - { name: %3$s, from: %1$s, to: %2$s, mechanism: release }
+                      - { name: %3$s, from: %1$s, to: %2$s, mechanism: finalize }
                     deadlines:
                       - { state: %1$s, within: PT12H }
                       - { state: %2$s, field: %4$s }
@@ -160,13 +160,39 @@ class WorkflowTest {
 
             assertAll(
                     () -> assertEquals(open, workflow.initialState(), "the initial state"),
-                    () -> assertEquals(FormsResult.ok(new Transition(close, open, closed, Mechanism.RELEASE, true)),
+                    () -> assertEquals(FormsResult.ok(new Transition(close, open, closed, Mechanism.FINALIZE, true)),
                             workflow.transition(close, open), "the transition"),
                     () -> assertEquals(List.of(new Deadline(open, new Deadline.Within(Duration.ofHours(12)), null),
                                     new Deadline(closed, new Deadline.DateField(field), null)), workflow.deadlines(),
                             "a duration with a time part and a date field"),
                     () -> assertEquals(List.of(), withoutDeadlines.deadlines(), "no deadlines"),
                     () -> assertEquals(List.of(), withoutDeadlines.transitions(), "no transitions"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-5: the mechanism release is refused like an unknown mechanism, finalize is accepted")
+        void releaseRefusedFinalizeAccepted() {
+            var from = name();
+            var to = name();
+            var transition = name();
+            var template = """
+                    states: [%1$s, %2$s]
+                    transitions:
+                      - { name: %3$s, from: %1$s, to: %2$s, mechanism: %4$s }
+                    """;
+
+            var release = parse(template.formatted(from, to, transition, "release"));
+            var unknown = parse(template.formatted(from, to, transition, name()));
+            var finalize = parse(template.formatted(from, to, transition, "finalize"));
+
+            assertAll(
+                    () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                                    PATH + ": transitions[0].mechanism: unknown mechanism")), release,
+                            "release is no mechanism"),
+                    () -> assertEquals(unknown, release, "refused exactly like an unknown mechanism"),
+                    () -> assertEquals(FormsResult.ok(new Transition(transition, from, to, Mechanism.FINALIZE, true)),
+                            Objects.requireNonNull(finalize.value(), "finalize is read").transition(transition, from),
+                            "finalize is accepted"));
         }
 
         @Test

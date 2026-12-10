@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * the counter file {@value #COUNTER} of a numbered collection, belongs to no document. Every path is repository-relative,
  * its segments separated by {@code /}.
  * <p>
- * The release takes the paths of one entry by {@link #belongs}; the index ({@link StoreIndex}) groups the files of a
+ * The finalize takes the paths of one entry by {@link #belongs}; the index ({@link StoreIndex}) groups the files of a
  * tree into documents by {@link #documents} and maps the paths a commit changed to the documents it changed by
  * {@link #changed}.
  */

@@ -68,7 +68,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The identity trailers of GDR-STORE-13: the exact trailer block {@link IdentityTrailers} appends, {@code Actor}
  * followed by the trailers of the {@link Attestation} verbatim and in their order and, for a marked attestation only,
  * {@code Identity-Verification: performed} after them; the reading of an attestation once per call with its required
- * keys; and, against a {@code git-testing} local remote, the trailers on save and release commits only, never on a
+ * keys; and, against a {@code git-testing} local remote, the trailers on save and version commits only, never on a
  * draft commit, with no address in a trailer or a commit header.
  * <p>
  * Pseudonyms, messages and values are generated; the trailer keys of the store, the layout and the details are the
@@ -337,8 +337,8 @@ class IdentityTrailersTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: save and release commits carry the trailers, a draft commit none; no address")
-        void trailersOnSaveAndReleaseOnly(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-13: save and version commits carry the trailers, a draft commit none; no address")
+        void trailersOnSaveAndFinalizeOnly(@Remote LocalRemote remote) throws Exception {
             var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                     Ulid.next()));
             commit(remote.repository(), StoreReferences.target(key), word());
@@ -359,22 +359,22 @@ class IdentityTrailersTest {
                         word().getBytes(StandardCharsets.UTF_8))), draftMessage));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(author, attestation, key, Map.of(), saveMessage));
-                var release = value(writer.release(author, attestation, key));
+                var version = value(writer.finalizeVersion(author, attestation, key));
 
                 try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
                              .build()) {
                     var draft = parse(clone, draftId);
                     var save = parse(remote.repository(), saved.commitId());
-                    var released = parse(remote.repository(), release.commitId());
+                    var finalized = parse(remote.repository(), version.commitId());
                     assertAll(
                             () -> assertEquals(draftMessage, draft.getFullMessage(), "a draft carries no trailer"),
                             () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, false),
                                     save.getFullMessage(), "the save carries Actor and the attestation"),
-                            () -> assertEquals(append("Release " + key.collection().name() + "/" + key.id() + " v1",
-                                    author.pseudonym(), trailers, false), released.getFullMessage(),
-                                    "the release carries Actor and the attestation"),
+                            () -> assertEquals(append("Finalize " + key.collection().name() + "/" + key.id() + " v1",
+                                    author.pseudonym(), trailers, false), finalized.getFullMessage(),
+                                    "the finalize carries Actor and the attestation"),
                             () -> {
-                                for (RevCommit commit : List.of(draft, save, released)) {
+                                for (RevCommit commit : List.of(draft, save, finalized)) {
                                     String raw = new String(commit.getRawBuffer(), StandardCharsets.UTF_8);
                                     assertFalse(raw.contains(Objects.requireNonNull(author.email())),
                                             "no author address in a header or a trailer");
@@ -387,8 +387,8 @@ class IdentityTrailersTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: a marked attestation puts Identity-Verification: performed on save and release")
-        void evidenceOnSaveAndRelease(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-13: a marked attestation puts Identity-Verification: performed on save and finalize")
+        void evidenceOnSaveAndFinalize(@Remote LocalRemote remote) throws Exception {
             var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                     Ulid.next()));
             commit(remote.repository(), StoreReferences.target(key), word());
@@ -407,16 +407,16 @@ class IdentityTrailersTest {
                         word().getBytes(StandardCharsets.UTF_8))), word()));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(author, attestation, key, Map.of(), saveMessage));
-                var release = value(writer.release(author, attestation, key));
+                var version = value(writer.finalizeVersion(author, attestation, key));
 
                 var save = parse(remote.repository(), saved.commitId());
-                var released = parse(remote.repository(), release.commitId());
+                var finalized = parse(remote.repository(), version.commitId());
                 assertAll(
                         () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, true),
                                 save.getFullMessage(), "the evidence trailer after the attestation of the save"),
-                        () -> assertEquals(append("Release " + key.collection().name() + "/" + key.id() + " v1",
-                                author.pseudonym(), trailers, true), released.getFullMessage(),
-                                "the evidence trailer after the attestation of the release"));
+                        () -> assertEquals(append("Finalize " + key.collection().name() + "/" + key.id() + " v1",
+                                author.pseudonym(), trailers, true), finalized.getFullMessage(),
+                                "the evidence trailer after the attestation of the finalize"));
             }
         }
     }

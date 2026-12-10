@@ -29,8 +29,8 @@ configured value.
 |GIT_FORMS-2 |GIT_FORMS |Performed a transition on the mechanism %s, commit %s
 |Logged when a transition of a workflow was performed
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]): the mechanism it maps onto
-(`intermediate-save`, `save` or `release`) and the full id of the commit it wrote, the draft commit, the save commit or
-the release commit; never the name of the transition, a state, a pseudonym or an attested value.
+(`intermediate-save`, `save` or `finalize`) and the full id of the commit it wrote, the draft commit, the save commit or
+the version commit; never the name of the transition, a state, a pseudonym or an attested value.
 |GIT_FORMS-3 |GIT_FORMS |Did not perform a transition on the mechanism %s: %s
 |Logged when a transition of a workflow was not performed
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5],

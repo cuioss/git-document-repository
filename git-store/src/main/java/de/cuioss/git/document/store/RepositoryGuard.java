@@ -29,16 +29,16 @@ import java.util.function.Supplier;
  * The in-process coordination of one bare clone: one guard per clone and JVM ({@link #of(Path)}), shared by every
  * {@link StoreWriter} that opens the clone.
  * <p>
- * Draft writes, saves and releases take the shared side of the maintenance lock, the expiry of drafts, its deletes and
+ * Draft writes, saves and finalizes take the shared side of the maintenance lock, the expiry of drafts, its deletes and
  * its garbage collection, the exclusive side, so no write runs while the expiry deletes references and objects. One
  * lock per draft reference serialises the saves of that draft, from the read of the draft and its applied-draft
  * reference to the settlement, so a save reads both only after every earlier save of the draft has settled; the lock
  * exists only while a save holds or waits for it. One
- * transport lock serialises the fetch, apply and push of a save attempt and the fetch, merge, local tag and the two
- * pushes of a release attempt (GDR-STORE-6), so two operations of the clone never interleave their transport and no
- * pruning fetch deletes the local tag of a release before its push. The order is fixed: the shared side of the
- * maintenance lock, then, for a save, the draft lock, then the transport lock per attempt; a release takes no draft
- * lock, and the expiry takes the exclusive side only, so no cycle arises. A thread that holds the shared side and asks
+ * transport lock serialises the fetch, apply and push of a save attempt and the fetch, merge, local version reference
+ * and the two pushes of a finalize attempt (GDR-STORE-6), so two operations of the clone never interleave their
+ * transport and no pruning fetch deletes the local version reference of a finalize before its push. The order is
+ * fixed: the shared side of the maintenance lock, then, for a save, the draft lock, then the transport lock per
+ * attempt; a finalize takes no draft lock, and the expiry takes the exclusive side only, so no cycle arises. A thread that holds the shared side and asks
  * for the exclusive side, a callback re-entering the writer, is refused ({@link #exclusive}) instead of waiting for
  * itself. The locks are in-process only.
  * <p>
@@ -52,7 +52,7 @@ import java.util.function.Supplier;
  * a due check, the checkpoint commit with its local tag and the tag push, and each anchor note with the push of its
  * notes reference run in one transport section, so no pruning fetch of a concurrent save deletes a local checkpoint tag
  * or overwrites a local notes commit before its push. One anchoring lock serialises the due checks of the clone; it is
- * taken first, before the shared side of the maintenance lock and the transport lock, and a save, a release or a fetch
+ * taken first, before the shared side of the maintenance lock and the transport lock, and a save, a finalize or a fetch
  * never takes it, so no cycle arises and a slow anchor provider holds no lock those operations need.
  * <p>
  * The guard does not close the check-then-act window between reading a draft reference and moving it: that window is
@@ -127,7 +127,7 @@ final class RepositoryGuard {
     }
 
     /**
-     * Runs an action under the shared side of the maintenance lock: a draft write, a save or a release.
+     * Runs an action under the shared side of the maintenance lock: a draft write, a save or a finalize.
      *
      * @param action the action
      * @param <T>    the result type
@@ -161,8 +161,8 @@ final class RepositoryGuard {
     }
 
     /**
-     * Whether the calling thread holds a lock of the guard: the shared side of the maintenance lock (a save, a release,
-     * a draft write and the callbacks they run), the transport lock (a fetch, an attempt of a save or a release, the
+     * Whether the calling thread holds a lock of the guard: the shared side of the maintenance lock (a save, a finalize,
+     * a draft write and the callbacks they run), the transport lock (a fetch, an attempt of a save or a finalize, the
      * writes of a due check, and the callbacks run inside them) or the anchoring lock (a due check and the anchor
      * provider it calls). It reads the calling thread's own hold counts only and takes or releases no lock, so it never
      * waits.
@@ -230,7 +230,7 @@ final class RepositoryGuard {
 
     /**
      * Runs an action under the transport lock: the fetch, apply and push of one save attempt, or the fetch, merge,
-     * local tag and pushes of one release attempt.
+     * local version reference and pushes of one finalize attempt.
      *
      * @param action the action
      * @param <T>    the result type
@@ -243,7 +243,7 @@ final class RepositoryGuard {
     /**
      * Runs an action under the anchoring lock: one due check of the anchoring, so two due checks of the clone never
      * request a proof for the same subject. It is taken before the shared side of the maintenance lock and the
-     * transport lock, and no save, release or fetch takes it.
+     * transport lock, and no save, finalize or fetch takes it.
      *
      * @param action the action
      * @param <T>    the result type

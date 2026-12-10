@@ -27,11 +27,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The single signing seam of the store (GDR-STORE-12): every commit the store signs takes its {@link GitCommitSigning}
- * from here: the save commit ({@link ExplicitSave}), the release commit ({@link DocumentRelease}), the checkpoint commit
- * ({@link Checkpoints}, GDR-STORE-16) and the notes commit of an anchor proof ({@link AnchorNotes}, GDR-STORE-17), the
- * last two prepared once per commit and without identity trailers. Draft commits are never signed.
+ * from here: the save commit ({@link ExplicitSave}), the version commit ({@link DocumentFinalization}), the checkpoint
+ * commit ({@link Checkpoints}, GDR-STORE-16) and the notes commit of an anchor proof ({@link AnchorNotes},
+ * GDR-STORE-17), the last two prepared once per commit and without identity trailers. Draft commits are never signed.
  * <p>
- * {@link #prepare(String)} runs at most once per save or release, through {@link Lazy}, when the first attempt that
+ * {@link #prepare(String)} runs at most once per save or finalize, through {@link Lazy}, when the first attempt that
  * writes a commit needs it: it fetches the public key line
  * from the active {@link SigningKeySource} once, refuses a key of another type than
  * {@value SshSignatures#KEY_TYPE}, and returns the signing of a fresh {@link SourceSigner}, which every attempt of the
@@ -40,9 +40,9 @@ import org.jspecify.annotations.Nullable;
  * {@link GitOutcome#FAILED}; {@link #outcomeOf} maps it back to the outcome of the source.
  * <p>
  * The source reports a refusal or an unreachable store as a result. An exception of {@link SigningKeySource#publicKey}
- * or {@link SigningKeySource#sign} is not caught: it propagates unchanged to the caller of the save or release, or of
+ * or {@link SigningKeySource#sign} is not caught: it propagates unchanged to the caller of the save or finalize, or of
  * the due check that writes a checkpoint or a notes commit, before the commit being signed is pushed. Nothing of a save
- * or release is pushed then; a due check keeps on the remote what it pushed before, its checkpoint and the notes of the
+ * or finalize is pushed then; a due check keeps on the remote what it pushed before, its checkpoint and the notes of the
  * subjects it anchored earlier, and the next due check resumes with the subject still pending. The one exception
  * {@code InCoreWriter} of {@code git-core} does not let pass is a {@code JGitInternalException} of the signer
  * ({@code GitCommitSigning}): it ends the write as the passed-on {@link GitOutcome#FAILED} with the class name, which
@@ -87,7 +87,7 @@ final class CommitSignatures {
     }
 
     /**
-     * Prepares the signing of one save or release: fetches the public key line once and checks its type.
+     * Prepares the signing of one save or finalize: fetches the public key line once and checks its type.
      *
      * @param reference the reference the operation writes, for the log record
      * @return {@link StoreOutcome#OK} with the prepared signing; {@link StoreOutcome#REFUSED} with
@@ -141,7 +141,7 @@ final class CommitSignatures {
 
     /**
      * The class of a reference for the log, never its name: {@code main}, {@code branch}, {@code checkpoint tag},
-     * {@code tag}, {@code notes reference} or {@code reference}.
+     * {@code version} (any other Git tag), {@code notes reference} or {@code reference}.
      *
      * @param reference the full name of the reference
      * @return the class of the reference
@@ -156,8 +156,8 @@ final class CommitSignatures {
         if (reference.startsWith(StoreReferences.HEADS)) {
             return "branch";
         }
-        if (reference.startsWith(StoreReferences.TAGS)) {
-            return "tag";
+        if (reference.startsWith(StoreReferences.GIT_TAGS)) {
+            return "version";
         }
         return reference.startsWith("refs/notes/") ? "notes reference" : "reference";
     }
@@ -175,7 +175,7 @@ final class CommitSignatures {
     }
 
     /**
-     * Returns the signing of one save or release, prepared when it is first needed.
+     * Returns the signing of one save or finalize, prepared when it is first needed.
      *
      * @param reference the reference the operation writes, for the log record
      * @return the signing that calls {@link #prepare(String)} on its first {@link Lazy#get()} only
@@ -185,9 +185,9 @@ final class CommitSignatures {
     }
 
     /**
-     * The signing of one save or release, prepared on the first attempt that writes a commit and re-used by every
+     * The signing of one save or finalize, prepared on the first attempt that writes a commit and re-used by every
      * later one, so an operation that writes no commit, such as a save of an unchanged draft or the push of a missing
-     * release tag, never asks the source. An instance serves one operation on one thread.
+     * version reference, never asks the source. An instance serves one operation on one thread.
      */
     static final class Lazy {
 
@@ -214,7 +214,7 @@ final class CommitSignatures {
     }
 
     /**
-     * The signing of one save or release, re-used by every attempt.
+     * The signing of one save or finalize, re-used by every attempt.
      *
      * @param signer the signer over the active source and the public key fetched once
      */

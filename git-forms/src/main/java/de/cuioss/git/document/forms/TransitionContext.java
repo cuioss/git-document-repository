@@ -39,8 +39,8 @@ import org.jspecify.annotations.Nullable;
  * layout, the codec and the output check of the kind, the resolution of link targets of the application, and the
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
- * transition, the release transition a retry resumes with the commit it releases, decided by commit ancestry for a
- * per-document key and against the release of the highest version for a numbered one and resumed only when its
+ * transition, the finalize transition a retry resumes with the commit it finalizes, decided by commit ancestry for a
+ * per-document key and against the highest version for a numbered one and resumed only when its
  * saved state was entered from the transition's {@code from}, and the step of a save, which
  * gets the layout and the numbering of a numbered kind for a new entry whose
  * key is the ULID of its draft, GDR-FORMS-9, and, for a kind whose workflow declares stages, the {@link StageChecks}
@@ -173,9 +173,9 @@ final class TransitionContext {
     }
 
     /**
-     * Finds the transition on {@code release} that a retry resumes (GDR-FORMS-5): a transition of that name whose
-     * {@code from} is not the current state, but whose mechanism is {@code release} and whose {@code to} is the current
-     * state, as after a release transition whose save succeeded and whose release did not.
+     * Finds the transition on {@code finalize} that a retry resumes (GDR-FORMS-5): a transition of that name whose
+     * {@code from} is not the current state, but whose mechanism is {@code finalize} and whose {@code to} is the current
+     * state, as after a finalize transition whose save succeeded and whose finalize did not.
      *
      * @param name  the name of the transition
      * @param state the current state of the document or entry
@@ -183,42 +183,42 @@ final class TransitionContext {
      */
     Optional<Transition> resumable(String name, String state) {
         return definition.workflow().transition(name)
-                .filter(found -> found.mechanism() == Mechanism.RELEASE && found.to().equals(state));
+                .filter(found -> found.mechanism() == Mechanism.FINALIZE && found.to().equals(state));
     }
 
     /**
-     * The commit a resumed release releases, when the clone shows the release of the saved state not complete: the tip
-     * of the local target branch of the key, whose file of the document or entry carries the {@code to} of the
-     * transition as its state, unless a release of the key already holds that tip.
+     * The commit a resumed finalize finalizes, when the clone shows no version of the saved state: the tip of the local
+     * target branch of the key, whose file of the document or entry carries the {@code to} of the transition as its
+     * state, unless a version of the key already holds that tip.
      * <p>
-     * For a per-document key the release is complete when a release tag of the key points at a commit that has the tip
-     * in its history ({@link CloneReader#contains}): the store writes a release commit with the saved tip as its second
-     * parent, or onto an absent {@code main} as its only parent, so the release of the saved state is decided by commit
-     * ancestry. A cycle that returns to data byte-identical to an earlier release, such as {@code approved} to
-     * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is released again.
+     * For a per-document key the saved state has its version when a version of the key points at a commit that has the
+     * tip in its history ({@link CloneReader#contains}): the store writes a version commit with the saved tip as its
+     * second parent, or onto an absent {@code main} as its only parent, so the version of the saved state is decided by
+     * commit ancestry. A cycle that returns to data byte-identical to an earlier version, such as {@code approved} to
+     * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is finalized again.
      * <p>
-     * For a numbered key the release commit has only {@code main} as its parent, so it does not name the saved commit;
-     * the release is complete when the file of the release tag of the highest version is byte for byte the file of the
-     * tip, older tags being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version
-     * still reads as released, until the store records the released source commit.
+     * For a numbered key the version commit has only {@code main} as its parent, so it does not name the saved commit;
+     * the saved state has its version when the file of the highest version is byte for byte the file of the tip, older
+     * versions being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version still
+     * reads as finalized, until the store records the finalized source commit.
      * <p>
-     * The caller fetches first, so the clone mirrors the remote's branches and tags, an unpushed local tag of a failed
-     * release attempt pruned; the release of the store fetches again and refuses, by its pin, a branch that moved since.
-     * This method only locates the tip: its data, which a later save in the {@code to} state may have changed, are
-     * checked as a release checks them, {@code required} included, before the release
-     * ({@link TransitionSave#resumeRelease}).
+     * The caller fetches first, so the clone mirrors the remote's branches and Git tags, an unpushed local version of a
+     * failed finalize attempt pruned; the finalize of the store fetches again and refuses, by its pin, a branch that
+     * moved since. This method only locates the tip: its data, which a later save in the {@code to} state may have
+     * changed, are checked as a finalize checks them, {@code required} included, before the finalize
+     * ({@link TransitionSave#resumeFinalize}).
      *
      * @param key          the document or entry
      * @param documentPath the path of its file
-     * @param release      the transition on {@code release} that is resumed
-     * @return {@link FormsOutcome#OK} with the full id of the tip to release, or with empty when there is no target
-     *         branch, its tip holds no file of the document or entry or one in another state, or a release of the key
+     * @param transition   the transition on {@code finalize} that is resumed
+     * @return {@link FormsOutcome#OK} with the full id of the tip to finalize, or with empty when there is no target
+     *         branch, its tip holds no file of the document or entry or one in another state, or a version of the key
      *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
-     *         state that cannot be read, which ends the resumed release with that outcome passed on (GDR-FORMS-5)
-     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a tagged commit the clone does not
+     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version commit the clone does not
      *                                 hold included
      */
-    FormsResult<Optional<String>> unreleasedTip(DocumentKey key, String documentPath, Transition release) {
+    FormsResult<Optional<String>> tipWithoutVersion(DocumentKey key, String documentPath, Transition transition) {
         Optional<String> tip = clone.tip(StoreReferences.target(key));
         if (tip.isEmpty()) {
             return FormsResult.ok(Optional.empty());
@@ -231,17 +231,17 @@ final class TransitionContext {
         if (!state.isOk()) {
             return new FormsResult<>(state.outcome(), null, state.detail());
         }
-        if (!release.to().equals(state.value())) {
+        if (!transition.to().equals(state.value())) {
             return FormsResult.ok(Optional.empty());
         }
-        boolean released = definition.kind().isNumbered()
-                ? latestReleaseHolds(key, documentPath, saved.get())
-                : anyReleaseContains(key, tip.get());
-        return FormsResult.ok(released ? Optional.empty() : tip);
+        boolean finalized = definition.kind().isNumbered()
+                ? latestVersionHolds(key, documentPath, saved.get())
+                : anyVersionContains(key, tip.get());
+        return FormsResult.ok(finalized ? Optional.empty() : tip);
     }
 
     /**
-     * Whether the saved state of a resumed release was entered through that release transition (GDR-FORMS-5): the
+     * Whether the saved state of a resumed finalize was entered through that finalize transition (GDR-FORMS-5): the
      * trailing run of commits of the target branch whose file holds the {@code to} of the transition was entered from
      * its {@code from}. The newest commit that changed the file to another state must hold {@code from}; when every
      * commit that changed the file holds {@code to}, the file was created in that state, and the absent file before it
@@ -251,13 +251,13 @@ final class TransitionContext {
      *
      * @param tipCommitId  the full id of the tip of the target branch, which holds the file in the {@code to} state
      * @param documentPath the path of the file of the document or entry
-     * @param release      the transition on {@code release} that is resumed
+     * @param transition   the transition on {@code finalize} that is resumed
      * @return {@link FormsOutcome#OK} with whether the run was entered from {@code from}; the passed-on outcome of a
-     *         history that cannot be read; the result of {@link TransitionStep#readState} for a version of the file
+     *         history that cannot be read; the result of {@link TransitionStep#readState} for a revision of the file
      *         whose state cannot be read
-     * @throws CloneReader.ReadFailure for an I/O failure while reading a version of the file
+     * @throws CloneReader.ReadFailure for an I/O failure while reading a revision of the file
      */
-    FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition release) {
+    FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition transition) {
         int limit = Deadlines.FIRST_PAGE;
         while (true) {
             GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
@@ -271,35 +271,35 @@ final class TransitionContext {
                 if (!state.isOk()) {
                     return new FormsResult<>(state.outcome(), null, state.detail());
                 }
-                if (!release.to().equals(state.value())) {
-                    return FormsResult.ok(release.from().equals(state.value()));
+                if (!transition.to().equals(state.value())) {
+                    return FormsResult.ok(transition.from().equals(state.value()));
                 }
             }
             if (commits.size() < limit || limit > Integer.MAX_VALUE / 2) {
-                return FormsResult.ok(release.from().equals(initialState()));
+                return FormsResult.ok(transition.from().equals(initialState()));
             }
             limit *= 2;
         }
     }
 
-    /** Whether a release tag of a per-document key points at a commit that has the tip in its history. */
-    private boolean anyReleaseContains(DocumentKey key, String tipCommitId) {
-        for (String tagged : clone.releaseTagTargets(key)) {
-            if (clone.contains(tagged, tipCommitId)) {
+    /** Whether a version of a per-document key points at a commit that has the tip in its history. */
+    private boolean anyVersionContains(DocumentKey key, String tipCommitId) {
+        for (String versionCommit : clone.versionTargets(key)) {
+            if (clone.contains(versionCommit, tipCommitId)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** Whether the file of the release tag of the highest version of a numbered key is byte for byte the saved file. */
-    private boolean latestReleaseHolds(DocumentKey key, String documentPath, byte[] saved) {
-        Optional<String> latest = clone.latestReleaseTagTarget(key);
+    /** Whether the file of the highest version of a numbered key is byte for byte the saved file. */
+    private boolean latestVersionHolds(DocumentKey key, String documentPath, byte[] saved) {
+        Optional<String> latest = clone.latestVersionTarget(key);
         if (latest.isEmpty()) {
             return false;
         }
-        Optional<byte[]> released = clone.readAt(latest.get(), documentPath);
-        return released.isPresent() && Arrays.equals(released.get(), saved);
+        Optional<byte[]> finalized = clone.readAt(latest.get(), documentPath);
+        return finalized.isPresent() && Arrays.equals(finalized.get(), saved);
     }
 
     /**

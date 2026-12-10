@@ -41,10 +41,10 @@ the number of conflicting paths, never a path.
 |Logged when the draft expiry deleted the drafts unchanged for `drafts.expiry` and collected the garbage
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the number of deleted
 drafts, never a draft reference, which names a pseudonym.
-|GIT_STORE-5 |GIT_STORE |Released repository %s, tag %s at commit %s
-|Logged when a release completed, `main` and the release tag both accepted by the remote
+|GIT_STORE-5 |GIT_STORE |Finalized repository %s, version %s at commit %s
+|Logged when a finalize completed, `main` and the version both accepted by the remote
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]): the repository alias, the full name of the
-release tag and the full id of the release commit.
+version's reference and the full id of the version commit.
 |GIT_STORE-6 |GIT_STORE |Verified the signatures of a reference: %s commits, %s unverified
 |Logged when a signature verification of a reference against the allowed signers finished
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]): the number of commits reachable from the
@@ -69,12 +69,12 @@ before its tag is pushed; a failed tag push is logged as `GIT_STORE-112`.
 |GIT_STORE-9 |GIT_STORE |Anchored a commit of repository %s: %s
 |Logged when the note of an anchor proof was pushed to the remote
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]): the repository alias and the full id of the
-anchored commit, a release commit or a checkpoint; never a reference name, which may carry a document id, or the proof.
+anchored commit, a version commit or a checkpoint; never a reference name, which may carry a document id, or the proof.
 |GIT_STORE-10 |GIT_STORE |Verified the anchors of provider %s: %s checkpoints, %s subjects, %s proofs, %s findings
 |Logged once when an anchor verification (`AnchorVerification.verifyAnchors`) finished
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17],
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18]): the provider id, the number of checkpoint
-tags, of subjects (checkpoint and release commits), of proofs verified in chain order and of findings; counts only,
+tags, of subjects (checkpoint and version commits), of proofs verified in chain order and of findings; counts only,
 never a commit id, a reference name or a proof.
 |===
 
@@ -104,17 +104,17 @@ fetch mirrors the remote branch into the clone.
 |Logged when the draft expiry did not run its garbage collection because another collection holds the clone's
 `gc.pid` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias. The expiry
 ends in the passed-on `CONFLICT`, which may be retried.
-|GIT_STORE-105 |GIT_STORE |Released repository %s onto main, but the tag %s is missing for commit %s
-|Logged when a release moved `main` on the remote but the push of its tag failed, or the remote refused it and holds
-the tag at another commit
+|GIT_STORE-105 |GIT_STORE |Finalized repository %s onto main, but the version %s is missing for commit %s
+|Logged when a finalize moved `main` on the remote but the push of its version failed, or the remote refused it and
+holds the version's reference at another commit
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]): the repository alias, the full name of the
-missing release tag and the full id of the release commit. The release is `INCOMPLETE`. When the tag push failed, a
-repeated release of the document creates the missing tag on that commit instead of merging again. When the remote holds
-the tag at another commit, a repeated release does not complete it: the version of a release is one more than the
-highest release tag of the document, and that tag is now among them. A refused tag push whose tag the remote already
-holds at the release commit completes the release and is not logged here.
-|GIT_STORE-106 |GIT_STORE |Did not complete the release of repository %s, reference %s: %s
-|Logged when a release ended with nothing of it on the remote
+missing version's reference and the full id of the version commit. The finalize is `INCOMPLETE`. When the push of the
+version failed, a repeated finalize of the document creates the missing version on that commit instead of merging
+again. When the remote holds the reference at another commit, a repeated finalize does not complete it: the number of
+a version is one more than the highest version of the document, and that reference is now among them. A refused push
+of a version the remote already holds at the version commit completes the finalize and is not logged here.
+|GIT_STORE-106 |GIT_STORE |Did not complete the finalize of repository %s, reference %s: %s
+|Logged when a finalize ended with nothing of it on the remote
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for example a missing branch, a conflicting
 merge, a refused push of `main` or a lease refused on every attempt: the repository alias, the working or collection
 branch of the document or entry and the name of the outcome, never a path or a credential.
@@ -124,22 +124,22 @@ branch of the document or entry and the name of the outcome, never a path or a c
 name of the outcome, never a credential. The schedule goes on, and the next run fetches again. A run that throws is not
 logged here: the exception reaches the caller's executor and ends the schedule.
 |GIT_STORE-110 |GIT_STORE |Did not sign the commit of repository %s for a %s: %s
-|Logged when a save, release, checkpoint or anchor note was refused because its commit could not be signed
+|Logged when a save, finalize, checkpoint or anchor note was refused because its commit could not be signed
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12]): the signing key source refused or could not
 be reached for the public key or the signature, or handed out a key of another type than Ed25519. A signing key source
 that throws is not logged here: its exception propagates to the caller of the operation before the commit being signed
 is pushed; what the same operation pushed before, such as the checkpoint tag or the note of an earlier subject of a
-due check, stays on the remote. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `tag`,
+due check, stays on the remote. It names the repository alias, the class of the reference the commit was for (`main`, `branch`, `version`,
 `checkpoint tag`, `notes reference` or `reference`) and the name of the outcome (`REFUSED` or `UNAVAILABLE`); never the
 reference name, which may carry a document id, the key reference, a key path, key material, the detail of the source
 or an attested value. No throwable is attached. The commit that could not be signed is not on the remote, nor is
-anything of a save or release; a due check keeps on the remote what it pushed before, a checkpoint or an earlier note.
+anything of a save or finalize; a due check keeps on the remote what it pushed before, a checkpoint or an earlier note.
 |GIT_STORE-111 |GIT_STORE |Left anchor subjects of repository %s pending: %s
 |Logged when a due check of the anchoring ended with subjects still pending
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): the fetch failed, the anchor provider refused,
 returned an empty proof or could not be reached, the notes tip moved, or a read of the clone failed. A failed push
 of a checkpoint tag or a note is logged once, as `GIT_STORE-112`, and not here again. It names the repository alias and
-the name of the outcome, never a reference name, a proof or the detail of the provider. The save, release or fetch
+the name of the outcome, never a reference name, a proof or the detail of the provider. The save, finalize or fetch
 that triggered the due check is unaffected, the schedule goes on, and the next due check retries. A due check that
 throws, for example through an exception of the provider, is not logged here: the exception propagates out of
 `anchor()` or reaches the caller's executor and ends the periodic anchoring.

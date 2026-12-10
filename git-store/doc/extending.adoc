@@ -27,7 +27,7 @@ the caller of the operation, as each section's _Failure behaviour_ states. The s
 |===
 |Extension point |Supplied through |Called by
 
-|`SigningKeySource` |a provider selected by `signing.key-source`, default `file` |every save, release, checkpoint and
+|`SigningKeySource` |a provider selected by `signing.key-source`, default `file` |every save, finalize, checkpoint and
 notes commit, to read the public key and to sign
 |`AnchorProvider` |a provider selected by `anchor.provider`, none by default |the due check, to obtain a proof;
 `AnchorVerification`, to verify one
@@ -36,9 +36,9 @@ notes commit, to read the public key and to sign
 |`IndexContributor` |argument of `StoreIndex.open`, one per collection |every refresh and snapshot of the index, once
 per document read
 |`SaveStep` |argument of `StoreWriter.save` |every attempt of that save
-|`CommitListener` |argument of `StoreWriter.subscribe` |after a save, release or fetch moved the subscribed branch,
+|`CommitListener` |argument of `StoreWriter.subscribe` |after a save, finalize or fetch moved the subscribed branch,
 once per new commit
-|`Attestation` |argument of `StoreWriter.save` and `StoreWriter.release` |once per save or release
+|`Attestation` |argument of `StoreWriter.save` and `StoreWriter.finalizeVersion` |once per save or finalize
 |`Codec` |the caller's own implementation |the caller's code; never `git-store`
 |`RepositoryOperations` of `git-core` |argument of `StoreWriter.open` |every fetch, push and clone of the writer
 |===
@@ -81,7 +81,7 @@ Source: `TestSigningKeySource`, which takes its id as a constructor argument. Th
 `module-info.java` and, for the class path, `META-INF/services/de.cuioss.git.document.store.SigningKeySource` naming
 the class; or an instance passed to `StoreProviders.select` as a candidate.
 
-*Failure behaviour.* A failure ends the save or release; nothing is pushed and the draft is kept. `UNAVAILABLE` ends
+*Failure behaviour.* A failure ends the save or finalize; nothing is pushed and the draft is kept. `UNAVAILABLE` ends
 the operation as `UNAVAILABLE`, any other non-success as `REFUSED`; the source's own detail is never passed on, and
 no detail names the key reference or key material. The detail depends on the method:
 
@@ -90,15 +90,15 @@ no detail names the key reference or key material. The detail depends on the met
   `signing: key type not supported` (`CommitSignatures.prepare`).
 * `sign`, called per commit: the signer `SourceSigner` captures a non-success or a signature that does not verify
   with the operation's public key. The operation ends with the source's outcome (`REFUSED` for the mismatch) and
-  `<reference>: signing: not signed` (`CommitSignatures.outcomeOf`); for a release, the reference is the working or
-  collection branch released from (`CommitSignatureTest`).
+  `<reference>: signing: not signed` (`CommitSignatures.outcomeOf`); for a finalize, the reference is the working or
+  collection branch finalized from (`CommitSignatureTest`).
 
 An exception of `publicKey` or `sign` is not caught. It propagates before the commit being signed is pushed: to the
-caller of the save, release or `anchor()`, or to the executor of a due check writing a checkpoint or notes commit.
-Nothing of a save or release is pushed. A due check keeps on the remote what it pushed before, its checkpoint and the
+caller of the save, finalize or `anchor()`, or to the executor of a due check writing a checkpoint or notes commit.
+Nothing of a save or finalize is pushed. A due check keeps on the remote what it pushed before, its checkpoint and the
 still valid notes of earlier subjects; the next due check resumes with the subject still pending.
 
-One exception: `InCoreWriter` of `git-core` catches a `JGitInternalException` of `sign` while signing a save, release
+One exception: `InCoreWriter` of `git-core` catches a `JGitInternalException` of `sign` while signing a save, version
 or checkpoint commit, and ends that write as the passed-on `FAILED` naming the exception class (`GitCommitSigning`
 documents this). The provider
 `signed` calls `sign` directly for its anchor statement (`SignedAnchorProvider.obtain`), so there it propagates out of
@@ -160,7 +160,7 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
   pending and ends the due check, logged as `GIT_STORE-111`; the next due check retries.
 * An exception of `obtain` is not caught: the subject stays pending, and the exception propagates out of `anchor()`
   or ends the periodic anchoring on the caller's executor.
-* A refusing or throwing provider never fails a save, release or fetch: their due checks run on the executor.
+* A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor.
 * An exception of `id()` or `verify` ends the anchor verification and propagates out of
   `AnchorVerification.verifyAnchors`. A non-success of `verify` is a `PROOF_REJECTED` finding; the verification goes
   on.
@@ -225,7 +225,7 @@ Source: `IndexFootprintTest`, constant `FIELD_MAP`.
 without one is not indexed.
 
 *Failure behaviour.* An exception of the contributor is not caught. It ends the read and propagates out of
-`StoreIndex.open` (which closes the index it began), `snapshot`, or the save, release or fetch whose refresh called
+`StoreIndex.open` (which closes the index it began), `snapshot`, or the save, finalize or fetch whose refresh called
 it. That operation keeps what it pushed or mirrored, and its remaining indexes and listeners are not called. The index
 keeps its previous entries and is marked stale, so the next operation retries it. On a periodic fetch the exception
 ends the schedule.
@@ -268,7 +268,7 @@ commit of the subscribed branch, oldest first, exactly once per subscription.
   concurrent trigger of the same subscription that was already delivering.
 * Calls of one subscription never overlap, so a listener must not rely on thread-local state or thread identity. It
   may call the store, a save included, on its own thread.
-* It runs holding its subscription's lock: a save, release or fetch on another thread that moves the branch waits at
+* It runs holding its subscription's lock: a save, finalize or fetch on another thread that moves the branch waits at
   its return for the listener. So a listener must not wait for such an operation (`ListenerDispatch`, `StoreEvents`).
 
 *How to implement.* A lambda or a class. This listener fails on purpose:
@@ -285,7 +285,7 @@ Source: `CommitListenerTest.throwingListenerPropagatesToTheSave`, whose message 
 *Registration.* `StoreWriter.subscribe(branch, listener)` returns a `CommitListener.Subscription`; `close()`
 unsubscribes. Nothing about a subscription is kept, so derive work that must not be lost from the Git state at start.
 
-*Failure behaviour.* A listener handles its own failures. An exception it throws propagates out of the save, release
+*Failure behaviour.* A listener handles its own failures. An exception it throws propagates out of the save, finalize
 or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it starts.
 
 * The commit stays pushed and counts as delivered; the remaining listeners of that commit are not called.
@@ -296,16 +296,16 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
 
 === `Attestation`
 
-*Contract.* `List<Trailer> trailers()`, read exactly once per save or release, before anything is read from or
+*Contract.* `List<Trailer> trailers()`, read exactly once per save or finalize, before anything is read from or
 written to the clone. The store writes the trailers verbatim after `Actor` and never reads them back.
 
 *How to implement.* Usually `Attestation.of(trailers...)`, which returns a syntax violation as `MALFORMED`. An own
 type, for example to read typed values back in an identity verifier, cannot bypass the check: the store checks every
 attestation on every call.
 
-*Registration.* None; an argument of every save and release.
+*Registration.* None; an argument of every save and finalize.
 
-*Failure behaviour.* Nothing is written. An exception of `trailers()` propagates out of the save or release before
+*Failure behaviour.* Nothing is written. An exception of `trailers()` propagates out of the save or finalize before
 anything is read. `null` is `MALFORMED` with `attestation: no trailers`; a syntax violation or a missing key of
 `commit.required-trailers` is `MALFORMED` naming the position and the rule.
 
@@ -342,7 +342,7 @@ the remote policy and the refusing file system, hold for the JGit implementation
 
 * `StoreOutcome` is a closed list. A module above defines its own and passes a store outcome on, as `git-forms` and
   `git-directory` do.
-* The reference layout of `StoreReferences` is fixed: working and collection branches, drafts, release and checkpoint
+* The reference layout of `StoreReferences` is fixed: working and collection branches, drafts, versions and checkpoint
   tags, notes. The push reference specifications never carry `refs/drafts/*`.
 * The signature format is SSHSIG with Ed25519, made by the store's own encoder; another format or key type needs a
   change of the store.

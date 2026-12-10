@@ -37,11 +37,12 @@ import org.jspecify.annotations.Nullable;
  * {@code StoreWriter.open}: it delegates every call to the real {@link JGitRepositoryOperations} of a local-only policy
  * and fails the calls of a scripted kind with a scripted outcome, without touching the remote, as often as scripted.
  * <p>
- * The kinds are those a release makes and a save does not: the push of {@code main} and the push of a release tag, and
- * the fetch of one tag a release makes when the remote refused its tag. A save pushes its working or collection branch
- * only, so a script never fails the save before the release. Besides failing calls, the double runs an action once
- * right before the next push of a named reference reaches the remote, as a rival writer that wins the race for that
- * reference would, and counts the pushes of every reference. A double serves the thread of one test.
+ * The kinds are those a finalize makes and a save does not: the push of {@code main} and the push of a version
+ * reference, and the fetch of one version reference a finalize makes when the remote refused it. A save pushes its
+ * working or collection branch only, so a script never fails the save before the finalize. Besides failing calls, the
+ * double runs an action once right before the next push of a named reference reaches the remote, as a rival writer that
+ * wins the race for that reference would, and counts the pushes of every reference. A double serves the thread of one
+ * test.
  */
 final class ScriptedOperations implements RepositoryOperations {
 
@@ -49,10 +50,10 @@ final class ScriptedOperations implements RepositoryOperations {
     enum Call {
         /** The push of {@code refs/heads/main}. */
         PUSH_MAIN,
-        /** The push of a tag. */
-        PUSH_TAG,
-        /** The fetch of one tag, after the remote refused the push of that tag. */
-        FETCH_TAG
+        /** The push of a version reference. */
+        PUSH_VERSION,
+        /** The fetch of one version reference, after the remote refused the push of that reference. */
+        FETCH_VERSION
     }
 
     private final RepositoryOperations delegate = new JGitRepositoryOperations(RemotePolicy.localOnly());
@@ -152,10 +153,11 @@ final class ScriptedOperations implements RepositoryOperations {
     @Override
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
         fetches++;
-        boolean oneTag = input.refSpecs().size() == 1
-                && input.refSpecs().getFirst().startsWith("+" + StoreReferences.TAGS);
-        @Nullable GitOutcome outcome = oneTag ? next(Call.FETCH_TAG) : null;
-        return outcome == null ? delegate.fetch(input) : GitResult.of(outcome, "scripted fetch of a tag");
+        boolean oneVersion = input.refSpecs().size() == 1
+                && input.refSpecs().getFirst().startsWith("+" + StoreReferences.GIT_TAGS);
+        @Nullable GitOutcome outcome = oneVersion ? next(Call.FETCH_VERSION) : null;
+        return outcome == null ? delegate.fetch(input)
+                : GitResult.of(outcome, "scripted fetch of a version reference");
     }
 
     @Override
@@ -168,8 +170,8 @@ final class ScriptedOperations implements RepositoryOperations {
         @Nullable GitOutcome outcome = null;
         if (StoreReferences.MAIN.equals(input.remoteRef())) {
             outcome = next(Call.PUSH_MAIN);
-        } else if (input.remoteRef().startsWith(StoreReferences.TAGS)) {
-            outcome = next(Call.PUSH_TAG);
+        } else if (input.remoteRef().startsWith(StoreReferences.GIT_TAGS)) {
+            outcome = next(Call.PUSH_VERSION);
         }
         return outcome == null ? delegate.push(input) : GitResult.of(outcome, "scripted push of " + input.remoteRef());
     }

@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The identity-verification declaration of a transition (GDR-FORMS-7): without a declaration a transition on
- * {@code release} requires identity verification and one on {@code save} or {@code intermediate-save} does not; an
+ * {@code finalize} requires identity verification and one on {@code save} or {@code intermediate-save} does not; an
  * explicit {@code verify-identity} is honoured in both directions; a workflow that declares it on an
  * {@code intermediate-save} transition is refused when it is loaded; the former key {@code step-up} is an unknown key;
  * and the requirement is readable from the public {@link Transition}.
@@ -48,31 +48,31 @@ class WorkflowVerifyIdentityTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: without a declaration, release requires verification, save and intermediate-save do not")
+    @DisplayName("GDR-FORMS-7: without a declaration, finalize requires verification, save and intermediate-save do not")
     void defaults() {
         assertAll(
-                () -> assertTrue(only("  - { name: a, from: review, to: approved, mechanism: release }\n")
-                        .verifyIdentity(), "release"),
+                () -> assertTrue(only("  - { name: a, from: review, to: approved, mechanism: finalize }\n")
+                        .verifyIdentity(), "finalize"),
                 () -> assertFalse(only("  - { name: a, from: draft, to: review, mechanism: save }\n")
                         .verifyIdentity(), "save"),
                 () -> assertFalse(only("  - { name: a, from: draft, to: draft, mechanism: intermediate-save }\n")
                         .verifyIdentity(), "intermediate-save"),
-                () -> assertTrue(Transition.defaultVerifyIdentity(Mechanism.RELEASE), "the default of release"),
+                () -> assertTrue(Transition.defaultVerifyIdentity(Mechanism.FINALIZE), "the default of finalize"),
                 () -> assertFalse(Transition.defaultVerifyIdentity(Mechanism.SAVE), "the default of save"),
                 () -> assertFalse(Transition.defaultVerifyIdentity(Mechanism.INTERMEDIATE_SAVE),
                         "the default of intermediate-save"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: an explicit verify-identity: true on save and false on release are honoured")
+    @DisplayName("GDR-FORMS-7: an explicit verify-identity: true on save and false on finalize are honoured")
     void explicit() {
         assertAll(
                 () -> assertTrue(only(
                         "  - { name: a, from: draft, to: review, mechanism: save, verify-identity: true }\n")
                         .verifyIdentity(), "save with verification"),
                 () -> assertFalse(only(
-                        "  - { name: a, from: review, to: approved, mechanism: release, verify-identity: false }\n")
-                        .verifyIdentity(), "release without verification"),
+                        "  - { name: a, from: review, to: approved, mechanism: finalize, verify-identity: false }\n")
+                        .verifyIdentity(), "finalize without verification"),
                 () -> assertFalse(only(
                         "  - { name: a, from: draft, to: draft, mechanism: intermediate-save, verify-identity: false }\n")
                         .verifyIdentity(), "an intermediate-save may declare false"));
@@ -84,11 +84,11 @@ class WorkflowVerifyIdentityTest {
         var workflow = WorkflowTest.workflow(STATES + """
                 transitions:
                   - { name: submit,  from: draft,  to: review,   mechanism: save,    verify-identity: true }
-                  - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
+                  - { name: approve, from: review, to: approved, mechanism: finalize, verify-identity: false }
                 """);
 
         assertEquals(List.of(new Transition("submit", "draft", "review", Mechanism.SAVE, true),
-                        new Transition("approve", "review", "approved", Mechanism.RELEASE, false)), workflow.transitions(),
+                        new Transition("approve", "review", "approved", Mechanism.FINALIZE, false)), workflow.transitions(),
                 "both directions");
     }
 
@@ -97,7 +97,7 @@ class WorkflowVerifyIdentityTest {
     void notABoolean() {
         var result = WorkflowTest.parse(STATES + """
                 transitions:
-                  - { name: approve, from: review, to: approved, mechanism: release, verify-identity: "yes" }
+                  - { name: approve, from: review, to: approved, mechanism: finalize, verify-identity: "yes" }
                 """);
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, WorkflowTest.PATH
@@ -122,7 +122,7 @@ class WorkflowVerifyIdentityTest {
     void formerKeyRefused() {
         var result = WorkflowTest.parse(STATES + """
                 transitions:
-                  - { name: approve, from: review, to: approved, mechanism: release, step-up: false }
+                  - { name: approve, from: review, to: approved, mechanism: finalize, step-up: false }
                 """);
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, WorkflowTest.PATH
@@ -137,7 +137,7 @@ class WorkflowVerifyIdentityTest {
         var requiring = workflow.transitions().stream().filter(Transition::verifyIdentity).map(Transition::name)
                 .toList();
 
-        assertEquals(List.of("approve", "supersede"), requiring, "the release transitions of the default workflow");
+        assertEquals(List.of("approve", "supersede"), requiring, "the finalize transitions of the default workflow");
     }
 
     @Test

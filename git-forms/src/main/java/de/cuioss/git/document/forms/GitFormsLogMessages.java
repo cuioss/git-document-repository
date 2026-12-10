@@ -56,7 +56,7 @@ public final class GitFormsLogMessages {
 
         /**
          * A transition of a workflow was performed (GDR-FORMS-5): the mechanism it maps onto and the full id of the
-         * commit it wrote, the draft commit, the save commit or the release commit; never the name of the transition, a
+         * commit it wrote, the draft commit, the save commit or the version commit; never the name of the transition, a
          * state, a pseudonym or an attested value.
          */
         public static final LogRecord TRANSITION_PERFORMED = LogRecordModel.builder()

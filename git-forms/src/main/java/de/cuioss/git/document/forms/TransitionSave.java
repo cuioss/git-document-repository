@@ -24,29 +24,29 @@ import java.util.Objects;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.Release;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.Version;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The mechanism of a transition of {@link DocumentTransitions} that may run: {@code intermediate-save}
- * writes the caller's edits as a draft; {@code save} and {@code release} write the draft with the state through
+ * writes the caller's edits as a draft; {@code save} and {@code finalize} write the draft with the state through
  * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
- * {@link UnchangedSave}, and for {@code release} release the saved commit; a resumed {@code release} checks the saved
- * state of the tip as a release does and only releases it ({@link #resumeRelease}). A stage operation, {@code complete}
- * or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save} and takes the save path: the
- * draft with the state and the part of its stage, the step with its stage checks and the verification of an unchanged
- * save; it is never released, and when its save saves nothing the author's draft is restored, best effort, to what it
+ * {@link UnchangedSave}, and for {@code finalize} finalize the saved commit into a version; a resumed {@code finalize}
+ * checks the saved state of the tip as a finalize does and only finalizes it ({@link #resumeFinalize}). A stage
+ * operation, {@code complete} or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save}
+ * and takes the save path: the draft with the state and the part of its stage, the step with its stage checks and the
+ * verification of an unchanged save; it is never finalized, and when its save saves nothing the author's draft is restored, best effort, to what it
  * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
  * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
  * the call wrote, as when a listener or an index contributor throws after the push
  * ({@link DraftStaging#restoreUnapplied}); an exception of the restore is added to the propagating one as suppressed,
  * never in its place.
- * Every save and release passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
+ * Every save and finalize passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
 final class TransitionSave {
@@ -86,8 +86,8 @@ final class TransitionSave {
     }
 
     /**
-     * The save of a transition on {@code save} or {@code release}: the base of the merge, the draft with the state,
-     * the save with the step, the verification of an unchanged save, and for {@code release} the release after it.
+     * The save of a transition on {@code save} or {@code finalize}: the base of the merge, the draft with the state,
+     * the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize after it.
      */
     private Result save(TransitionCall call) {
         StoreResult<String> draftRef = StoreReferences.draft(call.author().pseudonym(), call.key());
@@ -172,10 +172,10 @@ final class TransitionSave {
 
     /**
      * Continues after a save: a save that did not run the step was unchanged and is verified first, then the
-     * transition is performed with the saved commit, released for {@code release}. A save whose step allocated a
-     * running number (GDR-FORMS-9) continues with the key of that number: the release releases the entry under it,
-     * {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a release
-     * that failed or released no saved state, under which the caller performs the transition again.
+     * transition is performed with the saved commit, finalized for {@code finalize}. A save whose step allocated a
+     * running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry under it,
+     * {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a finalize
+     * that failed or created no version of the saved state, under which the caller performs the transition again.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId) {
         String saved = commitId;
@@ -189,34 +189,34 @@ final class TransitionSave {
         @Nullable DocumentKey allocated = step.allocated()
                 .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);
         DocumentKey key = allocated == null ? call.key() : allocated;
-        return call.transition().mechanism() == Mechanism.RELEASE ? release(call, key, saved, allocated)
+        return call.transition().mechanism() == Mechanism.FINALIZE ? finalizeVersion(call, key, saved, allocated)
                 : new Result.Performed(saved, key, null);
     }
 
     /**
-     * The release-only path of a resumed transition on {@code release} (GDR-FORMS-5): the saved state on the tip of
-     * the target branch is released, pinned to that tip, without a second state write and without a save. Before the
-     * release, the release-time checks of {@link TransitionStep#checkSaved} are applied to the data of the tip, joined
-     * with its parts: a tip that a later save in the {@code to} state changed, such as a save of {@code approved} to
-     * {@code approved} that removed a required field of a split part, is refused with the outcome and the findings a
-     * release of that tip through a save would return, and nothing is written. A branch that moved since the clone was
-     * read is refused by the pin of the store with nothing written.
+     * The finalize-only path of a resumed transition on {@code finalize} (GDR-FORMS-5): the saved state on the tip of
+     * the target branch is finalized into a version, pinned to that tip, without a second state write and without a
+     * save. Before the finalize, the finalize-time checks of {@link TransitionStep#checkSaved} are applied to the data
+     * of the tip, joined with its parts: a tip that a later save in the {@code to} state changed, such as a save of
+     * {@code approved} to {@code approved} that removed a required field of a split part, is refused with the outcome
+     * and the findings a finalize of that tip through a save would return, and nothing is written. A branch that moved
+     * since the clone was read is refused by the pin of the store with nothing written.
      *
      * @param call        the resumed transition, which may run
      * @param tipCommitId the full id of the tip of the target branch, which holds the saved state
-     * @return the refusal of the checks, or the result of the release, see
-     *         {@link #release(TransitionCall, DocumentKey, String, DocumentKey)}
+     * @return the refusal of the checks, or the result of the finalize, see
+     *         {@link #finalizeVersion(TransitionCall, DocumentKey, String, DocumentKey)}
      */
-    Result resumeRelease(TransitionCall call, String tipCommitId) {
+    Result resumeFinalize(TransitionCall call, String tipCommitId) {
         @Nullable Result refused = checkResumed(call, tipCommitId);
         if (refused != null) {
             return refused;
         }
-        return release(call, call.key(), tipCommitId, null);
+        return finalizeVersion(call, call.key(), tipCommitId, null);
     }
 
     /**
-     * Applies the release-time checks to the saved tip of a resumed release, outside a save of the store, with the
+     * Applies the finalize-time checks to the saved tip of a resumed finalize, outside a save of the store, with the
      * failures a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved
      * commit, and an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own
      * I/O failure, end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every
@@ -239,29 +239,30 @@ final class TransitionSave {
     }
 
     /**
-     * The release of a transition on {@code release}, pinned to the commit the transition saved, or that a resumed
-     * transition found on the tip: a new release commit is written only from that commit, so it releases exactly the
-     * saved state. When an earlier release of the document is merged but its tag is missing, the store only completes
-     * that release and reports {@link Release#branchMovedOn()}: its commit holds an older state, so the transition is
-     * {@link FormsOutcome#SAVED_NOT_RELEASED} and performing it again releases the saved state. A failure leaves the
-     * saved state in place, and so does a branch that moved after the save, which the store refuses with the passed-on
-     * outcome it returns; no compensating write is made. A failed release and a release of no saved state carry the key
-     * of the running number the save of this call allocated, under which the caller performs the transition again: the
-     * retry resumes the release and allocates no second number.
+     * The finalize of a transition on {@code finalize}, pinned to the commit the transition saved, or that a resumed
+     * transition found on the tip: a new version commit is written only from that commit, so the version holds exactly
+     * the saved state. When an earlier version of the document is merged but its reference is missing, the store only
+     * completes that version and reports {@link Version#newerSaveExists()}: its commit holds an older state, so the
+     * transition is {@link FormsOutcome#SAVED_NOT_FINALIZED} and performing it again finalizes the saved state. A
+     * failure leaves the saved state in place, and so does a branch that moved after the save, which the store refuses
+     * with the passed-on outcome it returns; no compensating write is made. A failed finalize and a finalize that
+     * created no version of the saved state carry the key of the running number the save of this call allocated, under
+     * which the caller performs the transition again: the retry resumes the finalize and allocates no second number.
      *
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
-     *                  none, and for a resumed release
+     *                  none, and for a resumed finalize
      */
-    private Result release(TransitionCall call, DocumentKey key, String savedCommitId,
+    private Result finalizeVersion(TransitionCall call, DocumentKey key, String savedCommitId,
             @Nullable DocumentKey allocated) {
-        StoreResult<Release> released = writer.release(call.author(), call.commitAttestation(), key, savedCommitId);
-        if (!released.isOk()) {
-            return TransitionOutcomes.passOn(released, allocated);
+        StoreResult<Version> finalized = writer.finalizeVersion(call.author(), call.commitAttestation(), key,
+                savedCommitId);
+        if (!finalized.isOk()) {
+            return TransitionOutcomes.passOn(finalized, allocated);
         }
-        Release release = Objects.requireNonNull(released.value());
-        if (release.branchMovedOn()) {
-            return TransitionOutcomes.savedNotReleased(allocated);
+        Version version = Objects.requireNonNull(finalized.value());
+        if (version.newerSaveExists()) {
+            return TransitionOutcomes.savedNotFinalized(allocated);
         }
-        return new Result.Performed(release.commitId(), key, release);
+        return new Result.Performed(version.commitId(), key, version);
     }
 }

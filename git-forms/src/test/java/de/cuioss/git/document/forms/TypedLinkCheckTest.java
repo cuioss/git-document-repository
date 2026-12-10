@@ -73,8 +73,8 @@ import org.junit.jupiter.api.io.TempDir;
  * missing one is refused; a link field declared under {@code $ref} and under {@code allOf}, in a satisfied branch of
  * {@code anyOf} and {@code oneOf}, in {@code items}, under {@code $dynamicRef} and in a split part is checked like a plain
  * one, each refused by its own pointer when its target is missing; an exception a catalog resolver throws, on a
- * changed save, an unchanged one and a resumed release, propagates unchanged with nothing saved, while an
- * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed release ends the transition as the
+ * changed save, an unchanged one and a resumed finalize, propagates unchanged with nothing saved, while an
+ * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed finalize ends the transition as the
  * passed-on {@code FAILED} naming the class only; and no link text appears in a detail of a result or in a log record.
  * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
@@ -414,7 +414,7 @@ class TypedLinkCheckTest {
               - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
               - { name: submit,  from: draft,  to: review,   mechanism: save }
               - { name: keep,    from: review, to: review,   mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: release }
+              - { name: approve, from: review, to: approved, mechanism: finalize }
             """;
 
     /**
@@ -509,9 +509,9 @@ class TypedLinkCheckTest {
 
     /**
      * Commits a document linking {@code team:payments} straight onto the remote, in {@code review} and then
-     * {@code approved} with no release, so performing {@code approve} again resumes its release; {@code check} is handed
+     * {@code approved} with no finalize, so performing {@code approve} again resumes its finalize; {@code check} is handed
      * the tip of the working branch and the call of {@code approve}, made with a resolver that throws {@code failure},
-     * so {@code TransitionSave} runs the release-time link check on the tip itself.
+     * so {@code TransitionSave} runs the finalize-time link check on the tip itself.
      */
     private void resumedApproveWithResolverFailing(LocalRemote remote, DocumentKey key, RuntimeException failure,
             UnchangedKeep check) {
@@ -548,15 +548,15 @@ class TypedLinkCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a resumed release propagates out of it, nothing released")
-    void throwingResolverOnResumedRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-8: a catalog resolver throwing on a resumed finalize propagates out of it, nothing finalized")
+    void throwingResolverOnResumedFinalize(@Remote LocalRemote remote) {
         var key = document();
         var secret = "resolver-" + Ulid.next();
         var failure = new IllegalStateException(secret);
 
         resumedApproveWithResolverFailing(remote, key, failure, (approvedTip, approve) -> {
             var propagated = assertThrows(IllegalStateException.class, approve::get,
-                    "the resolver's exception propagates out of the resumed release");
+                    "the resolver's exception propagates out of the resumed finalize");
 
             assertAll(
                     () -> assertSame(failure, propagated, "the exception the resolver threw, not a wrapper"),
@@ -564,14 +564,14 @@ class TypedLinkCheckTest {
                             "no log record carries the message of the exception"),
                     () -> assertEquals(approvedTip, tip(remote.repository(), StoreReferences.target(key)),
                             "the working branch unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
-                            "nothing released"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
+                            "nothing finalized"));
         });
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a catalog resolver failing on its I/O on a resumed release ends it FAILED, class only")
-    void uncheckedIoResolverOnResumedRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-8: a catalog resolver failing on its I/O on a resumed finalize ends it FAILED, class only")
+    void uncheckedIoResolverOnResumedFinalize(@Remote LocalRemote remote) {
         var key = document();
         var secret = "resolver-" + Ulid.next();
 
@@ -589,8 +589,8 @@ class TypedLinkCheckTest {
                                     "the detail names the class of the exception only"),
                             () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                                     "no log record carries the message of the exception"),
-                            () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)),
-                                    "nothing released"));
+                            () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
+                                    "nothing finalized"));
                 });
     }
 

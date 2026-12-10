@@ -89,9 +89,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The in-memory index against a {@code git-testing} local remote (GDR-STORE-9): the build at start from {@code main},
- * a working branch and a collection branch; the refresh after a save, a release and a fetch; the re-read of only the
+ * a working branch and a collection branch; the refresh after a save, a finalize and a fetch; the re-read of only the
  * changed documents after a save, counted by the contributor; the periodic fetch at {@code fetch.interval} on a test
- * executor; the snapshot of a tag and of a commit, which leaves the current index unchanged; and a throwing contributor,
+ * executor; the snapshot of a version and of a commit, which leaves the current index unchanged; and a throwing contributor,
  * whose exception reaches the caller of the operation that read the index and ends a periodic fetch.
  * With every log record captured down to trace, no path, content, id or pseudonym reaches a log record or a detail
  * (GDR-NFR-3).
@@ -104,10 +104,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("In-memory index (GDR-STORE-9)")
 class StoreIndexTest {
 
-    /** The attempts of every save and release. */
+    /** The attempts of every save and finalize. */
     private static final int ATTEMPTS = 3;
 
-    /** The fixed attestation of every save and release. */
+    /** The fixed attestation of every save and finalize. */
     private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
@@ -269,11 +269,11 @@ class StoreIndexTest {
     }
 
     /**
-     * The repository of every test, on the remote: {@code main} with a released document and a released entry, a
+     * The repository of every test, on the remote: {@code main} with a finalized document and a finalized entry, a
      * working branch of a second document forked from {@code main}, and a collection branch with two entries and the
      * counter file.
      */
-    private record Layout(DocumentCollection documents, DocumentCollection numbered, DocumentKey released,
+    private record Layout(DocumentCollection documents, DocumentCollection numbered, DocumentKey finalized,
     DocumentKey working, DocumentKey firstEntry, DocumentKey secondEntry, Map<String, String> main,
     Map<String, String> workingTree, Map<String, String> collectionTree, ObjectId mainTip) {
 
@@ -289,15 +289,15 @@ class StoreIndexTest {
     private static Layout layout(Repository remote) {
         var documents = collection(Kind.PER_DOCUMENT);
         var numbered = collection(Kind.NUMBERED);
-        var released = value(DocumentKey.of(documents, Ulid.next()));
+        var finalized = value(DocumentKey.of(documents, Ulid.next()));
         var working = value(DocumentKey.of(documents, Ulid.next()));
         int number = Generators.integers(1, 9_999).next();
         var firstEntry = value(DocumentKey.of(numbered, "R-" + number));
         var secondEntry = value(DocumentKey.of(numbered, "R-" + (number + 10_000)));
         Map<String, String> main = new TreeMap<>();
         main.put(word() + ".txt", content());
-        main.put(path(released, ".json"), content());
-        main.put(path(released, "/" + word()), content());
+        main.put(path(finalized, ".json"), content());
+        main.put(path(finalized, "/" + word()), content());
         main.put(path(firstEntry, ".json"), content());
         var mainTip = commit(remote, StoreReferences.MAIN, main);
         var workingTree = merged(main, Map.of(path(working, ".json"), content()));
@@ -307,7 +307,7 @@ class StoreIndexTest {
         collectionTree.put(path(secondEntry, ".json"), content());
         collectionTree.put(numbered.name() + "/" + DocumentPaths.COUNTER, content());
         commit(remote, StoreReferences.target(firstEntry), collectionTree, mainTip);
-        return new Layout(documents, numbered, released, working, firstEntry, secondEntry, main, workingTree,
+        return new Layout(documents, numbered, finalized, working, firstEntry, secondEntry, main, workingTree,
                 collectionTree, mainTip);
     }
 
@@ -410,7 +410,7 @@ class StoreIndexTest {
                 var workingCommit = index.commitId(layout.workingBranch());
                 var broken = brokenCommit(repository, layout.workingBranch(), path(layout.working(), ".json"),
                         ObjectId.fromString(workingCommit.orElseThrow()));
-                Map<String, String> mainNow = merged(layout.main(), Map.of(path(layout.released(), ".json"),
+                Map<String, String> mainNow = merged(layout.main(), Map.of(path(layout.finalized(), ".json"),
                         content()));
                 var mainTip = commit(repository, StoreReferences.MAIN, mainNow, layout.mainTip());
                 var otherText = content();
@@ -427,8 +427,8 @@ class StoreIndexTest {
                                 "at its previous commit"),
                         () -> assertEquals(Optional.of(mainTip.name()), index.commitId(StoreReferences.MAIN),
                                 "main is published fresh"),
-                        () -> assertEquals(entry(filesOf(layout.released(), mainNow)),
-                                index.entries(StoreReferences.MAIN, layout.documents()).get(layout.released()),
+                        () -> assertEquals(entry(filesOf(layout.finalized(), mainNow)),
+                                index.entries(StoreReferences.MAIN, layout.documents()).get(layout.finalized()),
                                 "with its new entry"),
                         () -> assertEquals(Optional.of(otherMoved.name()), index.commitId(otherBranch),
                                 "the other working branch is published fresh"),
@@ -605,16 +605,16 @@ class StoreIndexTest {
                                 layout.collectionBranch()), fixture.index().sources(), "the three source branches"),
                         () -> assertEquals(Optional.of(layout.mainTip().name()),
                                 fixture.index().commitId(StoreReferences.MAIN), "main indexed at its tip"),
-                        () -> assertEquals(Map.of(layout.released(), entry(filesOf(layout.released(), layout.main()))),
+                        () -> assertEquals(Map.of(layout.finalized(), entry(filesOf(layout.finalized(), layout.main()))),
                                 fixture.entries(StoreReferences.MAIN, layout.documents()),
-                                "main holds the released document, its file and its directory"),
+                                "main holds the finalized document, its file and its directory"),
                         () -> assertEquals(Map.of(layout.firstEntry(),
                                         entry(filesOf(layout.firstEntry(), layout.main()))),
-                                fixture.entries(StoreReferences.MAIN, layout.numbered()), "the released entry"),
+                                fixture.entries(StoreReferences.MAIN, layout.numbered()), "the finalized entry"),
                         () -> assertEquals(Map.of(layout.working(),
                                         entry(filesOf(layout.working(), layout.workingTree()))),
                                 fixture.entries(layout.workingBranch(), layout.documents()),
-                                "the working branch holds its one document, not the released one"),
+                                "the working branch holds its one document, not the finalized one"),
                         () -> assertEquals(Map.of(layout.firstEntry(),
                                         entry(filesOf(layout.firstEntry(), layout.collectionTree())), layout.secondEntry(),
                                         entry(filesOf(layout.secondEntry(), layout.collectionTree()))),
@@ -667,22 +667,22 @@ class StoreIndexTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-9: after a release main holds the released document")
-        void releaseRefreshesMain(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-9: after a finalize main holds the finalized document")
+        void finalizeRefreshesMain(@Remote LocalRemote remote) {
             var layout = layout(remote.repository());
 
             try (var fixture = open(remote, layout)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, layout.working()));
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, layout.working()));
 
                 assertAll(
-                        () -> assertEquals(Optional.of(release.commitId()),
-                                fixture.index().commitId(StoreReferences.MAIN), "main at the release commit"),
-                        () -> assertEquals(Set.of(layout.released(), layout.working()),
+                        () -> assertEquals(Optional.of(version.commitId()),
+                                fixture.index().commitId(StoreReferences.MAIN), "main at the version commit"),
+                        () -> assertEquals(Set.of(layout.finalized(), layout.working()),
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).keySet(),
-                                "the released and the newly released document"),
+                                "the finalized and the newly finalized document"),
                         () -> assertEquals(entry(filesOf(layout.working(), layout.workingTree())),
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).get(layout.working()),
-                                "the value of the released document"));
+                                "the value of the finalized document"));
             }
         }
 
@@ -828,42 +828,43 @@ class StoreIndexTest {
     class Snapshots {
 
         @Test
-        @DisplayName("GDR-STORE-9: a snapshot of a tag or a commit leaves the current index unchanged")
+        @DisplayName("GDR-STORE-9: a snapshot of a version or a commit leaves the current index unchanged")
         void snapshotLeavesCurrentUnchanged(@Remote LocalRemote remote) {
             var layout = layout(remote.repository());
             var author = Author.of(pseudonym());
             var later = content();
 
             try (var fixture = open(remote, layout)) {
-                var first = value(fixture.writer().release(author, ATTESTATION, layout.working()));
+                var first = value(fixture.writer().finalizeVersion(author, ATTESTATION, layout.working()));
                 save(fixture.writer(), author, layout.working(), path(layout.working(), ".json"), later);
-                var second = value(fixture.writer().release(author, ATTESTATION, layout.working()));
+                var second = value(fixture.writer().finalizeVersion(author, ATTESTATION, layout.working()));
                 var sourcesBefore = fixture.index().sources();
                 var firstValue = entry(filesOf(layout.working(), layout.workingTree()));
-                var shortTag = first.tag().substring(StoreReferences.TAGS.length());
+                var shortName = first.reference().substring(StoreReferences.GIT_TAGS.length());
 
-                var byTag = value(fixture.index().snapshot(shortTag));
-                var byFullTag = value(fixture.index().snapshot(first.tag()));
+                var byShortName = value(fixture.index().snapshot(shortName));
+                var byFullName = value(fixture.index().snapshot(first.reference()));
                 var byCommit = value(fixture.index().snapshot(first.commitId()));
-                var missing = fixture.index().snapshot(shortTag + "0");
+                var missing = fixture.index().snapshot(shortName + "0");
 
                 assertAll(
-                        () -> assertEquals(first.commitId(), byTag.commitId(), "the tag's commit"),
-                        () -> assertEquals(firstValue, byTag.entries(layout.documents()).get(layout.working()),
-                                "the document as released in v1"),
-                        () -> assertEquals(byTag, byFullTag, "the full tag name builds the same snapshot"),
-                        () -> assertEquals(byTag, byCommit, "the commit builds the same snapshot"),
-                        () -> assertEquals(Set.of(layout.released(), layout.working()),
-                                byTag.entries(layout.documents()).keySet(), "indexed as main is"),
+                        () -> assertEquals(first.commitId(), byShortName.commitId(), "the version's commit"),
+                        () -> assertEquals(firstValue, byShortName.entries(layout.documents()).get(layout.working()),
+                                "the document as finalized in v1"),
+                        () -> assertEquals(byShortName, byFullName,
+                                "the full reference name builds the same snapshot"),
+                        () -> assertEquals(byShortName, byCommit, "the commit builds the same snapshot"),
+                        () -> assertEquals(Set.of(layout.finalized(), layout.working()),
+                                byShortName.entries(layout.documents()).keySet(), "indexed as main is"),
                         () -> assertEquals(Optional.of(second.commitId()),
                                 fixture.index().commitId(StoreReferences.MAIN), "the current main is unchanged"),
                         () -> assertEquals(later,
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).get(layout.working()),
-                                "the current value is the second release"),
+                                "the current value is the second finalize"),
                         () -> assertEquals(sourcesBefore, fixture.index().sources(), "the current sources"),
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), missing.outcome(),
-                                "a missing tag"),
-                        () -> assertNothingLeaks(missing.detail(), List.of(shortTag + "0", later)));
+                                "a missing version"),
+                        () -> assertNothingLeaks(missing.detail(), List.of(shortName + "0", later)));
             }
         }
     }
@@ -942,7 +943,7 @@ class StoreIndexTest {
 
             try (var fixture = open(remote, layout)) {
                 var sourcesBefore = fixture.index().sources();
-                fixture.recorder().poison = layout.main().get(path(layout.released(), ".json"));
+                fixture.recorder().poison = layout.main().get(path(layout.finalized(), ".json"));
                 var index = fixture.index();
                 var mainTip = layout.mainTip().name();
 
@@ -1242,7 +1243,7 @@ class StoreIndexTest {
                 var broken = commitWithMissingBlob(repository, layout.workingBranch(), others, path, blob,
                         workingBefore);
                 var mainMoved = commit(repository, StoreReferences.MAIN, merged(layout.main(),
-                        Map.of(path(layout.released(), ".json"), content())), mainBefore);
+                        Map.of(path(layout.finalized(), ".json"), content())), mainBefore);
                 gate.blockOn(StoreReferences.MAIN);
                 var refresh = new Thread(() -> events.emit(List.of(
                         new StoreEvents.Update(layout.workingBranch(), workingBefore.name(), broken.name()),
@@ -1319,7 +1320,7 @@ class StoreIndexTest {
             try (var index = direct(repository, layout, gate, events)) {
                 var mainBefore = tip(index, StoreReferences.MAIN);
                 var mainMoved = commit(repository, StoreReferences.MAIN, merged(layout.main(),
-                        Map.of(path(layout.released(), ".json"), content())), mainBefore);
+                        Map.of(path(layout.finalized(), ".json"), content())), mainBefore);
                 var returned = new CountDownLatch(1);
                 gate.runOnce(() -> {
                     events.emit(List.of());
@@ -1437,7 +1438,7 @@ class StoreIndexTest {
                 var workingBefore = tip(index, layout.workingBranch());
                 var mainBefore = tip(index, StoreReferences.MAIN);
                 var mainMoved = commit(repository, StoreReferences.MAIN, merged(layout.main(),
-                        Map.of(path(layout.released(), ".json"), content())), mainBefore);
+                        Map.of(path(layout.finalized(), ".json"), content())), mainBefore);
                 AtomicReference<@Nullable ObjectId> workingMoved = new AtomicReference<>();
                 gate.reset();
                 gate.runOnce(() -> {
@@ -1456,7 +1457,7 @@ class StoreIndexTest {
                 events.emit(List.of());
 
                 assertAll(
-                        () -> assertEquals(List.of(layout.released()), outerCalls,
+                        () -> assertEquals(List.of(layout.finalized()), outerCalls,
                                 "the outer refresh calls the contributor for its one changed document, no nested pass"),
                         () -> assertEquals(mainMoved, tip(index, StoreReferences.MAIN), "main is indexed fresh"),
                         () -> assertEquals(workingBefore, workingAfterOuter,
@@ -1486,7 +1487,7 @@ class StoreIndexTest {
             try (var index = direct(repository, layout, gate, events)) {
                 var mainBefore = tip(index, StoreReferences.MAIN);
                 var mainMoved = commit(repository, StoreReferences.MAIN, merged(layout.main(),
-                        Map.of(path(layout.released(), ".json"), content())), mainBefore);
+                        Map.of(path(layout.finalized(), ".json"), content())), mainBefore);
                 events.emit(List.of(new StoreEvents.Update(StoreReferences.MAIN, mainBefore.name(),
                         mainMoved.name())));
                 gate.reset();

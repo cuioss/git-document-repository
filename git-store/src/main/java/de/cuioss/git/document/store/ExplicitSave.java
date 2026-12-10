@@ -34,6 +34,7 @@ import java.util.TreeSet;
 import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.ReferenceUpdater;
@@ -43,7 +44,6 @@ import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -73,7 +73,7 @@ import org.jspecify.annotations.Nullable;
  * earlier save of that draft has settled, so it never applies again the changes an earlier save applied; a failed
  * write of the applied-draft reference for a kept draft is outside that guarantee (see {@code setApplied}). The save
  * reads the draft tip once, and every attempt applies that draft commit, so a draft written during the save is not
- * published with the expectations and the message of this save. An attempt fetches with the mirror reference
+ * applied with the expectations and the message of this save. An attempt fetches with the mirror reference
  * specifications {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS}, passed explicitly, and the credentials of
  * the technical user, pruning every reference below {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}
  * the remote deleted: JGit 7.8.1 prunes only the destinations of the given reference specifications, so a draft or an
@@ -93,11 +93,11 @@ import org.jspecify.annotations.Nullable;
  * (GDR-STORE-13), and signed through
  * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
- * subject; a message whose first paragraph is the subject of a release of the document
- * ({@link DocumentRelease#isReleaseSubject}), and on a save onto {@code main}, where every release commit lands, one
- * with the form of a release subject of any document ({@link DocumentRelease#isAnyReleaseSubject}), is
- * {@link StoreOutcome#MALFORMED} with the detail {@value #RELEASE_SUBJECT}, so the release recovery never takes a save
- * commit for a release. The signing is prepared
+ * subject; a message whose first paragraph is the subject of a finalize of the document
+ * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
+ * one with the form of a finalize subject of any document ({@link DocumentFinalization#isAnyFinalizeSubject}), is
+ * {@link StoreOutcome#MALFORMED} with the detail {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes
+ * a save commit for a version commit. The signing is prepared
  * at most once per save, by the first attempt that writes a commit, and re-used by the later attempts, so the public
  * key is fetched once and a save of an unchanged draft never asks the source; a source that refuses or cannot be
  * reached ends the save with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} before anything is
@@ -127,7 +127,7 @@ import org.jspecify.annotations.Nullable;
  * A gitlink among the added or modified paths of the draft (mode {@code 160000}, a submodule entry a foreign tool
  * wrote) ends the save, after the conflict check and before any blob of the draft is read, as
  * {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, nothing written or pushed and the draft kept:
- * {@link GitTreeEdit.Mode} carries no gitlink, as for the release ({@link DocumentRelease#GITLINK}).
+ * {@link GitTreeEdit.Mode} carries no gitlink, as for the finalize ({@link DocumentFinalization#GITLINK}).
  * <p>
  * The save is a cooperative compare-and-swap against the remote: a lease refusal, which {@code git-core} also reports
  * for a push that lost a race on the remote reference after the advertisement, starts the next attempt from the fetch,
@@ -169,8 +169,8 @@ final class ExplicitSave {
     /** The detail of a draft without changes in a repository without its target branch. */
     private static final String NOTHING_TO_SAVE = "draft: no changes and no target branch";
 
-    /** The detail of a save whose message carries the subject of a release of its document. */
-    static final String RELEASE_SUBJECT = "message: release subject";
+    /** The detail of a save whose message carries the subject of a finalize of its document. */
+    static final String FINALIZE_SUBJECT = "message: finalize subject";
 
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
     static final String GITLINK = "draft: a gitlink path cannot be saved";
@@ -182,13 +182,13 @@ final class ExplicitSave {
     private static final String STEP_FAILED = ": step: ";
 
     /**
-     * The detail of a save or release whose pause after a lost lease was interrupted, after the reference whose lease
+     * The detail of a save or finalize whose pause after a lost lease was interrupted, after the reference whose lease
      * was refused.
      */
     static final String RETRY_INTERRUPTED = ": lease refused, retry interrupted";
 
     /**
-     * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, tag or note
+     * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, Git tag or note
      * controls, and of a draft blob, is bounded by it, so a remote cannot make the store allocate more for one object.
      */
     static final int BLOB_LIMIT = 16 * 1024 * 1024;
@@ -284,7 +284,7 @@ final class ExplicitSave {
     }
 
     /**
-     * What a save or release commit of a clone is made with: its identities, its signing seam and its clock.
+     * What a save or version commit of a clone is made with: its identities, its signing seam and its clock.
      *
      * @param identities the commit identities
      * @param signatures the signing seam of the clone
@@ -349,7 +349,7 @@ final class ExplicitSave {
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
-     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a release subject as the
+     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize subject as the
      *         message (of the document, and onto {@code main} of any document) or a draft that holds a gitlink among
      *         its changed paths (detail {@value #GITLINK}),
      *         {@link StoreOutcome#REFUSED} for a refusal
@@ -383,7 +383,7 @@ final class ExplicitSave {
         }
         String subject = message.isBlank() ? defaultSubject(key) : message;
         if (isReservedSubject(target, key, subject)) {
-            return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, RELEASE_SUBJECT));
+            return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, FINALIZE_SUBJECT));
         }
         var composed = IdentityTrailers.append(subject, author.pseudonym(), identity.trailers(), identity.verified());
         if (!composed.isOk()) {
@@ -532,13 +532,13 @@ final class ExplicitSave {
     }
 
     /**
-     * Whether a save message is reserved for a release: onto {@code main}, where every release commit lands, a first
-     * paragraph with the form of a release subject of any document; onto another branch, a release subject of the
+     * Whether a save message is reserved for a finalize: onto {@code main}, where every version commit lands, a first
+     * paragraph with the form of a finalize subject of any document; onto another branch, a finalize subject of the
      * save's own document.
      */
     private static boolean isReservedSubject(String target, DocumentKey key, String message) {
-        return StoreReferences.MAIN.equals(target) ? DocumentRelease.isAnyReleaseSubject(message)
-                : DocumentRelease.isReleaseSubject(key, message);
+        return StoreReferences.MAIN.equals(target) ? DocumentFinalization.isAnyFinalizeSubject(message)
+                : DocumentFinalization.isFinalizeSubject(key, message);
     }
 
     /**
@@ -793,7 +793,7 @@ final class ExplicitSave {
 
     /**
      * The edits of the save: the content of every added or modified path of the draft with the mode the draft holds it
-     * in, so an executable file or a symbolic link stays one ({@link DocumentRelease#mode}), and a delete of every
+     * in, so an executable file or a symbolic link stays one ({@link DocumentFinalization#mode}), and a delete of every
      * other. A gitlink among the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote
      * into the draft) names a commit of another repository, not a blob, and {@link GitTreeEdit.Mode} carries no gitlink: it
      * ends the save as {@link StoreOutcome#MALFORMED} with the detail {@value #GITLINK}, which names the class of the
@@ -817,7 +817,8 @@ final class ExplicitSave {
                 try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
                     TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
                     byte[] content = readBlob(repository, entry.getObjectId(0));
-                    edits.add(new GitTreeEdit.Put(change.path(), content, DocumentRelease.mode(entry.getRawMode(0))));
+                    edits.add(new GitTreeEdit.Put(change.path(), content,
+                            DocumentFinalization.mode(entry.getRawMode(0))));
                 }
             }
         }
@@ -1015,7 +1016,7 @@ final class ExplicitSave {
                     // a gitlink names a commit of another repository, no file of this tree: it has no file mode
                     return Optional.empty();
                 }
-                return Optional.of(DocumentRelease.mode(rawMode));
+                return Optional.of(DocumentFinalization.mode(rawMode));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

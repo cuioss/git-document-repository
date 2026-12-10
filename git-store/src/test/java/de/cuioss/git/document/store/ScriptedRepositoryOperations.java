@@ -99,7 +99,8 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      * Scripts the result of the next pushes to one remote reference, one per outcome, in order; such a scripted result
      * is taken before one of {@link #failPush(GitOutcome...)}, and the push of every other reference is unaffected.
      *
-     * @param remoteRef the full name of the remote reference, for example {@code refs/heads/main} or a tag
+     * @param remoteRef the full name of the remote reference, for example {@code refs/heads/main} or a version
+     *                  reference
      * @param outcomes  the outcomes, each a non-success
      * @return this double
      */
@@ -124,7 +125,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      * once; such an action is taken before one of {@link #beforeNextPush(Runnable)}, and the push of every other
      * reference is unaffected.
      *
-     * @param remoteRef the full name of the remote reference, for example a release tag
+     * @param remoteRef the full name of the remote reference, for example a version reference
      * @param action    the action, given the input of the push
      * @return this double
      */
