@@ -73,7 +73,7 @@ import org.jspecify.annotations.Nullable;
  * earlier save of that draft has settled, so it never applies again the changes an earlier save applied; a failed
  * write of the applied-draft reference for a kept draft is outside that guarantee (see {@code setApplied}). The save
  * reads the draft tip once, and every attempt applies that draft commit, so a draft written during the save is not
- * published with the expectations and the message of this save. An attempt fetches with the mirror reference
+ * applied with the expectations and the message of this save. An attempt fetches with the mirror reference
  * specifications {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS}, passed explicitly, and the credentials of
  * the technical user, pruning every reference below {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}
  * the remote deleted: JGit 7.8.1 prunes only the destinations of the given reference specifications, so a draft or an

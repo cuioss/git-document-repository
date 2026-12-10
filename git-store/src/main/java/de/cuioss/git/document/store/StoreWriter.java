@@ -432,10 +432,10 @@ public final class StoreWriter implements AutoCloseable {
      * caller's save therefore refuses the finalize instead of being finalized under the caller's attestation; the check
      * is a comparison of the fetched tip, not a lease on the branch. The pin guards the writing of a new version commit
      * only: a merged version of the same number whose reference is missing is completed by its reference as before,
-     * whatever the pin, since that publishes nothing new. The {@link Version} of such a completion names that earlier
+     * whatever the pin, since that finalizes nothing new. The {@link Version} of such a completion names that earlier
      * version commit and its number, not {@code expectedCommitId}, and {@link Version#newerSaveExists()} tells whether
      * the branch moved on since that version, comparing its fetched tip as the unpinned form does; a caller that gets
-     * {@code newerSaveExists} {@code true} finalizes again to publish its saved commit as the next version. This is the
+     * {@code newerSaveExists} {@code true} finalizes again to make its saved commit the next version. This is the
      * form for a caller that saves and then finalizes what it saved.
      *
      * @param author           the user who finalizes, author of the version commit and its trailer {@code Actor}

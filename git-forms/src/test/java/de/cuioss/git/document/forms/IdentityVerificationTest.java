@@ -186,7 +186,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
                             "the working branch unchanged"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 
@@ -292,7 +292,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(2, requests.size(), "the verifier called once per perform"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(incomplete, 1)),
-                            "the incomplete finalize stays without its tag"),
+                            "the incomplete finalize stays without its version"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(complete, 2)), "no v2"));
         }
     }

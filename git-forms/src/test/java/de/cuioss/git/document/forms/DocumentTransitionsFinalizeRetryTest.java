@@ -133,7 +133,7 @@ class DocumentTransitionsFinalizeRetryTest {
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED))),
                 Arguments.of(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1,
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED))),
-                Arguments.of(ScriptedOperations.Call.PUSH_TAG, GitOutcome.UNREACHABLE, 1,
+                Arguments.of(ScriptedOperations.Call.PUSH_VERSION, GitOutcome.UNREACHABLE, 1,
                         new FormsResult.PassedOn(StoreOutcome.INCOMPLETE)));
     }
 
@@ -151,20 +151,20 @@ class DocumentTransitionsFinalizeRetryTest {
 
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), target);
-            var tagAfterFirst = tip(remote.repository(), StoreReferences.version(key, 1));
+            var versionAfterFirst = tip(remote.repository(), StoreReferences.version(key, 1));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             var mainTip = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             assertAll(
                     () -> assertEquals(times, operations.failed(call), "the scripted failures happened"),
                     () -> assertEquals(expected, first.outcome(), "the failure of the first finalize, passed on"),
-                    () -> assertNull(tagAfterFirst, "no version after the first finalize"),
+                    () -> assertNull(versionAfterFirst, "no version after the first finalize"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state is on main"),
                     () -> assertEquals(mainTip.name(), retried.commitId(), "the version commit is the tip of main"),
                     () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.version(key, 1)),
-                            "the tag v1 points at it"));
+                            "the version v1 points at it"));
         }
     }
 
@@ -174,7 +174,7 @@ class DocumentTransitionsFinalizeRetryTest {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_TAG, GitOutcome.UNREACHABLE, 1);
+        var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_VERSION, GitOutcome.UNREACHABLE, 1);
         try (var fixture = open(remote, operations)) {
             value(fixture.writer().fetch());
             var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -210,7 +210,7 @@ class DocumentTransitionsFinalizeRetryTest {
         return Stream.of(
                 Arguments.of(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, false,
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED))),
-                Arguments.of(ScriptedOperations.Call.PUSH_TAG, GitOutcome.UNREACHABLE, false,
+                Arguments.of(ScriptedOperations.Call.PUSH_VERSION, GitOutcome.UNREACHABLE, false,
                         new FormsResult.PassedOn(StoreOutcome.INCOMPLETE)),
                 Arguments.of(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, true,
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED))));

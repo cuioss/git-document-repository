@@ -1178,7 +1178,7 @@ class FinalizeVersionTest {
 
         /**
          * The first finalize of a document while {@code main} is absent keeps the tree of the working branch as it is,
-         * so a gitlink anywhere in that tree, here one nested below a directory, would be published to {@code main}.
+         * so a gitlink anywhere in that tree, here one nested below a directory, would reach {@code main}.
          */
         @Test
         @DisplayName("GDR-STORE-6: a first finalize onto an absent main whose working branch holds a gitlink is MALFORMED")
@@ -1345,7 +1345,7 @@ class FinalizeVersionTest {
                 long mainPushes = one.operations().pushes().stream()
                         .filter(push -> StoreReferences.MAIN.equals(push.remoteRef())).count();
                 assertAll(
-                        () -> assertEquals(1, second.number(), "the writer that published first finalized v1"),
+                        () -> assertEquals(1, second.number(), "the writer that pushed first finalized v1"),
                         () -> assertEquals(2, first.number(), "the paused writer retried and finalized v2"),
                         () -> assertEquals(2, mainPushes, "its first push of main lost the lease, the retry won"),
                         () -> {

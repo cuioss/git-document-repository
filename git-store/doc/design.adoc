@@ -348,7 +348,7 @@ The save commit is signed (<<GDR-STORE-12>>); its message is the caller's, then 
 pseudonym and the trailers of `attestation` (<<GDR-STORE-13>>).
 
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
-is kept for the next save, not published with this save's expected blob ids and message.
+is kept for the next save, not applied with this save's expected blob ids and message.
 
 *Fetch.* An attempt fetches with `git-core`'s `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3]), passed explicitly, and the technical user's

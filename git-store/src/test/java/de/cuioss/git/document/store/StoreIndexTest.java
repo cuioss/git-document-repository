@@ -840,21 +840,22 @@ class StoreIndexTest {
                 var second = value(fixture.writer().finalizeVersion(author, ATTESTATION, layout.working()));
                 var sourcesBefore = fixture.index().sources();
                 var firstValue = entry(filesOf(layout.working(), layout.workingTree()));
-                var shortTag = first.reference().substring(StoreReferences.GIT_TAGS.length());
+                var shortName = first.reference().substring(StoreReferences.GIT_TAGS.length());
 
-                var byTag = value(fixture.index().snapshot(shortTag));
-                var byFullTag = value(fixture.index().snapshot(first.reference()));
+                var byShortName = value(fixture.index().snapshot(shortName));
+                var byFullName = value(fixture.index().snapshot(first.reference()));
                 var byCommit = value(fixture.index().snapshot(first.commitId()));
-                var missing = fixture.index().snapshot(shortTag + "0");
+                var missing = fixture.index().snapshot(shortName + "0");
 
                 assertAll(
-                        () -> assertEquals(first.commitId(), byTag.commitId(), "the tag's commit"),
-                        () -> assertEquals(firstValue, byTag.entries(layout.documents()).get(layout.working()),
+                        () -> assertEquals(first.commitId(), byShortName.commitId(), "the version's commit"),
+                        () -> assertEquals(firstValue, byShortName.entries(layout.documents()).get(layout.working()),
                                 "the document as finalized in v1"),
-                        () -> assertEquals(byTag, byFullTag, "the full tag name builds the same snapshot"),
-                        () -> assertEquals(byTag, byCommit, "the commit builds the same snapshot"),
+                        () -> assertEquals(byShortName, byFullName,
+                                "the full reference name builds the same snapshot"),
+                        () -> assertEquals(byShortName, byCommit, "the commit builds the same snapshot"),
                         () -> assertEquals(Set.of(layout.finalized(), layout.working()),
-                                byTag.entries(layout.documents()).keySet(), "indexed as main is"),
+                                byShortName.entries(layout.documents()).keySet(), "indexed as main is"),
                         () -> assertEquals(Optional.of(second.commitId()),
                                 fixture.index().commitId(StoreReferences.MAIN), "the current main is unchanged"),
                         () -> assertEquals(later,
@@ -862,8 +863,8 @@ class StoreIndexTest {
                                 "the current value is the second finalize"),
                         () -> assertEquals(sourcesBefore, fixture.index().sources(), "the current sources"),
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), missing.outcome(),
-                                "a missing tag"),
-                        () -> assertNothingLeaks(missing.detail(), List.of(shortTag + "0", later)));
+                                "a missing version"),
+                        () -> assertNothingLeaks(missing.detail(), List.of(shortName + "0", later)));
             }
         }
     }

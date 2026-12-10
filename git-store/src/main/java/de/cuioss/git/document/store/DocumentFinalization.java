@@ -109,11 +109,11 @@ import org.jspecify.annotations.Nullable;
  * plus the use of that id as the merge input; it is no lease on the branch reference, and the only compare-and-swap of
  * the finalize is the push of {@code main} against the lease of its fetched tip. The pin guards the writing of a new
  * version commit only: a merged version of the same number whose reference is missing is completed by its reference,
- * as above, whatever the pin, because that publishes nothing new. The {@link Version} of such a completion names the
+ * as above, whatever the pin, because that finalizes nothing new. The {@link Version} of such a completion names the
  * earlier version commit and its number, not the pinned commit, and its {@link Version#newerSaveExists()} compares the
  * fetched tip of the branch with what that earlier version merged, as for an unpinned finalize; a pinned finalize whose
  * saved commit came after the earlier version therefore gets {@code newerSaveExists} {@code true}, and the caller
- * finalizes again to publish its saved commit as the next version. Refusing the completion instead would never end:
+ * finalizes again to make its saved commit the next version. Refusing the completion instead would never end:
  * nothing else completes the earlier reference, so every retry of the pinned finalize would find the same version
  * commit without its reference and be refused again.
  * <p>
@@ -482,7 +482,7 @@ final class DocumentFinalization {
             return entryEdits(repository, request, state);
         }
         if (main == null) {
-            // the version commit keeps the tree of the working branch, so that whole tree is what is published
+            // the version commit keeps the tree of the working branch, so that whole tree is what is finalized
             if (holdsGitlink(repository, commitTree(repository, state.source()))) {
                 LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
                 return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);

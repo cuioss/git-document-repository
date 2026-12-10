@@ -468,7 +468,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "v1"),
                     () -> assertEquals(approved.commitId(),
                             Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1))).name(),
-                            "the tag on the version commit"));
+                            "the version reference on the version commit"));
         }
     }
 
@@ -502,7 +502,7 @@ class DocumentTransitionsTest {
                             "finalized superseded"),
                     () -> assertEquals(3, Objects.requireNonNull(superseded.version()).number(), "v3"),
                     () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 1)),
-                            "the earlier tags stay"),
+                            "the earlier versions stay"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_PERFORMED.resolveIdentifierString()));
         }
@@ -720,7 +720,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(retried.commitId(), Objects.requireNonNull(
                             tip(remote.repository(), StoreReferences.MAIN)).name(), "the version commit"),
                     () -> assertEquals(retried.commitId(), Objects.requireNonNull(
-                            tip(remote.repository(), StoreReferences.version(key, 1))).name(), "the tag v1"),
+                            tip(remote.repository(), StoreReferences.version(key, 1))).name(), "the version v1"),
                     () -> assertEquals(List.of(main, saved), parents(remote.repository(),
                             ObjectId.fromString(retried.commitId())), "the saved commit is merged"));
         }
@@ -744,7 +744,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                             DocumentTransitions.NOT_IN_CURRENT_STATE), submit, "a save transition is not resumed"),
                     () -> assertEquals(finalized, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no second tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no second version"));
         }
     }
 
@@ -782,7 +782,7 @@ class DocumentTransitionsTest {
                         () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
                                 notPerformed.outcome(), "the pin of the store refuses"),
                         () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"),
-                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
             }
         }
     }
@@ -915,7 +915,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "the validation of the saved commit"),
                     () -> assertInstanceOf(DocumentTransitions.Result.Refused.class, result, "findings as data"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"),
                     () -> assertEquals(working, tip(remote.repository(), target), "nothing written"));
         }
     }
@@ -936,7 +936,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
                             new ValidationResult.MandatoryFieldsMissing(List.of("/owner"))), result, "the pointer"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 
@@ -1149,7 +1149,7 @@ class DocumentTransitionsTest {
                         () -> assertEquals(target + ": no longer points to the saved commit", notPerformed.reason(),
                                 "the branch named, no data"),
                         () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"),
-                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"),
                         () -> assertEquals(List.of(saved[0]), parents(remote.repository(),
                                 tip(remote.repository(), target)), "the saved commit stays under the other save"));
             }

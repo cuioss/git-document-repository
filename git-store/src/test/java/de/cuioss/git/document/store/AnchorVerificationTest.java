@@ -479,7 +479,7 @@ class AnchorVerificationTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a version-shaped tag on a blob is no subject, as the due check skips it")
+        @DisplayName("GDR-STORE-17: a version reference on a blob is no subject, as the due check skips it")
         void versionReferenceOnBlobIsSkipped(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
@@ -497,7 +497,8 @@ class AnchorVerificationTest {
 
             assertAll(
                     () -> assertEquals(StoreOutcome.OK, result.outcome(), "the verification completes"),
-                    () -> assertEquals(before.value(), result.value(), "the blob tag adds no subject and no finding"));
+                    () -> assertEquals(before.value(), result.value(),
+                            "the version reference on the blob adds no subject and no finding"));
         }
 
         @Test
