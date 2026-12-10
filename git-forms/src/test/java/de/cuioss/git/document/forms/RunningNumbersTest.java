@@ -39,7 +39,7 @@ import java.util.List;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -150,14 +150,14 @@ class RunningNumbersTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
-                    first, "submit", List.of(new TreeEdit.Put(COLLECTION + "/" + first.id() + ".yaml",
+                    first, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + first.id() + ".yaml",
                             data("First", "owner", null)))));
             var target = StoreReferences.target(first);
             var afterFirst = files(remote.repository(), target);
             ObjectId firstCommit = Objects.requireNonNull(tip(remote.repository(), target));
 
             var next = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
-                    second, "submit", List.of(new TreeEdit.Put(COLLECTION + "/" + second.id() + ".yaml",
+                    second, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + second.id() + ".yaml",
                             data("Second", "owner", null)))));
 
             var afterSecond = files(remote.repository(), target);

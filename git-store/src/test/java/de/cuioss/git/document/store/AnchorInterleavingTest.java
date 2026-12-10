@@ -50,8 +50,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -221,7 +221,7 @@ class AnchorInterleavingTest {
 
     private static Author draft(StoreWriter writer, DocumentKey key) {
         var author = Author.of(word());
-        value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
+        value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
                 word()));
         return author;
     }

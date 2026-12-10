@@ -35,7 +35,7 @@ import java.util.function.Supplier;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.CommitListener;
@@ -1009,7 +1009,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
-            List<TreeEdit> edits = List.of(new TreeEdit.Put(PersonSave.path(pseudonym), content));
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content));
             return written("create", subjectHash, pseudonym, edits, attestation, tip -> {
                 Optional<String> bound = tip.holderOf(subjectHash);
                 if (bound.isPresent()) {
@@ -1096,7 +1096,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return entryTooLarge();
             }
             String path = PersonSave.path(pseudonym);
-            List<TreeEdit> edits = List.of(new TreeEdit.Put(path, content));
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
             return written("bind", subjectHash, pseudonym, edits, attestation, tip -> {
                 Optional<String> bound = tip.holderOf(subjectHash);
                 if (bound.isPresent()) {
@@ -1132,7 +1132,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (tooLarge(content)) {
             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_TOO_LARGE, null);
         }
-        return new PersonSave.Proceed(List.of(new TreeEdit.Put(path, content)));
+        return new PersonSave.Proceed(List.of(new GitTreeEdit.Put(path, content)));
     }
 
     /**
@@ -1237,7 +1237,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return entryTooLarge();
             }
             PersonSave.Result result = saved("saveUnbound", administrator, pseudonym,
-                    List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
+                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, administrator)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
@@ -1312,7 +1312,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return entryTooLarge();
             }
             PersonSave.Result result = saved("save", administrator, pseudonym,
-                    List.of(new TreeEdit.Put(path, content)), attestation, tip -> {
+                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, administrator)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
@@ -1444,7 +1444,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             String path = PersonSave.path(pseudonym);
             byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member().name(),
                     before.member().memberships(), before.since());
-            PersonSave.Result result = saved("confirm", author, pseudonym, List.of(new TreeEdit.Put(path, content)),
+            PersonSave.Result result = saved("confirm", author, pseudonym, List.of(new GitTreeEdit.Put(path, content)),
                     attestation, tip -> {
                         if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
@@ -1506,7 +1506,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            PersonSave.Result result = saved("erase", administrator, pseudonym, List.of(new TreeEdit.Delete(path)),
+            PersonSave.Result result = saved("erase", administrator, pseudonym, List.of(new GitTreeEdit.Delete(path)),
                     attestation, tip -> {
                         if (namesUnbound(tip, administrator)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
@@ -1538,13 +1538,13 @@ public final class GitPersonDirectory implements PersonDirectory {
                 : tip.holdersOtherThan(subjectHash, pseudonym);
         var items = new ByteArrayOutputStream();
         items.writeBytes(PersonYaml.erasureItem(pseudonym, today, erased.member().memberships()));
-        List<TreeEdit> edits = new ArrayList<>();
+        List<GitTreeEdit> edits = new ArrayList<>();
         for (PersonIndex.Entry other : others) {
             items.writeBytes(PersonYaml.erasureItem(other.member().pseudonym(), today, other.member().memberships()));
-            edits.add(new TreeEdit.Delete(PersonSave.path(other.member().pseudonym())));
+            edits.add(new GitTreeEdit.Delete(PersonSave.path(other.member().pseudonym())));
         }
         PersonSave.Decision appended = PersonSave.appendErasure(tip, items.toByteArray());
-        if (appended instanceof PersonSave.Proceed(List<TreeEdit> erasures)) {
+        if (appended instanceof PersonSave.Proceed(List<GitTreeEdit> erasures)) {
             edits.addAll(erasures);
             return new PersonSave.Proceed(edits);
         }
@@ -1579,7 +1579,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * subject hash is dropped after a save.
      */
     private DirectoryResult<String> written(String operation, String subjectHash, String pseudonym,
-            List<TreeEdit> edits, Attestation attestation, PersonSave.Check check) {
+            List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
         PersonSave.Result result = saved(operation, Author.of(pseudonym), pseudonym, edits, attestation, check);
         return switch (result) {
             case PersonSave.Saved saved -> {
@@ -1595,7 +1595,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Saves the edits of an entry through the attached writer: after a save the published index is read again, so the
      * next resolution returns the entry, and a save that wrote a commit is logged; edits that changed nothing are not.
      */
-    private PersonSave.Result saved(String operation, Author author, String pseudonym, List<TreeEdit> edits,
+    private PersonSave.Result saved(String operation, Author author, String pseudonym, List<GitTreeEdit> edits,
             Attestation attestation, PersonSave.Check check) {
         StoreWriter target;
         Repository repository;

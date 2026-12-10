@@ -61,7 +61,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
-import de.cuioss.git.document.core.worktrees.WorktreeOperations.CommitInput;
+import de.cuioss.git.document.core.worktrees.WorktreeOperations.GitCommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.testing.GitGenerators;
@@ -356,8 +356,8 @@ class JGitWorktreeOperationsTest {
         return new Identity(name, name + "@example.invalid");
     }
 
-    private static CommitInput commitInput(Path root) {
-        return CommitInput.builder().root(root).message(content()).author(identity()).committer(identity()).build();
+    private static GitCommitInput gitCommitInput(Path root) {
+        return GitCommitInput.builder().root(root).message(content()).author(identity()).committer(identity()).build();
     }
 
     @Nested
@@ -1262,7 +1262,7 @@ class JGitWorktreeOperationsTest {
             var file = name();
             Files.writeString(main.root().resolve(file), content());
 
-            var result = operations.commit(commitInput(main.root()));
+            var result = operations.commit(gitCommitInput(main.root()));
 
             try (Repository repository = open(main.root())) {
                 var staged = repository.readDirCache().getEntry(file);
@@ -1367,7 +1367,7 @@ class JGitWorktreeOperationsTest {
             Files.writeString(worktree.path().resolve(modified), modifiedContent);
             Files.delete(worktree.path().resolve(deleted));
             Files.writeString(worktree.path().resolve(addedFile), content());
-            var input = commitInput(worktree.path());
+            var input = gitCommitInput(worktree.path());
 
             var result = operations.commit(input);
 
@@ -1400,7 +1400,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             Files.writeString(main.root().resolve(name()), content());
 
-            var result = operations.commit(commitInput(main.root()));
+            var result = operations.commit(gitCommitInput(main.root()));
 
             var info = Objects.requireNonNull(result.value(), "the commit is created");
             assertEquals(ObjectId.fromString(info.id()), refId(main.root(), Constants.R_HEADS + main.branch()),
@@ -1414,7 +1414,7 @@ class JGitWorktreeOperationsTest {
             var branch = name();
             var worktree = added(main, branch);
 
-            var result = operations.commit(commitInput(worktree.path()));
+            var result = operations.commit(gitCommitInput(worktree.path()));
 
             assertAll(
                     () -> assertEquals(GitOutcome.NOTHING_TO_COMMIT, result.outcome(), "nothing is committed"),
@@ -1435,7 +1435,7 @@ class JGitWorktreeOperationsTest {
             var marker = installHook(main, "pre-commit");
             Files.writeString(worktree.path().resolve(name()), content());
 
-            var result = operations.commit(commitInput(worktree.path()));
+            var result = operations.commit(gitCommitInput(worktree.path()));
 
             assertAll(
                     () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the present hook is refused"),
@@ -1460,7 +1460,7 @@ class JGitWorktreeOperationsTest {
             var file = name();
             Files.writeString(worktree.path().resolve(file), content());
 
-            var result = operations.commit(commitInput(worktree.path()));
+            var result = operations.commit(gitCommitInput(worktree.path()));
 
             var status = Objects.requireNonNull(operations.worktreeStatus(worktree.path()).value(), "the status");
             assertAll(
@@ -1480,7 +1480,7 @@ class JGitWorktreeOperationsTest {
             var file = name();
             Files.writeString(main.root().resolve(file), content());
 
-            var result = operations.commit(commitInput(main.root()));
+            var result = operations.commit(gitCommitInput(main.root()));
 
             var info = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail());
             var linkedRoot = main.root().relativize(linked.path()).toString();
@@ -1508,7 +1508,7 @@ class JGitWorktreeOperationsTest {
             var before = Files.exists(mainLog) ? Files.readAllLines(mainLog) : List.<String>of();
             Files.writeString(worktree.path().resolve(name()), content());
 
-            var result = operations.commit(commitInput(worktree.path()));
+            var result = operations.commit(gitCommitInput(worktree.path()));
 
             var id = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail()).id();
             var linkedLog = main.admin(Objects.requireNonNull(worktree.name())).resolve(Constants.LOGS)
@@ -1533,8 +1533,8 @@ class JGitWorktreeOperationsTest {
             // git's lock file of the index of the linked working tree, as a concurrent writer leaves it
             Files.writeString(main.admin(Objects.requireNonNull(worktree.name())).resolve("index.lock"), "");
 
-            var plainResult = operations.commit(commitInput(plain));
-            var failedResult = operations.commit(commitInput(worktree.path()));
+            var plainResult = operations.commit(gitCommitInput(plain));
+            var failedResult = operations.commit(gitCommitInput(worktree.path()));
 
             assertAll(
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, plainResult.outcome(), "no repository"),
@@ -1690,7 +1690,7 @@ class JGitWorktreeOperationsTest {
             var file = name();
             Files.writeString(main.root().resolve(file), content());
 
-            var result = operations.commit(commitInput(main.root()));
+            var result = operations.commit(gitCommitInput(main.root()));
 
             var info = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail());
             var linkedRoot = main.root().relativize(linked.path()).toString();
@@ -2022,7 +2022,7 @@ class JGitWorktreeOperationsTest {
 
             var listed = operations.worktreeList(bare);
             var removed = operations.worktreeRemove(bare, bare.resolve(name()));
-            var committed = operations.commit(commitInput(bare));
+            var committed = operations.commit(gitCommitInput(bare));
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, listed.outcome(), "the list fails"),
@@ -2203,7 +2203,7 @@ class JGitWorktreeOperationsTest {
             var committer = new Identity(distinctTexts.next(), distinctTexts.next() + "@example.invalid");
             var message = distinctTexts.next();
 
-            var result = operations.commit(CommitInput.builder().root(worktree.path()).message(message)
+            var result = operations.commit(GitCommitInput.builder().root(worktree.path()).message(message)
                     .author(author).committer(committer).build());
 
             var info = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail());
@@ -2238,7 +2238,7 @@ class JGitWorktreeOperationsTest {
             }
             Files.writeString(worktree.path().resolve(name()), content());
 
-            var result = operations.commit(commitInput(worktree.path()));
+            var result = operations.commit(gitCommitInput(worktree.path()));
 
             var info = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail());
             assertAll(
@@ -2267,7 +2267,7 @@ class JGitWorktreeOperationsTest {
                 config.save();
             }
 
-            var committed = operations.commit(commitInput(main.root()));
+            var committed = operations.commit(gitCommitInput(main.root()));
             var status = operations.worktreeStatus(main.root());
             var removed = operations.worktreeRemove(main.root(), linked.path());
 
@@ -2728,7 +2728,7 @@ class JGitWorktreeOperationsTest {
             // RuntimeException, which no catch by type can tell from a programming error
             var committing = new JGitWorktreeOperations(new PostCommitActionFS(
                     () -> Files.writeString(config, original + "[" + name() + "\n")));
-            var input = commitInput(worktree.path());
+            var input = gitCommitInput(worktree.path());
 
             RuntimeException thrown;
             try {
@@ -2766,14 +2766,14 @@ class JGitWorktreeOperationsTest {
             var message = distinctTexts.next();
             var worktree = added(main, name());
             Files.writeString(worktree.path().resolve(name()), content());
-            var input = CommitInput.builder().root(worktree.path()).message(message).author(author)
+            var input = GitCommitInput.builder().root(worktree.path()).message(message).author(author)
                     .committer(committer).build();
             var plain = Files.createDirectories(temp.resolve(name()));
 
             var results = new ArrayList<GitResult<?>>();
             results.add(operations.commit(input));
             results.add(operations.commit(input));
-            results.add(operations.commit(CommitInput.builder().root(plain).message(message).author(author)
+            results.add(operations.commit(GitCommitInput.builder().root(plain).message(message).author(author)
                     .committer(committer).build()));
             results.add(operations.worktreeAdd(detached(main, main.root().resolve(name()), author.email())));
             results.add(operations.worktreeAdd(

@@ -146,7 +146,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /**
      * The compiled transport timeout of every transport operation, in seconds: the fetch of
      * {@link #cloneIfMissing(CloneInput)}, {@link #fetch(FetchInput)}, {@link #push(PushInput)} and
-     * {@link #fetchCommit(FetchCommitInput)} (JGit 7.8.1 {@code TransportCommand.setTimeout} and
+     * {@link #fetchCommit(GitFetchCommitInput)} (JGit 7.8.1 {@code TransportCommand.setTimeout} and
      * {@code Transport.setTimeout}). A remote that stops answering must not block a caller thread forever. The value
      * bounds the connect and every single read, not the total duration of the operation.
      */
@@ -623,7 +623,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
 
     @Override
-    public GitResult<List<CommitInfo>> log(Path root, String revision, int maxCount) {
+    public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(revision, REVISION);
         try (Repository repository = openRepository(root); RevWalk walk = new RevWalk(repository)) {
@@ -633,7 +633,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
             int limit = Math.max(1, maxCount);
-            var commits = new ArrayList<CommitInfo>();
+            var commits = new ArrayList<GitCommitInfo>();
             // walk.next(), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit ahead of the one it
             // returns and rethrows a read failure as the unchecked RevWalkException, so it would read past the limit
             // and let a missing commit there escape
@@ -778,7 +778,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     @Override
-    public GitResult<String> fetchCommit(FetchCommitInput input) {
+    public GitResult<String> fetchCommit(GitFetchCommitInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         URIish uri;
         try {
@@ -1312,11 +1312,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * @param commit the commit, with its headers parsed
      * @return the id, the parents, author and committer with their times, and the full message
      */
-    static CommitInfo toInfo(RevCommit commit) {
+    static GitCommitInfo toInfo(RevCommit commit) {
         var parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
         PersonIdent author = commit.getAuthorIdent();
         PersonIdent committer = commit.getCommitterIdent();
-        return CommitInfo.builder()
+        return GitCommitInfo.builder()
                 .id(commit.name())
                 .parents(parents)
                 .author(new Identity(author.getName(), author.getEmailAddress()))

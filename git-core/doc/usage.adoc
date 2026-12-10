@@ -140,7 +140,7 @@ Source: `JGitRepositoryOperationsTest.refusedTransport`; its remote lies outside
 
 [source,java]
 ----
-var fetched = operations.fetchCommit(new FetchCommitInput(cache, url, id, policy));
+var fetched = operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy));
 var read = operations.readFile(new ReadFileInput(cache, id, path));
 ----
 
@@ -156,27 +156,27 @@ Source: `JGitCacheRepositoryTest`, helpers `fetch` and `read`.
 ----
 var writer = new InCoreWriter();
 var result = writer.write(repository, List.of(parent), metadata(), List.of(
-        put(replaced, replacedContent), put(added, addedContent), new TreeEdit.Delete(deleted)));
+        put(replaced, replacedContent), put(added, addedContent), new GitTreeEdit.Delete(deleted)));
 ----
 
 with the helpers of the test:
 
 [source,java]
 ----
-static CommitMetadata metadata() {
-    return new CommitMetadata(person(), person(), message(), null);
+static GitCommitMetadata metadata() {
+    return new GitCommitMetadata(person(), person(), message(), null);
 }
 
-static TreeEdit put(String path, String content) {
-    return new TreeEdit.Put(path, content.getBytes(UTF_8));
+static GitTreeEdit put(String path, String content) {
+    return new GitTreeEdit.Put(path, content.getBytes(UTF_8));
 }
 ----
 
 Source: `InCoreWriterTest.commitOnParent`, `metadata` and `put`.
 
 * The value is the full id of the new commit; no reference moves.
-* `TreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`); the default is a regular file.
-* A `CommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
+* `GitTreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`); the default is a regular file.
+* A `GitCommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
 
 === Move a reference by compare-and-swap
 
@@ -189,7 +189,7 @@ var result = updater.compareAndSwap(repository, refName, metadata(), operation, 
 
 Source: `ReferenceUpdaterTest.CompareAndSwap#createsReference`.
 
-* `operation` is a `TreeOperation`. It receives the tree id of the reference's current commit, `null` for a missing
+* `operation` is a `GitTreeOperation`. It receives the tree id of the reference's current commit, `null` for a missing
   reference, and returns the edits for this attempt.
 * An attempt that loses the race is retried with the new tip, up to the given number of attempts. After the last one
   the outcome is `CONFLICT`.
@@ -239,7 +239,7 @@ Source: `RepositoryReaderTest`, `branch`.
 === Linked working trees
 
 `JGitWorktreeOperations` implements `worktreeAdd` (with `WorktreeAddInput`), `worktreeList`, `worktreeRemove`,
-`commit` (with `CommitInput`), `worktreeStatus` and `releaseBranchReservation`. Guards and outcomes:
+`commit` (with `GitCommitInput`), `worktreeStatus` and `releaseBranchReservation`. Guards and outcomes:
 xref:design.adoc#working-trees[Design, Working Trees]. `JGitWorktreeOperationsTest` and `WorktreeStatusTest` show
 each call.
 

@@ -23,7 +23,7 @@ import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -260,12 +260,12 @@ final class TransitionContext {
     FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition release) {
         int limit = Deadlines.FIRST_PAGE;
         while (true) {
-            GitResult<List<CommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
-            List<CommitInfo> commits = Objects.requireNonNull(history.value());
-            for (CommitInfo changed : commits) {
+            List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
+            for (GitCommitInfo changed : commits) {
                 FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
                         documentPath, initialState());
                 if (!state.isOk()) {

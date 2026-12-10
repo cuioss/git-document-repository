@@ -56,8 +56,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -263,7 +263,7 @@ class AnchorEngineTest {
     private static SaveResult.Saved save(StoreWriter writer, DocumentKey key) {
         var author = Author.of(pseudonym());
         value(writer.draft(author, key,
-                List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
+                List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
         return assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()),
                 "the save is saved");
     }
@@ -1211,7 +1211,7 @@ class AnchorEngineTest {
                 AtomicReference<@Nullable StoreResult<StoreWriter.Anchoring>> nested = new AtomicReference<>();
                 var author = Author.of(pseudonym());
                 value(writer.draft(author, key,
-                        List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
+                        List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
 
                 var saved = writer.save(author, ATTESTATION, key, Map.of(), word(), attempt -> {
                     inStep.set(true);

@@ -38,9 +38,9 @@ import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -355,7 +355,7 @@ class IdentityTrailersTest {
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
                          TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
                          Clock.fixed(time(), ZoneOffset.UTC)))) {
-                var draftId = value(writer.draft(author, key, List.of(new TreeEdit.Put(word() + "x",
+                var draftId = value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
                         word().getBytes(StandardCharsets.UTF_8))), draftMessage));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(author, attestation, key, Map.of(), saveMessage));
@@ -403,7 +403,7 @@ class IdentityTrailersTest {
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
                          TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
                          Clock.fixed(time(), ZoneOffset.UTC)))) {
-                value(writer.draft(author, key, List.of(new TreeEdit.Put(word() + "x",
+                value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
                         word().getBytes(StandardCharsets.UTF_8))), word()));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(author, attestation, key, Map.of(), saveMessage));

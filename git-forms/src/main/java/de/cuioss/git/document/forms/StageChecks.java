@@ -24,7 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.TransitionCall.Operation;
 import de.cuioss.git.document.forms.TransitionCall.StageOperation;
 import de.cuioss.git.document.store.SaveStep;
@@ -116,7 +116,7 @@ final class StageChecks {
      *         {@code complete}; the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a part
      *         file of the attempt that cannot be decoded
      */
-    FormsResult<Optional<TreeEdit.Put>> operate(Map<String, @Nullable Object> tipData, SaveStep.Attempt attempt) {
+    FormsResult<Optional<GitTreeEdit.Put>> operate(Map<String, @Nullable Object> tipData, SaveStep.Attempt attempt) {
         StageOperation active = operation;
         if (active == null) {
             return FormsResult.ok(Optional.empty());
@@ -156,7 +156,7 @@ final class StageChecks {
         } else {
             part.remove(Stages.COMPLETION);
         }
-        return FormsResult.ok(Optional.of(new TreeEdit.Put(path, partCodec.encode(part))));
+        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, partCodec.encode(part))));
     }
 
     /**

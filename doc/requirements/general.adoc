@@ -226,7 +226,7 @@ An unexpected I/O failure, an invalid configuration value an operation reads and
 are the outcome `FAILED`, not an exception. Exceptions remain for two cases, never for the outcomes above:
 
 * programming errors: violated preconditions, such as a `null` argument
-* the caller's own code (`TreeOperation`, `Signer`): its unchecked exceptions propagate unchanged. A `Signer` throwing
+* the caller's own code (`GitTreeOperation`, `Signer`): its unchecked exceptions propagate unchanged. A `Signer` throwing
   an `IOException`, `GitAPIException` or `JGitInternalException` ends the write as `FAILED`.
 
 [#GDR-GEN-4]
@@ -343,12 +343,7 @@ Not met. PLAN-22 renames these names, which stay until then:
   `anchor.releases`;
 * the helpers and constants of `StoreReferences` naming a release tag, where they reach the public interface;
 * the mechanism `release` of `git-forms`, with the outcomes and configuration keys naming it;
-* text of documents above `git-core` that says release or tag for a version;
-* in `git-core`, types naming a Git object without the prefix: `CommitMetadata`, `CommitSigning`, `TreeEdit`,
-  `TreeOperation`, `RepositoryOperations.CommitInfo`, `RepositoryOperations.FetchCommitInput` and
-  `WorktreeOperations.CommitInput`;
-* also in `git-core`, the non-public `InCoreWriter.TreeSource`, `InCoreWriter.TreeBuilder` and
-  `ReferenceUpdater.NextCommit`.
+* text of documents above `git-core` that says release or tag for a version.
 ====
 
 [#GDR-GEN-7]

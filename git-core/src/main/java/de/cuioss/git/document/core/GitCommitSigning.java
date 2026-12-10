@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * @param credentials the provider the signer asks for key credentials such as a passphrase; {@code null} for none
  * @since 0.1
  */
-public record CommitSigning(Signer signer, @Nullable String signingKey, @Nullable CredentialsProvider credentials) {
+public record GitCommitSigning(Signer signer, @Nullable String signingKey, @Nullable CredentialsProvider credentials) {
 
     /**
      * Checks the components.
@@ -58,7 +58,7 @@ public record CommitSigning(Signer signer, @Nullable String signingKey, @Nullabl
      * @param credentials the credentials provider, {@code null} for none
      * @throws NullPointerException if {@code signer} is {@code null}
      */
-    public CommitSigning {
+    public GitCommitSigning {
         Objects.requireNonNull(signer, "signer");
     }
 
@@ -69,6 +69,6 @@ public record CommitSigning(Signer signer, @Nullable String signingKey, @Nullabl
      */
     @Override
     public String toString() {
-        return "CommitSigning[signingKey=" + (signingKey != null) + ", credentials=" + (credentials != null) + "]";
+        return "GitCommitSigning[signingKey=" + (signingKey != null) + ", credentials=" + (credentials != null) + "]";
     }
 }

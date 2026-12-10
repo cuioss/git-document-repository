@@ -47,8 +47,8 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -146,8 +146,9 @@ class SaveStepTest {
         return content.map(found -> new String(found, StandardCharsets.UTF_8)).orElse(null);
     }
 
-    private static List<TreeEdit> puts(Map<String, String> files) {
-        return files.entrySet().stream().<TreeEdit>map(file -> new TreeEdit.Put(file.getKey(), bytes(file.getValue())))
+    private static List<GitTreeEdit> puts(Map<String, String> files) {
+        return files.entrySet().stream()
+                .<GitTreeEdit>map(file -> new GitTreeEdit.Put(file.getKey(), bytes(file.getValue())))
                 .toList();
     }
 
@@ -258,7 +259,7 @@ class SaveStepTest {
             }
         }
 
-        String draft(Author author, DocumentKey key, List<TreeEdit> edits) {
+        String draft(Author author, DocumentKey key, List<GitTreeEdit> edits) {
             return value(writer.draft(author, key, edits, word()));
         }
 
@@ -338,8 +339,8 @@ class SaveStepTest {
             fixture.draft(author, key, puts(Map.of(replaced, content(), added, draftAdded)));
 
             var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key,
-                    attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(replaced, bytes(stepReplaced)),
-                            new TreeEdit.Put(stepped, bytes(stepAdded))))));
+                    attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(replaced, bytes(stepReplaced)),
+                            new GitTreeEdit.Put(stepped, bytes(stepAdded))))));
 
             var commit = ObjectId.fromString(saved.commitId());
             var written = parse(remote.repository(), commit);
@@ -376,7 +377,7 @@ class SaveStepTest {
             var draft = fixture.draft(author, key, puts(Map.of(changed, content())));
 
             var result = fixture.save(author, key,
-                    attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(directory, bytes(content())))));
+                    attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(directory, bytes(content())))));
 
             assertAll(
                     () -> assertEquals(new SaveResult.Conflicting(List.of(directory)), result,
@@ -405,7 +406,7 @@ class SaveStepTest {
             fixture.draft(author, key, puts(Map.of(changed, content())));
 
             var result = fixture.save(author, key,
-                    attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(below, bytes(content())))));
+                    attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(below, bytes(content())))));
 
             assertAll(
                     () -> assertEquals(new SaveResult.Conflicting(List.of(below)), result, "the step's path conflicts"),
@@ -433,7 +434,7 @@ class SaveStepTest {
             fixture.draft(author, key, puts(Map.of(changed, changedContent)));
 
             var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key,
-                    attempt -> new SaveStep.Edits(List.of(new TreeEdit.Put(counter, bytes(counterContent))))));
+                    attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(counter, bytes(counterContent))))));
 
             assertEquals(Map.of(keep, keepContent, changed, changedContent, counter, counterContent),
                     tree(remote.repository(), ObjectId.fromString(saved.commitId())),
@@ -463,8 +464,8 @@ class SaveStepTest {
         Map<String, Object> seen = new LinkedHashMap<>();
 
         try (var fixture = open(remote)) {
-            List<TreeEdit> draftEdits = new ArrayList<>(puts(Map.of(modified, draftModified, added, addedContent)));
-            draftEdits.add(new TreeEdit.Delete(deleted));
+            List<GitTreeEdit> draftEdits = new ArrayList<>(puts(Map.of(modified, draftModified, added, addedContent)));
+            draftEdits.add(new GitTreeEdit.Delete(deleted));
             fixture.draft(author, key, draftEdits);
 
             assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, attempt -> {
@@ -555,11 +556,12 @@ class SaveStepTest {
         var script = content();
         var linkTarget = word();
         var author = Author.of(pseudonym());
-        Map<String, Optional<TreeEdit.Mode>> seen = new TreeMap<>();
+        Map<String, Optional<GitTreeEdit.Mode>> seen = new TreeMap<>();
 
         try (var fixture = open(remote)) {
-            fixture.draft(author, key, List.of(new TreeEdit.Put(executable, bytes(script),
-                    TreeEdit.Mode.EXECUTABLE_FILE), new TreeEdit.Put(link, bytes(linkTarget), TreeEdit.Mode.SYMLINK)));
+            fixture.draft(author, key, List.of(
+                    new GitTreeEdit.Put(executable, bytes(script), GitTreeEdit.Mode.EXECUTABLE_FILE),
+                    new GitTreeEdit.Put(link, bytes(linkTarget), GitTreeEdit.Mode.SYMLINK)));
 
             var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, attempt -> {
                 seen.put(executable, attempt.mode(executable));
@@ -573,10 +575,10 @@ class SaveStepTest {
             var modes = modes(remote.repository(), commit);
             var files = tree(remote.repository(), commit);
             assertAll(
-                    () -> assertEquals(Optional.of(TreeEdit.Mode.EXECUTABLE_FILE), seen.get(executable),
+                    () -> assertEquals(Optional.of(GitTreeEdit.Mode.EXECUTABLE_FILE), seen.get(executable),
                             "the step sees the executable"),
-                    () -> assertEquals(Optional.of(TreeEdit.Mode.SYMLINK), seen.get(link), "and the link"),
-                    () -> assertEquals(Optional.of(TreeEdit.Mode.REGULAR_FILE), seen.get(regular),
+                    () -> assertEquals(Optional.of(GitTreeEdit.Mode.SYMLINK), seen.get(link), "and the link"),
+                    () -> assertEquals(Optional.of(GitTreeEdit.Mode.REGULAR_FILE), seen.get(regular),
                             "and the regular file of the tip"),
                     () -> assertEquals(4, seen.size(), "four paths asked"),
                     () -> assertEquals(1, seen.values().stream().filter(Optional::isEmpty).count(), "an absent path has no mode"),
@@ -775,7 +777,7 @@ class SaveStepTest {
             assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture branch is written");
         }
         var author = Author.of(pseudonym());
-        Map<String, Optional<TreeEdit.Mode>> modes = new TreeMap<>();
+        Map<String, Optional<GitTreeEdit.Mode>> modes = new TreeMap<>();
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word(), content())));
@@ -790,9 +792,9 @@ class SaveStepTest {
             assertAll(
                     () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
                     () -> assertEquals(Optional.empty(), modes.get(gitlink), "a gitlink has no file mode"),
-                    () -> assertEquals(Optional.of(TreeEdit.Mode.EXECUTABLE_FILE), modes.get(executable),
+                    () -> assertEquals(Optional.of(GitTreeEdit.Mode.EXECUTABLE_FILE), modes.get(executable),
                             "an executable file stays executable"),
-                    () -> assertEquals(Optional.of(TreeEdit.Mode.SYMLINK), modes.get(link),
+                    () -> assertEquals(Optional.of(GitTreeEdit.Mode.SYMLINK), modes.get(link),
                             "a symbolic link stays one"));
         }
     }
@@ -874,7 +876,7 @@ class SaveStepTest {
     @Test
     @DisplayName("GDR-STORE-3: the edits of a step are copied and reject a missing edit")
     void editsRejectMissingEdit() {
-        List<TreeEdit> edits = Arrays.asList(new TreeEdit.Delete(word()), null);
+        List<GitTreeEdit> edits = Arrays.asList(new GitTreeEdit.Delete(word()), null);
 
         assertThrows(NullPointerException.class, () -> new SaveStep.Edits(edits));
     }

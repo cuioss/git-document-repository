@@ -48,9 +48,9 @@ import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -272,8 +272,8 @@ class ExplicitSaveTest {
         }
     }
 
-    private static List<TreeEdit> puts(Map<String, String> files) {
-        return files.entrySet().stream().<TreeEdit>map(file -> new TreeEdit.Put(file.getKey(),
+    private static List<GitTreeEdit> puts(Map<String, String> files) {
+        return files.entrySet().stream().<GitTreeEdit>map(file -> new GitTreeEdit.Put(file.getKey(),
                 file.getValue().getBytes(StandardCharsets.UTF_8))).toList();
     }
 
@@ -351,7 +351,7 @@ class ExplicitSaveTest {
             }
         }
 
-        String draft(Author author, DocumentKey key, List<TreeEdit> edits) {
+        String draft(Author author, DocumentKey key, List<GitTreeEdit> edits) {
             return value(writer.draft(author, key, edits, word()));
         }
 
@@ -507,9 +507,10 @@ class ExplicitSaveTest {
 
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, List.of(
-                        new TreeEdit.Put(executable, script.getBytes(StandardCharsets.UTF_8),
-                                TreeEdit.Mode.EXECUTABLE_FILE),
-                        new TreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8), TreeEdit.Mode.SYMLINK)));
+                        new GitTreeEdit.Put(executable, script.getBytes(StandardCharsets.UTF_8),
+                                GitTreeEdit.Mode.EXECUTABLE_FILE),
+                        new GitTreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8),
+                                GitTreeEdit.Mode.SYMLINK)));
 
                 var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
 
@@ -603,8 +604,9 @@ class ExplicitSaveTest {
 
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, List.of(
-                        new TreeEdit.Put(regular, content.getBytes(StandardCharsets.UTF_8)),
-                        new TreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8), TreeEdit.Mode.SYMLINK)));
+                        new GitTreeEdit.Put(regular, content.getBytes(StandardCharsets.UTF_8)),
+                        new GitTreeEdit.Put(link, linkTarget.getBytes(StandardCharsets.UTF_8),
+                                GitTreeEdit.Mode.SYMLINK)));
 
                 var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
 
@@ -640,7 +642,7 @@ class ExplicitSaveTest {
                 fixture.draft(author, key, puts(files(word() + "d")));
 
                 var result = fixture.writer().save(author, ATTESTATION, key, Map.of(), word(),
-                        attempt -> new SaveStep.Edits(attempt.tipContent(large).map(content -> List.<TreeEdit>of())
+                        attempt -> new SaveStep.Edits(attempt.tipContent(large).map(content -> List.<GitTreeEdit>of())
                                 .orElse(List.of())));
 
                 var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
@@ -731,7 +733,7 @@ class ExplicitSaveTest {
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
-                fixture.draft(author, key, List.of(new TreeEdit.Delete(deleted)));
+                fixture.draft(author, key, List.of(new GitTreeEdit.Delete(deleted)));
 
                 var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
 

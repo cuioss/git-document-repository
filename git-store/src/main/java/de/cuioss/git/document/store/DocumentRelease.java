@@ -24,7 +24,7 @@ import java.util.OptionalInt;
 import java.util.regex.Pattern;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
+import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.InCoreMerger;
@@ -34,7 +34,7 @@ import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.FileMode;
@@ -83,10 +83,10 @@ import org.jspecify.annotations.Nullable;
  * previous release {@code v<n-1>} (with the empty tree for the first release), and a path {@code main} changed since
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of such paths, nothing written.
  * Every changed file keeps its mode, so an executable file or a symbolic link of the source stays one
- * ({@link TreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}), and
+ * ({@link GitTreeEdit.Mode}). A path the release would set to a gitlink (a submodule entry, mode {@code 160000}), and
  * onto an absent {@code main} a gitlink anywhere in the tree of the working branch the release commit keeps, ends the
  * release with {@link StoreOutcome#MALFORMED} and the detail {@value #GITLINK}, before any blob is read:
- * {@link TreeEdit.Mode} carries no gitlink, so {@code git-core} cannot write one. A conflicting merge
+ * {@link GitTreeEdit.Mode} carries no gitlink, so {@code git-core} cannot write one. A conflicting merge
  * ends the release with the passed-on {@link GitOutcome#CONFLICT} naming the number of conflicting paths. The commit is
  * written by {@link InCoreWriter} with the author and committer of {@link CommitIdentities}, the trailers, and the
  * signing of {@link CommitSignatures} (GDR-STORE-12); {@link #metadata} is the one place that builds its metadata. The
@@ -360,7 +360,7 @@ final class DocumentRelease {
     private Optional<StoreResult<Release>> mergeAndPush(Request request, Attempt state,
             CommitSignatures.Prepared signing) throws IOException {
         Repository repository = clone.repository();
-        StoreResult<List<TreeEdit>> edits = releaseEdits(repository, request, state);
+        StoreResult<List<GitTreeEdit>> edits = releaseEdits(repository, request, state);
         if (!edits.isOk()) {
             return Optional.of(new StoreResult<>(edits.outcome(), null, edits.detail()));
         }
@@ -467,7 +467,7 @@ final class DocumentRelease {
      *         passed-on {@link GitOutcome#CONFLICT} of a conflicting merge or of entry paths {@code main} changed since
      *         the previous release, or the passed-on outcome of a merge that did not run
      */
-    private StoreResult<List<TreeEdit>> releaseEdits(Repository repository, Request request, Attempt state)
+    private StoreResult<List<GitTreeEdit>> releaseEdits(Repository repository, Request request, Attempt state)
             throws IOException {
         @Nullable ObjectId main = state.main();
         if (request.key().collection().kind() == DocumentCollection.Kind.NUMBERED) {
@@ -494,13 +494,13 @@ final class DocumentRelease {
      * The metadata of a release commit, built in this one place: author and committer of {@link CommitIdentities},
      * the store-composed subject followed by the identity trailers, and the signing prepared for the release.
      */
-    private CommitMetadata metadata(Author author, IdentityTrailers.Checked identity, String subject,
+    private GitCommitMetadata metadata(Author author, IdentityTrailers.Checked identity, String subject,
             CommitSignatures.Prepared signing) {
         var now = committing.clock().instant();
         CommitIdentities identities = committing.identities();
         String message = Objects.requireNonNull(IdentityTrailers.append(subject, author.pseudonym(),
                 identity.trailers(), identity.verified()).value(), "the pseudonym was checked before the attempts");
-        return new CommitMetadata(identities.author(author, now), identities.committer(now), message,
+        return new GitCommitMetadata(identities.author(author, now), identities.committer(now), message,
                 signing.signing());
     }
 
@@ -510,7 +510,7 @@ final class DocumentRelease {
      * first release), else {@code main} changed it since and the release ends with a conflict. The paths are compared
      * by mode and object id, before any blob is read.
      */
-    private static StoreResult<List<TreeEdit>> entryEdits(Repository repository, Request request, Attempt state)
+    private static StoreResult<List<GitTreeEdit>> entryEdits(Repository repository, Request request, Attempt state)
             throws IOException {
         @Nullable ObjectId main = state.main();
         @Nullable ObjectId mainTree = main == null ? null : commitTree(repository, main);
@@ -601,19 +601,19 @@ final class DocumentRelease {
     }
 
     /** Reads the content of every put among the changes, keeping its mode; a delete stays a delete. */
-    private static StoreResult<List<TreeEdit>> puts(Repository repository, StoreResult<List<Change>> changes)
+    private static StoreResult<List<GitTreeEdit>> puts(Repository repository, StoreResult<List<Change>> changes)
             throws IOException {
         if (!changes.isOk()) {
             return new StoreResult<>(changes.outcome(), null, changes.detail());
         }
-        List<TreeEdit> edits = new ArrayList<>();
+        List<GitTreeEdit> edits = new ArrayList<>();
         for (Change change : Objects.requireNonNull(changes.value())) {
             @Nullable ObjectId blob = change.blob();
             if (blob == null) {
-                edits.add(new TreeEdit.Delete(change.path()));
+                edits.add(new GitTreeEdit.Delete(change.path()));
             } else {
                 byte[] content = ExplicitSave.readBlob(repository, blob);
-                edits.add(new TreeEdit.Put(change.path(), content, mode(change.mode())));
+                edits.add(new GitTreeEdit.Put(change.path(), content, mode(change.mode())));
             }
         }
         return StoreResult.ok(edits);
@@ -628,14 +628,14 @@ final class DocumentRelease {
      * @param rawMode the raw mode of the tree entry
      * @return the mode of the put
      */
-    static TreeEdit.Mode mode(int rawMode) {
+    static GitTreeEdit.Mode mode(int rawMode) {
         if (FileMode.EXECUTABLE_FILE.equals(rawMode)) {
-            return TreeEdit.Mode.EXECUTABLE_FILE;
+            return GitTreeEdit.Mode.EXECUTABLE_FILE;
         }
         if (FileMode.SYMLINK.equals(rawMode)) {
-            return TreeEdit.Mode.SYMLINK;
+            return GitTreeEdit.Mode.SYMLINK;
         }
-        return TreeEdit.Mode.REGULAR_FILE;
+        return GitTreeEdit.Mode.REGULAR_FILE;
     }
 
     /**

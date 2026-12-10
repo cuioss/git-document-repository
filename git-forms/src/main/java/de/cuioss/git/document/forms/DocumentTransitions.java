@@ -24,7 +24,7 @@ import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
@@ -403,7 +403,7 @@ public final class DocumentTransitions {
      * @param message         the message of the draft and the save commit
      * @since 0.1
      */
-    public record Change(List<TreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
+    public record Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
 
         /**
          * Checks and copies the components.
@@ -427,7 +427,7 @@ public final class DocumentTransitions {
          * @return the input
          * @throws NullPointerException if an argument or an edit is {@code null}
          */
-        public static Change of(List<TreeEdit> edits, String message) {
+        public static Change of(List<GitTreeEdit> edits, String message) {
             return new Change(edits, Map.of(), message);
         }
     }

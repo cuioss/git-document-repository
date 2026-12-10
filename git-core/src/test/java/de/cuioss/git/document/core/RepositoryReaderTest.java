@@ -42,7 +42,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.InCoreMergerTest.Entry;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.FileKind;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
@@ -212,18 +212,18 @@ class RepositoryReaderTest {
          * @return the ids of the commits, oldest first
          */
         private List<String> fourCommits(Repository repository, String path, String other) {
-            List<List<TreeEdit>> edits = List.of(
+            List<List<GitTreeEdit>> edits = List.of(
                     List.of(InCoreWriterTest.put(path, content()), InCoreWriterTest.put(other, content())),
                     List.of(InCoreWriterTest.put(other, content())),
                     List.of(InCoreWriterTest.put(path, content())),
                     List.of(InCoreWriterTest.put(other, content())));
             var start = Instant.ofEpochSecond(Generators.integers(0, Integer.MAX_VALUE / 2).next());
             List<String> commits = new ArrayList<>();
-            for (List<TreeEdit> edit : edits) {
+            for (List<GitTreeEdit> edit : edits) {
                 var when = start.plusSeconds(3600L * commits.size());
                 List<String> parents = commits.isEmpty() ? List.of() : List.of(commits.getLast());
                 var result = writer.write(repository, parents,
-                        new CommitMetadata(person(when), person(when), InCoreWriterTest.message(), null), edit);
+                        new GitCommitMetadata(person(when), person(when), InCoreWriterTest.message(), null), edit);
                 commits.add(Objects.requireNonNull(result.value(), "the fixture commit is written"));
             }
             return commits;
@@ -244,7 +244,7 @@ class RepositoryReaderTest {
             assertAll(
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the history is read"),
                     () -> assertEquals(List.of(commits.get(2), commits.getFirst()),
-                            history.stream().map(CommitInfo::id).toList(),
+                            history.stream().map(GitCommitInfo::id).toList(),
                             "the commits that changed the path, newest first"),
                     () -> assertEquals(JGitRepositoryOperations.toInfo(third), history.getFirst(),
                             "the newest commit is described completely"),
@@ -252,7 +252,7 @@ class RepositoryReaderTest {
                     () -> assertEquals(List.of(commits.get(2), commits.getFirst()),
                             Objects.requireNonNull(reader.history(fixture, branch,
                                     path.substring(0, path.indexOf('/')), 10).value()).stream()
-                                    .map(CommitInfo::id).toList(),
+                                    .map(GitCommitInfo::id).toList(),
                             "a directory changes when a path below it changes"));
         }
 
@@ -268,7 +268,7 @@ class RepositoryReaderTest {
                             "a path never changed"),
                     () -> assertEquals(List.of(commits.get(2)),
                             Objects.requireNonNull(reader.history(fixture, tip, path, 1).value()).stream()
-                                    .map(CommitInfo::id).toList(),
+                                    .map(GitCommitInfo::id).toList(),
                             "maxCount 1 returns the newest commit only"),
                     () -> assertEquals(1, Objects.requireNonNull(reader.history(fixture, tip, path, 0).value()).size(),
                             "maxCount below 1 counts as 1"));
@@ -308,7 +308,7 @@ class RepositoryReaderTest {
             var history = Objects.requireNonNull(result.value(), "the history is read");
             assertAll(
                     () -> assertEquals(List.of(merge.name(), first.name(), base.name()),
-                            history.stream().map(CommitInfo::id).toList(),
+                            history.stream().map(GitCommitInfo::id).toList(),
                             "the merge differs from its second parent, so it changed the path, newest first"),
                     () -> assertEquals(List.of(first.name(), second.name()), history.getFirst().parents(),
                             "the merge keeps its real parents"));
@@ -332,7 +332,7 @@ class RepositoryReaderTest {
             var result = reader.history(fixture, merge.name(), path, 10);
 
             assertEquals(List.of(base.name()), Objects.requireNonNull(result.value(), "the history is read").stream()
-                    .map(CommitInfo::id).toList(), "only the root commit that added the path changed it");
+                    .map(GitCommitInfo::id).toList(), "only the root commit that added the path changed it");
         }
 
         @Test
@@ -351,7 +351,7 @@ class RepositoryReaderTest {
             assertAll(
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the walk stops before the grandparent"),
                     () -> assertEquals(List.of(tip.name()), Objects.requireNonNull(result.value(),
-                            "the history is read").stream().map(CommitInfo::id).toList(), "the newest change only"));
+                            "the history is read").stream().map(GitCommitInfo::id).toList(), "the newest change only"));
         }
 
         @Test
@@ -374,9 +374,9 @@ class RepositoryReaderTest {
         }
 
         /** Writes a commit with the edits on the parents at the given time through the {@link InCoreWriter}. */
-        private ObjectId write(Repository repository, Instant when, List<TreeEdit> edits, ObjectId... parents) {
+        private ObjectId write(Repository repository, Instant when, List<GitTreeEdit> edits, ObjectId... parents) {
             var result = writer.write(repository, Stream.of(parents).map(ObjectId::name).toList(),
-                    new CommitMetadata(person(when), person(when), InCoreWriterTest.message(), null), edits);
+                    new GitCommitMetadata(person(when), person(when), InCoreWriterTest.message(), null), edits);
             return ObjectId.fromString(Objects.requireNonNull(result.value(), "the fixture commit is written"));
         }
 
@@ -405,7 +405,7 @@ class RepositoryReaderTest {
             return treeOf(repository, commit(repository, Map.of(path, file(prefix + content()))));
         }
 
-        private static void assertInfo(RevCommit commit, CommitInfo info) {
+        private static void assertInfo(RevCommit commit, GitCommitInfo info) {
             assertAll(
                     () -> assertEquals(commit.name(), info.id(), "the id"),
                     () -> assertEquals(List.of(commit.getParent(0).name()), info.parents(), "the parents"),

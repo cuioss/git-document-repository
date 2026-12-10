@@ -28,8 +28,8 @@ import java.util.Optional;
 import java.util.Set;
 
 
-import de.cuioss.git.document.core.RepositoryOperations.FetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
+import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
@@ -171,7 +171,7 @@ class RedirectEndToEndTest {
         }
         var commit = Generators.strings("0123456789abcdef", 40, 40).next();
 
-        var result = operations.fetchCommit(new FetchCommitInput(cache, repositoryUrl(server), commit,
+        var result = operations.fetchCommit(new GitFetchCommitInput(cache, repositoryUrl(server), commit,
                 policy(server)));
 
         assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_DETAIL), result,

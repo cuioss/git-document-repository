@@ -32,11 +32,11 @@ xref:../../doc/concepts/storage-engine.adoc[Storage Engine].
 xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
 |`RepositoryOperations` |The repository operations below with their input and value records
 |`JGitRepositoryOperations` |`RepositoryOperations` on JGit, in process, bound to one `RemotePolicy`
-|`TreeEdit` |One edit of a tree: `TreeEdit.Put` sets a path to content, `TreeEdit.Delete` removes it
-|`CommitMetadata` |Author, committer, message and optional signing of a commit
-|`CommitSigning` |The JGit `Signer`, signing key and credentials a commit is signed with
+|`GitTreeEdit` |One edit of a tree: `GitTreeEdit.Put` sets a path to content, `GitTreeEdit.Delete` removes it
+|`GitCommitMetadata` |Author, committer, message and optional signing of a commit
+|`GitCommitSigning` |The JGit `Signer`, signing key and credentials a commit is signed with
 |`InCoreWriter` |Writes blobs, trees and commits from in-memory content, without a working tree
-|`TreeOperation` |Derives the edits of the next commit from a reference's current tree
+|`GitTreeOperation` |Derives the edits of the next commit from a reference's current tree
 |`ReferenceUpdater` |Moves a reference by compare-and-swap and deletes one by compare-and-delete
 |`InCoreMerger` |Merges two commits at path level, in core, without a working tree
 |`MergeResult` |The result of a merge: the merged tree, the conflicting paths as data, or the outcome that prevented the
@@ -239,28 +239,28 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-4[GDR-CORE-4].
 
 `InCoreWriter` writes commits from in-memory content after checking every path for every platform.
 
-`InCoreWriter.write(Repository, List<String> parents, CommitMetadata, List<TreeEdit>)` builds the new tree from the
+`InCoreWriter.write(Repository, List<String> parents, GitCommitMetadata, List<GitTreeEdit>)` builds the new tree from the
 first parent's tree in an in-core `DirCache`: `DirCache.read(ObjectReader, AnyObjectId)`, an empty
 `DirCache.newInCore()` for a root commit, and `DirCache.writeTree(ObjectInserter)`
 (link:{jgit-src}/dircache/DirCache.java[`DirCache`]). Blobs, tree and commit go through one `ObjectInserter`, flushed
 once after the commit.
 
-* `TreeEdit.Put` sets a path to content with a `TreeEdit.Mode`: a regular file, `100644`, unless the caller names an
+* `GitTreeEdit.Put` sets a path to content with a `GitTreeEdit.Mode`: a regular file, `100644`, unless the caller names an
   executable file, `100755`, or a symbolic link, `120000`.
-* `TreeEdit.Delete` removes a path.
-* `CommitMetadata` carries author, committer, message and an optional `CommitSigning`, all set by the caller.
+* `GitTreeEdit.Delete` removes a path.
+* `GitCommitMetadata` carries author, committer, message and an optional `GitCommitSigning`, all set by the caller.
 * The parents are full commit ids of the repository.
 
 Every path of the edits is checked before anything is written:
 
-* *Created names.* A `TreeEdit.Put` path is checked with one strictness on every host: an `ObjectChecker` with
+* *Created names.* A `GitTreeEdit.Put` path is checked with one strictness on every host: an `ObjectChecker` with
   `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever the platform
   (link:{jgit-src}/lib/ObjectChecker.java[`ObjectChecker`]). Beyond what JGit refuses everywhere (an empty component,
   `.`, `..`, `.git` in any case, `git~1`), it refuses a component ending in a dot or space, a character Windows forbids,
   a Windows device name such as `CON` or `aux.txt`, and a name HFS+ folds to `.git`.
-* *Deleted names.* A `TreeEdit.Delete` path is checked with a default `ObjectChecker`, which applies only what JGit
+* *Deleted names.* A `GitTreeEdit.Delete` path is checked with a default `ObjectChecker`, which applies only what JGit
   refuses everywhere. A name valid on Linux but not on Windows, such as `aux.txt`, `trailing.` or `a:b`, that another
-  tool left in the tree can thus be deleted. `TreeEdit` has no rename, so only a put creates a name.
+  tool left in the tree can thus be deleted. `GitTreeEdit` has no rename, so only a put creates a name.
 * *Overwritten names.* A put onto an existing entry whose name the strict check refuses stays refused (`edits: invalid
   path`), because the put names the created name; owner's decision of 2026-11-30.
 
@@ -317,7 +317,7 @@ The comparison costs two normalizations and one fold per name. A write computes 
 directory of a put's path and, when it holds a put, of every entry and directory of the first parent's tree; a
 compare-and-swap does so on every attempt. No measurement of that cost exists.
 
-With a `CommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
+With a `GitCommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before insertion through `Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String,
 CredentialsProvider)`, with `new GpgConfig(repository.getConfig())` and the metadata's committer
 (link:{jgit-src}/lib/Signer.java[`Signer`], since JGit 7.0). `git-core` brings no signer of its own.
@@ -378,8 +378,8 @@ detail naming it.
 
 `ReferenceUpdater` is built on an `InCoreWriter`:
 
-* `compareAndSwap(Repository, String refName, CommitMetadata, TreeOperation, int attempts)` reads the reference exactly
-  (`Repository.exactRef`), hands its commit's tree to the `TreeOperation` (`null` for an absent reference), writes the
+* `compareAndSwap(Repository, String refName, GitCommitMetadata, GitTreeOperation, int attempts)` reads the reference exactly
+  (`Repository.exactRef`), hands its commit's tree to the `GitTreeOperation` (`null` for an absent reference), writes the
   next commit with the reference's commit as only parent (<<GDR-CORE-4>>) and moves the reference.
 * `compareAndDelete(Repository, String refName, String expectedOldId, int attempts)` deletes it.
 
@@ -418,7 +418,7 @@ The outcomes:
   or is gone, or every attempt met a held lock; `FAILED` for `IO_FAILURE` or an I/O failure; `REJECTED` for a name
   conflict and every other result.
 
-The `TreeOperation` is caller code on the caller's contract: an exception it throws, and the `NullPointerException` of a
+The `GitTreeOperation` is caller code on the caller's contract: an exception it throws, and the `NullPointerException` of a
 `null` list or element it returns, propagate out of `compareAndSwap` unchanged, the reference untouched.
 
 The package-private variant `compareAndSwapTree` runs the same loop with a finished tree instead of edits, for a caller
@@ -683,7 +683,7 @@ A detail and a log message never carry what xref:../../doc/requirements/general.
   anonymous exception class, whose simple name is empty, is named by its binary name, a blank path (`Path.of("")`) as
   `(blank path)`, a blank remote reference name as `(blank reference name)`.
 * `RemotePolicy.toString` renders the origin as scheme, host and port only (`RemotePolicy[localOnly]` without origin);
-  `FetchCommitInput` renders its URL as above.
+  `GitFetchCommitInput` renders its URL as above.
 
 [#GDR-CORE-8]
 == GDR-CORE-8: Cache Repository
@@ -754,7 +754,7 @@ The operations:
   `100644`, or `EXECUTABLE`, mode `100755`) and blob id. Symbolic links and submodule entries are not files of the
   snapshot.
 * `history(Repository, String revision, String path, int maxCount)` returns the commits that changed the path, at most
-  `maxCount` (below 1 counts as 1, as for `log`), newest first, each as the `CommitInfo` of `log` with id, parents,
+  `maxCount` (below 1 counts as 1, as for `log`), newest first, each as the `GitCommitInfo` of `log` with id, parents,
   author, committer, times and message.
 * `changes(Repository, String from, String to)` returns every changed path between the two trees as a `PathChange` with
   its `ChangeType`, recursively, in tree order, without rename detection (`TreeWalk` with `TreeFilter.ANY_DIFF`).
@@ -798,7 +798,7 @@ pointing at a commit.
   commit, and returns a caller-owned copy of the note. `NOT_FOUND` names the commit (`commit: not a full commit id`,
   `commit: not found`), an absent notes reference (`notesRef: not found`) or an absent note (`note: not found`). A notes
   reference at no commit is `FAILED`.
-* `write(Repository, String notesRef, String commitId, byte[] note, CommitMetadata, int attempts)` sets the note, copied
+* `write(Repository, String notesRef, String commitId, byte[] note, GitCommitMetadata, int attempts)` sets the note, copied
   on entry, replacing an existing one, and returns the full id of the new notes commit.
 
 The outcomes of `write`:
@@ -822,7 +822,7 @@ reference points at (`NoteMap.newEmptyMap()` for an absent reference), inserts t
 commit and commits the map's tree, with the reference's commit as only parent. A lost race re-reads the tree the
 concurrent writer left and sets the note again, keeping the other writer's notes.
 
-Notes bypass `TreeEdit` because the map decides its own fan-out: JGit's `LeafBucket.set` splits a bucket already holding
+Notes bypass `GitTreeEdit` because the map decides its own fan-out: JGit's `LeafBucket.set` splits a bucket already holding
 256 notes into a fan-out subtree before adding another (link:{jgit-src}/notes/LeafBucket.java[`LeafBucket`]). A note
 written as a path edit could thus exist at two fan-out levels; the map's own tree holds it at exactly one path. The
 update is detaching (`Repository.updateRef(refName, true)`): a symbolic notes reference is replaced by one pointing at
@@ -897,7 +897,7 @@ xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Str
 
 |`WorktreeOperations` |The working-tree operations below (`worktreeAdd`, `worktreeList`, `worktreeRemove`, `commit`,
 `worktreeStatus` and `releaseBranchReservation`) with their input and value records (`Worktree`, `WorktreeAddInput`,
-`CommitInput`, `WorktreeStatus`)
+`GitCommitInput`, `WorktreeStatus`)
 |`JGitWorktreeOperations` |`WorktreeOperations` on JGit, in process and without a `git` installation; every repository
 it opens is built on `RefusingFS`
 |`LinkedWorktrees` |Git's administration files of linked working trees, read and written natively (package-private)
@@ -1364,7 +1364,7 @@ One failure of JGit cannot be caught by type. JGit 7.8.1 `FileRepository.getConf
 reads the configuration. This includes `commit` when the configuration became invalid after the branch was updated: the
 commit and its branch are stored, and the caller sees the exception instead of `OK`.
 
-The other operations of `git-core` catch by type. `TreeOperation` documents that an exception of the caller's operation
+The other operations of `git-core` catch by type. `GitTreeOperation` documents that an exception of the caller's operation
 propagates, and no record of `GitCoreLogMessages` belongs to a broad catch.
 
 [#tests]

@@ -51,10 +51,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -275,7 +275,7 @@ class DocumentTransitionsTest {
             implements AutoCloseable {
 
         DocumentTransitions.Result perform(Author author, Attestation attestation, DocumentKey key, String transition,
-                List<TreeEdit> edits) {
+                List<GitTreeEdit> edits) {
             return transitions.perform(author, attestation, key, transition, DocumentTransitions.Change.of(edits,
                     "Transition " + transition));
         }
@@ -385,9 +385,9 @@ class DocumentTransitionsTest {
         return commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc", bytes("= Register\n")));
     }
 
-    private static List<TreeEdit> complete(DocumentKey key, String title) {
-        return List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null)),
-                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+    private static List<GitTreeEdit> complete(DocumentKey key, String title) {
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -408,7 +408,7 @@ class DocumentTransitionsTest {
             String... transitions) {
         DocumentTransitions.Result.@Nullable Performed last = null;
         for (String transition : transitions) {
-            List<TreeEdit> edits = "edit".equals(transition) ? complete(key, "First") : List.of();
+            List<GitTreeEdit> edits = "edit".equals(transition) ? complete(key, "First") : List.of();
             last = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, transition, edits));
         }
         return Objects.requireNonNull(last, "at least one transition");
@@ -538,7 +538,7 @@ class DocumentTransitionsTest {
         var key = document();
         var author = Author.of("p-author");
         try (var fixture = open(remote)) {
-            var edits = List.<TreeEdit>of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+            var edits = List.<GitTreeEdit>of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                     data("First", null, null)));
 
             var result = fixture.perform(author, ATTESTATION, key, "submit", edits);
@@ -619,7 +619,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
-                    List.of(new TreeEdit.Put(document, data("Second", "owner", "draft")))));
+                    List.of(new GitTreeEdit.Put(document, data("Second", "owner", "draft")))));
             Map<String, byte[]> moved = new TreeMap<>();
             moved.put(document, data("First", "owner", "draft"));
             moved.put(summary, bytes("A concurrent summary.\n"));
@@ -651,7 +651,7 @@ class DocumentTransitionsTest {
         var author = Author.of("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
             performed(fixture.perform(author, ATTESTATION, key, "submit",
-                    List.of(new TreeEdit.Put(entry, data("First", "owner", null)))));
+                    List.of(new GitTreeEdit.Put(entry, data("First", "owner", null)))));
 
             var files = files(remote.repository(), StoreReferences.target(key));
             assertAll(
@@ -794,9 +794,9 @@ class DocumentTransitionsTest {
         var key = document();
         byte[] fragment = new byte[OutputCheck.MAX_FILE_BYTES + 1];
         Arrays.fill(fragment, (byte) 'a');
-        List<TreeEdit> edits = List.of(
-                new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", fragment));
+        List<GitTreeEdit> edits = List.of(
+                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", fragment));
         try (var fixture = open(remote)) {
             var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
 
@@ -823,10 +823,10 @@ class DocumentTransitionsTest {
         seedMain(remote);
         var key = document();
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
-        List<TreeEdit> edits = List.of(
-                new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                new TreeEdit.Put(directory(key) + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
-                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+        List<GitTreeEdit> edits = List.of(
+                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                new GitTreeEdit.Put(directory(key) + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
         try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
             var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
@@ -846,8 +846,8 @@ class DocumentTransitionsTest {
         seedMain(remote);
         var key = document();
         var output = directory(key) + DocumentLayout.OUTPUT_FILE;
-        List<TreeEdit> edits = new ArrayList<>(complete(key, "First"));
-        edits.add(new TreeEdit.Put(output, bytes("foreign content\n")));
+        List<GitTreeEdit> edits = new ArrayList<>(complete(key, "First"));
+        edits.add(new GitTreeEdit.Put(output, bytes("foreign content\n")));
         try (var fixture = open(remote)) {
             performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits));
 
@@ -998,7 +998,7 @@ class DocumentTransitionsTest {
             var before = tip(remote.repository(), target);
 
             var saved = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "resave",
-                    List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner",
+                    List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner",
                             null)))));
 
             var after = tip(remote.repository(), target);
@@ -1042,7 +1042,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
-                    List.of(new TreeEdit.Put(document, data("First", "other", "draft")))));
+                    List.of(new GitTreeEdit.Put(document, data("First", "other", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "draft")), first);
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
@@ -1064,7 +1064,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
-                    List.of(new TreeEdit.Put(document, data("Mine", "owner", "draft")))));
+                    List.of(new GitTreeEdit.Put(document, data("Mine", "owner", "draft")))));
             commit(remote.repository(), target, Map.of(document, data("Theirs", "owner", "draft")), first);
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
@@ -1090,7 +1090,7 @@ class DocumentTransitionsTest {
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
-                    List.of(new TreeEdit.Put(document, data("First", "owner", "draft")))));
+                    List.of(new GitTreeEdit.Put(document, data("First", "owner", "draft")))));
             Map<String, @Nullable Object> moved = new LinkedHashMap<>(withNote);
             moved.put("title", "Changed");
             commit(remote.repository(), target, Map.of(document, fields(moved)), first);
@@ -1169,14 +1169,14 @@ class DocumentTransitionsTest {
     }
 
     /** The edits of a complete item whose field {@code related} holds a link. */
-    private static List<TreeEdit> linking(DocumentKey key, String related) {
+    private static List<GitTreeEdit> linking(DocumentKey key, String related) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Linking");
         data.put("owner", "owner");
         data.put("related", related);
-        return List.of(new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                         new YamlDocumentCodec(linkSchema()).encode(data)),
-                new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
     private Fixture openLinking(LocalRemote remote) {

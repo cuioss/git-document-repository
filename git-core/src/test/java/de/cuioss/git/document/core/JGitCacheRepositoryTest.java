@@ -35,7 +35,7 @@ import java.util.stream.Stream;
 import java.util.zip.DeflaterOutputStream;
 
 
-import de.cuioss.git.document.core.RepositoryOperations.FetchCommitInput;
+import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
@@ -183,7 +183,7 @@ class JGitCacheRepositoryTest {
     }
 
     private GitResult<String> fetch(String url, String id, RemotePolicy policy) {
-        return operations.fetchCommit(new FetchCommitInput(cache, url, id, policy));
+        return operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy));
     }
 
     private GitResult<byte[]> read(String id, String path) {
@@ -443,7 +443,8 @@ class JGitCacheRepositoryTest {
             assertTrue(operations.init(root, TestCommits.name()).isOk(), "the working-tree repository is created");
             var gitDir = root.resolve(Constants.DOT_GIT);
 
-            var fetched = operations.fetchCommit(new FetchCommitInput(gitDir, url(), commit, RemotePolicy.localOnly()));
+            var fetched = operations.fetchCommit(
+                    new GitFetchCommitInput(gitDir, url(), commit, RemotePolicy.localOnly()));
             var read = operations.readFile(new ReadFileInput(gitDir, commit, DATA + "/" + CSV));
 
             try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).build()) {
@@ -466,7 +467,7 @@ class JGitCacheRepositoryTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.fetchCommit(
-                                    new FetchCommitInput(plain, url(), commit, RemotePolicy.localOnly())).outcome(),
+                                    new GitFetchCommitInput(plain, url(), commit, RemotePolicy.localOnly())).outcome(),
                             "fetchCommit refuses a cache that is no repository"),
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY,
                             operations.readFile(new ReadFileInput(plain, commit, DATA + "/" + CSV)).outcome(),

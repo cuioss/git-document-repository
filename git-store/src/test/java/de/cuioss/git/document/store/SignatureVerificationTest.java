@@ -45,9 +45,9 @@ import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
@@ -138,7 +138,7 @@ class SignatureVerificationTest {
         /** Saves one new file onto {@code main} and returns the commit. */
         ObjectId save() {
             var author = Author.of("p-" + word());
-            value(writer.draft(author, key, List.of(new TreeEdit.Put(word(),
+            value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word(),
                     word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,
                     writer.save(author, ATTESTATION, key, Map.of(), word()));
@@ -335,7 +335,7 @@ class SignatureVerificationTest {
         try (var store = open(remote)) {
             var trusted = line("", store.source().key());
             var author = Author.of("p-" + word());
-            value(store.writer().draft(author, store.key(), List.of(new TreeEdit.Put(
+            value(store.writer().draft(author, store.key(), List.of(new GitTreeEdit.Put(
                     ".allowed_signers", (trusted + "\n").getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class, store.writer().save(author, ATTESTATION, store.key(),
                     Map.of(), word()));

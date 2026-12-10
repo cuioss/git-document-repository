@@ -39,9 +39,9 @@ import java.util.Objects;
 import java.util.Set;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -120,8 +120,8 @@ class VerifySignaturesTest {
                      new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
                      configuration, List.of(), source, new JGitRepositoryOperations(RemotePolicy.localOnly()),
                      Clock.fixed(Instant.ofEpochSecond(1_800_000_000L), ZoneOffset.UTC)))) {
-            value(writer.draft(author, key, List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
-                    word()));
+            value(writer.draft(author, key,
+                    List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
             assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()));
         }
         return source.key();

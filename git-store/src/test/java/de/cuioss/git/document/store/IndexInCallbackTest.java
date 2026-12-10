@@ -42,8 +42,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -191,7 +191,7 @@ class IndexInCallbackTest {
     private static Author draft(StoreWriter writer, Layout layout) {
         var author = Author.of(word());
         value(writer.draft(author, layout.key(),
-                List.of(new TreeEdit.Put(layout.path(), content().getBytes(StandardCharsets.UTF_8))), word()));
+                List.of(new GitTreeEdit.Put(layout.path(), content().getBytes(StandardCharsets.UTF_8))), word()));
         return author;
     }
 

@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * note's blob), sets one ({@code NoteMap.set(AnyObjectId, ObjectId)}) and writes the map back as a tree
  * ({@code NoteMap.writeTree(ObjectInserter)}). The map decides its own fan-out (JGit 7.8.1 {@code LeafBucket.set}
  * splits a bucket that already holds 256 notes into a fan-out subtree before it adds another), so the note tree is
- * never expressed as {@link TreeEdit}s and a note exists at exactly one path.
+ * never expressed as {@link GitTreeEdit}s and a note exists at exactly one path.
  * <p>
  * A write is a compare-and-swap of the notes reference (GDR-CORE-5) through the tree-level variant of
  * {@link ReferenceUpdater}: each attempt reads the notes tree the reference currently points at, sets the note on it
@@ -177,7 +177,7 @@ public final class GitNotes {
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     public GitResult<String> write(Repository repository, String notesRef, String commitId, byte[] note,
-            CommitMetadata metadata, int attempts) {
+            GitCommitMetadata metadata, int attempts) {
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(notesRef, NOTES_REF);
         Objects.requireNonNull(commitId, COMMIT);

@@ -50,8 +50,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -333,10 +333,10 @@ class DeadlinesTest {
                  StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
                          Map.of(collection, deadlines.contributor())))) {
                 var author = Author.of("p-author");
-                var edits = List.<TreeEdit>of(
-                        new TreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                var edits = List.<GitTreeEdit>of(
+                        new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                                 DocumentTransitionsTest.data("First", "owner", null)),
-                        new TreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                        new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
                 assertInstanceOf(DocumentTransitions.Result.Performed.class,
                         fixture.perform(author, ATTESTATION, key, "submit", edits), "submitted into review");
                 var dueAt = NOW.plus(Duration.ofDays(14));

@@ -145,7 +145,7 @@ final class ScriptedOperations implements RepositoryOperations {
     }
 
     @Override
-    public GitResult<List<CommitInfo>> log(Path root, String revision, int maxCount) {
+    public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         return delegate.log(root, revision, maxCount);
     }
 
@@ -180,7 +180,7 @@ final class ScriptedOperations implements RepositoryOperations {
     }
 
     @Override
-    public GitResult<String> fetchCommit(FetchCommitInput input) {
+    public GitResult<String> fetchCommit(GitFetchCommitInput input) {
         return delegate.fetchCommit(input);
     }
 

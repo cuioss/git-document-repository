@@ -18,16 +18,16 @@ operations interface in place of the JGit implementation.
 |===
 |Extension point |Supplied through |Called by
 
-|`TreeOperation` |argument of `ReferenceUpdater.compareAndSwap` |the compare-and-swap, once per attempt
-|JGit `Signer` |`CommitSigning`, a component of `CommitMetadata` |`InCoreWriter.write` and every operation that
+|`GitTreeOperation` |argument of `ReferenceUpdater.compareAndSwap` |the compare-and-swap, once per attempt
+|JGit `Signer` |`GitCommitSigning`, a component of `GitCommitMetadata` |`InCoreWriter.write` and every operation that
 writes through it, once per signed commit
 |JGit `CredentialsProvider` |`FetchInput`, `PushInput`, `CloneInput` |the transport of fetch, push and clone
 |`RepositoryOperations`, `WorktreeOperations` |a consumer's own implementation |the consumer's code
 |===
 
-=== `TreeOperation`
+=== `GitTreeOperation`
 
-*Contract.* `List<TreeEdit> apply(@Nullable String currentTreeId)` derives the next commit's edits from the tree of
+*Contract.* `List<GitTreeEdit> apply(@Nullable String currentTreeId)` derives the next commit's edits from the tree of
 the reference's commit, `null` for a missing reference.
 
 * It is called once per attempt; after a lost race, with the tree the concurrent writer left.
@@ -38,7 +38,7 @@ the reference's commit, `null` for a missing reference.
 
 [source,java]
 ----
-public List<TreeEdit> apply(@Nullable String currentTreeId) {
+public List<GitTreeEdit> apply(@Nullable String currentTreeId) {
     treeIds.add(currentTreeId);
     return List.of(put(path, content));
 }
@@ -56,13 +56,13 @@ stays in the object database, unreferenced.
 
 *Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (since JGit 7.0; checked against JGit 7.8.1).
 `InCoreWriter` calls `signObject` with the repository, its `GpgConfig`, the commit, the committer, and the `signingKey`
-and `credentials` of the `CommitSigning`.
+and `credentials` of the `GitCommitSigning`.
 
 *Implementation.* Use a signer of JGit or another library, or implement the interface. `git-core` brings no signer.
 The SSH signer of `git-store` is not public, so a caller of `git-core` cannot pass it.
 
-*Registration.* None; `new CommitSigning(signer, signingKey, credentials)` is passed in the commit's `CommitMetadata`.
-A `CommitMetadata` without signing writes an unsigned commit.
+*Registration.* None; `new GitCommitSigning(signer, signingKey, credentials)` is passed in the commit's `GitCommitMetadata`.
+A `GitCommitMetadata` without signing writes an unsigned commit.
 
 *Failure behaviour.* A `GitAPIException`, `IOException` or `JGitInternalException` of the signer ends the write
 `FAILED` with the exception class (`InCoreWriter.writeCommit`); any other unchecked one propagates unchanged. An

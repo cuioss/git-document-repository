@@ -31,7 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 
 
-import de.cuioss.git.document.core.CommitMetadata;
+import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitNotes;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
@@ -55,7 +55,7 @@ import org.jspecify.annotations.Nullable;
  * The anchor proofs of one provider in one bare clone, kept as notes (GDR-STORE-17): the base64 of each proof is the
  * note of the anchored commit under {@code refs/notes/anchors/<provider>}, written through {@link GitNotes} of
  * {@code git-core} (used, never changed), in a notes commit by the technical user, signed through
- * {@link CommitSignatures} with {@code CommitSigning(signer, null, null)} and without identity trailers, and pushed
+ * {@link CommitSignatures} with {@code GitCommitSigning(signer, null, null)} and without identity trailers, and pushed
  * with the lease of the notes reference as the last fetch mirrored it, one note per push and separately from the
  * commits of any save.
  * <p>
@@ -468,7 +468,7 @@ final class AnchorNotes {
         var identity = committing.identities().committer(now);
         var written = notes.write(clone.repository(), notesRef, subject.name(),
                 Base64.getEncoder().encode(proof.proof()),
-                new CommitMetadata(identity, identity, MESSAGE + subject.name(), signing.signing()), attempts);
+                new GitCommitMetadata(identity, identity, MESSAGE + subject.name(), signing.signing()), attempts);
         if (!written.isOk()) {
             return committing.signatures().<ObjectId>outcomeOf(written, signing, notesRef)
                     .orElseGet(() -> StoreResult.passOn(written));

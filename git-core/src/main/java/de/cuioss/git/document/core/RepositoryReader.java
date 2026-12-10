@@ -22,7 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -254,7 +254,7 @@ public final class RepositoryReader {
      * @return the commits that changed the path, or the outcome that prevented the walk
      * @throws NullPointerException if an argument is {@code null}
      */
-    public GitResult<List<CommitInfo>> history(Repository repository, String revision, String path, int maxCount) {
+    public GitResult<List<GitCommitInfo>> history(Repository repository, String revision, String path, int maxCount) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(revision, REVISION);
         Objects.requireNonNull(path, PATH);
@@ -271,7 +271,7 @@ public final class RepositoryReader {
             walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
             PathFilter filter = PathFilter.create(path);
             int limit = Math.max(1, maxCount);
-            List<CommitInfo> commits = new ArrayList<>();
+            List<GitCommitInfo> commits = new ArrayList<>();
             // RevWalk.next() rather than the iterator, which fetches one commit ahead and wraps an IOException in the
             // unchecked RevWalkException
             while (commits.size() < limit) {

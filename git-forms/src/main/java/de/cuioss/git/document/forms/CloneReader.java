@@ -23,7 +23,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
@@ -204,7 +204,7 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, for a gitlink at the path, and for a file larger than
      *                     {@link OutputCheck#MAX_FILE_BYTES}
      */
-    Optional<TreeEdit.Put> file(String ref, String path) {
+    Optional<GitTreeEdit.Put> file(String ref, String path) {
         ObjectId commit = commitOf(ref);
         if (commit == null) {
             return Optional.empty();
@@ -214,11 +214,11 @@ final class CloneReader {
             if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {
                 return Optional.empty();
             }
-            Optional<TreeEdit.Mode> mode = modeOf(file.getRawMode(0));
+            Optional<GitTreeEdit.Mode> mode = modeOf(file.getRawMode(0));
             if (mode.isEmpty()) {
                 throw new ReadFailure(new IOException("not a file"));
             }
-            return Optional.of(new TreeEdit.Put(path, load(file.getObjectId(0)), mode.get()));
+            return Optional.of(new GitTreeEdit.Put(path, load(file.getObjectId(0)), mode.get()));
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
@@ -322,17 +322,17 @@ final class CloneReader {
      * The mode of a tree entry that is a file: a regular, executable or symbolic-link file; empty for a directory and
      * a gitlink, as the view of the store reports them.
      */
-    private static Optional<TreeEdit.Mode> modeOf(int rawMode) {
+    private static Optional<GitTreeEdit.Mode> modeOf(int rawMode) {
         if (FileMode.TREE.equals(rawMode) || FileMode.GITLINK.equals(rawMode)) {
             return Optional.empty();
         }
         if (FileMode.EXECUTABLE_FILE.equals(rawMode)) {
-            return Optional.of(TreeEdit.Mode.EXECUTABLE_FILE);
+            return Optional.of(GitTreeEdit.Mode.EXECUTABLE_FILE);
         }
         if (FileMode.SYMLINK.equals(rawMode)) {
-            return Optional.of(TreeEdit.Mode.SYMLINK);
+            return Optional.of(GitTreeEdit.Mode.SYMLINK);
         }
-        return Optional.of(TreeEdit.Mode.REGULAR_FILE);
+        return Optional.of(GitTreeEdit.Mode.REGULAR_FILE);
     }
 
     /** A saved commit read as the attempt of a save. */
@@ -360,7 +360,7 @@ final class CloneReader {
         }
 
         @Override
-        public Optional<TreeEdit.Mode> mode(String path) {
+        public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
             try (RevWalk walk = new RevWalk(repository);
                  TreeWalk file = TreeWalk.forPath(repository, path,

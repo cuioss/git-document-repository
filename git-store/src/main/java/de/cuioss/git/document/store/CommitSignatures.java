@@ -19,14 +19,14 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.CommitSigning;
+import de.cuioss.git.document.core.GitCommitSigning;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The single signing seam of the store (GDR-STORE-12): every commit the store signs takes its {@link CommitSigning}
+ * The single signing seam of the store (GDR-STORE-12): every commit the store signs takes its {@link GitCommitSigning}
  * from here: the save commit ({@link ExplicitSave}), the release commit ({@link DocumentRelease}), the checkpoint commit
  * ({@link Checkpoints}, GDR-STORE-16) and the notes commit of an anchor proof ({@link AnchorNotes}, GDR-STORE-17), the
  * last two prepared once per commit and without identity trailers. Draft commits are never signed.
@@ -45,7 +45,7 @@ import org.jspecify.annotations.Nullable;
  * or release is pushed then; a due check keeps on the remote what it pushed before, its checkpoint and the notes of the
  * subjects it anchored earlier, and the next due check resumes with the subject still pending. The one exception
  * {@code InCoreWriter} of {@code git-core} does not let pass is a {@code JGitInternalException} of the signer
- * ({@code CommitSigning}): it ends the write as the passed-on {@link GitOutcome#FAILED} with the class name, which
+ * ({@code GitCommitSigning}): it ends the write as the passed-on {@link GitOutcome#FAILED} with the class name, which
  * {@link #outcomeOf} does not map, since the signer captured no outcome, and which is not logged here.
  * <p>
  * Every non-success is logged as {@code GIT_STORE-110} with the alias, the class of the reference
@@ -225,8 +225,8 @@ final class CommitSignatures {
          *
          * @return the signing, without signing key and credentials: the key reference stays inside the signer
          */
-        CommitSigning signing() {
-            return new CommitSigning(signer, null, null);
+        GitCommitSigning signing() {
+            return new GitCommitSigning(signer, null, null);
         }
     }
 }

@@ -110,7 +110,7 @@ public interface RepositoryOperations {
      *         {@link GitOutcome#IDENTITY_MISMATCH},
      *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}
      */
-    GitResult<List<CommitInfo>> log(Path root, String revision, int maxCount);
+    GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount);
 
     /**
      * Fetches from a configured remote. Every reference update of the fetch is checked: the result is
@@ -194,7 +194,7 @@ public interface RepositoryOperations {
      *         {@link GitOutcome#UNREACHABLE} if the remote did not answer, {@link GitOutcome#NOT_A_REPOSITORY} if the
      *         cache is no repository, or {@link GitOutcome#FAILED}
      */
-    GitResult<String> fetchCommit(FetchCommitInput input);
+    GitResult<String> fetchCommit(GitFetchCommitInput input);
 
     /**
      * Reads the raw blob of a path at a commit of a cache repository, as it is stored: no filter runs, so a file kept
@@ -213,7 +213,7 @@ public interface RepositoryOperations {
     GitResult<byte[]> readFile(ReadFileInput input);
 
     /**
-     * Input of {@link #fetchCommit(FetchCommitInput)}.
+     * Input of {@link #fetchCommit(GitFetchCommitInput)}.
      *
      * @param cache  the git directory of the cache repository
      * @param url    the URL of the repository the commit is fetched from
@@ -222,7 +222,7 @@ public interface RepositoryOperations {
      * @since 0.1
      */
     @Builder
-    record FetchCommitInput(Path cache, String url, String commit, RemotePolicy policy) {
+    record GitFetchCommitInput(Path cache, String url, String commit, RemotePolicy policy) {
 
         /**
          * Requires every value.
@@ -233,7 +233,7 @@ public interface RepositoryOperations {
          * @param policy the remote policy
          * @throws NullPointerException if a value is {@code null}
          */
-        public FetchCommitInput {
+        public GitFetchCommitInput {
             Objects.requireNonNull(cache, "cache");
             Objects.requireNonNull(url, "url");
             Objects.requireNonNull(commit, "commit");
@@ -256,7 +256,7 @@ public interface RepositoryOperations {
                 // a port beyond int range is a NumberFormatException of JGit 7.8.1 URIish
                 shownUrl = JGitRepositoryOperations.NOT_A_URL;
             }
-            return "FetchCommitInput[cache=" + cache + ", commit=" + commit + ", url=" + shownUrl + "]";
+            return "GitFetchCommitInput[cache=" + cache + ", commit=" + commit + ", url=" + shownUrl + "]";
         }
     }
 
@@ -352,7 +352,7 @@ public interface RepositoryOperations {
      * @since 0.1
      */
     @Builder
-    record CommitInfo(String id, List<String> parents, Identity author, Instant authoredAt, Identity committer,
+    record GitCommitInfo(String id, List<String> parents, Identity author, Instant authoredAt, Identity committer,
     Instant committedAt, String message) {
 
         /**
@@ -367,7 +367,7 @@ public interface RepositoryOperations {
          * @param message     the message
          * @throws NullPointerException if a value is {@code null}
          */
-        public CommitInfo {
+        public GitCommitInfo {
             Objects.requireNonNull(id, "id");
             parents = List.copyOf(Objects.requireNonNull(parents, "parents"));
             Objects.requireNonNull(author, "author");

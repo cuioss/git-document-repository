@@ -26,7 +26,7 @@ import java.util.TreeSet;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RefusingFS;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
@@ -144,7 +144,7 @@ public interface WorktreeOperations {
      * @throws RuntimeException an unchecked exception of writing a reflog entry other than the expected ones, after the
      *                          commit and its branch were stored
      */
-    GitResult<CommitInfo> commit(CommitInput input);
+    GitResult<GitCommitInfo> commit(GitCommitInput input);
 
     /**
      * Reports which paths of a working tree differ from its index or its {@code HEAD}, as three sets of
@@ -289,7 +289,7 @@ public interface WorktreeOperations {
     }
 
     /**
-     * Input of {@link #commit(CommitInput)}.
+     * Input of {@link #commit(GitCommitInput)}.
      *
      * @param root      the working-tree root
      * @param message   the full commit message, held in memory and never written to a file
@@ -298,7 +298,7 @@ public interface WorktreeOperations {
      * @since 0.1
      */
     @Builder
-    record CommitInput(Path root, String message, Identity author, Identity committer) {
+    record GitCommitInput(Path root, String message, Identity author, Identity committer) {
 
         /**
          * Requires every value.
@@ -309,7 +309,7 @@ public interface WorktreeOperations {
          * @param committer the committer
          * @throws NullPointerException if a value is {@code null}
          */
-        public CommitInput {
+        public GitCommitInput {
             Objects.requireNonNull(root, "root");
             Objects.requireNonNull(message, "message");
             Objects.requireNonNull(author, "author");

@@ -43,9 +43,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
-import de.cuioss.git.document.core.TreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -395,7 +395,7 @@ class AnchorNotesTest {
         try (var fixture = open(remote)) {
             var author = Author.of(word());
             value(fixture.writer().draft(author, key,
-                    List.of(new TreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
+                    List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,
                     fixture.writer().save(author, ATTESTATION, key, Map.of(), word()), "the save is saved");
 

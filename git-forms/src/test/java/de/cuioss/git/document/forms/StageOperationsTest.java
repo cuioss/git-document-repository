@@ -44,7 +44,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
@@ -234,7 +234,7 @@ class StageOperationsTest {
         return fixture;
     }
 
-    private static DocumentTransitions.Change change(List<TreeEdit> edits) {
+    private static DocumentTransitions.Change change(List<GitTreeEdit> edits) {
         return DocumentTransitions.Change.of(edits, "Stage operation");
     }
 
@@ -246,12 +246,12 @@ class StageOperationsTest {
         return fixture.transitions().reopen(AUTHOR, ATTESTATION, key, stage, change(List.of()));
     }
 
-    private static Result store(Fixture fixture, DocumentKey key, TreeEdit edit) {
+    private static Result store(Fixture fixture, DocumentKey key, GitTreeEdit edit) {
         return fixture.perform(AUTHOR, ATTESTATION, key, "store", List.of(edit));
     }
 
     /** Writes an edit as the author's draft with the intermediate-save {@code edit}. */
-    private static Result edit(Fixture fixture, DocumentKey key, TreeEdit edit) {
+    private static Result edit(Fixture fixture, DocumentKey key, GitTreeEdit edit) {
         return fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(edit));
     }
 
@@ -391,7 +391,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, Map.of("relevant", false), null, null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", true)))));
 
             performed(complete(fixture, key, "triage"));
@@ -411,7 +411,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), null, null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", false)))));
 
             performed(reopen(fixture, key, "triage"));
@@ -427,7 +427,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
                     part("assessment", Map.of("finding", "x")))));
 
             performed(complete(fixture, key, "assessment"));
@@ -444,13 +444,13 @@ class StageOperationsTest {
     void completedPartIsReadOnly(@Remote LocalRemote remote) {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), null, null);
-        var changed = new TreeEdit.Put(directory(key) + "triage.yaml", part("triage",
+        var changed = new GitTreeEdit.Put(directory(key) + "triage.yaml", part("triage",
                 completed(Map.of("relevant", false))));
         try (var fixture = open(remote)) {
 
             var refused = store(fixture, key, changed);
             performed(reopen(fixture, key, "triage"));
-            var afterReopen = store(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+            var afterReopen = store(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", false))));
 
             assertAll(
@@ -470,7 +470,7 @@ class StageOperationsTest {
                 null);
         try (var fixture = open(remote)) {
 
-            var refused = store(fixture, key, new TreeEdit.Put(directory(key) + NOTES, bytes("Changed notes.\n")));
+            var refused = store(fixture, key, new GitTreeEdit.Put(directory(key) + NOTES, bytes("Changed notes.\n")));
 
             assertAll(
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
@@ -489,14 +489,14 @@ class StageOperationsTest {
         var partPath = directory(key) + "assessment.yaml";
         try (var fixture = open(remote)) {
 
-            var conditionFalse = store(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+            var conditionFalse = store(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", false))));
-            var partRefused = store(fixture, key, new TreeEdit.Put(partPath,
+            var partRefused = store(fixture, key, new GitTreeEdit.Put(partPath,
                     part("assessment", completed(Map.of("finding", "changed")))));
-            var fragmentRefused = store(fixture, key, new TreeEdit.Put(directory(key) + NOTES,
+            var fragmentRefused = store(fixture, key, new GitTreeEdit.Put(directory(key) + NOTES,
                     bytes("Changed notes.\n")));
             var reopened = reopen(fixture, key, "assessment");
-            var afterReopen = store(fixture, key, new TreeEdit.Put(partPath,
+            var afterReopen = store(fixture, key, new GitTreeEdit.Put(partPath,
                     part("assessment", Map.of("finding", "changed"))));
 
             var readOnly = new Result.Refused(new ValidationResult.Invalid(List.of(
@@ -520,7 +520,7 @@ class StageOperationsTest {
         seed(remote, key, Map.of("relevant", false), Map.of("finding", "x"), null);
         try (var fixture = open(remote)) {
 
-            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
                     part("assessment", Map.of("finding", "changed"))));
 
             assertAll(
@@ -545,9 +545,9 @@ class StageOperationsTest {
         commit(remote.repository(), StoreReferences.target(done), doneFiles, Objects.requireNonNull(main));
         try (var fixture = open(remote)) {
 
-            var forged = store(fixture, open, new TreeEdit.Put(directory(open) + "triage.yaml",
+            var forged = store(fixture, open, new GitTreeEdit.Put(directory(open) + "triage.yaml",
                     part("triage", completed(Map.of("relevant", true)))));
-            var removed = store(fixture, done, new TreeEdit.Put(directory(done) + "triage.yaml",
+            var removed = store(fixture, done, new GitTreeEdit.Put(directory(done) + "triage.yaml",
                     part("triage", Map.of("relevant", true))));
 
             assertAll(
@@ -618,7 +618,7 @@ class StageOperationsTest {
 
             var refused = complete(fixture, key, "assessment");
             var inDraft = partInDraft(fixture, key, "assessment");
-            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
                     part("assessment", Map.of("finding", "x"))));
 
             assertAll(
@@ -640,7 +640,7 @@ class StageOperationsTest {
 
             var refused = complete(fixture, key, "triage");
             var inDraft = partInDraft(fixture, key, "triage");
-            var saved = store(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
                     part("assessment", Map.of("finding", "y"))));
 
             assertAll(
@@ -661,7 +661,7 @@ class StageOperationsTest {
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
         var partPath = directory(key) + "triage.yaml";
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new TreeEdit.Put(partPath, bytes(UNDECODABLE))));
+            performed(edit(fixture, key, new GitTreeEdit.Put(partPath, bytes(UNDECODABLE))));
 
             var result = complete(fixture, key, "triage");
 
@@ -708,7 +708,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "assessment.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
                     part("assessment", Map.of("finding", "early")))));
 
             var refused = complete(fixture, key, "assessment");
@@ -730,7 +730,7 @@ class StageOperationsTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new DocumentTransitionsTest.ThrowingSigning(failure))) {
             value(fixture.writer().fetch());
-            performed(edit(fixture, key, new TreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
                     part("triage", Map.of("relevant", false)))));
 
             var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
@@ -774,7 +774,8 @@ class StageOperationsTest {
         var failure = new IllegalStateException("listener down");
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
         var operations = new ScriptedOperations().beforePush(target, () -> value(Objects.requireNonNull(opened.get())
-                .writer().draft(AUTHOR, key, List.of(new TreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
+                .writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))),
+                        "Autosave")));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);
@@ -810,7 +811,7 @@ class StageOperationsTest {
         try (var fixture = open(remote)) {
             try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
                      recreated.set(value(fixture.writer().draft(AUTHOR, key,
-                             List.of(new TreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
+                             List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
                      throw failure;
                  })) {
 
@@ -844,7 +845,7 @@ class StageOperationsTest {
         var operations = new ScriptedOperations().beforePush(target, () -> {
             reopenOnRemote(remote, key);
             value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key,
-                    List.of(new TreeEdit.Put(partPath, newer)), "Autosave"));
+                    List.of(new GitTreeEdit.Put(partPath, newer)), "Autosave"));
         });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
@@ -890,14 +891,15 @@ class StageOperationsTest {
         var key = document();
         var tool = directory(key) + "tool.sh";
         var link = directory(key) + "latest";
-        var executable = new TreeEdit.Put(tool, bytes("#!/bin/sh\n"), TreeEdit.Mode.EXECUTABLE_FILE);
-        var symlink = new TreeEdit.Put(link, bytes("narrative"), TreeEdit.Mode.SYMLINK);
+        var executable = new GitTreeEdit.Put(tool, bytes("#!/bin/sh\n"), GitTreeEdit.Mode.EXECUTABLE_FILE);
+        var symlink = new GitTreeEdit.Put(link, bytes("narrative"), GitTreeEdit.Mode.SYMLINK);
         seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
         try (var fixture = open(remote)) {
             value(fixture.writer().draft(AUTHOR, key, List.of(executable, symlink), "Autosave"));
 
             var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
-                    change(List.of(new TreeEdit.Put(tool, bytes("changed\n")), new TreeEdit.Put(link, bytes("x")))));
+                    change(List.of(new GitTreeEdit.Put(tool, bytes("changed\n")),
+                            new GitTreeEdit.Put(link, bytes("x")))));
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
@@ -915,7 +917,7 @@ class StageOperationsTest {
         var key = document();
         var target = StoreReferences.target(key);
         var tool = directory(key) + "tool.sh";
-        var later = new TreeEdit.Put(tool, bytes("staged\n"), TreeEdit.Mode.EXECUTABLE_FILE);
+        var later = new GitTreeEdit.Put(tool, bytes("staged\n"), GitTreeEdit.Mode.EXECUTABLE_FILE);
         seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
         var operations = new ScriptedOperations().beforePush(target, () -> {
@@ -928,7 +930,7 @@ class StageOperationsTest {
             value(fixture.writer().fetch());
 
             var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
-                    change(List.of(new TreeEdit.Put(tool, bytes("staged\n")))));
+                    change(List.of(new GitTreeEdit.Put(tool, bytes("staged\n")))));
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
@@ -949,7 +951,7 @@ class StageOperationsTest {
         try (var fixture = open(remote)) {
 
             var refused = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
-                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+                    change(List.of(new GitTreeEdit.Put(added, bytes("added\n")))));
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
@@ -973,8 +975,10 @@ class StageOperationsTest {
         var operations = new ScriptedOperations().beforePush(target, () -> {
             reopenOnRemote(remote, key);
             value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(
-                            new TreeEdit.Put(directory(key) + "assessment.yaml", part("assessment", Map.of("finding", "later"))),
-                            new TreeEdit.Put(documentPath, laterDocument), new TreeEdit.Put(added, bytes("later\n"))),
+                            new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+                                    part("assessment", Map.of("finding", "later"))),
+                            new GitTreeEdit.Put(documentPath, laterDocument),
+                            new GitTreeEdit.Put(added, bytes("later\n"))),
                     "Autosave"));
         });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
@@ -983,22 +987,22 @@ class StageOperationsTest {
             value(fixture.writer().fetch());
 
             var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "assessment",
-                    change(List.of(new TreeEdit.Put(added, bytes("added\n")))));
+                    change(List.of(new GitTreeEdit.Put(added, bytes("added\n")))));
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
                             result, "the predecessor reopened by the rival is open on the new tip"),
                     () -> assertEquals(Map.of("finding", "later"), partInDraft(fixture, key, "assessment"),
                             "the later part kept"),
-                    () -> assertEquals(Optional.of(new TreeEdit.Put(documentPath, laterDocument)),
+                    () -> assertEquals(Optional.of(new GitTreeEdit.Put(documentPath, laterDocument)),
                             draftPut(fixture, key, documentPath), "the later document file kept"),
-                    () -> assertEquals(Optional.of(new TreeEdit.Put(added, bytes("later\n"))),
+                    () -> assertEquals(Optional.of(new GitTreeEdit.Put(added, bytes("later\n"))),
                             draftPut(fixture, key, added), "the later file kept"));
         }
     }
 
     /** A file of the author's draft in the writer's clone with its mode, empty when the draft holds none. */
-    private static Optional<TreeEdit.Put> draftPut(Fixture fixture, DocumentKey key, String path) {
+    private static Optional<GitTreeEdit.Put> draftPut(Fixture fixture, DocumentKey key, String path) {
         return new CloneReader(fixture.bareClone()).file(value(StoreReferences.draft(AUTHOR.pseudonym(), key)),
                 path);
     }

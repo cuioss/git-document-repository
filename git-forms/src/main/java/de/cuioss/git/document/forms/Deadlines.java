@@ -37,7 +37,7 @@ import java.util.Set;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.RepositoryOperations.CommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
@@ -292,13 +292,13 @@ public final class Deadlines {
         String path = documentPath(key);
         int limit = FIRST_PAGE;
         while (true) {
-            GitResult<List<CommitInfo>> history = reader.history(clone, commitId, path, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(clone, commitId, path, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
-            List<CommitInfo> commits = Objects.requireNonNull(history.value());
+            List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
             @Nullable Instant entered = null;
-            for (CommitInfo changed : commits) {
+            for (GitCommitInfo changed : commits) {
                 FormsResult<Boolean> holds = holdsState(files, key, changed, path, state);
                 if (!holds.isOk()) {
                     return new FormsResult<>(holds.outcome(), null, holds.detail());
@@ -320,7 +320,7 @@ public final class Deadlines {
      * file or its file holds another state. A version of the file that cannot be read ends the call with the passed-on
      * failure, never as if the file held another state.
      */
-    private FormsResult<Boolean> holdsState(CloneReader files, DocumentKey key, CommitInfo changed, String path,
+    private FormsResult<Boolean> holdsState(CloneReader files, DocumentKey key, GitCommitInfo changed, String path,
             String state) {
         Optional<byte[]> content;
         try {

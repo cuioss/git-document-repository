@@ -267,7 +267,7 @@ class WorktreeStatusTest {
         var linkedRoot = main.root().relativize(linked).toString().replace('\\', '/');
 
         var mainStatus = status(main.root());
-        var committed = operations.commit(WorktreeOperations.CommitInput.builder().root(main.root())
+        var committed = operations.commit(WorktreeOperations.GitCommitInput.builder().root(main.root())
                 .message(content()).author(identity()).committer(identity()).build());
 
         assertAll(

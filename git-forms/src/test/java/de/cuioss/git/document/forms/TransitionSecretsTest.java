@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.logging.LogRecord;
 
 
-import de.cuioss.git.document.core.TreeEdit;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
@@ -120,11 +120,11 @@ class TransitionSecretsTest {
                      DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), verifier)) {
             var missing = fixture.perform(author, attestation, key, "submit",
-                    List.of(new TreeEdit.Put(document, data(title, null, null))));
+                    List.of(new GitTreeEdit.Put(document, data(title, null, null))));
             var invalid = fixture.perform(author, attestation, key, "submit",
-                    List.of(new TreeEdit.Put(document, data(tooLong, owner, null))));
-            var edited = fixture.perform(author, attestation, key, "edit", List.of(new TreeEdit.Put(document,
-                    data(title, owner, null)), new TreeEdit.Put(directory(key) + "narrative/summary.adoc",
+                    List.of(new GitTreeEdit.Put(document, data(tooLong, owner, null))));
+            var edited = fixture.perform(author, attestation, key, "edit", List.of(new GitTreeEdit.Put(document,
+                    data(title, owner, null)), new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc",
                     bytes(WORDS.next() + "\n"))));
             var submitted = fixture.perform(author, attestation, key, "submit", List.of());
             var notVerified = fixture.perform(author, attestation, key, "approve", List.of());

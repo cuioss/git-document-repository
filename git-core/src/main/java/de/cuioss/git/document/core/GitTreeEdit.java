@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 0.1
  */
-public sealed interface TreeEdit permits TreeEdit.Put, TreeEdit.Delete {
+public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.Delete {
 
     /**
      * Returns the path the edit applies to.
@@ -72,7 +72,7 @@ public sealed interface TreeEdit permits TreeEdit.Put, TreeEdit.Delete {
      * @param mode    the mode of the file
      * @since 0.1
      */
-    record Put(String path, byte[] content, Mode mode) implements TreeEdit {
+    record Put(String path, byte[] content, Mode mode) implements GitTreeEdit {
 
         /**
          * Checks and copies the components.
@@ -153,7 +153,7 @@ public sealed interface TreeEdit permits TreeEdit.Put, TreeEdit.Delete {
      * @param path the repository-relative path
      * @since 0.1
      */
-    record Delete(String path) implements TreeEdit {
+    record Delete(String path) implements GitTreeEdit {
 
         /**
          * Checks the component.
