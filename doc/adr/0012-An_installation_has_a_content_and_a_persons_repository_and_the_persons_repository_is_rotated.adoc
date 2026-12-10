@@ -67,8 +67,9 @@ A rotation replaces the history of `persons` with one new commit, so erased data
 |Precondition
 |An installation that keeps catalogs with the person entries moves them to `content` before it rotates, together with
 their history (owner's answer of 2026-12-10). The moved history holds the catalog files only and no person entry, so
-it is a rewrite of the old commits. The operator checks that it is readable in `content` before deleting the old
-repository.
+it is a rewrite of the old commits. The rewrite leaves the e-mail field of every author and committer empty, which
+holds an address where `commit.email` was `true` (owner's answer of 2026-12-10). The operator checks that the moved
+history is readable in `content` and holds no such address before deleting the old repository.
 
 |Switch-over
 |A running application stops its writes to `persons`, rotates, and restarts with the new remote (owner's answer of
@@ -136,7 +137,7 @@ with a defined start.
 * The history of `persons` before a rotation is gone: who bound or confirmed which entry when can no longer be read.
 * The old checkpoint chain ends; proofs of it remain valid for the old repository only.
 * A catalog history moved from `persons` into `content` does not keep the signatures of its original commits, because a
-  rewrite breaks them (ADR-0006).
+  rewrite breaks them (ADR-0006), nor the e-mail addresses they held.
 * Until the later plan implements it, a rotation is a manual task of the operator. The libraries give no operation or
   procedure for it.
 

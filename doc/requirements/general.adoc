@@ -373,14 +373,14 @@ NOTE: Met in part: the inbox of PLAN-10 does not exist yet.
 == GDR-GEN-8: Rotation of `persons`
 
 Source: ADR-0012, owner's decision D13 of 2026-12-08, the owner's answer of 2026-12-09 on the switch-over and the
-owner's answer of 2026-12-10 on the catalog history.
+owner's answers of 2026-12-10 on the catalog history and its e-mail addresses.
 
 * A rotation must replace the history of `persons` with one signed root commit holding its current files, so every
   pseudonym still resolves.
 * It must start a new checkpoint chain at that root and end the chain of the old repository.
 * It must leave `content` untouched.
 * An installation that keeps catalogs with the person entries must move them to `content`, with their history, before
-  it rotates. The moved history must hold no person entry.
+  it rotates. The moved history must hold no person entry, and no e-mail address in an author or committer field.
 * The operator must check that history in `content` before deleting the old repository.
 * A running application must stop its writes to `persons`, rotate, and restart with the new remote.
 * The operator must delete the old repository, its clones and its backups; until then the erased data remain there.

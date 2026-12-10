@@ -37,8 +37,8 @@ it.
 |Term |Meaning
 
 |draft
-|The state a user works on, unshared until saved: it is never pushed. Who may read it is the application's access
-control.
+|The state a user works on, unshared until saved: its reference and commits are never pushed, and a save pushes its
+changes as one new commit. Who may read it is the application's access control.
 
 |save
 |Stores the draft and keeps the document open for further work.
@@ -51,7 +51,8 @@ control.
 
 |checkpoint
 |The technical term of anchoring for a signed snapshot of the repository's references, whose proof is then obtained.
-Until its proof is pushed it is pending.
+It is pending from the push of its tag until the push of its proof. One whose tag push failed is not yet pending: the
+local clone keeps it for a later push.
 
 |tag
 |A tag of a tag catalog, the feature of ADR-0013, and nothing else.
