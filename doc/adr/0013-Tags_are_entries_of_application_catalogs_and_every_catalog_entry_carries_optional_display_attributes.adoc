@@ -80,8 +80,8 @@ xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_l
 * *R2, per-language texts.* A catalog entry and a catalog may carry a `name` and a `description` per language. The
   plain `name` stays the fallback; the library validates the shape and never chooses the language.
 * *R3, a declared order.* A catalog may declare the order of its entries; id order is the fallback.
-* *R4, a text criterion.* `PersonQuery` matches name or initials, `CatalogQuery` the plain and every per-language name.
-  The text is contained in the value, a prefix included; case and diacritics are ignored.
+* *R4, a text criterion.* `PersonQuery` matches name or initials, `CatalogQuery` the plain name or any per-language
+  name. The text is contained in the value, a prefix included; case and diacritics are ignored.
 ** A blank or over-long text is refused as `MALFORMED`; the implementing module sets and documents the length bound.
 ** The initials are the unique initials PLAN-07 adds to a person entry (design).
 ** The text never appears in a log line (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).

@@ -306,7 +306,9 @@ owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on pagin
 * It must return its matches in an order it states, the same for the same data, and answer for one repository.
 * It must refuse a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never
   its value.
-* It must answer `UNAVAILABLE` when its source is stale or cannot be read.
+* It must answer `UNAVAILABLE` when its source is stale or cannot be read, a failed read of a Git object included. A
+  document that was read but cannot be decoded is no such case; for the document search see
+  xref:git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
 * It must report every expected outcome as a result and throw for none.
 
 NOTE: Not met: design, implemented by PLAN-19.

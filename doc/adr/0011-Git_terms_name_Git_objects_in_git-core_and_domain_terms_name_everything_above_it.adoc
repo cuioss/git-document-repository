@@ -37,7 +37,8 @@ it.
 |Term |Meaning
 
 |draft
-|The state a user works on, private to that user until saved.
+|The state a user works on, unshared until saved: it is never pushed. Who may read it is the application's access
+control.
 
 |save
 |Stores the draft and keeps the document open for further work.
@@ -49,7 +50,8 @@ it.
 |A numbered state of a document: signed, possibly identity-verified, and never changed afterwards.
 
 |checkpoint
-|The technical term of anchoring for a state of the repository whose proof is obtained.
+|The technical term of anchoring for a signed snapshot of the repository's references, whose proof is then obtained.
+Until its proof is pushed it is pending.
 
 |tag
 |A tag of a tag catalog, the feature of ADR-0013, and nothing else.

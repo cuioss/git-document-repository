@@ -242,7 +242,8 @@ decisions of 2026-12-09.
 * `Catalogs` must be a `Finder` of catalog entries over the query record `CatalogQuery`
   (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]), so a catalog can be listed for picking.
 * `CatalogQuery` must name the catalog and may hold tag criteria (xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23]) and a
-  text criterion. The text must match the entry's plain `name` and every per-language name (<<GDR-DIR-9>>).
+  text criterion. The text criterion must match an entry whose plain `name` or any per-language name (<<GDR-DIR-9>>)
+  contains the text.
 * That text criterion must follow the matching, refusal and logging rules of <<GDR-DIR-13>>.
 * Tag criteria must match the tags the entry itself holds (<<GDR-DIR-15>>).
 * A search must leave out retired entries unless the query asks for them.

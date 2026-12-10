@@ -171,8 +171,9 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
 * Each match must carry the document's key with its library index entry.
 * A match of a search for due deadlines must also name each due deadline and its due instant. Such matches must be
   ordered by their earliest due instant, then key.
-* A search that meets a document it cannot read must fail as a whole with `MALFORMED`, never return a partial list. The
-  detail must name the document's key and the problem.
+* A search that meets a document it cannot decode must fail as a whole with `MALFORMED`, never return a partial list.
+  The detail must name the document's key and the problem. A document whose Git objects cannot be read makes the source
+  unreadable instead (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]).
 * An unreadable state history must end a search for due deadlines with its Git outcome passed on.
 
 NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` is design of PLAN-14.

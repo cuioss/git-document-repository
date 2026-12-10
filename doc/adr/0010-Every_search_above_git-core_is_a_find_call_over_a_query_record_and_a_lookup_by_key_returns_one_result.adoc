@@ -44,7 +44,8 @@ new criterion would add another method with loose parameters.
 ** it returns the matches in an order it states, the same for the same data;
 ** it refuses a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never its
    value;
-** it answers `UNAVAILABLE` when its source is stale or cannot be read;
+** it answers `UNAVAILABLE` when its source is stale or cannot be read, a failed read of a Git object included; a
+   document that was read but cannot be decoded is no such case (below);
 ** it reports every expected outcome as a result and throws for none.
 * *The convention applies to every module above `git-core`.* The low-level Git reads of `git-core` and the substrate
   `StoreIndex` with its contributors stay as they are; a finder is built on top of them.
@@ -57,8 +58,10 @@ The owner's decisions of 2026-12-08 that this ADR records:
   today.
 * *D5, an unknown or malformed tag is refused.* A query naming a malformed reference, or a tag no tag catalog holds,
   is `MALFORMED`. It is never answered with an empty result, so a typo cannot pass as "nobody".
-* *D6, the existing searches move now.* The migration below is breaking before 1.0. Stored data needs no migration
-  (owner's answer of 2026-12-08).
+* *D6, the existing searches move now.* The migration below is breaking before 1.0. Moving the searches needs no
+  migration of stored data (owner's answer of 2026-12-08). The catalog list files change their root for another
+  reason and must be converted
+  (xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]).
 * *D7, one library index entry for documents.* It carries the state, the name, the stage status, the deadline fields
   and the tags, and `find(DocumentQuery)` searches it. The name is the property a kind's schema marks with `gdr-title`,
   a design of PLAN-14; a kind without it has none.
@@ -68,8 +71,8 @@ The owner added three points later:
 * *A catalog search leaves out retired entries* unless the query asks for them (2026-12-09).
 * *Due deadlines and drafts move to `find` too* (2026-12-10). `find(DocumentQuery)` answers due deadlines, and a finder
   of drafts in `git-store` lists a user's drafts. A match of a due search names each due deadline and its due instant.
-* *A document search fails as a whole* on a stored document it cannot read (2026-12-10). It returns `MALFORMED`, naming
-  the document's key and the problem, never a partial list. This keeps the decision made for `Deadlines.due`.
+* *A document search fails as a whole* on a stored document it cannot decode (2026-12-10). It returns `MALFORMED`,
+  naming the document's key and the problem, never a partial list. This keeps the decision made for `Deadlines.due`.
 
 The migration, made by PLAN-19 and PLAN-20:
 

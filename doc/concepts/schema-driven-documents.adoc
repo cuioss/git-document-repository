@@ -177,8 +177,8 @@ Both are design that PLAN-20 implements:
   (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
 * *Due deadlines* are answered by that search: which documents have a deadline due at or before an instant. Each match
   names the due deadlines and their due instants.
-* *A document it cannot read* fails the whole search as `MALFORMED`, naming the document's key (owner, 2026-12-10). So
-  nobody takes a partial list for a complete one.
+* *A document it cannot decode* fails the whole search as `MALFORMED`, naming the document's key (owner, 2026-12-10).
+  So nobody takes a partial list for a complete one.
 * *The name* is the property a kind's schema marks with `gdr-title`, a design of PLAN-14. A kind without it has none.
 
 == Running Numbers

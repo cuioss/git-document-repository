@@ -124,7 +124,8 @@ with a defined start.
 
 * Erased data leave the history of `persons` with the next rotation and the deletion of the old repository.
 * The audit history of configuration, catalogs and documents is never touched by a rotation.
-* An installation starts with two repositories and grows through the registry when it needs to.
+* An installation set up as documented starts with two repositories, with `directory.persons.repository` naming
+  `persons`, and grows through the registry when it needs to.
 
 === Accepted costs
 

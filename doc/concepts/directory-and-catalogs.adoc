@@ -28,7 +28,9 @@ team lead's or an administrator's confirmation, or come from the login, and work
 == Layout
 
 The documented default installation has two repositories, `content` and `persons`
-(xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
+(xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]).
+A separate `persons` repository needs `directory.persons.repository` set to its registered alias. The key defaults to
+`directory.repository`, so one repository holding both remains possible.
 
 ----
 content (repository, directory.repository)
@@ -50,8 +52,6 @@ persons (repository, directory.persons.repository)
 * *Person entries*, one file each against save conflicts, belong to the default person directory `git`. An organisation
   can also plug in its own source
   (xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
-
-`directory.persons.repository` defaults to `directory.repository`, so one repository holding both remains possible.
 
 == Catalogs
 
@@ -335,7 +335,7 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 ** `noneOf`: holds none.
 * *An unknown or malformed tag is refused* as `MALFORMED`, never answered with an empty result, so a typo cannot pass
   as "nobody" (owner, 2026-12-08, D5). A tag of a tag catalog that cannot be read is `UNAVAILABLE` instead.
-* *The text criterion* of `PersonQuery` matches name or initials; that of `CatalogQuery` matches the plain and every
+* *The text criterion* of `PersonQuery` matches name or initials; that of `CatalogQuery` matches the plain name or any
   per-language name. The text is contained in the value, a prefix included, ignoring case and diacritics.
 * *A blank or over-long text is `MALFORMED`.* The implementing module sets and documents the length bound.
 * *The initials* are the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
