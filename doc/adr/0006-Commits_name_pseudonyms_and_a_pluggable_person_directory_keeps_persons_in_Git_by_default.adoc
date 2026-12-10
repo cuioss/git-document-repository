@@ -17,8 +17,12 @@ amends the person key of this decision: the issuer and `sub` of the identity pro
 `subject`.
 
 xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
-amends the interface list of this decision: the holders of a role in a team and the unbound entries become one person
-search, which PLAN-19 implements.
+amends the interface list of this decision: `holders` and `unbound` become one person search, which PLAN-19
+implements.
+
+xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
+amends the erasure consequence of this decision. A rotation of the persons' repository drops its history, erased
+entries with it. The rotation is design that a later plan implements.
 
 == Status
 

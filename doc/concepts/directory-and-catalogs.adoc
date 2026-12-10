@@ -7,8 +7,8 @@
 
 Every document needs an owner, an assessor or a responsible team. Names put personal data into the history; free
 text puts "Payments", "payments team" and "Team Payment" into three documents meaning the same. This concept describes
-the master data documents refer to by stable ids: catalogs of roles and teams, application catalogs, tags, and a small
-directory of persons under pseudonyms. It also describes how an application searches them.
+the master data documents refer to by stable ids. These are catalogs of roles, teams, application entries and tags,
+and a small directory of persons under pseudonyms. It also describes how an application searches them.
 
 == Scope of the First Iteration
 
@@ -46,11 +46,10 @@ persons (repository, directory.persons.repository)
 
 * *Roles and teams* lie at the fixed paths above; an application catalog at the path its configuration names,
   `catalog/` being only a convention.
-* *Catalogs* are widely readable, without personal data. They lie in `content`, so their history stays beside the
-  documents for an audit and a rotation of `persons` never touches it.
-* *Person entries*, one file each against save conflicts, belong to the default person directory `git`. By design,
-  which a later plan implements, `persons` is rotated, so erased data leave its history. An organisation can also plug
-  in its own source (xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
+* *Catalogs* are widely readable, without personal data. They lie in `content`; ADR-0012 gives the reasons.
+* *Person entries*, one file each against save conflicts, belong to the default person directory `git`. An organisation
+  can also plug in its own source
+  (xref:data-protection.adoc#_the_person_directory[Data Protection, The Person Directory]).
 
 `directory.persons.repository` defaults to `directory.repository`, so one repository holding both remains possible.
 
@@ -90,13 +89,17 @@ entries:
 * *Further catalogs are configuration*, for example of services: a name (the reference prefix), one list file or a
   directory of one file per entry, and a schema, at paths relative to the repository root.
 * *Listed by a search.* By design, `Catalogs.find(CatalogQuery)` lists a catalog's entries for picking (<<_search>>).
+  It leaves out retired entries unless the query asks for them.
 
 Catalogs are no xref:schema-driven-documents.adoc[schema-driven documents]: no kind, workflow, release or document
 layout of `git-forms` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and
-Serialisation]). `git-directory` reads them with its own bounded YAML reader and checks itself:
+Serialisation]). Today `git-directory` reads them with its own bounded YAML reader and checks itself:
 
 * the common fields `id`, `name`, `description`, `retired`;
-* for roles and teams: no further field, a team's `parent` naming another team, no cycle of parents.
+* for roles and teams: no further field except a team's `parent`, which names another team without a cycle.
+
+By design, every entry gains optional fields, roles and teams included: see <<_catalog_files>>,
+<<_display_attributes>> and <<_tags_on_catalog_entries>>.
 
 It uses `git-forms` only to validate application catalog entries against their schema, and offers the catalogs back
 as its `CatalogResolver` for document links.
@@ -120,7 +123,7 @@ catalog of one list file. A root sequence is refused, with no fallback.
 
 |`names`
 |no
-|The name per language: a map from a language tag to a text.
+|The name per language: a map from a language code to a text.
 
 |`description`
 |no
@@ -139,9 +142,12 @@ catalog of one list file. A root sequence is refused, with no fallback.
 |The sequence of entries, each holding the fields of an entry.
 |===
 
-A language tag follows BCP 47 (link:https://www.rfc-editor.org/rfc/rfc5646[RFC 5646]). An entry carries the same
+A language code follows BCP 47 (link:https://www.rfc-editor.org/rfc/rfc5646[RFC 5646]). An entry carries the same
 optional `names` and `descriptions` beside its plain `name` and `description`. The library validates the shape of every
 map and never chooses the language; the application does, falling back to the plain text.
+
+A file that breaks one of these rules makes its catalog unreadable, as other invalid catalog content does. So does an
+`order` that repeats an id or names no entry.
 
 A catalog of one file per entry keeps the catalog's `name`, `names`, `description`, `descriptions` and `order` in the
 reserved file `catalog.meta.yaml` of its directory. That name contains a `.`, which the id pattern `[A-Za-z0-9_-]+`
@@ -196,13 +202,14 @@ optional but typed fields of the entry, not free fields of its schema (owner, 20
 |A name the application maps to its own icon set.
 |===
 
-The libraries check the syntax only and never interpret the values. They hold no image or URL and fetch nothing; how
+A `color` or `icon` of another syntax makes its catalog unreadable. The libraries check the syntax only and never
+interpret the values. They hold no image or URL and fetch nothing; how
 an entry is displayed is the application's matter. `color` and `icon` are design that PLAN-19 implements.
 
 == Tags
 
-A tag gives persons and documents a meaning an application can filter by, for example the company a person works
-for. A tag is an entry of a tag catalog: an application catalog of `directory.catalogs` with a `tag` block
+A tag gives persons, documents and catalog entries a meaning an application can filter by, for example the company a
+person works for. A tag is an entry of a tag catalog: an application catalog of `directory.catalogs` with a `tag` block
 (xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]).
 Everything in this section is design that PLAN-19 and PLAN-20 implement.
 
@@ -214,14 +221,18 @@ directory:
       file: catalog/companies.yaml
       schema: schemas/company.json
       tag:
-        applies-to: [persons, documents]
+        applies-to: [persons, documents, entries]
         cardinality: one                 # one or many
 ----
 
-* *`applies-to`* names what may carry the catalog's tags: `persons`, `documents` or both.
-* *`cardinality`* states whether a person or document holds at most `one` tag of the catalog or `many`.
-* *References, retiring and checks are those of every catalog.* A tag is referenced as `<catalog>:<id>`, a retired
-  tag still resolves, and the catalog check of PLAN-06 applies unchanged.
+* *`applies-to`* names what may carry the catalog's tags: one or more of `persons`, `documents` and `entries`.
+* *`cardinality`* states whether a person, document or entry holds at most `one` tag of the catalog or `many`.
+* *References and retiring are those of every catalog.* A tag is referenced as `<catalog>:<id>`, and a retired tag
+  still resolves.
+* *A retired tag is never newly set* (owner, 2026-12-09). Whoever already holds one keeps it, and such a document stays
+  saveable.
+* *No check before a commit.* The catalog check of PLAN-06 is not implemented, so nothing refuses a change that deletes
+  a tag.
 
 A tag entry carries the display attributes like any catalog entry:
 
@@ -243,17 +254,41 @@ entries:
 
 A person entry holds its tags in the field `tags`, a list of references to tag catalogs that apply to persons.
 
-* *Who sets them:* the user and administrators, like memberships, through the attested writes of the person directory
-  (owner, 2026-12-08, D2). A prefilled entry may hold them, and the periodic confirmation covers them.
+* *Who sets them:* the user and administrators, through the attested writes of the person directory (owner,
+  2026-12-08, D2). A prefilled entry may hold them, and the periodic confirmation covers them.
+* *When they change:* at any time by their own attested write, also on a bound entry (owner, 2026-12-09). Its name and
+  memberships stay.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.
 * *A tag is personal data* (xref:data-protection.adoc[Data Protection]).
 
 === Tags on Documents
 
-A document holds a tag in a field of the schema format `gdr-tag`, whose value is a reference to a tag catalog that
-applies to documents. Every save checks it like a link
+A document holds a tag in a field of the schema format `gdr-tag`. Its value refers to a tag catalog that applies to
+documents. Every save checks it like a link
 (xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]), and the catalog's `cardinality` bounds how
-many tags of it one document holds.
+many tags of it one document holds. A save refuses a retired tag that the document does not already hold.
+
+=== Tags on Catalog Entries
+
+An entry of a role, team or application catalog may hold the field `tags`, so a team can be tagged with its company
+(owner, 2026-12-09):
+
+[source,yaml]
+----
+# catalog/teams.yaml (design)
+entries:
+  - id: payments
+    name: Payments
+    tags: [company:gip]
+----
+
+* The tags come from tag catalogs whose `applies-to` names `entries`, within each catalog's `cardinality`.
+* An entry of a tag catalog holds no tags, so tag hierarchies stay open.
+* A team's tags do not reach its members; inheritance is open (<<_open_questions>>).
+* An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
+* The libraries only read catalogs, so whoever edits one adds no retired tag.
+
+Source: the design of ADR-0013.
 
 == Search
 
@@ -273,24 +308,33 @@ image::../resources/diagrams/tag-catalog-and-search.svg[Tags: the tag catalog in
 
 |`Catalogs`
 |`CatalogQuery`
-|The catalog, tags, a text over the name
+|The catalog, tags, a text over the name, retired entries on request
+
+|The finder of drafts in `git-store`
+|`DraftQuery`
+|The user's pseudonym
 
 |The document finder of `git-forms`
 |`DocumentQuery`
-|Tags and the fields of the library index entry: state, name, stage status, deadlines
+|Tags and the fields of the library index entry: state, name, stage status, deadlines due at or before an instant
 |===
 
-* *`TagCriteria`* holds three lists of tag references, combined with "and": `allOf` (holds every tag), `anyOf` (holds at
-  least one) and `noneOf` (holds none).
+* *`TagCriteria`* holds three lists of tag references, combined with "and":
+** `allOf`: holds every tag listed;
+** `anyOf`: holds at least one;
+** `noneOf`: holds none.
 * *An unknown or malformed tag is refused* as `MALFORMED`, never answered with an empty result, so a typo cannot pass
   as "nobody" (owner, 2026-12-08, D5).
-* *The text criterion* of `PersonQuery` matches the name and the initials of PLAN-07; that of `CatalogQuery` matches the
-  name. The text never appears in a log line
+* *The text criterion* of `PersonQuery` matches the name and the initials; that of `CatalogQuery` matches the name.
+  The initials are the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* *`anyMembership` matches the named team only.* The option `includeSubTeams` widens it to every team whose `parent`
-  chain reaches the named one.
+* *The membership criterion* `anyMembership` of `PersonQuery` takes memberships, pairs of team and role. It matches a
+  person holding any of them.
+* *A membership matches its named team only.* The option `includeSubTeams` widens it to every team whose `parent` chain
+  reaches the named one.
+* *A catalog search leaves out retired entries* unless the query asks for them (owner, 2026-12-09).
 * *Every finder states the order of its results* and answers for one repository. Results are not paged.
-* *A provider over the operator's own source answers the person search too*, mapping its own attributes; a criterion it
+* *A provider over the operator's own source answers the person search too*, mapping its own attributes. A criterion it
   cannot answer, such as unbound entries, is `NOT_SUPPORTED`.
 
 "Every person of `company:gip`" is one call (sketch; PLAN-19 fixes the signatures):
@@ -366,7 +410,8 @@ session end, of which the module learns nothing. At most 10000 are held: without
 after 10000 distinct interrupted ones
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2]).
 
-A bound entry changes only by confirmation (<<_staying_current>>) and erasure, never in name or memberships.
+No write changes the name or memberships of a bound entry. Only confirmation, erasure and, by design, the write of
+its tags change it; see <<_staying_current>> and <<_tags_on_persons>>.
 
 [CAUTION]
 ====
@@ -401,8 +446,8 @@ Self-entered data age as teams change. Two measures counter this:
   (xref:module-structure.adoc[Module Structure]), which also provides the default person directory `git`.
 * `git-directory` depends on `git-forms` for validating application catalog entries and for the `CatalogResolver` it
   implements.
-* By design the search contract `Finder` is to lie in `git-store`, so every person directory provider answers the
-  person search, and `git-directory` and `git-forms` build their finders on it.
+* By design, the search contract `Finder` lies in `git-store`. So every person directory provider answers the person
+  search, and `git-directory` and `git-forms` build their finders on it.
 
 [CAUTION]
 ====
@@ -441,8 +486,6 @@ drift, not remove it; hence no right depends on it in the first iteration.
 . *Tag hierarchies*, for example a company with its subsidiaries: whether a tag may name a parent tag, and whether a
   search follows it.
 . *Inheritance of a tag through a team*: whether a person holds the tags of the teams they belong to.
-. *Tags on catalog entries*, for example a team tagged with its company, which the tag criteria of `CatalogQuery` would
-  then search.
 . *Rights derived from tags.* None today (<<_tags_on_persons>>); a right would need tags set by an administrator
   only.
 . *Sending a message to every holder of a tag*, for example through the inbox of PLAN-10.

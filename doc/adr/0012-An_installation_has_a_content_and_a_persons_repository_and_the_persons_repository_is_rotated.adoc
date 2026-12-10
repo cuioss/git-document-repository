@@ -64,6 +64,9 @@ A rotation replaces the history of `persons` with one new commit, so erased data
 |Anchoring
 |A new checkpoint chain starts at the new root; the chain of the old repository ends.
 
+|Precondition
+|An installation that keeps catalogs with the person entries moves them to `content` before it rotates.
+
 |Switch-over
 |A running application stops its writes to `persons`, rotates, and restarts with the new remote (owner's answer of
 2026-12-09).
@@ -88,6 +91,8 @@ Repositories per Confidentiality and Retention Class]).
 == Alternatives rejected
 
 === One repository for everything
+
+Configuration, catalogs, documents and person entries lie in one repository.
 
 *Rejected because* erased person entries would stay in the history beside the documents, and rotating that history
 would rewrite every signed version.
@@ -126,7 +131,8 @@ with a defined start.
 * A rotation stops the writes of a running application until it restarts with the new remote.
 * The history of `persons` before a rotation is gone: who bound or confirmed which entry when can no longer be read.
 * The old checkpoint chain ends; proofs of it remain valid for the old repository only.
-* Until the later plan implements it, a rotation is a manual operator procedure.
+* Until the later plan implements it, a rotation is a manual task of the operator. The libraries give no operation or
+  procedure for it.
 
 === When this is revisited
 

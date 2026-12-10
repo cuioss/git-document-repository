@@ -323,17 +323,25 @@ Design: xref:../../git-core/doc/design.adoc#GDR-GEN-5[`git-core`, Design Shared 
 
 Source:
 xref:../adr/0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011],
-owner's decision D8 of 2026-12-08.
+owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
 
 * `git-core` must name Git objects by their Git terms; a type naming a Git object must carry the prefix `Git`.
-* Every module above `git-core` must name the lifecycle of a document by the domain terms draft, save, finalize,
-  version and checkpoint, in types, methods, configuration keys, outcomes and documents.
+* Every module above `git-core` must name the lifecycle of a document by the terms draft, save, finalize, version and
+  checkpoint. This holds for types, methods, configuration keys, outcomes and documents.
 * Above `git-core`, neither "release" nor "tag" may name a version, and "tag" must name only a tag of a tag catalog
   (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 * The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
 
-NOTE: Not met: the existing names `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter` and the
-mechanism `release` of `git-forms` stay until PLAN-22 renames them.
+[NOTE]
+====
+Not met. PLAN-22 renames these names, which stay until then:
+
+* above `git-core`: `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter`, the mechanism `release` of
+  `git-forms` and the configuration key `anchor.releases`;
+* in `git-core`, types naming a Git object without the prefix: `CommitMetadata`, `CommitSigning`, `TreeEdit`,
+  `TreeOperation`, `RepositoryOperations.CommitInfo`, `RepositoryOperations.FetchCommitInput` and
+  `WorktreeOperations.CommitInput`.
+====
 
 [#GDR-GEN-7]
 == GDR-GEN-7: Repositories of an Installation
@@ -362,6 +370,7 @@ Source: ADR-0012, owner's decision D13 of 2026-12-08.
   pseudonym still resolves.
 * It must start a new checkpoint chain at that root and end the chain of the old repository.
 * It must leave `content` untouched.
+* An installation that keeps catalogs with the person entries must move them to `content` before it rotates.
 
-NOTE: Not met: the rotation is designed in ADR-0012 and implemented by a later plan. Until then it is a manual
-operator procedure.
+NOTE: Not met: the rotation is designed in ADR-0012 and implemented by a later plan. Until then it is a manual task of
+the operator, for which the libraries give no operation or procedure.

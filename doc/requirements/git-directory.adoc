@@ -25,10 +25,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
 * The module must provide the default person directory `git`.
 * A person entry must be the file `persons/<pseudonym>.yaml` in the repository aliased by
   `directory.persons.repository`, by default the directory's.
-* A bound entry must hold the subject hash, name, memberships (team and role pairs), `since` and the last
-  confirmation date `confirmed`, optionally `tags` (<<GDR-DIR-12>>), and no other field unless the operator extends
-  the schema. An unbound entry
-  (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
+* A bound entry must hold the subject hash, name, memberships, `since` and the last confirmation date `confirmed`.
+  A membership is a pair of team and role. The entry may hold `tags` (<<GDR-DIR-12>>), and no other field unless the
+  operator extends the schema. An unbound entry (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
 * The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
 * Two kinds of input must be refused as `MALFORMED`, the detail naming the field and the rule but no value:
 ** an authority containing a line feed, so distinct pairs never give the same input; a subject may contain one;
@@ -38,6 +37,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
 * A new pseudonym must be `p-` plus 26 characters of
   link:https://www.crockford.com/base32.html[Crockford base32] over 128 random bits from `SecureRandom`, never
   derived from authority or subject.
+
+NOTE: Met in part: the field `tags` is design, implemented by PLAN-19.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 
@@ -67,6 +68,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 * If, meanwhile, the subject hash got bound, nothing is written and the pseudonym resolves to that entry; if the
   chosen entry got bound, the save must be refused as not bindable.
 
+NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] replaces `unbound(memberships)` with the person search. The
+method stays required here until PLAN-19 implements that search.
+
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
 
 [#GDR-DIR-4]
@@ -77,6 +81,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
 * A pseudonym must resolve to its entry from the active person directory or, if erased, to a former-member marker
   with the memberships recorded at erasure (<<GDR-DIR-6>>).
 
+NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] replaces the lookup of a role's holders with the person search.
+That lookup stays required here until PLAN-19 implements the search.
+
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 
 [#GDR-DIR-5]
@@ -85,6 +92,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 * The interval `directory.confirmation-interval`, an ISO 8601 period, must be configurable; absent disables it.
 * The module must list bound entries whose `confirmed` date, else `since`, is older than the interval;
   confirming sets `confirmed` to today.
+
+NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] moves this list to the person search. The method
+`unconfirmed()` stays until PLAN-19 implements that search.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 
@@ -137,11 +147,16 @@ operator's requirements D14 R2 and R3 and the owner's answers of 2026-12-09.
 
 * The root of a catalog list file must be a mapping holding the sequence `entries`; a root sequence must be refused.
 * A catalog of one file per entry must keep its own texts and order in the reserved file `catalog.meta.yaml` of its
-  directory, never read as an entry.
-* A catalog and each entry may carry a `name` and a `description` per language, keyed by a BCP 47 language tag beside
-  the plain `name` and `description`. The module must validate their shape and never choose a language.
+  directory. That file must never be read as an entry.
+* A catalog and each entry may carry a `name` and a `description` per language, beside the plain ones. A BCP 47
+  language code must key each text.
+* The module must validate the shape of those texts and never choose a language.
 * A catalog may declare the order of its entries as a list of ids. Listed ids must come first in that order, the rest
   in id order; without a declared order, entries must be in id order.
+* A file breaking one of these rules must make its catalog unreadable, as other invalid catalog content does. So must
+  an order that repeats an id or names no entry. A resolution in that catalog must be `MALFORMED`.
+
+NOTE: Not met: design, implemented by PLAN-19.
 
 [#GDR-DIR-10]
 == GDR-DIR-10: Display Attributes
@@ -151,30 +166,43 @@ Source: ADR-0013, owner's decision D9 of 2026-12-08.
 * Every catalog entry, of roles, teams and application catalogs, may carry the optional fields `description`, `color`
   and `icon`.
 * `color` must be `#` and six hexadecimal digits; `icon` must be at most 64 characters of `[a-z0-9-]`.
+* A `color` or `icon` of another syntax must make its catalog unreadable (<<GDR-DIR-9>>).
 * The module must check their syntax only, never interpret them, and hold no image or URL nor fetch anything for them.
+
+NOTE: Met in part: `description` exists. `color` and `icon` are design, implemented by PLAN-19.
 
 [#GDR-DIR-11]
 == GDR-DIR-11: Tag Catalogs
 
-Source: ADR-0013, owner's decision D1 of 2026-12-08.
+Source: ADR-0013, owner's decision D1 of 2026-12-08 and the owner's decisions of 2026-12-09.
 
 * An application catalog with a `tag` block must be a tag catalog; no other configuration section may declare tags.
-* The block must state `applies-to`, one or both of `persons` and `documents`, and `cardinality`, `one` or `many`.
-* A tag must be referenced as `<catalog>:<id>`; retiring instead of deleting (<<GDR-DIR-1>>) and the reference
-  resolution (<<GDR-DIR-4>>) must apply unchanged.
+* The block must state `applies-to`, one or more of `persons`, `documents` and `entries`, and `cardinality`, `one` or
+  `many`.
+* A tag must be referenced as `<catalog>:<id>`. Retiring and reference resolution must apply unchanged, as
+  <<GDR-DIR-1>> and <<GDR-DIR-4>> state.
+* A retired tag must not be newly set on a person, a catalog entry or a document; existing references must still
+  resolve.
+
+NOTE: Not met: design, implemented by PLAN-19.
 
 [#GDR-DIR-12]
 == GDR-DIR-12: Tags on Persons
 
-Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08.
+Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08 and the owner's decisions of 2026-12-09.
 
 * A person entry, bound or unbound, may hold the field `tags`: references to tag catalogs that apply to persons,
   within each catalog's `cardinality`.
-* The user and administrators must set them only through the attested writes of the person directory, like
-  memberships; the periodic confirmation (<<GDR-DIR-5>>) must cover them.
+* The user and administrators must set them only through the attested writes of the person directory.
+* The tags of a bound entry must change by an attested write of their own, by that user or an administrator, at any
+  time.
+* A write must refuse a retired tag that the entry does not already hold.
+* The periodic confirmation (<<GDR-DIR-5>>) must cover the tags.
 * No right may derive from a tag.
-* A tag must never appear in a commit message, trailer, log line or exception message.
+* A tag of a person must never appear in a commit message, trailer, log line or exception message.
 * An erasure (<<GDR-DIR-6>>) must drop the tags; `erasures.yaml` must record none.
+
+NOTE: Not met: design, implemented by PLAN-19.
 
 [#GDR-DIR-13]
 == GDR-DIR-13: Person Search of the Provider `git`
@@ -184,18 +212,40 @@ xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_
 and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 R4 and R5.
 
 * The provider `git` must answer every criterion of `PersonQuery` (xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24]).
-* A text criterion must match the name and the initials of an entry. The text must never appear in a log line
+* A text criterion must match the name and the unique initials of an entry. The text must never appear in a log line
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* A membership criterion must match the named team only; with the option `includeSubTeams` it must also match every
-  team whose `parent` chain reaches the named one.
+* A membership criterion must take memberships, pairs of team and role, and match a person holding any of them.
+* A membership must match its named team only. With the option `includeSubTeams` it must also match every team whose
+  `parent` chain reaches the named one.
+
+NOTE: Not met: design, implemented by PLAN-19. The initials are those PLAN-07 adds to a person entry, also design.
 
 [#GDR-DIR-14]
 == GDR-DIR-14: Catalog Search
 
-Source: ADR-0010 and ADR-0013, owner's decision D6 of 2026-12-08 and operator's requirement D14 R4.
+Source: ADR-0010 and ADR-0013, owner's decision D6 of 2026-12-08, operator's requirement D14 R4 and the owner's
+decisions of 2026-12-09.
 
 * `Catalogs` must be a `Finder` of catalog entries over the query record `CatalogQuery`
   (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]), so a catalog can be listed for picking.
 * `CatalogQuery` must name the catalog and may hold tag criteria (xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23]) and a
   text criterion matching the entry's name, never logged.
+* Tag criteria must match the tags the entry itself holds (<<GDR-DIR-15>>).
+* A search must leave out retired entries unless the query asks for them.
 * The matches must follow the catalog's declared order (<<GDR-DIR-9>>).
+
+NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-DIR-15]
+== GDR-DIR-15: Tags on Catalog Entries
+
+Source: ADR-0013, owner's decisions of 2026-12-09.
+
+* An entry of any catalog other than a tag catalog may hold the field `tags`. These are references to tag catalogs
+  that apply to `entries`, within each catalog's `cardinality`.
+* An entry of a tag catalog must hold no tags.
+* An invalid tag must make the entry's catalog unreadable, as other invalid catalog content does (<<GDR-DIR-9>>).
+* A tag is invalid when it is malformed, unknown, of a catalog not applying to `entries`, or above the
+  `cardinality`.
+
+NOTE: Not met: design, implemented by PLAN-19.

@@ -57,7 +57,7 @@ xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Store
 |One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository: `persons` in the documented default
 installation (<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which
 the login finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled,
-and keeps them current
+and confirms them periodically
 (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
 |A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
 
@@ -97,9 +97,9 @@ in its history, every clone and every Git server backup, readable by anyone who 
 installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
 Without `directory.persons.repository` they lie in `directory.repository`.
 
-A rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). Between two rotations, each
-operator agrees with its data protection officer whether the history suffices. Erasure without any history needs a
-provider whose source offers it.
+By design, a rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). No operation rotates
+today. Each operator agrees with its data protection officer whether the history suffices between rotations, or without
+one. Erasure without any history needs a provider whose source offers it.
 
 === What Has to Be Done Right
 
@@ -113,15 +113,16 @@ The application and the operator observe:
   identifier of a person or session. The application answers for carrying none it does not mean to keep
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
-* *Data minimisation.* Name and memberships only; the email address comes from the login when needed, never stored.
+* *Data minimisation.* Name, memberships and, by design, tags only. The email address comes from the login when needed,
+  never stored.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased
   entry, a sole holder's included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]), in the persons'
-  repository; the operator agrees with the data protection officer whether its circle of readers suffices.
+  repository. The operator agrees with the data protection officer whether its circle of readers suffices.
 * *A tag is personal data too.* Together with a team, a tag such as the company a person works for narrows who
-  someone is (design, PLAN-19;
-  xref:directory-and-catalogs.adoc#_tags_on_persons[Directory and Catalogs, Tags on Persons]).
+  someone is. Tags are design that PLAN-19 implements
+  (xref:directory-and-catalogs.adoc#_tags_on_persons[Directory and Catalogs, Tags on Persons]).
 ** It never appears in a commit message, trailer, log line or exception message.
 ** An erasure drops it with the entry, and `erasures.yaml` records none.
 * *Information duty.* The entry form carries the operator's information text (GDPR Art. 13): the directory's purpose
@@ -140,19 +141,16 @@ The documented default installation has two repositories
 * *`content`* holds the configuration, the catalogs and the documents.
 * *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
 
-*`persons` is rotated* so erased data leave its history. A rotation keeps the current files and pseudonyms in one new
-root commit with a new checkpoint chain; the operator then deletes the old repository, its clones and backups. This
-is design that a later plan implements; until then a rotation is a manual operator procedure.
+*`persons` is rotated* so erased data leave its history. This is design that a later plan implements. Until then,
+rotating is a manual task of the operator, for which the libraries give no operation or procedure. A rotation keeps the
+current files and pseudonyms and drops the history; ADR-0012 has the design.
 
-The rotation never touches `content`, so the audit history of configuration, catalogs and signed documents stays whole.
-
-*A persons repository that is not rotated* remains possible: an application may keep the person entries in the
-repository of its documents. Rotating it would rewrite their signed history, so an erased entry stays in that history,
-and the application tells its administrator so.
+A repository holding person entries beside documents is not rotated, so erased entries stay in its history
+(ADR-0012, D15).
 
 == Repositories per Confidentiality and Retention Class
 
-The two repositories of <<_repositories_of_an_installation>> are the default; this section is the escape hatch for an
+The two repositories of <<_repositories_of_an_installation>> are the default. This section is the escape hatch for an
 installation that needs Git-level confidentiality or deletion by retention period.
 
 The store manages a *registry of repositories*, each with a stable alias, a confidentiality class and an optional

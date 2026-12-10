@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: git-core names Git objects with Git terms and a Git prefix (GitIdentity, GitResult, a tag type would be GitTag); every module above it uses the domain vocabulary draft, save, finalize, version, checkpoint and tag, where tag means the tags of catalogs only. Neither release nor tag names a version above git-core; the libraries do not say publish. PLAN-22 makes the renames.
+// summary: git-core names Git objects with Git terms, and a type naming one (blob, tree, commit, tag) carries the prefix Git (a tag type would be GitTag); every module above it uses the domain vocabulary draft, save, finalize, version, checkpoint and tag, where tag means the tags of catalogs only. Neither release nor tag names a version above git-core; the libraries do not say publish. PLAN-22 makes the renames, the git-core types naming a commit or tree and the key anchor.releases included.
 // tags: naming, vocabulary, version, finalize, git-core
 // affects: git-core, git-store, git-forms, git-directory, git-timestamp
 // supersedes:
@@ -26,8 +26,9 @@ user of an application sees a draft become a version. With tags as a feature
 *The decision (owner, 2026-12-08, D8):* Git terms name Git objects in `git-core`; domain terms name everything above
 it.
 
-* *`git-core` uses Git terms* and prefixes a type naming a Git object with `Git`, as `GitIdentity` and `GitResult` do.
-  A type for a Git tag there would be `GitTag`.
+* *`git-core` uses Git terms.* A type naming a Git object carries the prefix `Git`; a type for a Git tag there would be
+  `GitTag`. The object types are blob, tree, commit and tag
+  (link:https://git-scm.com/docs/gitglossary[Git glossary], "object type").
 * *Every module above `git-core` uses the domain vocabulary* below, in types, methods, configuration keys, outcomes
   and documents.
 
@@ -64,9 +65,15 @@ Further rules:
 * *The template language keeps its own term*, "template tag".
 * *Not affected:* the Maven release of these libraries, and releasing a lock or a reservation.
 
-The renames, made by PLAN-22 and not by this decision:
+The renames, made by PLAN-22 and not by this decision. The owner decided on 2026-12-09 that the existing `git-core`
+types are renamed too:
 
+* the `git-core` types naming a commit or a tree without the prefix:
+** `CommitMetadata`, `CommitSigning`, `TreeEdit` and `TreeOperation`;
+** `RepositoryOperations.CommitInfo` and `RepositoryOperations.FetchCommitInput`;
+** `WorktreeOperations.CommitInput`;
 * the types `Release` and `DocumentRelease` of `git-store`, and the methods of `StoreWriter` that finalize;
+* the configuration key `anchor.releases` of `git-store`;
 * the helpers and constants of `StoreReferences` that call a version's Git tag a release tag, where they reach the
   public interface;
 * the mechanism `release` of `git-forms` (`Mechanism.RELEASE`), its spelling in workflow files, and the outcomes and
@@ -82,8 +89,8 @@ Until PLAN-22 lands, the existing names stay. New text written from this decisio
 
 The libraries keep "release" and "tag" for a version in every module.
 
-*Rejected because* the user sees versions, not tags, and "tag" is now the name of a catalog feature; one word for two
-things misleads every reader.
+*Rejected because* the user sees versions, not tags, and "tag" now names a catalog feature. One word for two things
+misleads every reader.
 
 === Domain terms in `git-core` too
 
@@ -92,6 +99,8 @@ things misleads every reader.
 *Rejected because* `git-core` has no domain: other clients use it for Git work that has nothing to do with documents.
 
 === "Label" instead of "tag" for the feature
+
+The catalog feature is named "label", which leaves "tag" to Git.
 
 *Rejected because* the owner chose "tag" (2026-12-08); with the rule above, "tag" above `git-core` is free for the
 feature.
@@ -102,12 +111,12 @@ feature.
 
 * A reader of a module above `git-core` meets the words the user sees.
 * "Tag" has one meaning per layer: a Git object in `git-core`, a catalog tag above it.
-* A type prefixed `Git` names a Git object, so the layer of a name is visible in it.
+* A type naming a Git object carries the prefix `Git`, so its layer shows in its name.
 
 === Accepted costs
 
-* PLAN-22 renames public types, methods, configuration keys and the spelling in workflow files, a breaking change before
-  1.0; Audit-Notary follows.
+* PLAN-22 renames public types, methods, configuration keys and the spelling in workflow files, `git-core` included.
+  This breaks callers before 1.0; Audit-Notary and other clients of `git-core` follow.
 * Until then, older text and code say release where newer text says finalize and version.
 
 === When this is revisited

@@ -87,6 +87,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   in size and depth and refused as a result when malformed; its evaluation must never throw for data of the data
   model.
 
+NOTE: <<GDR-FORMS-11>> moves this list to the document search. `Deadlines.due` stays until PLAN-20 implements that
+search.
+
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 
 [#GDR-FORMS-7]
@@ -135,28 +138,38 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-9[GDR-FORMS-9].
 
 Source:
 xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013],
-owner's decision D1 of 2026-12-08.
+owner's decision D1 of 2026-12-08 and the owner's decisions of 2026-12-09.
 
-* A schema must be able to declare a field of the format `gdr-tag`, whose value is a reference `<catalog>:<id>` into
+* A schema must be able to declare a field of the format `gdr-tag`. Its value must be a reference `<catalog>:<id>` into
   a tag catalog that applies to documents.
-* Every save and every finalizing transition must check such a field like a link
-  (<<GDR-FORMS-8>>), and refuse a reference into a catalog that does not apply to documents.
+* Every save and every finalizing transition must check such a field like a link (<<GDR-FORMS-8>>). It must refuse a
+  reference into a catalog that does not apply to documents.
+* A save must refuse a retired tag that the document does not already hold. A document already holding one must stay
+  saveable.
 * A document must hold no more tags of one catalog than the catalog's `cardinality` allows.
+
+NOTE: Not met: design, implemented by PLAN-20.
 
 [#GDR-FORMS-11]
 == GDR-FORMS-11: Library Index Entry and Document Search
 
 Source:
 xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
-owner's decisions D6 and D7 and Q11 of 2026-12-08.
+owner's decisions D6, D7 and Q11 of 2026-12-08 and the owner's decision of 2026-12-10.
 
 * The module must keep one library index entry per document, carrying its state, its name, its stage status, its
   deadline fields and its tags.
-* It must replace the entry types of the deadlines and the stages (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>).
+* The name must be the value of the property the kind's schema marks with `gdr-title`. A kind without that mark has no
+  name.
+* The entry must replace the entry types of the deadlines and the stages (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>).
 * The document search must be a `Finder` over the query record `DocumentQuery`
-  (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]), with tag criteria
-  (xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23]) and criteria on the entry's fields.
+  (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]).
+* `DocumentQuery` must offer tag criteria and criteria on the entry's fields. Tag criteria follow
+  xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23].
+* The search must find the documents with a deadline due at or before an instant, and replace `Deadlines.due`.
 * Each match must carry the document's key with its library index entry.
+
+NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` is design of PLAN-14.
 
 [#GDR-FORMS-12]
 == GDR-FORMS-12: Link Field Restricted to Named Catalogs
@@ -166,3 +179,5 @@ Source: ADR-0013, operator's requirement D14 R1 of 2026-12-09.
 * A schema must be able to restrict a link field to references of the catalogs it names.
 * Every save must check the restriction and refuse another reference with a field error naming the field's path, not
   its value.
+
+NOTE: Not met: design, implemented by PLAN-20.

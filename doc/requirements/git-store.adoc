@@ -26,6 +26,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 * The push refspec must carry `refs/heads/*`, the tags and `refs/notes/*`, never `refs/drafts/*`.
 * The store must list a user's drafts.
 
+NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-19 implements it.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 
 [#GDR-STORE-3]
@@ -304,6 +306,8 @@ owner's decisions D6 of 2026-12-08 and Q11, Q13, Q25.
 * It must answer `UNAVAILABLE` when its source is stale or cannot be read.
 * It must report every expected outcome as a result and throw for none.
 
+NOTE: Not met: design, implemented by PLAN-19.
+
 [#GDR-STORE-23]
 == GDR-STORE-23: Tag Criteria
 
@@ -319,14 +323,33 @@ and ADR-0010, owner's decision D5 of 2026-12-08.
 * A finder must refuse a malformed reference, or one naming a tag no tag catalog holds, as `MALFORMED`, never as an
   empty result.
 
+NOTE: Not met: design, implemented by PLAN-19.
+
 [#GDR-STORE-24]
 == GDR-STORE-24: Person Search
 
 Source: ADR-0010, owner's decision D3 of 2026-12-08.
 
 * `PersonDirectory` must be a `Finder` of persons over the query record `PersonQuery`, so every provider answers it.
-* `PersonQuery` must offer tag criteria (<<GDR-STORE-23>>), memberships with the option to include sub-teams, a text
-  criterion, unbound entries and entries due for confirmation. What the provider `git` matches is in
-  xref:git-directory.adoc#GDR-DIR-13[GDR-DIR-13].
+* `PersonQuery` must offer these criteria; what the provider `git` matches is in
+  xref:git-directory.adoc#GDR-DIR-13[GDR-DIR-13]:
+** tag criteria (<<GDR-STORE-23>>);
+** memberships, pairs of team and role, with the option to include sub-teams;
+** a text criterion;
+** unbound entries;
+** entries due for confirmation.
 * The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
 * A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
+
+NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-STORE-25]
+== GDR-STORE-25: Draft Search
+
+Source: ADR-0010, owner's decision of 2026-12-10.
+
+* The store must offer a user's drafts (<<GDR-STORE-2>>) through a `Finder` over a query record naming the user's
+  pseudonym.
+* That search must replace `StoreWriter.drafts`.
+
+NOTE: Not met: design, implemented by PLAN-19.

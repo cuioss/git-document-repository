@@ -166,12 +166,15 @@ refuses a reference into another catalog with a field error naming the path.
 
 Both are design that PLAN-20 implements:
 
-* *A tag field* has the schema format `gdr-tag`; its value is a reference `<catalog>:<id>` into a tag catalog that
+* *A tag field* has the schema format `gdr-tag`. Its value is a reference `<catalog>:<id>` into a tag catalog that
   applies to documents
   (xref:directory-and-catalogs.adoc#_tags_on_documents[Directory and Catalogs, Tags on Documents]).
+  A save refuses a retired tag that the document does not already hold.
 * *The document search* is one call `find(DocumentQuery)` over the one library index entry of each document. It
   filters by tags and by the entry's fields: state, name, stage status and deadlines
   (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+* *Due deadlines* are answered by that search: which documents have a deadline due at or before an instant.
+* *The name* is the property a kind's schema marks with `gdr-title`, a design of PLAN-14. A kind without it has none.
 
 == Running Numbers
 

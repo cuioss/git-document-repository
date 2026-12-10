@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set like memberships through the attested writes and dropped by erasure, a document carries tags through the schema format gdr-tag, and no right derives from a tag. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. PLAN-19 and PLAN-20 implement it.
+// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is never newly set, a catalog search leaves out retired entries unless asked, and no right derives from a tag. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. PLAN-19 and PLAN-20 implement it.
 // tags: tags, catalogs, display-attributes, i18n, search, data-protection
 // affects: git-directory, git-store, git-forms
 // supersedes:
@@ -26,9 +26,11 @@ it?
 *The decision (owner, 2026-12-08, D1, D2, D4 and D9):*
 
 * *D1, a tag catalog is an application catalog.* An entry of `directory.catalogs[n]` with a `tag` block is a tag
-  catalog; there is no separate configuration section. The block states `applies-to` (`persons`, `documents` or both)
-  and `cardinality` (`one` or `many`). A tag is referenced as `<catalog>:<id>`; retiring instead of deleting and the
-  catalog check of PLAN-06 apply unchanged.
+  catalog; there is no separate configuration section.
+** The block states `applies-to`, one or more of `persons`, `documents` and `entries`, and `cardinality`, `one` or
+   `many`. The value `entries` is of 2026-12-09.
+** A tag is referenced as `<catalog>:<id>`, and retiring instead of deleting applies unchanged.
+** The catalog check of PLAN-06 is not implemented yet, so nothing validates a catalog change before its commit.
 * *D2, the user and administrators set a person's tags*, like memberships, through the attested writes of the person
   directory. A person entry carries them in the field `tags`, the periodic confirmation covers them, and a prefilled
   entry may hold them. No right derives from a tag.
@@ -40,6 +42,19 @@ it?
 ** `icon`, a name of at most 64 characters of `[a-z0-9-]` that the application maps to its own icon set;
 ** checked for syntax only and never interpreted: the libraries hold no image or URL and fetch nothing.
 
+*The owner's decisions of 2026-12-09 on catalog entries, tag writes and retired entries:*
+
+* *Catalog entries may carry tags.* Entries of roles, teams and application catalogs hold them in the field `tags`, so
+  a team can be tagged with its company.
+** The tag criteria of `CatalogQuery` search the tags of an entry.
+** An entry of a tag catalog holds no tags, so tag hierarchies stay open. Inheritance through teams stays open too.
+** An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
+* *A bound person's tags change by their own attested write*, by that user or an administrator, at any time. Name and
+  memberships of a bound entry stay as before.
+* *A catalog search leaves out retired entries* unless the query asks for them.
+* *A retired tag is never newly set* on a person, an entry or a document. Existing references still resolve, and a
+  document already holding one stays saveable. On catalog entries this binds whoever edits a catalog.
+
 A document carries tags in a field of the schema format `gdr-tag`. The search over tags is the `TagCriteria` of
 xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
 (`allOf`, `anyOf`, `noneOf`) inside `PersonQuery`, `CatalogQuery` and `DocumentQuery`.
@@ -47,14 +62,15 @@ xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_l
 *Audit-Notary's requirements R1 to R5 (operator, 2026-12-09, D14):*
 
 * *R1, a link field restricted to named catalogs.* A schema may restrict a link field to references of the catalogs it
-  names; every save checks it and refuses another reference with a field error naming the path.
+  names. Every save checks it and refuses another reference with a field error naming the path.
 * *R2, per-language texts.* A catalog entry and a catalog may carry a `name` and a `description` per language. The
   plain `name` stays the fallback; the library validates the shape and never chooses the language.
 * *R3, a declared order.* A catalog may declare the order of its entries; id order is the fallback.
-* *R4, a text criterion.* `PersonQuery` matches the name and the initials of PLAN-07, `CatalogQuery` the name. The text
-  never appears in a log line (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* *R5, sub-teams.* `anyMembership` matches the named team only; the option `includeSubTeams` widens it along the
-  `parent` chain.
+* *R4, a text criterion.* `PersonQuery` matches the name and the initials, `CatalogQuery` the name. The initials are
+  the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
+  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* *R5, sub-teams.* `anyMembership`, the membership criterion of `PersonQuery`, takes pairs of team and role. A
+  membership matches its named team only; the option `includeSubTeams` widens it along the `parent` chain.
 
 *The catalog file format (owner's answers of 2026-12-09):* R2 and R3 need a place for the texts and the order of a
 catalog itself.
@@ -78,8 +94,8 @@ person side in `git-store` and `git-directory`, PLAN-20 the document side in `gi
 
 `directory.tags` declares tag catalogs apart from the application catalogs.
 
-*Rejected because* a tag catalog needs everything an application catalog has (ids, retiring, schema, the catalog
-check); a second mechanism would repeat them.
+*Rejected because* a tag catalog needs everything an application catalog has: ids, retiring and a schema. A second
+mechanism would repeat them.
 
 === Display attributes as free schema fields
 
@@ -90,15 +106,21 @@ could not carry them.
 
 === Images or URLs as icons
 
+An entry names its icon by an image file in the repository or by a URL.
+
 *Rejected because* the libraries would store or fetch content they cannot check; a name mapped by the application
 keeps the display its matter.
 
 === Keeping the root sequence, with the catalog's texts in the configuration
 
+A list file stays a sequence of entries, and the configuration holds the catalog's texts and order.
+
 *Rejected because* the texts are content an editor changes with the entries, and the configuration would grow with
 every language.
 
 === Rights derived from tags
+
+The libraries or the application grant a right to whoever holds a tag.
 
 *Rejected because* the person sets their own tags, so a right derived from one would be self-granted; rights stay
 with the application and its login.
@@ -109,6 +131,7 @@ with the application and its login.
 
 * Tags reuse the catalog machinery: stable ids, retiring, schema validation and references.
 * "Every person of `company:gip`" is one `find(PersonQuery)` call.
+* Teams tagged with a company are one `find(CatalogQuery)` call.
 * An application displays roles, teams and tags with its own colors and icons, from the same fields.
 
 === Accepted costs
@@ -135,6 +158,6 @@ of xref:../concepts/directory-and-catalogs.adoc#_open_questions[Directory and Ca
 * xref:../concepts/data-protection.adoc[Data Protection]
 * xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents]
 * xref:../requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] to
-  xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14] -- catalogs, tags and searches of `git-directory`
+  xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15] -- catalogs, tags and searches of `git-directory`
 * xref:../requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] and
   xref:../requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] -- `gdr-tag` and the restricted link field

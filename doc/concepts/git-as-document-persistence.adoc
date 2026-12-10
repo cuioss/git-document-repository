@@ -132,11 +132,9 @@ Detailed in the requirements of xref:../requirements/git-store.adoc[`git-store`]
 xref:../requirements/git-core.adoc[`git-core`]:
 
 * *Repositories*: a remote each, a bare clone as disposable cache, a registry of several repositories with stable
-  aliases. The documented default installation has two:
-** `content` with configuration, catalogs and documents;
-** `persons` with the person entries, rotated so erased data leave its history (design;
-   xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]);
-** further repositories per confidentiality and retention class, the escape hatch through the registry.
+  aliases. The documented default installation has two, `content` and `persons`. Further ones per confidentiality and
+  retention class are the escape hatch
+  (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]).
 * *Writing*: in-core commits without working trees, compare-and-swap with retry, in-core merge, deterministic content
   through codecs.
 * *Drafts and saving*: draft references per user and document; intermediate save; save as one in-core commit, fetch,
