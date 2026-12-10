@@ -60,8 +60,8 @@ Further rules:
 * *Neither "release" nor "tag" names a version above `git-core`.*
 * *The libraries do not use "publish".* An application names its own process steps: a transition `publish` or
   `approve` binds to the mechanism `finalize`.
-* *Design text says "Git tag" only where it explains how a version is stored*, for example in the reference layout of
-  `git-store`.
+* *Text says "Git tag" or "checkpoint tag" only where it explains what Git stores*, for example in the reference
+  layout of `git-store`.
 * *The template language keeps its own term*, "template tag".
 * *Not affected:* the Maven release of these libraries, and releasing a lock or a reservation.
 

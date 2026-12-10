@@ -21,8 +21,9 @@ amends the interface list of this decision: `holders` and `unbound` become one p
 implements.
 
 xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
-amends the erasure consequence of this decision. A rotation of the persons' repository drops its history, erased
-entries with it. The rotation is design that a later plan implements.
+amends the erasure consequence of this decision. A rotation of the persons' repository starts a new history. Erased
+entries are gone once the old repository, its clones and backups are deleted. The rotation is design that a later plan
+implements.
 
 == Status
 

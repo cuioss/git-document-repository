@@ -40,6 +40,7 @@ new criterion would add another method with loose parameters.
   match, `Q` the query record. The contract of every finder:
 ** it only reads;
 ** its criteria are the components of one query record, never loose parameters;
+** a match satisfies every criterion the record sets, so the criteria combine with "and";
 ** it returns the matches in an order it states, the same for the same data;
 ** it refuses a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never its
    value;

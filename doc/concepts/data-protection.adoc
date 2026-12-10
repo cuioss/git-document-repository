@@ -97,9 +97,10 @@ in its history, every clone and every Git server backup, readable by anyone who 
 installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
 Without `directory.persons.repository` they lie in `directory.repository`.
 
-By design, a rotation of `persons` drops that history too (<<_repositories_of_an_installation>>). Each operator agrees
-with its data protection officer whether the history suffices between rotations, or without one. Erasure without any
-history needs a provider whose source offers it.
+By design, a rotation of `persons` starts a new history (<<_repositories_of_an_installation>>). The earlier one is
+gone only once the old repository, its clones and backups are deleted. Each operator agrees with its data protection
+officer whether the history suffices between rotations, or without one. Erasure without any history needs a provider
+whose source offers it.
 
 === What Has to Be Done Right
 
@@ -123,7 +124,7 @@ The application and the operator observe:
 * *A tag is personal data too.* Together with a team, a tag such as the company a person works for narrows who
   someone is. Tags are design that PLAN-19 implements
   (xref:directory-and-catalogs.adoc#_tags_on_persons[Directory and Catalogs, Tags on Persons]).
-** It never appears in a commit message, trailer, log line or exception message.
+** It never appears in a commit message, trailer, log line, exception message or result detail.
 ** An erasure drops it with the entry, and `erasures.yaml` records none.
 * *Information duty.* The entry form carries the operator's information text (GDPR Art. 13): the directory's purpose
   and retention. A prefilled entry holds data not obtained from the person, which requires information within a
@@ -141,9 +142,9 @@ The documented default installation has two repositories
 * *`content`* holds the configuration, the catalogs and the documents.
 * *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
 
-*`persons` is rotated*: its current files and pseudonyms stay, its history goes, and erased data with it. A repository
-holding person entries beside documents is not rotated. ADR-0012 has the design, which a later plan implements; until
-then the libraries offer no rotation.
+*`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. Erased data are gone only
+once the old repository, its clones and backups are deleted. A repository holding person entries beside documents is
+not rotated. ADR-0012 has the design, which a later plan implements; until then the libraries offer no rotation.
 
 == Repositories per Confidentiality and Retention Class
 

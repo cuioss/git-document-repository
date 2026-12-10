@@ -330,7 +330,8 @@ owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
   checkpoint. This holds for types, methods, configuration keys, outcomes and documents.
 * Above `git-core`, neither "release" nor "tag" may name a version, and "tag" must name only a tag of a tag catalog
   (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
-* Exempt are "Git tag" in design text explaining how a version is stored, and the template language's "template tag".
+* Exempt are "Git tag" and "checkpoint tag" where text explains what Git stores, and the template language's
+  "template tag".
 * The Maven release of these libraries, and releasing a lock or reservation, are not affected.
 * The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
 
@@ -371,13 +372,15 @@ NOTE: Met in part: the inbox of PLAN-10 does not exist yet.
 [#GDR-GEN-8]
 == GDR-GEN-8: Rotation of `persons`
 
-Source: ADR-0012, owner's decision D13 of 2026-12-08.
+Source: ADR-0012, owner's decision D13 of 2026-12-08 and the owner's answer of 2026-12-09 on the switch-over.
 
 * A rotation must replace the history of `persons` with one signed root commit holding its current files, so every
   pseudonym still resolves.
 * It must start a new checkpoint chain at that root and end the chain of the old repository.
 * It must leave `content` untouched.
 * An installation that keeps catalogs with the person entries must move them to `content` before it rotates.
+* A running application must stop its writes to `persons`, rotate, and restart with the new remote.
+* The operator must delete the old repository, its clones and its backups; until then the erased data remain there.
 
 NOTE: Not met: the rotation is designed in ADR-0012 and implemented by a later plan. Until then it is a manual task of
 the operator, for which the libraries give no operation or procedure.

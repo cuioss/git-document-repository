@@ -144,8 +144,8 @@ owner's decision D1 of 2026-12-08 and the owner's decisions of 2026-12-09.
   a tag catalog that applies to documents.
 * Every save and every finalizing transition must check such a field like a link (<<GDR-FORMS-8>>). It must refuse a
   reference into a catalog that does not apply to documents.
-* A save must refuse a retired tag that the document does not already hold. A document already holding one must stay
-  saveable.
+* A save must refuse a retired tag that the document does not already hold, apart from the window of
+  xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]. A document already holding one must stay saveable.
 * A document must hold no more tags of one catalog than the catalog's `cardinality` allows.
 
 NOTE: Not met: design, implemented by PLAN-20.
@@ -187,5 +187,6 @@ Source: ADR-0013, operator's requirement D14 R1 of 2026-12-09.
   its value.
 * A retired target the document already holds in such a field must stay valid. A save must refuse a newly assigned
   retired one the same way.
+* The check of such a target need not be atomic with the push either (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 
 NOTE: Not met: design, implemented by PLAN-20.

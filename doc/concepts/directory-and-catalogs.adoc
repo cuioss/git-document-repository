@@ -231,6 +231,8 @@ directory:
   still resolves.
 * *A retired tag is never newly set* (owner, 2026-12-09). Whoever already holds one keeps it, and such a document stays
   saveable.
+* *One window is accepted* (owner, 2026-12-08): a write checks the catalogs as last read, not atomically with its push.
+  A tag retired in between may still be set once.
 * *No check before a commit.* The catalog check of PLAN-06 is not implemented, so nothing refuses a change that deletes
   a tag.
 
@@ -260,6 +262,8 @@ A person entry holds its tags in the field `tags`, a list of references to tag c
   memberships stay.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.
 * *First login takes no tags.* Binding a prefilled entry keeps the tags it holds.
+* *An invalid stored tag is ignored* (owner, 2026-12-10). The person stays visible and usable; the tag is neither
+  returned nor matched (xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12]).
 * *The entry the directory returns holds the tags*, so an application can display them.
 * *A tag is personal data* (xref:data-protection.adoc[Data Protection]).
 
@@ -268,7 +272,8 @@ A person entry holds its tags in the field `tags`, a list of references to tag c
 A document holds a tag in a field of the schema format `gdr-tag`. Its value refers to a tag catalog that applies to
 documents. Every save checks it like a link
 (xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]), and the catalog's `cardinality` bounds how
-many tags of it one document holds. A save refuses a retired tag that the document does not already hold.
+many tags of it one document holds. A save refuses a retired tag that the document does not already hold, apart from
+the window of <<_tags>>.
 
 === Tags on Catalog Entries
 
@@ -298,7 +303,8 @@ Source: the design of ADR-0013.
 
 Every search above `git-core` is one call `find(<query record>)` of a `Finder`
 (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
-The finders and query records below are design that PLAN-19 and PLAN-20 implement.
+The finders and query records below are design that PLAN-19 and PLAN-20 implement. `StoreIndex`, the substrate under
+them, stays as it is.
 
 image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog in content, a person entry with tags in persons, a document with a gdr-tag field, and the person search for company:gip"]
 
@@ -312,7 +318,7 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 
 |`Catalogs`
 |`CatalogQuery`
-|The catalog, tags, a text over the name, retired entries on request
+|The catalog, tags, a text over the plain and per-language names, retired entries on request
 
 |The finder of drafts in `git-store`
 |`DraftQuery`
@@ -329,8 +335,9 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 ** `noneOf`: holds none.
 * *An unknown or malformed tag is refused* as `MALFORMED`, never answered with an empty result, so a typo cannot pass
   as "nobody" (owner, 2026-12-08, D5). A tag of a tag catalog that cannot be read is `UNAVAILABLE` instead.
-* *The text criterion* of `PersonQuery` matches name or initials; that of `CatalogQuery` matches the name. The text is
-  contained in the value, a prefix included, ignoring case and diacritics. A blank or over-long text is `MALFORMED`.
+* *The text criterion* of `PersonQuery` matches name or initials; that of `CatalogQuery` matches the plain and every
+  per-language name. The text is contained in the value, a prefix included, ignoring case and diacritics.
+* *A blank or over-long text is `MALFORMED`.* The implementing module sets and documents the length bound.
 * *The initials* are the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *The membership criterion* `anyMembership` of `PersonQuery` takes memberships, pairs of team and role. It matches a

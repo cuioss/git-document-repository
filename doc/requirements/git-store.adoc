@@ -78,7 +78,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 * When `main` moved but the tag is missing, the release must report incomplete. Repeating it must create the missing
   tag on the merged commit instead of merging again; a tag the remote holds at the released commit completes it.
 * An existing release tag must never be moved or deleted.
-* A release pinned to a saved commit must publish exactly it, and be refused with nothing written or pushed when the
+* A release pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
   working or collection branch no longer points to it.
 * `main` must be protected on the Git server: only the technical user pushes to it, nobody force-pushes.
 
@@ -186,7 +186,7 @@ With an active provider the store must:
 * anchor every release tag's commit once the tag exists, unless `anchor.releases` is `false`;
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since; checkpoint tags and anchor notes, which the anchoring moves, must not make a checkpoint due;
-* tag a checkpoint `refs/tags/checkpoints/<n>`, `n` from 1.
+* record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
 
 An existing checkpoint tag must never be moved or deleted, whether or not a provider is active.
 
@@ -299,7 +299,10 @@ owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on pagin
 * The store must define the service interface `Finder<T, Q>` with one operation `find(Q)`, `T` the type of a match and
   `Q` a query record.
 * Above `git-core`, every search must be a `find` of a finder; a lookup by key must return one result.
+* The substrate `StoreIndex` with its index contributors is exempt from that rule; a finder is built on top of them.
 * A finder must only read, and its criteria must be the components of one query record.
+* A match must satisfy every criterion the record sets. An option that widens a search, such as retired entries,
+  restricts nothing.
 * It must return its matches in an order it states, the same for the same data, and answer for one repository.
 * It must refuse a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never
   its value.
