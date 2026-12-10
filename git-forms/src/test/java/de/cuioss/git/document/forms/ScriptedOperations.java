@@ -37,9 +37,9 @@ import org.jspecify.annotations.Nullable;
  * {@code StoreWriter.open}: it delegates every call to the real {@link JGitRepositoryOperations} of a local-only policy
  * and fails the calls of a scripted kind with a scripted outcome, without touching the remote, as often as scripted.
  * <p>
- * The kinds are those a release makes and a save does not: the push of {@code main} and the push of a version reference, and
- * the fetch of one tag a release makes when the remote refused its tag. A save pushes its working or collection branch
- * only, so a script never fails the save before the release. Besides failing calls, the double runs an action once
+ * The kinds are those a finalize makes and a save does not: the push of {@code main} and the push of a version reference, and
+ * the fetch of one tag a finalize makes when the remote refused its tag. A save pushes its working or collection branch
+ * only, so a script never fails the save before the finalize. Besides failing calls, the double runs an action once
  * right before the next push of a named reference reaches the remote, as a rival writer that wins the race for that
  * reference would, and counts the pushes of every reference. A double serves the thread of one test.
  */

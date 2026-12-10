@@ -58,11 +58,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The stage gate of the transition out of the first state and of every release (GDR-FORMS-2, GDR-FORMS-5) against a
+ * The stage gate of the transition out of the first state and of every finalize (GDR-FORMS-2, GDR-FORMS-5) against a
  * {@code git-testing} local remote: a stage that does not apply never blocks with its mandatory fields, an applicable
- * stage still open blocks with {@code STAGES_OPEN} naming it, on the leave of the first state and on every release, a
- * release from a later state, the verification of a save that ran no step and a resumed release included, with nothing
- * saved or released, a completed applicable stage whose part lacks a mandatory field still blocks with
+ * stage still open blocks with {@code STAGES_OPEN} naming it, on the leave of the first state and on every finalize, a
+ * finalize from a later state, the verification of a save that ran no step and a resumed finalize included, with nothing
+ * saved or finalized, a completed applicable stage whose part lacks a mandatory field still blocks with
  * {@code MANDATORY_FIELDS_MISSING}, and a workflow without stages checks {@code required} on the whole document.
  * <p>
  * The schema, the workflows, the outcomes and the details are literals, being the contract; the keys are generated
@@ -77,11 +77,11 @@ class StageGateTest {
             "stages: open: assessment");
 
     /**
-     * The transitions of {@link StageOperationsTest#TRANSITIONS} with a release of {@code approved} to
+     * The transitions of {@link StageOperationsTest#TRANSITIONS} with a finalize of {@code approved} to
      * {@code approved}, whose draft changes nothing on a document already in {@code approved}.
      */
-    private static final String RERELEASE = StageOperationsTest.TRANSITIONS
-            + "  - { name: rerelease, from: approved, to: approved, mechanism: release, verify-identity: false }\n";
+    private static final String REFINALIZE = StageOperationsTest.TRANSITIONS
+            + "  - { name: refinalize, from: approved, to: approved, mechanism: finalize, verify-identity: false }\n";
 
     @TempDir
     Path temp;
@@ -101,20 +101,20 @@ class StageGateTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: a stage that does not apply with mandatory fields missing does not block a release")
-    void notApplicableStageDoesNotBlockRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-2: a stage that does not apply with mandatory fields missing does not block a finalize")
+    void notApplicableStageDoesNotBlockFinalize(@Remote LocalRemote remote) {
         var key = document();
         seed(remote, key, "review", completed(Map.of("relevant", false)), Map.of(), completed(Map.of("answer", "y")));
         try (var fixture = open(remote)) {
 
             var result = perform(fixture, "approve", key);
 
-            var released = assertInstanceOf(Result.Performed.class, result,
-                    () -> "released: " + result.outcome() + " " + result.detail());
+            var finalized = assertInstanceOf(Result.Performed.class, result,
+                    () -> "finalized: " + result.outcome() + " " + result.detail());
             assertAll(
-                    () -> assertNotNull(released.release(), "a release"),
+                    () -> assertNotNull(finalized.version(), "a version"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN,
-                            directory(key) + DocumentLayout.DOCUMENT_FILE), "released into main, /assessment/finding "
+                            directory(key) + DocumentLayout.DOCUMENT_FILE), "finalized into main, /assessment/finding "
                             + "of the stage that does not apply dropped"));
         }
     }
@@ -169,8 +169,8 @@ class StageGateTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a release with an applicable stage still open is refused with STAGES_OPEN")
-    void openStageBlocksRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a finalize with an applicable stage still open is refused with STAGES_OPEN")
+    void openStageBlocksFinalize(@Remote LocalRemote remote) {
         var key = document();
         var seeded = seed(remote, key, "review", completed(Map.of("relevant", true)), Map.of("finding", "x"),
                 completed(Map.of("answer", "y")));
@@ -180,11 +180,11 @@ class StageGateTest {
             var result = perform(fixture, "approve", key);
 
             assertAll(
-                    () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named on a release that does "
+                    () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named on a finalize that does "
                             + "not leave the first state"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"),
-                    () -> assertNothingReleased(remote, key, mainBefore));
+                    () -> assertNothingFinalized(remote, key, mainBefore));
         }
     }
 
@@ -200,24 +200,24 @@ class StageGateTest {
         drafted.put("state", "approved");
         assertArrayEquals(DocumentTransitionsTest.data("A title", "owner", "approved"),
                 new YamlDocumentCodec(StageOperationsTest.schema()).encode(drafted),
-                "precondition: the draft of rerelease changes nothing, so the store runs no step");
+                "precondition: the draft of refinalize changes nothing, so the store runs no step");
         try (var fixture = open(remote, StageOperationsTest.definition(
-                     StageOperationsTest.workflow(RERELEASE, false)))) {
+                     StageOperationsTest.workflow(REFINALIZE, false)))) {
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
-            var result = perform(fixture, "rerelease", key);
+            var result = perform(fixture, "refinalize", key);
 
             assertAll(
                     () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named by the verification"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"),
-                    () -> assertNothingReleased(remote, key, mainBefore));
+                    () -> assertNothingFinalized(remote, key, mainBefore));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a resumed release with an applicable stage still open is refused")
-    void openStageBlocksResumedRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-2, GDR-FORMS-5: a resumed finalize with an applicable stage still open is refused")
+    void openStageBlocksResumedFinalize(@Remote LocalRemote remote) {
         var key = document();
         var target = StoreReferences.target(key);
         var inReview = seed(remote, key, "review", completed(Map.of("relevant", true)), Map.of("finding", "x"),
@@ -236,15 +236,15 @@ class StageGateTest {
                     () -> assertEquals(STAGES_OPEN, result,
                             "the saved approved state entered from review is resumed and refused by the gate"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "nothing saved"),
-                    () -> assertNothingReleased(remote, key, mainBefore));
+                    () -> assertNothingFinalized(remote, key, mainBefore));
         }
     }
 
     /** Asserts that {@code main} is unchanged and the document holds no version reference. */
-    private static void assertNothingReleased(LocalRemote remote, DocumentKey key, @Nullable ObjectId mainBefore) {
+    private static void assertNothingFinalized(LocalRemote remote, DocumentKey key, @Nullable ObjectId mainBefore) {
         assertAll(
                 () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
-                        "nothing released onto main"),
+                        "nothing finalized onto main"),
                 () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version reference"));
     }
 

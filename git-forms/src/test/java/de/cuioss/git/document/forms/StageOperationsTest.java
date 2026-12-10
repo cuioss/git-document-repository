@@ -122,12 +122,12 @@ class StageOperationsTest {
               - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
               - { name: store,   from: draft,  to: draft,    mechanism: save }
               - { name: submit,  from: draft,  to: review,   mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: release, verify-identity: false }
+              - { name: approve, from: review, to: approved, mechanism: finalize, verify-identity: false }
             """;
 
     /**
      * The workflow: {@code store} saves without leaving the initial state, so it checks no {@code required};
-     * {@code submit} leaves it and {@code approve} releases; triage always applies, assessment after triage when
+     * {@code submit} leaves it and {@code approve} finalizes; triage always applies, assessment after triage when
      * triage found the case relevant, response after assessment.
      *
      * @param verifyTriage whether the {@code complete} of triage requires identity verification

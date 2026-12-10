@@ -48,14 +48,15 @@ public enum FormsOutcome implements FormsResult.Outcome {
     IDENTITY_NOT_VERIFIED,
 
     /**
-     * Saved, not released: raised by a transition on {@code release} whose save succeeded but whose release only
-     * completed an earlier, incomplete release of an older state ({@code Version.newerSaveExists()}); the saved state
-     * stays on the working or collection branch, and performing the transition again releases it (GDR-FORMS-5).
+     * Saved, not finalized: raised by a transition on {@code finalize} whose save succeeded but whose finalize only
+     * completed an earlier, incomplete finalize of an older state ({@code Version.newerSaveExists()}); the saved state
+     * stays on the working or collection branch, and performing the transition again finalizes it into a version
+     * (GDR-FORMS-5).
      */
-    SAVED_NOT_RELEASED,
+    SAVED_NOT_FINALIZED,
 
     /**
-     * Stages open: raised by the transition out of the initial state and by every release while an applicable stage of
+     * Stages open: raised by the transition out of the initial state and by every finalize while an applicable stage of
      * the workflow is open (GDR-FORMS-2), and by the completion of a stage whose predecessor stage is open
      * (GDR-FORMS-5); the detail names the open stages by their configured names ({@code stages: open: <name>, <name>}),
      * never data, and nothing is written.

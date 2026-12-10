@@ -32,8 +32,8 @@ public enum Mechanism {
     /** An explicit save onto the working branch (GDR-STORE-3). */
     SAVE("save"),
 
-    /** A release onto {@code main} with its tag (GDR-STORE-6). */
-    RELEASE("release");
+    /** A finalize onto {@code main} that creates a version (GDR-STORE-6). */
+    FINALIZE("finalize");
 
     private final String fileName;
 
@@ -44,7 +44,7 @@ public enum Mechanism {
     /**
      * The spelling of the mechanism in a workflow file.
      *
-     * @return {@code intermediate-save}, {@code save} or {@code release}
+     * @return {@code intermediate-save}, {@code save} or {@code finalize}
      */
     public String fileName() {
         return fileName;

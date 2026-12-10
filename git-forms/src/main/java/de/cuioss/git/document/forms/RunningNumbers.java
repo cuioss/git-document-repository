@@ -28,7 +28,7 @@ import de.cuioss.git.document.store.Ulid;
  * The keys and running numbers of new documents and entries (GDR-FORMS-9).
  * <p>
  * A new document of a per-document kind is stored under a ULID from the first draft on: {@link #newKey(Kind)} returns
- * its key, whose id names its working branch, its tags and its data directory. A new entry of a numbered kind starts
+ * its key, whose id names its working branch, its versions and its data directory. A new entry of a numbered kind starts
  * under a ULID too, the key of its draft; it receives its readable running number on its first save, inside the
  * per-attempt step of that save, from the counter file {@code <collection>/.counter} of the attempt's tip: the next
  * counter formatted by {@link #number(Numbering, long)} names the entry file, and the advanced counter is written in the

@@ -34,7 +34,7 @@ import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The draft of a transition on {@code save} or {@code release} before its save: the file the draft started from, the
+ * The draft of a transition on {@code save} or {@code finalize} before its save: the file the draft started from, the
  * base of the merge of {@link StateMerge}, and the draft of the caller's edits with the file of the document or entry
  * carrying the state the transition goes to, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of
  * the stage with {@value Stages#COMPLETION} added or removed.

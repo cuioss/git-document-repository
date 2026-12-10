@@ -74,31 +74,31 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The resumption of a release transition whose save succeeded and whose release did not (GDR-FORMS-5), against a
- * {@code git-testing} local remote reached through {@link ScriptedOperations}: for each failure of the first release
+ * The resumption of a finalize transition whose save succeeded and whose finalize did not (GDR-FORMS-5), against a
+ * {@code git-testing} local remote reached through {@link ScriptedOperations}: for each failure of the first finalize
  * that needs a scripted transport (the push of {@code main} unreachable, its lease lost on every attempt, its push
- * rejected, and an incomplete push of the tag) a retry through {@link DocumentTransitions} ends with the release on
- * {@code main} and its tag; a pinned release that only completes an earlier, incomplete release of an older state is
- * {@link FormsOutcome#SAVED_NOT_RELEASED}, and the retry then releases the saved state. Whether a release is complete is
- * decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose release of v2 failed is
- * resumed, and against the highest release only for a numbered entry, whose byte-identical cycle still reads as
- * released; a state the release transition leads to but that was reached by a save from another state is not resumed;
- * a fetched tip whose file holds a state that cannot be read ends the retry with that failure passed on, while a
- * readable tip in another state is refused as before, nothing written either way;
- * a failed release of a new numbered entry reports the key of its allocated number, under which the retry
- * releases it (GDR-FORMS-9); a resumed release checks the data of its tip as a release does, so a tip whose split part
- * a save in {@code approved} left without a required field is refused with the findings of a release of such a tip and
- * nothing written, while a complete tip is released exactly. The refused signing and the pin refusal of a moved branch
- * are in
+ * rejected, and an incomplete push of the Git tag storing the version) a retry through {@link DocumentTransitions} ends
+ * with the version on {@code main}; a pinned finalize that only completes an earlier, incomplete finalize of an older
+ * state is {@link FormsOutcome#SAVED_NOT_FINALIZED}, and the retry then finalizes the saved state. Whether a finalize is
+ * complete is decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose finalize of
+ * v2 failed is resumed, and against the highest version only for a numbered entry, whose byte-identical cycle still
+ * reads as finalized; a state the finalize transition leads to but that was reached by a save from another state is not
+ * resumed; a fetched tip whose file holds a state that cannot be read ends the retry with that failure passed on, while
+ * a readable tip in another state is refused as before, nothing written either way;
+ * a failed finalize of a new numbered entry reports the key of its allocated number, under which the retry
+ * finalizes it (GDR-FORMS-9); a resumed finalize checks the data of its tip as a finalize does, so a tip whose split
+ * part a save in {@code approved} left without a required field is refused with the findings of a finalize of such a
+ * tip and nothing written, while a complete tip is finalized exactly. The refused signing and the pin refusal of a
+ * moved branch are in
  * {@link DocumentTransitionsTest}.
  * <p>
  * The workflow, the states and the outcomes are the contract and kept as literals; ULIDs are generated.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
-@DisplayName("DocumentTransitions, the retry of a release (GDR-FORMS-5)")
-class DocumentTransitionsReleaseRetryTest {
+@DisplayName("DocumentTransitions, the retry of a finalize (GDR-FORMS-5)")
+class DocumentTransitionsFinalizeRetryTest {
 
-    /** The attempts of a save and a release in the configuration of the fixture. */
+    /** The attempts of a save and a finalize in the configuration of the fixture. */
     private static final int ATTEMPTS = 3;
 
     private static final Author AUTHOR = Author.of("p-author");
@@ -139,8 +139,8 @@ class DocumentTransitionsReleaseRetryTest {
 
     @ParameterizedTest(name = "{0} {1} x{2}")
     @MethodSource("failures")
-    @DisplayName("GDR-FORMS-5: a release that failed after its save is released by the retry, without a second save")
-    void retryReleasesTheSavedState(ScriptedOperations.Call call, GitOutcome failure, int times,
+    @DisplayName("GDR-FORMS-5: a finalize that failed after its save is finalized by the retry, without a second save")
+    void retryFinalizesTheSavedState(ScriptedOperations.Call call, GitOutcome failure, int times,
             FormsResult.Outcome expected, @Remote LocalRemote remote) {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
@@ -157,8 +157,8 @@ class DocumentTransitionsReleaseRetryTest {
             var mainTip = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             assertAll(
                     () -> assertEquals(times, operations.failed(call), "the scripted failures happened"),
-                    () -> assertEquals(expected, first.outcome(), "the failure of the first release, passed on"),
-                    () -> assertNull(tagAfterFirst, "no tag after the first release"),
+                    () -> assertEquals(expected, first.outcome(), "the failure of the first finalize, passed on"),
+                    () -> assertNull(tagAfterFirst, "no version after the first finalize"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
                             "the saved state is on main"),
@@ -169,8 +169,8 @@ class DocumentTransitionsReleaseRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a release that only completes an earlier one is SAVED_NOT_RELEASED, the retry releases")
-    void savedNotReleased(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a finalize completing only an earlier one is SAVED_NOT_FINALIZED, the retry finalizes")
+    void savedNotFinalized(@Remote LocalRemote remote) {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -178,26 +178,26 @@ class DocumentTransitionsReleaseRetryTest {
         try (var fixture = open(remote, operations)) {
             value(fixture.writer().fetch());
             var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
-            var firstRelease = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
+            var firstVersion = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise",
                     List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
-            var notReleased = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var notFinalized = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), target);
-            var tagV1 = tip(remote.repository(), StoreReferences.version(key, 1));
+            var versionV1 = tip(remote.repository(), StoreReferences.version(key, 1));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.INCOMPLETE), incomplete.outcome(),
-                            "the first release lacks its tag"),
-                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.SAVED_NOT_RELEASED,
-                                    DocumentTransitions.SAVED_NOT_RELEASED_DETAIL), notReleased,
-                            "the pinned release only completed the earlier one"),
-                    () -> assertEquals(firstRelease, tagV1, "v1 holds the earlier state"),
+                            "the first finalize lacks the Git tag of its version"),
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.SAVED_NOT_FINALIZED,
+                                    DocumentTransitions.SAVED_NOT_FINALIZED_DETAIL), notFinalized,
+                            "the pinned finalize only completed the earlier one"),
+                    () -> assertEquals(firstVersion, versionV1, "v1 holds the earlier state"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "the retry writes no second save"),
                     () -> assertEquals(Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name(),
-                            retried.commitId(), "the retry releases onto main"),
+                            retried.commitId(), "the retry finalizes onto main"),
                     () -> assertEquals(ObjectId.fromString(retried.commitId()),
                             tip(remote.repository(), StoreReferences.version(key, 2)), "as v2"),
                     () -> assertEquals(files(remote.repository(), target).get(document),
@@ -218,8 +218,8 @@ class DocumentTransitionsReleaseRetryTest {
 
     @ParameterizedTest(name = "{0} {1}, data changed: {2}")
     @MethodSource("cycles")
-    @DisplayName("GDR-FORMS-5: a document cycled back to approved whose release of v2 failed is released by the retry")
-    void cycleIsReleasedByTheRetry(ScriptedOperations.Call call, GitOutcome failure, boolean changed,
+    @DisplayName("GDR-FORMS-5: a document cycled back to approved whose finalize of v2 failed is finalized by the retry")
+    void cycleIsFinalizedByTheRetry(ScriptedOperations.Call call, GitOutcome failure, boolean changed,
             FormsResult.Outcome expected, @Remote LocalRemote remote) {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
@@ -241,14 +241,14 @@ class DocumentTransitionsReleaseRetryTest {
 
             var savedFile = files(remote.repository(), target).get(document);
             assertAll(
-                    () -> assertEquals(expected, first.outcome(), "the failure of the release of v2, passed on"),
+                    () -> assertEquals(expected, first.outcome(), "the failure of the finalize of v2, passed on"),
                     () -> assertEquals(!changed,
                             Objects.equals(files(remote.repository(), StoreReferences.version(key, 1)).get(document),
                                     savedFile), "the saved file is byte-identical to v1 exactly without a change"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"),
-                    () -> assertEquals(2, Objects.requireNonNull(retried.release()).number(), "released as v2"),
+                    () -> assertEquals(2, Objects.requireNonNull(retried.version()).number(), "finalized as v2"),
                     () -> assertEquals(ObjectId.fromString(retried.commitId()),
-                            tip(remote.repository(), StoreReferences.version(key, 2)), "the tag v2 points at it"),
+                            tip(remote.repository(), StoreReferences.version(key, 2)), "the version v2 points at it"),
                     () -> assertEquals(v1, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "v1 is never moved"),
                     () -> assertEquals(savedFile, files(remote.repository(), StoreReferences.MAIN).get(document),
@@ -257,8 +257,8 @@ class DocumentTransitionsReleaseRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a release transition whose release is complete stays TRANSITION_REFUSED")
-    void completeReleaseIsRefused(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a finalize transition whose finalize is complete stays TRANSITION_REFUSED")
+    void completeFinalizeIsRefused(@Remote LocalRemote remote) {
         var key = inReview(remote);
         try (var fixture = open(remote, new ScriptedOperations())) {
             value(fixture.writer().fetch());
@@ -269,7 +269,7 @@ class DocumentTransitionsReleaseRetryTest {
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
-                            DocumentTransitions.NOT_IN_CURRENT_STATE), again, "the release is complete"),
+                            DocumentTransitions.NOT_IN_CURRENT_STATE), again, "the finalize is complete"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"));
         }
@@ -287,7 +287,7 @@ class DocumentTransitionsReleaseRetryTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("fetchedTips")
-    @DisplayName("GDR-FORMS-5: a resumed release whose fetched tip file cannot be read ends with that failure, a "
+    @DisplayName("GDR-FORMS-5: a resumed finalize whose fetched tip file cannot be read ends with that failure, a "
             + "readable tip in another state stays TRANSITION_REFUSED, nothing written")
     void fetchedTipStateDecidesTheResume(String name, String fetchedTip, FormsResult.Outcome expected,
             @Remote LocalRemote remote) {
@@ -307,28 +307,28 @@ class DocumentTransitionsReleaseRetryTest {
 
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
-                            failed.outcome(), "the first release failed after its save"),
+                            failed.outcome(), "the first finalize failed after its save"),
                     () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, resumed,
                             "the transition is not performed"),
                     () -> assertEquals(expected, resumed.outcome(), "the outcome decided by the fetched tip"),
                     () -> assertEquals(fetched, tip(remote.repository(), target), "no commit on the branch"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
-                            "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
+                            "nothing finalized onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 
-    /** A workflow that reaches {@code approved} by a save from {@code draft} as well as by the release from review. */
-    private static final String SAVE_TO_RELEASED_STATE = """
+    /** A workflow that reaches {@code approved} by a save from {@code draft} as well as by the finalize from review. */
+    private static final String SAVE_TO_FINALIZED_STATE = """
             states: [draft, review, approved]
             transitions:
               - { name: submit,   from: draft,  to: review,   mechanism: save }
               - { name: shortcut, from: draft,  to: approved, mechanism: save }
-              - { name: approve,  from: review, to: approved, mechanism: release }
+              - { name: approve,  from: review, to: approved, mechanism: finalize }
             """;
 
     @Test
-    @DisplayName("GDR-FORMS-5: a state reached by a save is not resumed by the release to it, one entered from review is")
+    @DisplayName("GDR-FORMS-5: a state reached by a save is not resumed by the finalize to it, one entered from review is")
     void stateReachedBySaveIsNotResumed(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var bySave = document();
@@ -339,7 +339,7 @@ class DocumentTransitionsReleaseRetryTest {
                 Map.of(directory(fromReview) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     perDocumentDefinition(WorkflowTest.workflow(SAVE_TO_RELEASED_STATE)), new TestSigning(Integer.MAX_VALUE),
+                     perDocumentDefinition(WorkflowTest.workflow(SAVE_TO_FINALIZED_STATE)), new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(AUTHOR, ATTESTATION, bySave, "shortcut", List.of()));
@@ -357,36 +357,36 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.target(bySave),
                             directory(bySave) + DocumentLayout.DOCUMENT_FILE), "approved reached by the save"),
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
-                            DocumentTransitions.NOT_IN_CURRENT_STATE), refused, "the release is not resumed"),
-                    () -> assertEquals(mainBefore, mainAfterRefusal, "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(bySave, 1)), "no tag"),
+                            DocumentTransitions.NOT_IN_CURRENT_STATE), refused, "the finalize is not resumed"),
+                    () -> assertEquals(mainBefore, mainAfterRefusal, "nothing finalized onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(bySave, 1)), "no version"),
                     () -> assertEquals(savedApproved, tip(remote.repository(), StoreReferences.target(bySave)),
                             "no second save"),
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
-                            failed.outcome(), "the release from review failed after its save"),
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).number(),
-                            "a state entered from review is resumed and released as v1"),
+                            failed.outcome(), "the finalize from review failed after its save"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.version()).number(),
+                            "a state entered from review is resumed and finalized as v1"),
                     () -> assertEquals(ObjectId.fromString(resumed.commitId()),
-                            tip(remote.repository(), StoreReferences.version(fromReview, 1)), "the tag v1"));
+                            tip(remote.repository(), StoreReferences.version(fromReview, 1)), "the version v1"));
         }
     }
 
     @Test
     @DisplayName("GDR-FORMS-5: a per-document version commit has the saved tip as its second parent and ancestor")
-    void perDocumentReleaseTopology(@Remote LocalRemote remote) {
+    void perDocumentVersionTopology(@Remote LocalRemote remote) {
         var key = inReview(remote);
         try (var fixture = open(remote, new ScriptedOperations())) {
             value(fixture.writer().fetch());
 
-            var released = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var finalized = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)));
-            var release = ObjectId.fromString(released.commitId());
+            var version = ObjectId.fromString(finalized.commitId());
             assertAll(
-                    () -> assertEquals(2, parents(remote.repository(), release).size(), "a merge commit"),
-                    () -> assertEquals(saved, parents(remote.repository(), release).get(1), "the second parent"),
-                    () -> assertTrue(new CloneReader(remote.repository()).contains(release.name(), saved.name()),
-                            "the saved tip is in the history of the release"));
+                    () -> assertEquals(2, parents(remote.repository(), version).size(), "a merge commit"),
+                    () -> assertEquals(saved, parents(remote.repository(), version).get(1), "the second parent"),
+                    () -> assertTrue(new CloneReader(remote.repository()).contains(version.name(), saved.name()),
+                            "the saved tip is in the history of the version commit"));
         }
     }
 
@@ -395,7 +395,7 @@ class DocumentTransitionsReleaseRetryTest {
             states: [draft, review, approved]
             transitions:
               - { name: submit,  from: draft,    to: review,   mechanism: save }
-              - { name: approve, from: review,   to: approved, mechanism: release }
+              - { name: approve, from: review,   to: approved, mechanism: finalize }
               - { name: amend,   from: approved, to: approved, mechanism: save }
             """;
 
@@ -430,9 +430,9 @@ class DocumentTransitionsReleaseRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a resumed release of a tip whose split part lost a required field is refused as a "
-            + "release of that tip is, nothing written")
-    void resumedReleaseChecksRequired(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a resumed finalize of a tip whose split part lost a required field is refused as a "
+            + "finalize of that tip is, nothing written")
+    void resumedFinalizeChecksRequired(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = inReviewWithDetails(remote, main, "risk: high\nnote: first\n");
         var incomplete = inReviewWithDetails(remote, main, "note: first\n");
@@ -456,24 +456,24 @@ class DocumentTransitionsReleaseRetryTest {
                     () -> "refused: " + resumed.outcome() + " " + resumed.detail());
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
-                            failed.outcome(), "the first release failed after its save"),
+                            failed.outcome(), "the first finalize failed after its save"),
                     () -> assertEquals(documentAfterFailure, files(remote.repository(), target).get(directory(key)
                             + DocumentLayout.DOCUMENT_FILE), "the save in approved left document.yaml unchanged"),
                     () -> assertEquals(FormsOutcome.MANDATORY_FIELDS_MISSING, resumed.outcome(),
                             "the required field of the split part is missing"),
                     () -> assertEquals(new ValidationResult.MandatoryFieldsMissing(List.of("/details/risk")),
                             refused.findings(), "the pointer of the missing field"),
-                    () -> assertEquals(normal, resumed, "the outcome and the findings of a release of such a tip"),
+                    () -> assertEquals(normal, resumed, "the outcome and the findings of a finalize of such a tip"),
                     () -> assertEquals(amended, tip(remote.repository(), target), "no commit on the branch"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN),
-                            "nothing released onto main"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no tag"));
+                            "nothing finalized onto main"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a resumed release of a complete tip after a save in approved releases exactly that tip")
-    void resumedReleaseOfCompleteTipReleasesIt(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a resumed finalize of a complete tip after a save in approved finalizes exactly that tip")
+    void resumedFinalizeOfCompleteTipFinalizesIt(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = inReviewWithDetails(remote, main, "risk: high\nnote: first\n");
         var target = StoreReferences.target(key);
@@ -489,32 +489,32 @@ class DocumentTransitionsReleaseRetryTest {
 
             var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
-            var releaseCommit = ObjectId.fromString(resumed.commitId());
+            var versionCommit = ObjectId.fromString(resumed.commitId());
             assertAll(
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).number(), "released as v1"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.version()).number(), "finalized as v1"),
                     () -> assertEquals(amended, tip(remote.repository(), target), "no second save"),
-                    () -> assertEquals(amended, parents(remote.repository(), releaseCommit).get(1),
+                    () -> assertEquals(amended, parents(remote.repository(), versionCommit).get(1),
                             "the version commit has the saved tip as its second parent"),
                     () -> assertEquals("risk: low\nnote: second\n",
                             files(remote.repository(), StoreReferences.MAIN).get(details),
                             "main holds the split part of the saved tip"),
-                    () -> assertEquals(releaseCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
-                            "the tag v1 points at the release"));
+                    () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
+                            "the version v1 points at the version commit"));
         }
     }
 
-    /** A workflow of a numbered kind whose first transition is a release. */
-    private static final String RELEASE_FIRST = """
+    /** A workflow of a numbered kind whose first transition is a finalize. */
+    private static final String FINALIZE_FIRST = """
             states: [draft, approved]
             transitions:
-              - { name: approve, from: draft, to: approved, mechanism: release }
+              - { name: approve, from: draft, to: approved, mechanism: finalize }
             """;
 
     @Test
-    @DisplayName("GDR-FORMS-9: a failed release of a new entry reports its number, the retry releases it under that key")
-    void failedReleaseOfNewEntryReportsItsNumber(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-9: a failed finalize of a new entry reports its number, the retry finalizes it under that key")
+    void failedFinalizeOfNewEntryReportsItsNumber(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), WorkflowTest.workflow(RELEASE_FIRST),
+        var definition = new DocumentTransitions.Definition(numbered(), schema(), WorkflowTest.workflow(FINALIZE_FIRST),
                 null);
         var draft = RunningNumbers.newKey(numbered());
         var number = new DocumentKey(collection(numbered()), "R-001");
@@ -531,10 +531,10 @@ class DocumentTransitionsReleaseRetryTest {
             var onBranch = files(remote.repository(), StoreReferences.target(number));
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
-                            first.outcome(), "the failed release, passed on"),
+                            first.outcome(), "the failed finalize, passed on"),
                     () -> assertEquals(number, first.allocatedKey(), "the allocated key is reported"),
-                    () -> assertEquals(number, retried.key(), "the retry releases the entry under its number"),
-                    () -> assertEquals(1, Objects.requireNonNull(retried.release()).number(), "as v1"),
+                    () -> assertEquals(number, retried.key(), "the retry finalizes the entry under its number"),
+                    () -> assertEquals(1, Objects.requireNonNull(retried.version()).number(), "as v1"),
                     () -> assertEquals("1\n", onBranch.get(COLLECTION + "/" + DocumentLayout.COUNTER_FILE),
                             "the counter advanced once"),
                     () -> assertTrue(onBranch.containsKey(COLLECTION + "/R-001.yaml"), "the entry R-001"),
@@ -545,8 +545,8 @@ class DocumentTransitionsReleaseRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a numbered entry is compared with its highest release only")
-    void numberedEntryComparedWithHighestRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a numbered entry is compared with its highest version only")
+    void numberedEntryComparedWithHighestVersion(@Remote LocalRemote remote) {
         seedMain(remote);
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var draft = RunningNumbers.newKey(numbered());
@@ -572,15 +572,15 @@ class DocumentTransitionsReleaseRetryTest {
 
             var rejected = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED));
             assertAll(
-                    () -> assertEquals(rejected, failedV3.outcome(), "the release of v3 failed"),
-                    () -> assertEquals(rejected, failedV4.outcome(), "the release of v4 failed"),
+                    () -> assertEquals(rejected, failedV3.outcome(), "the finalize of v3 failed"),
+                    () -> assertEquals(rejected, failedV4.outcome(), "the finalize of v4 failed"),
                     () -> assertEquals(1, parents(remote.repository(), ObjectId.fromString(v1.commitId())).size(),
                             "a numbered version commit has one parent"),
-                    () -> assertEquals(3, Objects.requireNonNull(v3.release()).number(),
-                            "data changed back to v1 is resumed and released as v3"),
+                    () -> assertEquals(3, Objects.requireNonNull(v3.version()).number(),
+                            "data changed back to v1 is resumed and finalized as v3"),
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                                     DocumentTransitions.NOT_IN_CURRENT_STATE), identicalToV3,
-                            "the limit: a cycle byte-identical to the highest version reads as released"),
+                            "the limit: a cycle byte-identical to the highest version reads as finalized"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 4)), "no v4"));
         }
     }

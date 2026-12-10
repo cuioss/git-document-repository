@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * that is or descends from the saved commit clears the mark, the read after the next commit of {@code main} the store
  * delivers; the save itself stays successful. A read fails as a result when the tip or a blob of it cannot be read; any
  * other exception of a read propagates unchanged, out of {@code attach} after its rollback and out of the
- * {@link CommitListener} to the caller of the fetch, save or release that delivered the commit, and marks nothing
+ * {@link CommitListener} to the caller of the fetch, save or finalize that delivered the commit, and marks nothing
  * stale. Closing the
  * subscription {@code attach}
  * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
@@ -375,7 +375,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Attaches the provider to the writer of the persons' repository: reads the tip of {@code main} of its clone once,
      * publishes the entries, and subscribes to {@code main} so that every new commit of {@code main} the store delivers
-     * after a fetch, save or release reads them again. A move of {@code main} that delivers no commit, a rewind or a
+     * after a fetch, save or finalize reads them again. A move of {@code main} that delivers no commit, a rewind or a
      * deletion, does not refresh, so the published entries stay until the next commit of {@code main}.
      * <p>
      * Closing the returned subscription ends the reads, removes the published entries, so that every read is
@@ -503,7 +503,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * directory stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so
      * no other read publishes between them and a failed read never marks a newer index stale. Every unchecked exception
      * of the read propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no
-     * listener, to the caller of the fetch, save or release that delivered the commit; the published state is left as it
+     * listener, to the caller of the fetch, save or finalize that delivered the commit; the published state is left as it
      * was. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
      */
     synchronized void refresh() {

@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * {@link #perform} looks the transition up in the current state of the document, the field {@value TransitionStep#STATE}
  * of {@value DocumentLayout#DOCUMENT_FILE} or the entry file on the local target branch (else {@code main}); a missing
  * file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
- * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a release described
+ * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. For a transition whose {@link Transition#verifyIdentity()} is {@code true}, the {@link IdentityVerifier} of
  * the application is called once, with a {@link VerificationRequest}, after the lookup and before anything is written,
  * outside every lock of the store (GDR-FORMS-7, ADR-0009); {@code git-forms} never checks an identity itself. Only
@@ -50,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE}, and a verifier that returns {@code null} the
  * passed-on {@link GitOutcome#FAILED}, each leaving the draft, the working or collection branch and {@code main}
  * unchanged. An exception of the verifier is not caught: it propagates unchanged to the caller of the transition, and
- * nothing has been written. The verifier is never called for a transition that does not require verification. Every save and release
+ * nothing has been written. The verifier is never called for a transition that does not require verification. Every save and version
  * commit of a verified transition carries, after the caller's attestation, the trailer
  * {@code Identity-Verification: performed} ({@link Attestation#verified(Attestation)}).
  * Then the mechanism runs:
@@ -64,40 +64,41 @@ import org.jspecify.annotations.Nullable;
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
  * it started from, and the state), validates the data, checks that the target of every link field exists through the
  * {@link LinkTargets} of the application (GDR-FORMS-8), checks {@code required} when the transition leaves the initial
- * state or releases (GDR-FORMS-2), and regenerates the output from the data of that attempt (GDR-FORMS-4). The file
+ * state or finalizes (GDR-FORMS-2), and regenerates the output from the data of that attempt (GDR-FORMS-4). The file
  * the draft started from is read before the save: the file at the merge base of the draft and the branch of the key,
  * else the file on that branch. When the caller edits that file in the call, its content is explicit whole-file intent
  * and is the draft's file of the merge; a caller who needs a concurrent change of it detected passes
  * {@link Change#expectedBlobIds()} (GDR-STORE-4).</li>
- * <li>{@code release} is the same single save, whose commit carries the state and the regenerated output, followed by
+ * <li>{@code finalize} is the same single save, whose commit carries the state and the regenerated output, followed by
  * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
  * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds an
- * older state, and reports {@link Version#newerSaveExists()}: the transition is then {@link FormsOutcome#SAVED_NOT_RELEASED},
- * and {@link Result.Performed} is returned only for a release of the saved state. A release that fails after the save
- * is passed on and leaves the saved state in place; a branch that moved after the save refuses the release with the
- * passed-on outcome of the store, the saved state stays in place, and no compensating write is made.</li>
+ * older state, and reports {@link Version#newerSaveExists()}: the transition is then
+ * {@link FormsOutcome#SAVED_NOT_FINALIZED}, and {@link Result.Performed} is returned only for a version of the saved
+ * state. A finalize that fails after the save is passed on and leaves the saved state in place; a branch that moved
+ * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
+ * compensating write is made.</li>
  * </ul>
- * A transition on {@code release} whose save succeeded and whose release did not is resumed by performing it again:
+ * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that name on
- * {@code release} whose {@code to} is the current state, its identity verification runs first, once, before the
+ * {@code finalize} whose {@code to} is the current state, its identity verification runs first, once, before the
  * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
- * fetch passed on), shows the release of the saved state not complete and that state entered from the transition's
+ * fetch passed on), shows no version of the saved state and that state entered from the transition's
  * {@code from} (the newest commit of the target branch that changed the file to another state holds {@code from}; an
- * absent file counts as the initial state), the tip is released, pinned to it, without a second state write and
- * without the caller's edits. A state reached by another transition, such as a save that leads to the same state, is
- * not resumed. The release is not complete when the tip of the target branch holds the file in that state and,
- * for a document, no release tag of the key points at a commit that has the tip in its history, so the release is
- * decided by commit ancestry and a cycle back to data byte-identical to an earlier release is released again; for a
- * numbered entry, whose release commit does not name the saved commit, when the file of the release tag of the highest
- * version is not byte for byte the file of the tip (a cycle byte-identical to that version still reads as released).
+ * absent file counts as the initial state), the tip is finalized into a version, pinned to it, without a second state
+ * write and without the caller's edits. A state reached by another transition, such as a save that leads to the same
+ * state, is not resumed. The saved state has no version when the tip of the target branch holds the file in that state
+ * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
+ * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
+ * numbered entry, whose version commit does not name the saved commit, when the file of the highest version is not
+ * byte for byte the file of the tip (a cycle byte-identical to that version still reads as finalized).
  * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
- * so does a release transition whose release is complete.
+ * so does a finalize transition whose saved state already has its version.
  * A save whose draft changes nothing, such as a self-loop from {@code approved} to {@code approved} that writes identical
- * content, runs no step in the store. Its saved commit is then verified before anything is released: the checks of the
+ * content, runs no step in the store. Its saved commit is then verified before anything is finalized: the checks of the
  * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
- * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one released.
+ * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one finalized.
  * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
  * does; the draft of a stage operation is restored instead, as described below.
  * <p>
@@ -111,13 +112,13 @@ import org.jspecify.annotations.Nullable;
  * failed restore leaves the draft as it is, and the result of the operation is the same in every case.
  * <p>
  * A new entry of a numbered kind is drafted under the ULID key of {@link RunningNumbers#newKey(Kind)} and receives its
- * running number on its first {@code save} or {@code release} (GDR-FORMS-9): the step of every attempt reads the counter
+ * running number on its first {@code save} or {@code finalize} (GDR-FORMS-9): the step of every attempt reads the counter
  * of the attempt's tip, takes the next number and writes the entry file, the advanced counter and the output under that
  * number in the one save commit, which the compare-and-swap of the store pushes, so two concurrent creators never
  * receive the same number. {@link Result.Performed#key()} then holds the key of the number, the key the caller uses from
- * then on; a release releases the entry under it. When that save succeeded and its release failed or released no saved
- * state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries under it, which
- * resumes the release and allocates no second number.
+ * then on; a finalize finalizes the entry under it. When that save succeeded and its finalize failed or created no
+ * version of the saved state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries
+ * under it, which resumes the finalize and allocates no second number.
  * <p>
  * The current state is read through the bare clone of the writer, which the caller opens on the git directory it
  * passed to {@link StoreWriter#open}; this class only reads it, through the package-private {@link CloneReader}. This
@@ -145,9 +146,9 @@ public final class DocumentTransitions {
     /** The detail of a transition whose verifier returned no result. */
     static final String VERIFIER_NO_RESULT_DETAIL = "identity: verifier: no result";
 
-    /** The detail of a release that only completed an earlier release of an older state. */
-    static final String SAVED_NOT_RELEASED_DETAIL = "release: an earlier release was completed, the saved state is not"
-            + " released";
+    /** The detail of a finalize that only completed an earlier finalize of an older state. */
+    static final String SAVED_NOT_FINALIZED_DETAIL = "finalize: an earlier finalize was completed, the saved state is not"
+            + " finalized";
 
     private final TransitionRunner runner;
 
@@ -155,7 +156,7 @@ public final class DocumentTransitions {
      * Creates the transitions of a kind.
      * <p>
      * A workflow with a transition whose {@link Transition#verifyIdentity()} is {@code true}, as the default workflow's
-     * transitions on {@code release} are, or with a stage whose {@code complete} or {@code reopen} requires identity
+     * transitions on {@code finalize} are, or with a stage whose {@code complete} or {@code reopen} requires identity
      * verification, needs a verifier; a workflow without either may be given none.
      *
      * @param writer     the write path of the repository of the kind
@@ -202,7 +203,7 @@ public final class DocumentTransitions {
      *
      * @param author      the author: the owner of the draft and the author of the commits
      * @param attestation what the caller attests about the author: passed to the {@link IdentityVerifier} of a
-     *                    transition that requires verification, and written as the trailers of every save and release
+     *                    transition that requires verification, and written as the trailers of every save and version
      *                    commit, marked as verified when the transition was verified
      * @param key         the document or entry, of the collection of the kind
      * @param transition  the name of the transition
@@ -215,15 +216,15 @@ public final class DocumentTransitions {
      *         JSON Pointer with the message {@code link: no such target} for a missing target (GDR-FORMS-8);
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
-     *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_RELEASED} for a release
-     *         that only completed an earlier release of an older state, the saved state staying on the branch until the
+     *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
+     *         finalize that only completed an earlier finalize of an older state, the saved state staying on the branch until the
      *         transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
      *         {@link GitOutcome#FAILED} when it returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
-     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a release whose save
-     *         allocated a running number and that failed, or that released no saved state, carries the key of that
+     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
+     *         allocated a running number and that failed, or that created no version of the saved state, carries the key of that
      *         number in {@link Result.NotPerformed#allocatedKey()}, under which the transition is performed again
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
@@ -259,7 +260,7 @@ public final class DocumentTransitions {
      * its JSON Pointers all starting with the part;
      * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
      * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
-     * as by every save. The operation is never released. When its save saves nothing, refused, conflicting or
+     * as by every save. The operation is never finalized. When its save saves nothing, refused, conflicting or
      * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
      * operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
      * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
@@ -296,7 +297,7 @@ public final class DocumentTransitions {
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
      * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
-     * released. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
+     * finalized. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
      * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
      * (see {@link #complete}).
      *
@@ -394,7 +395,7 @@ public final class DocumentTransitions {
      * The input of a transition besides its name: the caller's edits, the blob ids the caller loaded and the message.
      *
      * @param edits           the edits of the document; for {@code intermediate-save} the draft's edits, for
-     *                        {@code save} and {@code release} written as a draft before the save, together with the
+     *                        {@code save} and {@code finalize} written as a draft before the save, together with the
      *                        state; an edit of the file of the document or entry is whole-file intent, merged onto
      *                        the tip key by key against the file the draft started from, so a concurrent change of that
      *                        file is detected only through {@code expectedBlobIds}
@@ -480,21 +481,21 @@ public final class DocumentTransitions {
          *
          * @param commitId the full id of the commit the transition wrote: the draft commit of an
          *                 {@code intermediate-save}, the save commit of a {@code save} (or the unchanged tip, when
-         *                 the transition changed nothing), the release commit of a {@code release}
+         *                 the transition changed nothing), the version commit of a {@code finalize}
          * @param key      the key of the document or entry after the transition: the key of the call, or, after the
          *                 first save of a new entry of a numbered kind whose key was the ULID of its draft, the key of
          *                 its running number (GDR-FORMS-9), under which the entry is found from then on
-         * @param release  the {@link Version} a {@code release} finalized; {@code null} otherwise
+         * @param version  the {@link Version} a {@code finalize} created; {@code null} otherwise
          * @since 0.1
          */
-        record Performed(String commitId, DocumentKey key, @Nullable Version release) implements Result {
+        record Performed(String commitId, DocumentKey key, @Nullable Version version) implements Result {
 
             /**
              * Checks the commit id and the key.
              *
              * @param commitId the commit id
              * @param key      the key
-             * @param release  the release, or {@code null}
+             * @param version  the version, or {@code null}
              * @throws NullPointerException if {@code commitId} or {@code key} is {@code null}
              */
             public Performed {
@@ -616,9 +617,9 @@ public final class DocumentTransitions {
          * @param outcome      the outcome, never {@link FormsOutcome#OK}
          * @param reason       the detail, not blank and free of anything GDR-NFR-3 forbids
          * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), when that
-         *                     save succeeded and its release failed or released no saved state
-         *                     ({@link FormsOutcome#SAVED_NOT_RELEASED}): the caller performs the transition again
-         *                     under this key, which resumes the release and allocates no second number; {@code null}
+         *                     save succeeded and its finalize failed or created no version of the saved state
+         *                     ({@link FormsOutcome#SAVED_NOT_FINALIZED}): the caller performs the transition again
+         *                     under this key, which resumes the finalize and allocates no second number; {@code null}
          *                     for every other result
          * @since 0.1
          */

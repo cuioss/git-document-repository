@@ -57,7 +57,7 @@ final class UnchangedSave {
      * Verifies the commit of a save that did not run the step, because its draft changed nothing (a self-loop such as
      * {@code approved} to {@code approved} writes identical content): the checks of the step are applied to the saved
      * commit through the view {@link CloneReader#savedCommit(String)}. A refusal ends the transition as the refusal of
-     * a step would, before anything is released or written. When the step's edits equal the files of the saved commit,
+     * a step would, before anything is finalized or written. When the step's edits equal the files of the saved commit,
      * the commit stands; otherwise its output is stale, and the edits are written through a second draft and save with a
      * fresh step, whose commit the transition continues with. That second draft changes the stale paths against the
      * saved commit, so its save always runs the step. The checks run outside a save of the store, with the failures a
@@ -65,7 +65,7 @@ final class UnchangedSave {
      * {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own I/O failure, end
      * the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail of the latter
      * naming the class of the exception only; every other exception of the checks propagates unchanged to the caller of
-     * the transition, the saved commit staying on the branch and nothing being released.
+     * the transition, the saved commit staying on the branch and nothing being finalized.
      *
      * @param call     the transition
      * @param commitId the full id of the saved commit
