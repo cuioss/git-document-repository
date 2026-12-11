@@ -148,6 +148,33 @@ class StoreReferencesTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: version builds v1 up to v999999999 and refuses a number beyond, which versionNumber never parses")
+        void versionNumberBound() {
+            var key = key(Kind.PER_DOCUMENT, Ulid.next());
+            var highest = StoreReferences.versions(key) + "v999999999";
+            var beyond = StoreReferences.versions(key) + "v1000000000";
+
+            assertAll(
+                    () -> assertEquals(999_999_999, StoreReferences.MAX_VERSION_NUMBER, "the highest version number"),
+                    () -> assertEquals(StoreReferences.versions(key) + "v1", StoreReferences.version(key, 1),
+                            "the first version"),
+                    () -> assertEquals(highest, StoreReferences.version(key, StoreReferences.MAX_VERSION_NUMBER),
+                            "the highest version"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> StoreReferences.version(key, StoreReferences.MAX_VERSION_NUMBER + 1),
+                            "one beyond the highest"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> StoreReferences.version(key, Integer.MAX_VALUE), "the largest int"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> StoreReferences.version(key, 0),
+                            "zero"),
+                    () -> assertEquals(StoreReferences.MAX_VERSION_NUMBER,
+                            StoreReferences.versionNumber(key, highest).orElse(-1), "the highest parses"),
+                    () -> assertTrue(StoreReferences.versionNumber(key, beyond).isEmpty(),
+                            "one beyond does not parse"),
+                    () -> assertFalse(StoreReferences.isVersionReference(beyond), "and is no version reference"));
+        }
+
+        @Test
         @DisplayName("GDR-STORE-2: an entry of a numbered collection has the collection branch refs/heads/<c>")
         void numberedTarget() {
             var key = key(Kind.NUMBERED, readableId());

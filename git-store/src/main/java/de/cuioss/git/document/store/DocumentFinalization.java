@@ -60,7 +60,10 @@ import org.jspecify.annotations.Nullable;
  * {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS} and the credentials of the technical user, pruning what the
  * remote deleted, and reads {@code main}, the working or collection branch and the versions of the document once.
  * The number {@code n} is one more than the highest {@code v<k>} below the document's version prefix
- * ({@link StoreReferences#versions}); the message of the version commit is always {@code Finalize <collection>/<id>
+ * ({@link StoreReferences#versions}); a finalize whose {@code n} would exceed
+ * {@link StoreReferences#MAX_VERSION_NUMBER} ends {@link StoreOutcome#REFUSED} with the detail
+ * {@value #VERSIONS_EXHAUSTED}, after the fetch and before any merge, reference or push. The message of the version
+ * commit is always {@code Finalize <collection>/<id>
  * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the finalizing user's pseudonym and the
  * checked trailers of the caller's {@link Attestation} (GDR-STORE-13).
  * <p>
@@ -163,6 +166,13 @@ final class DocumentFinalization {
     /** The detail of a finalize that would write a gitlink; it names the class of the path, never the path. */
     static final String GITLINK = "entry: a gitlink path cannot be finalized";
 
+    /**
+     * The detail of a finalize whose next version would exceed {@link StoreReferences#MAX_VERSION_NUMBER}; it names the
+     * rule, never the key.
+     */
+    static final String VERSIONS_EXHAUSTED = "version: the highest version number "
+            + StoreReferences.MAX_VERSION_NUMBER + " is reached";
+
     /** The detail suffix of a numbered finalize whose paths {@code main} changed since the previous version. */
     private static final String CHANGED_ON_MAIN = " paths changed on main since the previous version";
 
@@ -231,6 +241,8 @@ final class DocumentFinalization {
      *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the version reference is missing or held at
      *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
      *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
+     *         {@link StoreOutcome#REFUSED} with {@value #VERSIONS_EXHAUSTED} when the next version would exceed
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written;
      *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key source; the
      *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
@@ -311,6 +323,10 @@ final class DocumentFinalization {
             }
             Versions versions = versions(repository, request.key());
             int number = versions.next();
+            if (number > StoreReferences.MAX_VERSION_NUMBER) {
+                LOGGER.debug("A finalize in %s is refused: the highest version number is reached", clone.alias());
+                return Optional.of(StoreResult.of(StoreOutcome.REFUSED, VERSIONS_EXHAUSTED));
+            }
             String reference = StoreReferences.version(request.key(), number);
             String message = message(request.key(), number);
             @Nullable ObjectId merged = main == null ? null

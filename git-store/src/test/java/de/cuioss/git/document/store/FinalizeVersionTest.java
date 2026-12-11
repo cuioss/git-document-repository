@@ -641,6 +641,34 @@ class FinalizeVersionTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: after v999999999 the next finalize is REFUSED, nothing written or pushed")
+        void refusesFinalizeBeyondHighestVersion(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var highest = StoreReferences.version(key, StoreReferences.MAX_VERSION_NUMBER);
+            setRef(remote.repository(), highest, forked.main());
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var refused = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.REFUSED, refused.outcome(), "refused"),
+                        () -> assertEquals(DocumentFinalization.VERSIONS_EXHAUSTED, refused.detail(),
+                                "the detail names the rule"),
+                        () -> assertFalse(String.valueOf(refused.detail()).contains(key.id()),
+                                "the detail never names the key"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main is unchanged"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), highest),
+                                "the highest version is not moved"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.versions(key) + "v1000000000"),
+                                "no reference beyond the highest version on the remote"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-6: content without versions and a missing branch finalize nothing")
         void refusals(@Remote LocalRemote remote) {
             var mainContent = entry(collection(Kind.MAIN));

@@ -94,6 +94,13 @@ public final class StoreReferences {
     /** The remote of every bare clone of the store; the one home of the constant in {@code git-store}. */
     static final String ORIGIN = "origin";
 
+    /**
+     * The highest number of a version, {@value}: the reference of a version carries at most nine digits, so
+     * {@link #versionNumber(DocumentKey, String)} parses none above it and {@link #version(DocumentKey, int)} builds none
+     * above it.
+     */
+    public static final int MAX_VERSION_NUMBER = 999_999_999;
+
     /** The number of a checkpoint, from 1 to 999999999 without leading zeros. */
     private static final Pattern CHECKPOINT_NUMBER = Pattern.compile("[1-9]\\d{0,8}");
 
@@ -153,14 +160,17 @@ public final class StoreReferences {
      * Returns the reference of one version of a document or entry (GDR-STORE-6), the Git tag that stores it.
      *
      * @param key    the key of the document or entry
-     * @param number the number {@code n} of the version, counted from 1
+     * @param number the number {@code n} of the version, counted from 1 up to {@link #MAX_VERSION_NUMBER}
      * @return {@code refs/tags/<collection>/<id>/v<n>}
      * @throws NullPointerException     if {@code key} is {@code null}
-     * @throws IllegalArgumentException if {@code number} is less than 1
+     * @throws IllegalArgumentException if {@code number} is less than 1 or greater than {@link #MAX_VERSION_NUMBER}
      */
     public static String version(DocumentKey key, int number) {
         if (number < 1) {
             throw new IllegalArgumentException("number: less than 1");
+        }
+        if (number > MAX_VERSION_NUMBER) {
+            throw new IllegalArgumentException("number: greater than " + MAX_VERSION_NUMBER);
         }
         return versions(key) + "v" + number;
     }
