@@ -71,6 +71,7 @@ import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -86,8 +87,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * commits of a save; the pending subjects are derived from the remote notes as of the last fetch; a proof whose push
  * failed is kept locally, pushed by the next due check and not requested again; {@code previous} is the newest
  * anchored proof; every proof is bound to the notes tip it extends, so a moved tip ends the due check and a kept proof
- * of a moved tip is requested anew; a proof that cannot be kept is not published; and the fetch of a due check reaches
- * the listeners.
+ * of a moved tip is requested anew; a proof that cannot be kept is not published; the fetch of a due check reaches
+ * the listeners; and notes are read flat, through hand-built fan-out directories and as JGit's {@code NoteMap} fans
+ * them out.
  * <p>
  * Names, ids and contents are generated; the reference layout, the message prefix and the outcomes are the specified
  * vocabulary and kept as literals.
@@ -785,6 +787,50 @@ class AnchorNotesTest {
                             "the flat and the fanned-out note, no other entry"),
                     () -> assertEquals(Map.of(fanned, fannedNote), fannedNotes, "the note of a fan-out tree"),
                     () -> assertEquals(jgit.get(fanned), fannedNotes.get(fanned), "as JGit reads it"));
+        }
+    }
+
+    /**
+     * Notes written by JGit itself: JGit 7.8.1 {@code LeafBucket} splits a bucket of more than 256 notes into fan-out
+     * directories when it writes the tree, so a map of more notes than that is stored fanned out, as JGit and Git
+     * write a large notes reference.
+     */
+    @Test
+    @DisplayName("GDR-STORE-17: notes JGit's NoteMap writes with enough notes to fan out are all read")
+    void notesWrittenByNoteMapFannedOut(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        int count = Generators.integers(300, 400).next();
+        Map<ObjectId, ObjectId> written = new LinkedHashMap<>();
+        try (ObjectInserter inserter = repository.newObjectInserter();
+             ObjectReader reader = repository.newObjectReader()) {
+            var formatter = new ObjectInserter.Formatter();
+            NoteMap map = NoteMap.newEmptyMap();
+            for (int n = 0; n < count; n++) {
+                var subject = formatter.idFor(Constants.OBJ_COMMIT,
+                        (n + " " + word()).getBytes(StandardCharsets.US_ASCII));
+                var note = inserter.insert(Constants.OBJ_BLOB, (n + " " + word()).getBytes(StandardCharsets.US_ASCII));
+                map.set(subject, note);
+                written.put(subject, note);
+            }
+            var commit = notesCommit(repository, inserter, map.writeTree(inserter));
+            boolean fannedOut;
+            try (var walk = new TreeWalk(reader)) {
+                walk.addTree(commit.getTree());
+                boolean anyTree = false;
+                boolean onlyFanOut = true;
+                while (walk.next()) {
+                    anyTree |= walk.isSubtree();
+                    onlyFanOut &= walk.isSubtree() && walk.getNameString().length() == 2;
+                }
+                fannedOut = anyTree && onlyFanOut;
+            }
+
+            var notes = AnchorNotes.notes(reader, commit);
+
+            assertAll(
+                    () -> assertTrue(fannedOut, "JGit wrote the notes into fan-out directories only"),
+                    () -> assertEquals(count, notes.size(), "every note"),
+                    () -> assertEquals(written, notes, "each subject with its note"));
         }
     }
 

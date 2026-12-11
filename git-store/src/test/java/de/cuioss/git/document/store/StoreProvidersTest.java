@@ -75,7 +75,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code GIT_STORE-100}, a success logged as {@code GIT_STORE-1}, {@link StoreProviders#load(StoreConfiguration)}
  * finding the test providers registered under {@code META-INF/services} and, beside them, the shipped signing key
  * source {@code file} through the class-path provider-configuration file of {@code git-store}, and GDR-NFR-3: neither
- * a configured id nor the message of a failing provider reaches a detail or a log record. A candidate whose id is
+ * a configured id nor the message of a failing provider reaches a detail or a log record; a provider class that fails
+ * to link is refused like one that cannot be loaded. A candidate whose id is
  * {@code null} ends the selection as {@link StoreOutcome#MALFORMED} naming the interface (GDR-GEN-3), one whose
  * {@code id()} throws propagates that exception unchanged, and
  * {@link StoreProviders#load(StoreConfiguration)} instantiates the anchor providers only for an {@code anchor.provider}
@@ -849,6 +850,40 @@ class StoreProvidersTest {
         }
 
         /**
+         * A registered provider class that fails to link: the class loader answers its name with a
+         * {@link NoClassDefFoundError}, as for a class whose superclass or a class it needs is missing. JDK 21
+         * {@code ServiceLoader} wraps only a {@code ClassNotFoundException} of {@code Class.forName}, so this error
+         * reaches the iterator unwrapped; the detail names the service, never the class, and the message of the error is
+         * not logged.
+         */
+        @Test
+        @DisplayName("GDR-NFR-3: a provider whose class fails to link is MALFORMED naming the service, never the class")
+        void loadRefusesProviderThatFailsToLink(@TempDir Path services) throws Exception {
+            var secret = secret();
+            var providerClass = StoreProvidersTest.class.getPackageName() + ".Unlinkable" + Generators
+                    .letterStrings(8, 12).next();
+            var resource = "META-INF/services/" + SigningKeySource.class.getName();
+            var file = Files.writeString(services.resolve("services"), providerClass + "\n");
+            var configuration = configuration(TestSigningKeySource.ID, TestPersonDirectory.ID, null);
+            var thread = Thread.currentThread();
+            var original = thread.getContextClassLoader();
+            thread.setContextClassLoader(new LinkFailing(new ServicesOverride(original, resource,
+                    file.toUri().toURL()), providerClass, "password=" + secret));
+            StoreResult<StoreProviders> result;
+            try {
+                result = StoreProviders.load(configuration);
+            } finally {
+                thread.setContextClassLoader(original);
+            }
+
+            assertRefused("SigningKeySource: a provider cannot be loaded", result);
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
+                    SigningKeySource.class.getName() + " failed with " + NoClassDefFoundError.class.getName());
+            assertSecretAbsent(secret, result);
+            assertFalse(String.valueOf(result.detail()).contains(providerClass), "the detail names no class");
+        }
+
+        /**
          * Loads the providers with the anchor provider registration replaced by a class that does not exist, so
          * {@code ServiceLoader} fails as soon as it instantiates an anchor provider.
          */
@@ -928,6 +963,30 @@ class StoreProvidersTest {
             }
         }
         return false;
+    }
+
+    /**
+     * A class loader whose loading of one class name fails to link with a {@link NoClassDefFoundError} carrying a
+     * message; it delegates everything else.
+     */
+    private static final class LinkFailing extends ClassLoader {
+
+        private final String failing;
+        private final String message;
+
+        LinkFailing(ClassLoader parent, String failing, String message) {
+            super(parent);
+            this.failing = failing;
+            this.message = message;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (failing.equals(name)) {
+                throw new NoClassDefFoundError(message);
+            }
+            return super.loadClass(name, resolve);
+        }
     }
 
     /** A class loader that answers one services resource with a file of the test and delegates everything else. */

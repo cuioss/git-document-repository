@@ -38,6 +38,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -90,7 +91,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * retargeted listed reference; a subject without a proof; and, with notes written directly onto the notes reference,
  * an imprint mismatch, an invalid signature, a key the allowed signers do not list, a sequence gap, a wrong predecessor
  * hash, a decreasing time and a note that is no base64; a commit JGit cannot parse in the notes chain is the passed-on
- * {@code FAILED}, never an exception. The checkpoint and notes commits the engine writes verify under
+ * {@code FAILED}, never an exception. Each proof is read just before the provider verifies it. The checkpoint and notes commits the engine writes verify under
  * {@link SignatureVerification} with no unverified commit (GDR-STORE-14).
  * <p>
  * Keys, names, ids and contents are generated; the reference layout, the namespace and the outcomes are the specified
@@ -783,6 +784,62 @@ class AnchorVerificationTest {
             assertAll(
                     () -> assertEquals(List.of(), report.findings(), "no finding"),
                     () -> assertEquals(2, report.proofs(), "two proofs"));
+        }
+
+        /**
+         * The verification reads each proof just before the provider verifies it. The provider removes the loose
+         * object of the last note when it verifies the first proof: a verification that read every proof up front
+         * would still verify both, while one that reads each proof when it gets to it cannot read the last one and
+         * ends as the passed-on {@code FAILED}.
+         */
+        @Test
+        @DisplayName("GDR-STORE-18: the provider is called before the last note is read")
+        void providerCalledBeforeLastNoteIsRead(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var started = start(repository);
+            byte[] secondNote = Base64.getEncoder().encode(sign(new AnchorStatement(started.second(),
+                    started.time().plusSeconds(60), 2, sha256(started.firstProof()))));
+            note(repository, started.second(), secondNote);
+            String lastNote = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, secondNote).name();
+            Path loose = repository.getDirectory().toPath().resolve("objects").resolve(lastNote.substring(0, 2))
+                    .resolve(lastNote.substring(2));
+            assertTrue(Files.exists(loose), "the last note is a loose object");
+            var verifier = SignedAnchorProvider.verifier(anchorSigners());
+            List<ObjectId> verified = new ArrayList<>();
+            var provider = new AnchorProvider() {
+
+                @Override
+                public String id() {
+                    return verifier.id();
+                }
+
+                @Override
+                public StoreResult<byte[]> obtain(String repositoryName, ObjectId subject, Instant commitTime,
+                        byte[] previous) {
+                    return verifier.obtain(repositoryName, subject, commitTime, previous);
+                }
+
+                @Override
+                public StoreResult<Instant> verify(ObjectId subject, byte[] proof, byte[] previous) {
+                    verified.add(subject);
+                    try {
+                        Files.deleteIfExists(loose);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    return verifier.verify(subject, proof, previous);
+                }
+            };
+
+            var result = AnchorVerification.verifyAnchors(repository, provider);
+
+            assertAll(
+                    () -> assertEquals(List.of(started.first()), verified,
+                            "the first proof was verified before the last note was read"),
+                    () -> assertEquals(new StoreResult<AnchorVerification.Report>(
+                                    new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                                    "anchors: MissingObjectException"), result,
+                            "the last note, read after the first verify, is gone"));
         }
 
         @Test
