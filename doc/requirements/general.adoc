@@ -333,7 +333,8 @@ owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
 * Exempt are "Git tag" and "checkpoint tag" where text explains what Git stores, and the template language's
   "template tag".
 * The Maven release of these libraries, and releasing a lock or reservation, are not affected.
-* The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
+* The libraries must not use "publish" as a name for finalizing; an application binds its own step names to the
+  mechanism finalize.
 
 The glossary of the domain terms is in xref:../README.adoc#_glossary[the documentation index].
 

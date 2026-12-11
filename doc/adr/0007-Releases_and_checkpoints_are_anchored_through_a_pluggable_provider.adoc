@@ -27,8 +27,10 @@ How can the store anchor without requiring one?
 * *Anchoring is pluggable.* `git-store` defines the service interface `AnchorProvider`: obtain a proof for an object
   id, and verify a stored proof. At most one provider is active, named by configuration; without one the store
   anchors nothing.
-* *`git-store` decides what is anchored*, alike for every provider:
-** the commit of every version, right after the version exists, unless `anchor.versions` turns this off;
+* *`git-store` decides what is anchored*, alike for every provider. A due check anchors it; one runs on `anchor()` and,
+  once the application registered `anchorPeriodically`, every `anchor.retry-interval` and after a save, a finalize or a
+  fetch:
+** the commit of every version, once the version exists, unless `anchor.versions` turns this off;
 ** a *checkpoint* at most once per configured interval (default one day), and only when a pushed reference changed:
    a commit listing every pushed reference, chained to the previous checkpoint, so one proof covers all it reaches.
 * *Two providers ship with the libraries:*

@@ -111,9 +111,10 @@ local clone keeps it for a later push.
 |A tag of a tag catalog, the feature of ADR-0013, and nothing else.
 |===
 
-Neither "release" nor "tag" names a version above `git-core`, and the libraries do not say "publish". "Git tag" and
-"checkpoint tag" appear only where a text explains what Git stores; "template tag" stays the template language's term.
-The Maven release of the libraries and the release of a lock or a reservation keep their words.
+Neither "release" nor "tag" names a version above `git-core`, and the libraries do not use "publish" as a name for
+finalizing. "Git tag" and "checkpoint tag" appear only where a text explains what Git stores; "template tag" stays the
+template language's term. The Maven release of the libraries and the release of a lock or a reservation keep their
+words.
 
 [[_concepts]]
 == Concepts

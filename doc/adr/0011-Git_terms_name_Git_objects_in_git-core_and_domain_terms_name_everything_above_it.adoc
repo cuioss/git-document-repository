@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: git-core names Git objects with Git terms, and a type naming one (blob, tree, commit, tag) carries the prefix Git (a tag type would be GitTag); every module above it uses the domain vocabulary draft, save, finalize, version, checkpoint and tag, where tag means the tags of catalogs only. Neither release nor tag names a version above git-core; the libraries do not say publish. PLAN-22 makes the renames, the git-core types naming a commit or tree and the key anchor.releases included.
+// summary: git-core names Git objects with Git terms, and a type naming one (blob, tree, commit, tag) carries the prefix Git (a tag type would be GitTag); every module above it uses the domain vocabulary draft, save, finalize, version, checkpoint and tag, where tag means the tags of catalogs only. Neither release nor tag names a version above git-core; the libraries do not use publish as a name for finalizing. PLAN-22 makes the renames, the git-core types naming a commit or tree and the key anchor.releases included.
 // tags: naming, vocabulary, version, finalize, git-core
 // affects: git-core, git-store, git-forms, git-directory, git-timestamp
 // supersedes:
@@ -61,8 +61,8 @@ local clone keeps it for a later push.
 Further rules:
 
 * *Neither "release" nor "tag" names a version above `git-core`.*
-* *The libraries do not use "publish".* An application names its own process steps: a transition `publish` or
-  `approve` binds to the mechanism `finalize`.
+* *The libraries do not use "publish" as a name for finalizing.* An application names its own process steps: a
+  transition `publish` or `approve` binds to the mechanism `finalize`.
 * *Text says "Git tag" or "checkpoint tag" only where it explains what Git stores*, for example in the reference
   layout of `git-store`.
 * *The template language keeps its own term*, "template tag".
@@ -86,6 +86,9 @@ types are renamed too:
   version above `git-core`.
 
 Until PLAN-22 lands, the existing names stay. New text written from this decision on uses finalize and version.
+
+NOTE: Clarified on 2026-12-11 (owner): the rule on "publish" concerns the name for finalizing. The word keeps its
+other senses, for example pushing an anchor proof or making an in-memory snapshot visible. The decision is unchanged.
 
 == Alternatives rejected
 
