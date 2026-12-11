@@ -549,7 +549,7 @@ class DocumentTransitionsTest {
         // the test directory resolves only its one authority, so this caller has no pseudonym
         var unknown = Caller.of("unknown-authority", TestPersons.SUBJECT_PREFIX + "p-author");
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
-                new TestSigning(Integer.MAX_VALUE), counting)) {
+                     new TestSigning(Integer.MAX_VALUE), counting)) {
             value(fixture.writer().fetch());
 
             var result = fixture.perform(unknown, ATTESTATION, key, "approve", List.of());
