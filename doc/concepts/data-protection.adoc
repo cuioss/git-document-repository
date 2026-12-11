@@ -123,9 +123,11 @@ The application and the operator observe:
   identifier of a person or session. The application answers for carrying none it does not mean to keep
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
-* *Data minimisation.* The entry holds a name and memberships and, by design, tags and contacts only. A contact, such
-  as an email address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging,
-  Sending]). It is design of PLAN-07, and like the entry it stays in the history after an erasure.
+* *Data minimisation.* The entry holds the fields
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names and, by design, tags, contacts and initials. It
+  holds no other field unless the operator extends the schema. A contact, such as an email address, is stored so that
+  messaging can reach the person (xref:messaging.adoc#_sending[Messaging, Sending]). It is design of PLAN-07, and like
+  the entry it stays in the history after an erasure.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased

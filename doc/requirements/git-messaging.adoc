@@ -68,7 +68,7 @@ D6 and D21.
 * An expected failure of a channel must be returned as an outcome, not thrown.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D1 and D5.
+D1, D5 and D22.
 
 [#GDR-MSG-6]
 == GDR-MSG-6: Address Resolution and Fallback

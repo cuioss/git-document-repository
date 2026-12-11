@@ -53,8 +53,8 @@ the new collection kind and the query records are design: no code exists.
   section records that `git-store` does not do this yet. Delivery to `INTERNAL` is a signed, attested save. An external
   channel receives the sender's pseudonym only.
 * *D5, the channel SPI (owner, 2026-12-07).* The application implements further channels, such as e-mail or a chat
-  tool, and maps each type of the catalog to at most one. The SPI states what an implementation may throw, by the owner's rule
-  on broad exceptions of the same day.
+  tool, and maps the types of the catalog to them. The SPI states what an implementation may throw, by the owner's rule
+  on broad exceptions of the same day. D22 limits the mapping.
 * *D6, the document link (owner, 2026-12-08).* The configuration key `messaging.link-template` gives the link, for
   example `https://app.example/{alias}/{kind}/{id}`. It is filled from the typed link `<alias>:<kind>/<id>`. A `send`
   without a document link is `MALFORMED`, and so is a template missing at open.
@@ -86,8 +86,6 @@ the new collection kind and the query records are design: no code exists.
 ** Each recipient has one branch, holding that recipient's messages as files. A new collection kind of `git-store`
    keys the branch by the recipient's pseudonym. The concept proposes its name, for example `PER_KEY`; PLAN-10 builds
    it.
-** The branch starts empty, not at the tip of `main`, and holds only that recipient's message files. A copy of `main`
-   would keep person entries that an erasure no longer reaches.
 ** A message is keyed by a ULID.
 ** A recipient's messages are read through `find(InboxQuery)` of PLAN-10
    (xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
@@ -146,6 +144,12 @@ These rules close gaps the decisions above leave. They are not the owner's, and 
   until every send already running has returned.
 * *D21, a template without an absolute link.* A template that gives no absolute link is refused at open as
   `MALFORMED`, because the owner asks for a fully qualified link.
+* *D22, one channel per type.* The mapping names at most one channel for a type of the catalog, so a type has one
+  outcome per recipient.
+* *D23, an empty recipient branch.* The branch of D10 starts empty, not at the tip of `main`, and holds only that
+  recipient's message files. A copy of `main` would keep person entries that an erasure no longer reaches.
+* *D24, a failed save stays failed.* A later send does not deliver the message of a failed delivery. A later save does
+  not carry the change of a mark done that was reported as failed or as a conflict.
 
 The documents use the domain terms: a draft is finalized into a version
 (xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).

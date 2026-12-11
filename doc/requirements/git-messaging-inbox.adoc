@@ -22,7 +22,7 @@ The module does not exist yet, and no design document exists for it.
 * The module must offer no storage SPI for the inbox.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D4 and D10.
+D4, D10, D23 and D24.
 
 [#GDR-INBOX-2]
 == GDR-INBOX-2: Reading the Inbox
@@ -39,9 +39,10 @@ D10.
 * Marking a message done must be a signed save carrying the recipient's attestation.
 * That save must name the blob id of the message it read (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), so that it
   never writes a removed message again.
+* A later save must not carry the change of a mark done that was reported as failed or as a conflict.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D10.
+D10 and D24.
 
 [#GDR-INBOX-4]
 == GDR-INBOX-4: Retention
