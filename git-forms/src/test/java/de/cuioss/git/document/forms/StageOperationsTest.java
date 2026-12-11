@@ -739,10 +739,14 @@ class StageOperationsTest {
 
             var staged = files(fixture.bareClone(), value(StoreReferences.draft("p-restoring", key)))
                     .get(directory(key) + "assessment.yaml");
+            assertNotNull(staged, "the draft of the call still holds what it staged");
+            var stagedPart = value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(staged)));
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
                             refused, "the open predecessor named"),
-                    () -> assertNotNull(staged, "the draft of the call still holds what it staged"),
+                    () -> assertTrue(stagedPart.containsKey(Stages.COMPLETION),
+                            "the staged completion is still in the draft: a restore that ran removes it, so only"
+                                    + " a restore skipped by the identity change, the fourth lookup, leaves it"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(other, key))),
                             "nothing was written into a draft of the pseudonym the directory answers now"));
         } finally {
