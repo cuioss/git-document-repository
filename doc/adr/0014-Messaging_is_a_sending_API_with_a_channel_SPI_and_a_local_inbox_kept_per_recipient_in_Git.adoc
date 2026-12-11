@@ -1,0 +1,257 @@
+= ADR-0014: Messaging is a sending API with a channel SPI and a local inbox kept per recipient in Git
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: Messaging is two planned modules. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
+// tags: messaging, inbox, spi, data-protection, erasure, workflow
+// affects: git-messaging, git-messaging-inbox, git-store, git-forms
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+An application built on the libraries tells its users what to do. A document waits for their approval, a deadline is
+due, or an agent asks for a version. Some users read this in the application, others by e-mail or in a chat tool. How
+does a message reach a person, where does the local inbox live, and how does it meet erasure and the pseudonyms of
+xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]?
+
+The owner described the aim on 2026-12-07:
+
+[quote]
+____
+The messaging is to be implemented threefold: a module for the data-structure and api; one implementation for
+application-local messages (your tasks) with inbox, done and other related aspects for workflows. A message should
+always provide a fully qualified link to the document to edit. In addition the api should be extensible (spi) so the
+main application can implement stuff like email, teams, ...
+____
+
+The decisions D1 to D16 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as each says. The modules,
+the new collection kind and the query records are design: no code exists.
+
+=== Modules and the call
+
+* *D1, two modules (owner, 2026-12-07).*
+** `git-messaging` holds the model, the API, the channel SPI and the mapping of communication types to channels.
+** `git-messaging-inbox` is the application-local channel with the inbox.
+** The proposed edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.
+   Neither module depends on `git-directory`.
+* *D2, communication types (owner, 2026-12-08).* A type is an open id from the communication-type catalog of PLAN-07,
+  such as `CommunicationType.of("teams")`. The constants `INTERNAL` and `EMAIL` name the types every application has.
+* *D3, the call (owner, 2026-12-11).* A message is sent by `send(sender, attestation, recipients, body, types...)`.
+  The recipients are a separate argument of pseudonyms, so one body can go to different people. This replaces the call
+  `send(sender, attestation, body, types...)` of 2026-12-08, which named no recipients.
+* *D4, the sender (owner, 2026-12-08).* The sender is `(authority, subject)`, resolved to its pseudonym through
+  `PersonDirectory`, as xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save. That
+  section records that `git-store` does not do this yet. Delivery to `INTERNAL` is a signed, attested save. An external
+  channel receives the sender's pseudonym only.
+* *D5, the channel SPI (owner, 2026-12-07).* The application implements further channels, such as e-mail or a chat
+  tool, and maps the types of the catalog to them. The SPI states what an implementation may throw, by the owner's rule
+  on broad exceptions of the same day. D22 limits the mapping.
+* *D6, the document link (owner, 2026-12-08).* The configuration key `messaging.link-template` gives the link, for
+  example `https://app.example/{alias}/{kind}/{id}`. It is filled from the typed link `<alias>:<kind>/<id>`. A `send`
+  without a document link is `MALFORMED`, and so is a template missing at open.
+* *D7, the body (owner, 2026-12-08).* A body holds a subject and plain text without HTML, at most 64 KiB, plus the
+  document link. Under D3 it holds nothing else. The link does not count towards the limit.
+
+=== Delivery
+
+* *D8, one outcome per type and recipient (owner, 2026-12-08).* The library does not retry. A failed delivery does not
+  fall back to another type: the application decides from the result.
+* *D9, the address and the fallback (owner, 2026-12-08).*
+** The address of a type other than `INTERNAL` is the recipient's `preferred` contact of that type, else the first in
+   entry order.
+** A recipient without a contact of a requested type falls back along `messaging.fallback`, an ordered list of type
+   ids. The default is any type -> `EMAIL` -> `INTERNAL`; an empty list turns the fallback off.
+** A failed or unavailable channel never falls back.
+** A recipient receives at most one delivery per channel. A fallback landing on a channel the call requested, or an
+   earlier fallback reached, is dropped and reported.
+** A fallback delivery is the outcome `DELIVERED_BY_FALLBACK`, naming the requested and the used type.
+** `NO_ADDRESS` remains only when the chain ends without a delivery. `INTERNAL` reaches every person by pseudonym and
+   needs no contact.
+
+=== The local inbox
+
+* *D10, the inbox lives in Git (owner, 2026-12-08).* There is no storage SPI for it.
+** It lies in the `persons` repository, beside the other personal data
+   (xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012],
+   D12).
+** Each recipient has one branch, holding that recipient's messages as files. A new collection kind of `git-store`
+   keys the branch by the recipient's pseudonym. The concept proposes its name, for example `PER_KEY`; PLAN-10 builds
+   it.
+** A message is keyed by a ULID.
+** A recipient's messages are read through `find(InboxQuery)` of PLAN-10
+   (xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+** Marking a message done is a signed, attested save.
+* *D11, retention (owner, 2026-12-08).* A done message leaves the current record after `messaging.inbox.retention`,
+  default `P90D`. The removal works like the expiry of a draft. The history keeps the message.
+* *D12, erasure (owner, 2026-12-08, refined 2026-12-11).*
+** Erasing a person removes the messages in that person's inbox from the current record; the history keeps them
+   (2026-12-08).
+** `git-messaging-inbox` offers an erase operation for a person's messages (2026-12-11). The application calls it
+   together with the erasure in the person directory.
+** The removal is immediate when the application does both. This refines the decision of 2026-12-08, which named no
+   operation, and needs no edge to `git-directory`.
+** D20 adds in which order the application calls both, and what it waits for.
+** A rotation of `persons` keeps the open messages and drops the history (ADR-0012).
+
+=== Workflows
+
+* *D13, tasks are computed (owner, 2026-12-08).* A task is never stored, like the deadlines of `git-forms`.
+** A workflow state may declare `notify: <team>/<role>`, a key in the format of PLAN-15.
+** A document in such a state is a task of every holder of that role. The holders come from
+   `PersonDirectory.find(PersonQuery)` (ADR-0010).
+** Leaving the state ends the task; no user marks it done.
+** A due deadline is not a task, and a stage creates none.
+* *D14, deadline messages (owner, 2026-12-08, refined 2026-12-11).* The library sends none on its own.
+** `git-messaging-inbox` finds the deadlines that became due in a window, computed from the history like the deadlines
+   themselves.
+** The search is a `find` call over a query record holding `since` and `until`, for example `find(DueQuery)`
+   (ADR-0010). This replaces the call `dueNotifications(since, until)` of 2026-12-08.
+** The application's scheduler calls it with the window since its last run. It sends each notification through
+   `send` with its own technical sender.
+** Nothing is stored; the window the application keeps prevents a second send. D18 states the limit.
+* *D15, finalize requests by an agent (owner, 2026-12-08).* An agent asking to finalize a document sends a message to
+  the holders of the role the workflow names, with `notify: <team>/<role>`. The message carries the document link and
+  the requester's comment. Rights stay opaque (PLAN-15): the library lists the holders of a role, never of a right.
+* *D16, deferred (owner, 2026-12-08).*
+** Assigning a document or a task to a person is deferred. The concept records the proposal of a typed-link field
+   plus an inbox task.
+** Attachments to a message are deferred until PLAN-21's binary content service exists.
+
+=== Rules the design adds
+
+These rules close gaps the decisions above leave. They are not the owner's, and the owner may change them.
+
+* *D17, unknown recipients.* A recipient is resolved through `PersonDirectory` before any delivery. A former member or
+  an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a send would write
+  messages for an erased person. A recipient the directory cannot answer for receives nothing either. Its outcome is
+  the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
+* *D18, the notification window.* The window of D14 excludes `since` and includes `until`, so adjacent windows share
+  no deadline. The kept window prevents a second send after a completed run only. A run that stops after a send and
+  before it keeps the window end sends that window again. A notification can therefore arrive twice.
+* *D19, the start of the retention.* The retention is counted from the instant a message is marked done.
+* *D20, a send running during an erasure.* Such a send can save its message after the erase operation. So can a send
+  on an instance whose directory has not taken up the erasure yet. The application erases in the person directory
+  first. It waits until every instance that sends has taken up the erasure and until every send already running has
+  returned. Only then does it call the inbox erase operation.
+* *D21, a template without an absolute link.* A template that gives no absolute link is refused at open as
+  `MALFORMED`, because the owner asks for a fully qualified link.
+* *D22, one channel per type.* The mapping names at most one channel for a type of the catalog, so a type has one
+  outcome per recipient.
+* *D23, an empty recipient branch.* The branch of D10 starts empty, not at the tip of `main`, and holds only that
+  recipient's message files. A copy of `main` would keep person entries that an erasure no longer reaches.
+* *D24, a failed save stays failed.* A later send does not deliver the message of a failed delivery. A later save does
+  not carry the change of a mark done that was reported as failed or as a conflict.
+
+The documents use the domain terms: a draft is finalized into a version
+(xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).
+
+== Alternatives rejected
+
+=== One branch per message
+
+Each message is a document of the collection kind `PER_DOCUMENT`, on a branch of its own.
+
+*Rejected because* every fetch, index refresh and retention run would grow with all messages ever sent. A
+`PER_DOCUMENT` key must also be a ULID, so a per-recipient document would need a mapping to keep consistent.
+
+=== A storage SPI for the inbox
+
+The inbox is a service interface, and the application stores messages where it likes.
+
+*Rejected because* the inbox holds personal data, and in `persons` it falls under the same erasure and rotation as
+the person entries. A second store would need its own erasure, backup and signatures.
+
+=== One module for the API and the inbox
+
+`git-messaging` holds the API, the SPI and the local inbox together.
+
+*Rejected because* the inbox needs `git-forms` for the workflow tasks, and the API needs only `git-store`. An
+application sending through its own channels alone would pull `git-forms`.
+
+=== Recipients inside the body
+
+The call is `send(sender, attestation, body, types...)`, and the body names its recipients.
+
+*Rejected on 2026-12-11 because* one body could not go to different people without being copied.
+
+=== Erasure through an edge to `git-directory`
+
+`git-messaging-inbox` listens to the erasure of the person directory and removes the messages itself.
+
+*Rejected because* it adds an edge to `git-directory` and binds the inbox to one provider. A provider over the
+operator's own source erases there, where the inbox cannot listen.
+
+=== Retry and fallback after a failed delivery
+
+The library retries a failed delivery, or tries the next type of the fallback chain.
+
+*Rejected because* only the application knows whether a second message is wanted. A retry could also deliver twice.
+
+=== Stored tasks
+
+A task is written to the inbox when a document enters a state, and a user marks it done.
+
+*Rejected because* a stored task can disagree with the workflow. A computed task ends exactly when the document leaves
+the state.
+
+=== Deadline messages sent by the library
+
+The library watches the deadlines and sends a message when one becomes due.
+
+*Rejected because* the library has no scheduler and would have to store what it has sent. The application's scheduler
+keeps the window instead.
+
+== Consequences
+
+=== Properties of the design
+
+* An application sends one call to any mix of channels and gets one outcome per type and recipient.
+* The library hands an external channel no name: it passes pseudonyms, the address, and the application's subject and
+  text. The address and the text can still name a person.
+* An internal message is signed and attested like every save.
+* Inbox references grow with persons, not with messages. Concurrent senders to one recipient retry under the lease.
+* The inbox follows the erasure, the retention and the rotation of the other personal data in `persons`.
+* Tasks and due notifications never disagree with the workflow, because they are computed from it.
+
+=== Accepted costs
+
+* An erasure is complete only when the application calls both the directory erasure and the inbox erase operation.
+* The history of `persons` keeps done, removed and erased messages until the next rotation.
+* The library neither retries nor schedules: the application owns both.
+* Assignment to a person and attachments are not available.
+* `git-messaging` needs the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07 first.
+* `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
+  and the document search of PLAN-20. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
+* The rotation of ADR-0012 does not yet say how the recipient branches are carried.
+
+=== When this is revisited
+
+When an application needs attachments or assignment to a person. Also when a channel needs retries in the library, or
+one recipient's branch grows beyond what a fetch handles.
+
+== Links
+
+* xref:../concepts/messaging.adoc[Messaging] -- the concept explaining these decisions
+* xref:../requirements/git-messaging.adoc[Requirements of `git-messaging`]
+* xref:../requirements/git-messaging-inbox.adoc[Requirements of `git-messaging-inbox`]
+* xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]
+  -- pseudonyms and the person directory
+* xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
+  -- the attestation of a save
+* xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
+  -- every search is a find call over a query record
+* xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]
+  -- the domain terms
+* xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
+  -- the `persons` repository and its rotation
+* xref:../concepts/data-protection.adoc[Data Protection]
+* xref:../concepts/module-structure.adoc[Module Structure]

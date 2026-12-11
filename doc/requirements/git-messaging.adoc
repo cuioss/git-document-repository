@@ -1,0 +1,109 @@
+= git-document-repository: `git-messaging` Requirements
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+
+Requirements of the planned module `git-messaging` (module `de.cuioss.git.document.messaging`): the model of a
+message, the call that sends it, the channel SPI and the mapping of communication types to channels. It depends on
+`git-store`. Rationale: xref:../concepts/messaging.adoc[Messaging] and
+xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+The module does not exist yet, and no design document exists for it.
+
+[#GDR-MSG-1]
+== GDR-MSG-1: Message Body
+
+* A body must hold a subject, plain text without HTML and a document link, and nothing else.
+* The subject and the text together must be at most 64 KiB; the document link does not count.
+* A larger body must be refused as `MALFORMED`.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D3 and D7.
+
+[#GDR-MSG-2]
+== GDR-MSG-2: Communication Types
+
+* A communication type must be an open id of the communication-type catalog, such as `CommunicationType.of("teams")`.
+* The module must provide the constants `INTERNAL` and `EMAIL` for the types every application has.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D2.
+
+[#GDR-MSG-3]
+== GDR-MSG-3: The Send Call and the Sender
+
+* A message must be sent by one call taking the sender, an attestation, the recipients, the body and one or more
+  communication types.
+* The recipients must be a separate argument, given as pseudonyms, so one body can go to different people.
+* The sender, given as authority and subject, must be resolved to its pseudonym through `PersonDirectory`.
+* An external channel must receive the sender's pseudonym only, never authority, subject or name.
+* Each recipient must be resolved through `PersonDirectory` before any delivery.
+* A former member or an unknown pseudonym must receive nothing over any type, with the outcome `UNKNOWN_RECIPIENT`.
+* A recipient the directory cannot answer for must receive nothing. Its outcome must be the directory's, such as
+  `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D3, D4 and D17.
+
+[#GDR-MSG-4]
+== GDR-MSG-4: Document Link
+
+* Every message must carry a link to the document it concerns.
+* The link must be filled from the configuration key `messaging.link-template` and the document's typed link
+  `<alias>:<kind>/<id>`.
+* The filled link must be fully qualified, an absolute link with a scheme.
+* A send without a document link must be refused as `MALFORMED`.
+* A configuration without the template, or with a template that gives no absolute link, must be refused at open as
+  `MALFORMED`.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D6 and D21.
+
+[#GDR-MSG-5]
+== GDR-MSG-5: Channel SPI and Mapping
+
+* The module must offer a channel SPI through which the application adds channels.
+* The configuration must map each communication type to at most one channel.
+* The SPI must name each exception an implementation may throw; it must not declare a raw `Exception`,
+  `RuntimeException`, `Throwable` or `Error`.
+* An expected failure of a channel must be returned as an outcome, not thrown.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D1, D5 and D22.
+
+[#GDR-MSG-6]
+== GDR-MSG-6: Address Resolution and Fallback
+
+* A delivery to `INTERNAL` must need no contact: it reaches every recipient by pseudonym.
+* The address of any other type must be the recipient's `preferred` contact of that type, else the first in entry order.
+* A recipient without a contact of a requested type other than `INTERNAL` must fall back along `messaging.fallback`, an
+  ordered list of type ids.
+* The default of `messaging.fallback` must be any type, then `EMAIL`, then `INTERNAL`; an empty list must turn the
+  fallback off.
+* A failed or unavailable channel must not fall back.
+* A recipient must receive at most one delivery per channel.
+* A fallback landing on a channel the call requested, or an earlier fallback reached, must be dropped and reported.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D9.
+
+[#GDR-MSG-7]
+== GDR-MSG-7: Delivery Outcomes
+
+* A send must return one outcome per communication type and recipient.
+* A delivery through the fallback must be reported as `DELIVERED_BY_FALLBACK`, naming the requested and the used type.
+* `NO_ADDRESS` must be reported only when the fallback chain ends without a delivery.
+* The module must not retry a delivery.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D8 and D9.
+
+[#GDR-MSG-8]
+== GDR-MSG-8: Data Protection of Message Content
+
+* The subject, text and addresses of a message must appear in no commit message, trailer, log line, result detail or
+  exception message (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* Of the sender and a recipient, a channel must receive only their pseudonyms and the recipient's address, never a name
+  from the person directory.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D4 and D5.

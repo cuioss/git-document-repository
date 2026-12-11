@@ -1,0 +1,106 @@
+= git-document-repository: `git-messaging-inbox` Requirements
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+
+Requirements of the planned module `git-messaging-inbox` (module `de.cuioss.git.document.messaging.inbox`): the
+channel of the type `INTERNAL`, which keeps each recipient's messages in Git, and the tasks and due notifications
+computed from the workflow. It depends on `git-messaging` and `git-forms`. Rationale:
+xref:../concepts/messaging.adoc#_the_local_inbox[Messaging, The Local Inbox] and
+xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+The module does not exist yet, and no design document exists for it.
+
+[#GDR-INBOX-1]
+== GDR-INBOX-1: Inbox per Recipient in `persons`
+
+* The inbox must be kept in the `persons` repository, the one `directory.persons.repository` names, by default
+  `directory.repository`, one branch per recipient, keyed by the recipient's pseudonym.
+* Each message must be one file, keyed by a ULID.
+* A delivery to `INTERNAL` must be a signed save carrying the sender's attestation.
+* A recipient's branch must start empty and hold only that recipient's message files.
+* A later send must not deliver the message of a delivery that was reported failed or unavailable.
+* The module must offer no storage SPI for the inbox.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D4, D10, D23 and D24.
+
+[#GDR-INBOX-2]
+== GDR-INBOX-2: Reading the Inbox
+
+* A recipient's messages must be read through a `find` call over an inbox query record
+  (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D10.
+
+[#GDR-INBOX-3]
+== GDR-INBOX-3: Marking a Message Done
+
+* Marking a message done must be a signed save carrying the recipient's attestation.
+* That save must name the blob id of the message it read (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), so that it
+  never writes a removed message again.
+* A later save must not carry the change of a mark done that was reported as failed or as a conflict.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D10 and D24.
+
+[#GDR-INBOX-4]
+== GDR-INBOX-4: Retention
+
+* A done message must leave the current record after `messaging.inbox.retention`, by default `P90D`.
+* The period must be counted from the instant the message was marked done.
+* An open message must not leave the current record through retention.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D11 and D19.
+
+[#GDR-INBOX-5]
+== GDR-INBOX-5: Erasing a Person's Messages
+
+* The module must offer an erase operation that removes every message in a person's inbox from the current record, open
+  or done.
+* The module must not depend on `git-directory`; the application must be able to call the erase operation together
+  with the erasure in the person directory.
+* The application must call the erase operation after the erasure in the person directory. Before that call, every
+  sending instance must have taken up the erasure, and every running send must have returned.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D1, D12 and D20.
+
+[#GDR-INBOX-6]
+== GDR-INBOX-6: Tasks from Workflows
+
+* A task must be computed from the workflow and must never be stored.
+* A document in a state that declares `notify: <team>/<role>` must be a task of every holder of that role, found
+  through `PersonDirectory`.
+* Leaving the state must end the task.
+* A due deadline and a stage must create no task.
+* The holders of the role a workflow names with `notify: <team>/<role>` must be available as recipients of a request to
+  finalize a document. Holders of a right must not be listed.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D13 and D15.
+
+[#GDR-INBOX-7]
+== GDR-INBOX-7: Due Notifications
+
+* The module must send no deadline message on its own.
+* For a window `since` to `until`, the module must return the deadlines that became due after `since` and no later than
+  `until`, computed from the history.
+* That search must be a `find` call over a query record holding the window
+  (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+* The module must store nothing about which notifications were sent.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D14 and D18.
+
+[#GDR-INBOX-8]
+== GDR-INBOX-8: Rotation of `persons`
+
+* A rotation of the `persons` repository must carry every open message into the new repository.
+* It must not carry a done message, even one within its retention. This is an exception to the current files that
+  xref:general.adoc#GDR-GEN-8[GDR-GEN-8] names.
+
+Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D12, and
+xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012].

@@ -32,8 +32,12 @@ released together and consumed separately.
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams and application entries, the person directory `git` with first login, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
+| `git-messaging` (planned) | Message model, the call `send`, channel SPI, mapping of communication types to channels | `git-store` (proposed) |
+| `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
 
-Every module of `doc/concepts/module-structure.adoc` exists.
+The six modules above `git-messaging` exist. `git-messaging` and `git-messaging-inbox` are planned: they have no
+directory and no code yet, and their design is in [`doc/concepts/messaging.adoc`](doc/concepts/messaging.adoc) and
+ADR 0014.
 
 ## Current state
 

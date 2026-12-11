@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  State diagram: the life cycle of one message in the inbox of git-messaging-inbox. Solid boxes
+  are in the current record of persons; dashed boxes have left it and remain in its history.
+  theme-handling: A (theme-neutral)
+  see pm-documents:ref-svg-diagrams/standards/theme-handling.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430"
+     role="img" aria-labelledby="title desc"
+     font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">The life cycle of a message in the inbox of git-messaging-inbox</title>
+  <desc  id="desc">A send to the type INTERNAL creates an open message on the recipient's branch of the persons repository, keyed by a ULID, in a signed, attested save. Marking it done is a signed, attested save. A done message leaves the current record after messaging.inbox.retention, by default P90D. The erase operation, which the application calls together with the erasure in the person directory, removes a person's messages from the current record, open or done. The history of persons keeps every state, removed and erased messages included, until a rotation of persons, which keeps the open messages and drops the history.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="arrow-fill"/>
+    </marker>
+    <style>
+      .box-main   { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .box-sub    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .edge-lbl   { font-size: 12px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
+      .edge-sub   { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .legend     { font-size: 11px; fill: #6e7681; text-anchor: start; font-style: italic; }
+      .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
+      .left       { stroke: #6e7681; stroke-width: 1.2; fill: none; stroke-dasharray: 5 4; }
+      .start      { fill: #6e7681; }
+      .arrow      { stroke: #6e7681; stroke-width: 1.5; fill: none; }
+      .arrow-fill { fill: #6e7681; }
+    </style>
+  </defs>
+
+  <!-- start: a send to INTERNAL -->
+  <circle class="start" cx="30" cy="120" r="8"/>
+  <line class="arrow" x1="38" y1="120" x2="108" y2="120" marker-end="url(#arrow)"/>
+  <text x="72" y="100" class="edge-lbl">send</text>
+  <text x="72" y="142" class="edge-sub">INTERNAL</text>
+
+  <!-- open -->
+  <rect class="stroke" x="110" y="88" width="200" height="64" rx="10"/>
+  <text x="210" y="114" class="box-main">open</text>
+  <text x="210" y="134" class="box-sub">ULID on the recipient's branch</text>
+
+  <!-- done -->
+  <rect class="stroke" x="400" y="88" width="160" height="64" rx="10"/>
+  <text x="480" y="114" class="box-main">done</text>
+  <text x="480" y="134" class="box-sub">marked by the recipient</text>
+
+  <!-- removed -->
+  <rect class="left" x="660" y="88" width="200" height="64" rx="10"/>
+  <text x="760" y="114" class="box-main">removed</text>
+  <text x="760" y="134" class="box-sub">only in the history</text>
+
+  <!-- erased -->
+  <rect class="left" x="390" y="290" width="180" height="64" rx="10"/>
+  <text x="480" y="316" class="box-main">erased</text>
+  <text x="480" y="336" class="box-sub">only in the history</text>
+
+  <!-- mark done -->
+  <line class="arrow" x1="310" y1="120" x2="398" y2="120" marker-end="url(#arrow)"/>
+  <text x="355" y="100" class="edge-lbl">mark done</text>
+  <text x="355" y="142" class="edge-sub">attested save</text>
+
+  <!-- retention -->
+  <line class="arrow" x1="560" y1="120" x2="658" y2="120" marker-end="url(#arrow)"/>
+  <text x="610" y="100" class="edge-lbl">retention</text>
+  <text x="610" y="142" class="edge-sub">default P90D</text>
+
+  <!-- erase -->
+  <path class="arrow" d="M210,152 C210,250 300,320 388,322" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="480" y1="152" x2="480" y2="288" marker-end="url(#arrow)"/>
+  <text x="120" y="262" class="edge-lbl">erase</text>
+  <text x="120" y="280" class="edge-sub">with the directory erasure</text>
+  <text x="530" y="226" class="edge-lbl">erase</text>
+
+  <!-- legend -->
+  <rect class="stroke" x="620" y="290" width="28" height="14" rx="3" ry="3"/>
+  <text x="656" y="301" class="legend">in the current record</text>
+  <rect class="left" x="620" y="316" width="28" height="14" rx="3" ry="3"/>
+  <text x="656" y="327" class="legend">left the current record</text>
+
+  <text x="450" y="390" class="caption">Every state stays in the history of persons until a rotation; a rotation keeps the open messages and drops the history.</text>
+  <text x="450" y="408" class="caption">Messages lie in the persons repository, one branch per recipient, and are read through find(InboxQuery).</text>
+</svg>

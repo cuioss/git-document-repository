@@ -150,6 +150,10 @@ repositories with the rotation of `persons`, repositories per class
 |Catalogs of roles, teams and those an application declares, their file format and display attributes, tags, the
 search over query records, the directory of persons under pseudonyms
 
+|xref:concepts/messaging.adoc[Messaging]
+|Design of the planned messaging modules: the sending API, channels and their SPI, the local inbox per recipient in
+`persons`, tasks and due notifications from workflows, data protection of message content
+
 |xref:concepts/module-structure.adoc[Module Structure]
 |The modules and their dependencies, the foundation modules, the order of work
 |===
@@ -222,6 +226,9 @@ clients
 
 |xref:adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[0013]
 |Tags are entries of application catalogs, and every catalog entry carries optional display attributes
+
+|xref:adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[0014]
+|Messaging is a sending API with a channel SPI and a local inbox kept per recipient in Git
 |===
 
 [[_requirements]]
@@ -254,8 +261,8 @@ and `git-directory` (every write path).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
 none of their own. Whether a module works in a native image is verified by the consumer that builds one.
 * xref:requirements/general.adoc#GDR-GEN-7[GDR-GEN-7]: met in part. The concepts document the default, and
-`directory.persons.repository` places the person entries in any registered repository; the inbox of PLAN-10 does not
-exist yet.
+`directory.persons.repository` places the person entries in any registered repository; the inbox of the planned
+module `git-messaging-inbox` does not exist yet (xref:concepts/messaging.adoc[Messaging]).
 * xref:requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]: not met. The rotation is design for a later plan.
 
 |xref:requirements/git-core.adoc[git-core]
@@ -304,12 +311,22 @@ xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] now allows: design, im
 are design of PLAN-19.
 * xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
+
+|xref:requirements/git-messaging.adoc[git-messaging]
+|Message body, communication types, the send call and the sender, document link, channel SPI and mapping, address
+resolution and fallback, delivery outcomes, data protection of message content
+|Design; the module does not exist yet.
+
+|xref:requirements/git-messaging-inbox.adoc[git-messaging-inbox]
+|Inbox per recipient in `persons`, reading, marking done, retention, erasing a person's messages, tasks from
+workflows, due notifications, rotation of `persons`
+|Design; the module does not exist yet.
 |===
 
 [[_modules]]
 == Modules
 
-Each module holds a README, a design document, a usage guide and an extension guide.
+Each existing module holds a README, a design document, a usage guide and an extension guide.
 
 [cols="1,1,2,1,1"]
 |===
@@ -350,4 +367,19 @@ Each module holds a README, a design document, a usage guide and an extension gu
 |xref:../git-directory/doc/design.adoc[Design]
 |xref:../git-directory/doc/usage.adoc[Usage]
 |xref:../git-directory/doc/extending.adoc[Extending]
+
+|`git-messaging` (planned)
+|-
+|-
+|-
+|-
+
+|`git-messaging-inbox` (planned)
+|-
+|-
+|-
+|-
 |===
+
+The two planned modules do not exist yet; their design is in xref:concepts/messaging.adoc[Messaging]. The proposed
+edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.

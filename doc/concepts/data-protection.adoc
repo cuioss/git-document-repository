@@ -102,6 +102,15 @@ gone only once the old repository, its clones and backups are deleted. Each oper
 officer whether the history suffices between rotations, or without one. Erasure without any history needs a provider
 whose source offers it.
 
+The planned inbox holds messages to a person, which an erasure must reach as well
+(xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]):
+
+* *The erase operation is the application's duty.* `git-messaging-inbox` offers it and does not depend on
+  `git-directory`. The application calls it after the erasure in the person directory. Before that call, every sending
+  instance has taken up the erasure, and every running send has returned.
+* *The history keeps removed and erased messages*, those removed by retention included, like earlier entries.
+* *A rotation of `persons` keeps the open messages*; the new history no longer holds the removed and erased ones.
+
 === What Has to Be Done Right
 
 The application and the operator observe:
@@ -114,8 +123,11 @@ The application and the operator observe:
   identifier of a person or session. The application answers for carrying none it does not mean to keep
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
-* *Data minimisation.* Name, memberships and, by design, tags only. The email address comes from the login when needed,
-  never stored.
+* *Data minimisation.* The entry holds the fields
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names and, by design, tags, contacts and initials. It
+  holds no other field unless the operator extends the schema. A contact, such as an email address, is stored so that
+  messaging can reach the person (xref:messaging.adoc#_sending[Messaging, Sending]). It is design of PLAN-07, and like
+  the entry it stays in the history after an erasure.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased
@@ -140,10 +152,12 @@ The documented default installation has two repositories
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
 * *`content`* holds the configuration, the catalogs and the documents.
-* *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
+* *`persons`* holds the person entries, `erasures.yaml` and the planned inbox, one branch per recipient
+  (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
-*`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. The earlier history, with the
-erased entries in it, is gone only once the old repository, its clones and backups are deleted. `erasures.yaml` is one
+*`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. Done inbox messages are not
+carried over (xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]). The earlier history, with
+the erased entries in it, is gone only once the old repository, its clones and backups are deleted. `erasures.yaml` is one
 of the current files, so the memberships it keeps of erased entries stay. A repository holding person entries beside
 documents is not rotated. ADR-0012 has the design, which a later plan implements; until then the libraries offer no
 rotation.
