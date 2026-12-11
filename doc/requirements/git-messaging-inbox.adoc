@@ -13,8 +13,8 @@ The module does not exist yet, and no design document exists for it.
 [#GDR-INBOX-1]
 == GDR-INBOX-1: Inbox per Recipient in `persons`
 
-* The inbox must be kept in the `persons` repository, the one holding the person entries, one branch per recipient,
-  keyed by the recipient's pseudonym.
+* The inbox must be kept in the `persons` repository, the one `directory.persons.repository` names, by default
+  `directory.repository`, one branch per recipient, keyed by the recipient's pseudonym.
 * Each message must be one file, keyed by a ULID.
 * A delivery to `INTERNAL` must be a signed save carrying the sender's attestation.
 * The module must offer no storage SPI for the inbox.
@@ -56,8 +56,8 @@ D11 and D19.
   or done.
 * The module must not depend on `git-directory`; the application must be able to call the erase operation together
   with the erasure in the person directory.
-* A send already running during an erasure can save a message afterwards, so the application must call the erase
-  operation after the erasure in the person directory and after every send already running has returned.
+* The application must call the erase operation after the erasure in the person directory, once every instance that
+  sends has taken up that erasure and every send already running has returned.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D1, D12 and D20.

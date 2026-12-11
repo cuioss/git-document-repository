@@ -106,8 +106,8 @@ The planned inbox holds messages to a person, which an erasure must reach as wel
 (xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]):
 
 * *The erase operation is the application's duty.* `git-messaging-inbox` offers it and does not depend on
-  `git-directory`, so the application calls it after the erasure in the person directory, once every send already
-  running has returned.
+  `git-directory`, so the application calls it after the erasure in the person directory, once every instance that
+  sends has taken up the erasure and every send already running has returned.
 * *The history keeps removed and erased messages*, those removed by retention included, like earlier entries.
 * *A rotation of `persons` keeps the open messages*; the new history no longer holds the removed and erased ones.
 

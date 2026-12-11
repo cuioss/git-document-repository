@@ -62,7 +62,7 @@ such as `CommunicationType.of("teams")`.
 Every message carries a document link. A `send` without one is `MALFORMED`. A configuration without the link template,
 or with one that gives no absolute link, is refused at open, as `MALFORMED` as well
 (xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D6).
+D6 and D21).
 
 == Sending
 
@@ -173,9 +173,11 @@ rotation.
 The erase operation is the application's duty: `git-messaging-inbox` does not depend on `git-directory` and learns of
 no erasure on its own. An application that erases a person and forgets the inbox leaves the messages in place.
 
-A send that resolved a recipient before the erasure can save its message afterwards. The application therefore erases
-in the person directory first, so a new send no longer accepts the person, and calls the erase operation once every
-send already running has returned (D20).
+A send that resolved a recipient before the erasure can save its message afterwards, and so can a send on another
+instance of the application, whose directory still answers from memory until it fetches
+(xref:../../git-directory/doc/design.adoc#GDR-DIR-8[GDR-DIR-8]). The application therefore erases in the person
+directory first and calls the erase operation once every instance that sends has taken up the erasure and every send
+already running has returned (D20).
 
 == Tasks from Workflows
 
@@ -202,8 +204,9 @@ the deadlines that became due in that window, computed from the history like the
 The window excludes `since` and includes `until` (D18), so a deadline falls into exactly one of two adjacent windows.
 
 Nothing is stored by the library: the window the application keeps is the only state. A run that stops after a send and
-before it keeps the end therefore sends that window again: a notification is delivered at least once. An application
-that must not repeat one keeps its own record of what it sent.
+before it keeps the end therefore sends that window again, so a recipient can get a notification twice. An application
+that must not repeat one keeps its own record of what it sent. Nothing guarantees that a notification arrives either:
+the library does not retry (<<_no_retry>>), so the application reads the outcomes before it keeps the end.
 
 === Requests to Finalize
 
@@ -220,12 +223,14 @@ xref:data-protection.adoc[Data Protection].
   receives the recipient's address, which it needs to deliver.
 * *No content in metadata.* No subject, text, address or name appears in a commit message, trailer, log line, result
   detail or exception message (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* *Message files are personal data.* They lie where the person entries lie: in `persons`, with its small circle of
-  readers, and so never in a separate `content` repository.
+* *Message files are personal data.* They lie in the `persons` repository, the one `directory.persons.repository`
+  names, by default `directory.repository`. In the documented installation that is a repository of its own with a small
+  circle of readers, and message files are then never in `content`. This does not change with a directory provider over
+  the operator's own source, which keeps the person entries in that source.
 * *The history keeps removed and erased messages* until the next rotation of `persons` and the deletion of the old
   repository
   (xref:data-protection.adoc#_repositories_of_an_installation[Data Protection, Repositories of an Installation]).
-* *One repository for both.* An installation may keep the person entries in the repository of its documents
+* *One repository for both.* An installation may name the repository of its documents as `persons`
   (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012],
   D15). Its messages then lie there too. That repository is not rotated, so its history keeps removed and erased
   messages.
@@ -248,7 +253,8 @@ application's duty, as for an attestation.
 . *Two requested types on one channel.* A channel may serve several types, and a recipient receives at most one
   delivery per channel. Which address that delivery uses, and which outcome the other requested type receives, is open.
 . *The lookup of an unknown pseudonym.* The `PersonDirectory` contract names no outcome for it; the default provider
-  answers `NOT_FOUND` (xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]). Telling it apart from a directory
+  answers `NOT_FOUND` (xref:../../git-directory/doc/usage.adoc#_resolve_persons[Usage of `git-directory`, Resolve
+persons]). Telling it apart from a directory
   that cannot answer needs the contract to say so, which the plan building `git-messaging` settles.
 . *A dropped fallback.* Which outcome the requested type receives when its fallback is dropped, and whether the chain
   continues past the dropped channel.
