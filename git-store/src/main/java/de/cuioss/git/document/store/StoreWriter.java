@@ -29,7 +29,6 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
 import org.eclipse.jgit.lib.Repository;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -106,18 +105,15 @@ public final class StoreWriter implements AutoCloseable {
     /** The detail of declared collections that hold one name twice; it names the argument, never the name. */
     static final String COLLECTIONS_DECLARED_TWICE = "collections: a name is declared twice";
 
-    /** The name of the caller argument in the null check of every operation that takes one. */
-    private static final String CALLER = "caller";
-
     /** The opened clone and the parts that work on it; every operation delegates to it. */
     private final StoreClone clone;
 
-    /** The active person directory, asked for the author pseudonym of every draft, save and finalize. */
-    private final PersonDirectory persons;
+    /** The writes that name an author, resolved through the active person directory on every draft, save and finalize. */
+    private final AuthoredWrites authored;
 
-    private StoreWriter(StoreClone clone, PersonDirectory persons) {
+    private StoreWriter(StoreClone clone, AuthoredWrites authored) {
         this.clone = clone;
-        this.persons = persons;
+        this.authored = authored;
     }
 
     /**
@@ -153,8 +149,8 @@ public final class StoreWriter implements AutoCloseable {
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
             StoreConfiguration configuration, List<DocumentCollection> collections, StoreProviders providers,
             RepositoryOperations operations, Clock clock) {
-        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
-                clock, LeasePause.backoff()), providers);
+        return open(CloneOpening.Arguments.withBackoff(storeRepository, gitDir, user, configuration, collections,
+                operations, clock), providers);
     }
 
     /**
@@ -172,7 +168,8 @@ public final class StoreWriter implements AutoCloseable {
         if (!opened.isOk()) {
             return new StoreResult<>(opened.outcome(), null, opened.detail());
         }
-        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value()), providers.persons()));
+        StoreClone cloned = Objects.requireNonNull(opened.value());
+        return StoreResult.ok(new StoreWriter(cloned, AuthoredWrites.over(cloned, providers)));
     }
 
     /**
@@ -188,35 +185,21 @@ public final class StoreWriter implements AutoCloseable {
      * Resolves the pseudonym of a caller through the active {@link PersonDirectory} (GDR-STORE-19): the pseudonym every
      * draft, save and finalize of the caller is written under. The directory is asked on every call; nothing is
      * cached. The detail of a non-success is that of the directory, which names no authority, subject or address.
+     * <p>
+     * For a caller that {@linkplain Caller#expecting(String) expects} a pseudonym the answer of the directory must equal
+     * it, which holds for every draft, save and finalize of that caller too: another answer is the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail {@value Caller#IDENTITY_CHANGED}, nothing
+     * read or written. An operation of several writes keeps one identity that way.
      *
      * @param caller the caller
      * @return {@link StoreOutcome#OK} with the pseudonym, or the non-success of the directory, for example
-     *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}
+     *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}, or the conflict of an expected
+     *         pseudonym the directory no longer answers
      * @throws NullPointerException if {@code caller} is {@code null}; an exception of the directory propagates
      *                              unchanged
      */
     public StoreResult<String> pseudonym(Caller caller) {
-        Objects.requireNonNull(caller, CALLER);
-        StoreResult<String> resolved = persons.pseudonym(caller.authority(), caller.subject());
-        if (!resolved.isOk()) {
-            return resolved;
-        }
-        return StoreResult.ok(Objects.requireNonNull(resolved.value(), "pseudonym"));
-    }
-
-    /**
-     * Resolves the author of a write: the pseudonym of the caller through the active directory, with the caller's
-     * address.
-     *
-     * @param caller the caller
-     * @return {@link StoreOutcome#OK} with the author, or the non-success of {@link #pseudonym(Caller)}
-     */
-    private StoreResult<Author> author(Caller caller) {
-        StoreResult<String> resolved = pseudonym(caller);
-        if (!resolved.isOk()) {
-            return new StoreResult<>(resolved.outcome(), null, resolved.detail());
-        }
-        return StoreResult.ok(new Author(Objects.requireNonNull(resolved.value()), caller.email()));
+        return authored.pseudonym(caller);
     }
 
     /**
@@ -237,15 +220,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(edits, "edits");
-        Objects.requireNonNull(message, "message");
-        StoreResult<Author> author = author(caller);
-        if (!author.isOk()) {
-            return new StoreResult<>(author.outcome(), null, author.detail());
-        }
-        return clone.writes().draft(Objects.requireNonNull(author.value()), key, edits, message);
+        return authored.draft(caller, key, edits, message);
     }
 
     /**
@@ -323,7 +298,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return saveAs(caller, attestation, key, expectedBlobIds, message, null);
+        return authored.save(caller, attestation, key, expectedBlobIds, message, null);
     }
 
     /**
@@ -366,26 +341,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return saveAs(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, "step"));
-    }
-
-    /**
-     * Saves after the arguments were checked and the author was resolved through the directory; a non-success of the
-     * directory is the save's {@link SaveResult.NotSaved}, nothing read or written.
-     */
-    private SaveResult saveAs(Caller caller, Attestation attestation, DocumentKey key,
-            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step) {
-        Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
-        Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
-        Objects.requireNonNull(message, "message");
-        StoreResult<Author> author = author(caller);
-        if (!author.isOk()) {
-            return SaveResult.NotSaved.of(author);
-        }
-        return clone.writes().save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message,
-                step);
+        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, "step"));
     }
 
     /**
@@ -469,7 +425,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key) {
-        return finalizeAs(caller, attestation, key, null);
+        return authored.finalizeVersion(caller, attestation, key, null);
     }
 
     /**
@@ -510,24 +466,8 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return finalizeAs(caller, attestation, key, Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
-    }
-
-    /**
-     * Finalizes after the arguments were checked and the author was resolved through the directory; a non-success of
-     * the directory is the finalize's result, nothing fetched, written or pushed.
-     */
-    private StoreResult<Version> finalizeAs(Caller caller, Attestation attestation, DocumentKey key,
-            @Nullable String expectedCommitId) {
-        Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
-        Objects.requireNonNull(key, "key");
-        StoreResult<Author> author = author(caller);
-        if (!author.isOk()) {
-            return new StoreResult<>(author.outcome(), null, author.detail());
-        }
-        return clone.writes().finalizeVersion(Objects.requireNonNull(author.value()), attestation, key,
-                expectedCommitId);
+        return authored.finalizeVersion(caller, attestation, key,
+                Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
     }
 
     /**
@@ -708,8 +648,7 @@ public final class StoreWriter implements AutoCloseable {
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, "branch");
         Objects.requireNonNull(listener, "listener");
-        String full = branch.startsWith(StoreReferences.HEADS) ? branch : StoreReferences.HEADS + branch;
-        return clone.subscribe(full, listener);
+        return clone.subscribe(branch, listener);
     }
 
     /**

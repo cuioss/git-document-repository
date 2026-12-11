@@ -16,8 +16,11 @@
 package de.cuioss.git.document.forms;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 
 import de.cuioss.git.document.store.Caller;
@@ -48,7 +51,42 @@ final class TestPersons implements PersonDirectory {
 
     private static final String NOT_SUPPORTED = "the test directory keeps no entries";
 
+    /** The scripted changes of an answer, keyed by subject; a test uses a subject of its own and {@link #forget}s it. */
+    private final Map<String, Switch> switches = new ConcurrentHashMap<>();
+
+    /**
+     * The answer of a subject from some lookup on.
+     *
+     * @param remaining the lookups still answered as the subject names the pseudonym
+     * @param pseudonym the pseudonym answered after them
+     */
+    private record Switch(AtomicInteger remaining, String pseudonym) {
+    }
+
     private TestPersons() {
+    }
+
+    /**
+     * Scripts the directory to answer another pseudonym for a caller after a number of lookups, as it does when a binding
+     * is published between two writes of one operation. A test uses a caller of its own and
+     * {@linkplain #forget(Caller) forgets} it at the end; the directory is shared by the tests of the package.
+     *
+     * @param caller    a caller created by {@link #caller(String)}
+     * @param lookups   the number of lookups of the caller still answered with its own pseudonym; {@code 0} switches
+     *                  at once
+     * @param pseudonym the pseudonym every later lookup answers
+     */
+    static void switchAfter(Caller caller, int lookups, String pseudonym) {
+        DIRECTORY.switches.put(caller.subject(), new Switch(new AtomicInteger(lookups), pseudonym));
+    }
+
+    /**
+     * Removes the scripted change of a caller.
+     *
+     * @param caller the caller of {@link #switchAfter(Caller, int, String)}
+     */
+    static void forget(Caller caller) {
+        DIRECTORY.switches.remove(caller.subject());
     }
 
     /**
@@ -88,6 +126,10 @@ final class TestPersons implements PersonDirectory {
         }
         if (!subject.startsWith(SUBJECT_PREFIX) || subject.length() == SUBJECT_PREFIX.length()) {
             return StoreResult.of(StoreOutcome.REFUSED, "the test directory knows no such subject");
+        }
+        Switch scripted = switches.get(subject);
+        if (scripted != null && scripted.remaining().getAndDecrement() <= 0) {
+            return StoreResult.ok(scripted.pseudonym());
         }
         return StoreResult.ok(subject.substring(SUBJECT_PREFIX.length()));
     }

@@ -109,9 +109,13 @@ final class StoreClone {
         return schedules;
     }
 
-    /** Subscribes a listener to a branch by its full name; see {@link StoreWriter#subscribe}. */
+    /**
+     * Subscribes a listener to a branch, by its full name or its name below {@code refs/heads/}; see
+     * {@link StoreWriter#subscribe}.
+     */
     CommitListener.Subscription subscribe(String branch, CommitListener listener) {
-        return listeners.subscribe(branch, listener);
+        String full = branch.startsWith(StoreReferences.HEADS) ? branch : StoreReferences.HEADS + branch;
+        return listeners.subscribe(full, listener);
     }
 
     /**

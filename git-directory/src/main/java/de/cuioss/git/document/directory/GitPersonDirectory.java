@@ -1074,7 +1074,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return entryTooLarge();
             }
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content));
-            return written("create", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
+            return writtenUnderHold("create", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
                     tip -> {
                         Optional<String> bound = tip.holderOf(subjectHash);
                         if (bound.isPresent()) {
@@ -1166,20 +1166,29 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String path = PersonSave.path(pseudonym);
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
-            // hold the chosen pseudonym for the pair while the save runs, so the writer, which resolves the author of
-            // a save on the thread that calls it (StoreWriter.save), resolves it as the author and Actor; only this
-            // thread sees the hold, so no concurrent write of the pair is authored under a pseudonym not bound yet
-            // (GDR-DIR-7); the write lock admits one bind at a time, putIfAbsent never replaces another call's hold and
-            // remove(key, value) drops only the hold of this call
-            var hold = new BindHold(pseudonym, Thread.currentThread());
-            boolean holding = heldForBind.putIfAbsent(subjectHash, hold) == null;
-            try {
-                return written("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
-                        tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
-            } finally {
-                if (holding) {
-                    heldForBind.remove(subjectHash, hold);
-                }
+            return writtenUnderHold("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
+                    tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
+        }
+    }
+
+    /**
+     * Saves the edits of a first login like {@link #written}, holding the chosen pseudonym for the pair from before the
+     * save until it ends, so the writer, which resolves the author of every draft and save on the thread that calls it
+     * ({@code StoreWriter}), resolves it as the author and {@code Actor} of the commit, whatever a concurrent
+     * {@link #drop(String, String)} and {@link #login(String, String)} of the pair hold meanwhile. Only this thread sees
+     * the hold, so no concurrent write of the pair is authored under a pseudonym not bound yet (GDR-DIR-7); the write
+     * lock admits one bind or create at a time, {@code putIfAbsent} never replaces another call's hold and
+     * {@code remove(key, value)} drops only the hold of this call.
+     */
+    private DirectoryResult<String> writtenUnderHold(String operation, Caller caller, String subjectHash,
+            String pseudonym, List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
+        var hold = new BindHold(pseudonym, Thread.currentThread());
+        boolean holding = heldForBind.putIfAbsent(subjectHash, hold) == null;
+        try {
+            return written(operation, caller, subjectHash, pseudonym, edits, attestation, check);
+        } finally {
+            if (holding) {
+                heldForBind.remove(subjectHash, hold);
             }
         }
     }
@@ -1722,8 +1731,26 @@ public final class GitPersonDirectory implements PersonDirectory {
                 yield DirectoryResult.ok(pseudonym);
             }
             case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
-            case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            case PersonSave.Failed(StoreResult<?> failed) -> failedSave(subjectHash, failed);
         };
+    }
+
+    /**
+     * Maps a failed save of a first login. A save the store ended because the directory answers another pseudonym for
+     * the pair than the one the draft was written under, a binding published meanwhile, answers the pseudonym of the
+     * entry that holds the subject hash now, as a refused save of a held subject hash does; without such an entry the
+     * conflict is the result. Package-private for the test of that mapping, which no timing of a test reaches.
+     */
+    DirectoryResult<String> failedSave(String subjectHash, StoreResult<?> failed) {
+        if (Caller.IDENTITY_CHANGED.equals(failed.detail())) {
+            refresh();
+            PersonIndex published = index();
+            Optional<String> holder = published == null ? Optional.empty() : published.pseudonymOf(subjectHash);
+            if (holder.isPresent()) {
+                return DirectoryResult.ok(holder.get());
+            }
+        }
+        return DirectoryResult.passOn(failed);
     }
 
     /**

@@ -28,6 +28,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -718,6 +720,33 @@ class StageOperationsTest {
                             refused, "the open predecessor named"),
                     () -> assertEquals(Map.of("finding", "early"), partInDraft(fixture, key, "assessment"),
                             "the earlier edit of the draft restored, neither the part of the tip nor a completion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-STORE-19: a restore never redirects into the draft of another pseudonym")
+    void restoreSkippedWhenTheIdentityChanged(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        var caller = TestPersons.caller("p-restoring");
+        var other = "p-bound-after-save";
+        try (var fixture = open(remote)) {
+            // the lookups of the operation are the resolution, the staging draft and the save; the fourth, of the
+            // restore, finds the pair bound to another pseudonym
+            TestPersons.switchAfter(caller, 3, other);
+
+            var refused = fixture.transitions().complete(caller, ATTESTATION, key, "assessment", change(List.of()));
+
+            var staged = files(fixture.bareClone(), value(StoreReferences.draft("p-restoring", key)))
+                    .get(directory(key) + "assessment.yaml");
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
+                            refused, "the open predecessor named"),
+                    () -> assertNotNull(staged, "the draft of the call still holds what it staged"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(other, key))),
+                            "nothing was written into a draft of the pseudonym the directory answers now"));
+        } finally {
+            TestPersons.forget(caller);
         }
     }
 

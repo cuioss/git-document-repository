@@ -570,4 +570,40 @@ class IdentityVerificationTest {
                             "the version reference names the version commit"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-7, GDR-STORE-19: an identity that changes while the verifier runs ends the transition, nothing written")
+    void identityChangedWhileVerifyingWritesNothing(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        var caller = TestPersons.caller("p-verified");
+        var other = "p-bound-meanwhile";
+        // the verifier verifies the user resolved first and the directory binds the pair to another pseudonym before
+        // the transition writes, so the verified identity, the draft owner and the commit author would differ
+        IdentityVerifier verifier = request -> {
+            TestPersons.switchAfter(caller, 0, other);
+            return VerificationResult.VERIFIED;
+        };
+        try (var fixture = open(remote, verifier)) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(caller, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(new FormsResult.PassedOn(
+                            new StoreResult.PassedOn(GitOutcome.CONFLICT)), Caller.IDENTITY_CHANGED), result,
+                            "the store's identity conflict, passed on"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-verified", key))),
+                            "no draft under the verified pseudonym"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(other, key))),
+                            "no draft under the pseudonym the directory answers now"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
 }

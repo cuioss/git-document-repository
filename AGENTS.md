@@ -71,7 +71,8 @@ Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
-which creates none, and `Author` is package-private. Save and version commits are SSH-signed and carry an
+which creates none, and `Author` is package-private. A caller that `expecting` a pseudonym makes an operation of
+several writes refuse a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and version commits are SSH-signed and carry an
 `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
 unchecked parse failures into `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it

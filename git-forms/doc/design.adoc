@@ -838,8 +838,15 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] and the mess
 `reopen` resolve the caller's pseudonym once through `StoreWriter.pseudonym(caller)`, which asks the person directory
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). That pseudonym is the one of the
 `VerificationRequest` (<<GDR-FORMS-7>>) and of `by` in a stage's `completion`. Every write of the store asks the person
-directory again for the owner of the draft and the author of the commit it writes, so these agree with that pseudonym
-unless the directory's answer for the caller changes during the call. A non-success of the resolution ends the call
+directory again for the owner of the draft and the author of the commit it writes, and the caller of every write
+`expecting` the pseudonym resolved first (`Caller.expecting`), so the owner of the draft, the author of the commits, the
+pseudonym of the verification and `by` of a completion are one pseudonym. When the directory's answer for the caller
+changes during the call, a binding published while the verifier ran for example, the next write ends the call as the
+passed-on `CONFLICT` with the detail `identity: the pseudonym of the caller changed during the operation`, nothing
+written under the other pseudonym; the restoration of a stage operation that was not performed leaves a draft the
+changed identity no longer owns as it is, and does not write into the draft of the other pseudonym
+(`IdentityVerificationTest#identityChangedWhileVerifyingWritesNothing`,
+`StageOperationsTest#restoreSkippedWhenTheIdentityChanged`). A non-success of the resolution ends the call
 with the directory's outcome passed on, nothing written and the verifier not called. `git-forms` never builds an
 author itself.
 

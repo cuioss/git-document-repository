@@ -101,7 +101,9 @@ final class TransitionRunner {
         if (!resolved.isOk()) {
             return report(NO_MECHANISM, TransitionOutcomes.passOn(resolved));
         }
-        var invocation = new Invocation(caller, Objects.requireNonNull(resolved.value()), attestation, key);
+        String pseudonym = Objects.requireNonNull(resolved.value());
+        // every write of the transition expects the pseudonym resolved here, so a binding published meanwhile ends it
+        var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation, key);
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
         try {
@@ -173,8 +175,8 @@ final class TransitionRunner {
                 return report(mechanism, refusal);
             }
         }
-        var call = new TransitionCall(caller, pseudonym, attestation, verify, key, selfLoop, change, documentPath,
-                new TransitionCall.StageOperation(operation, stage), Instant.now());
+        var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, attestation, verify, key, selfLoop, change,
+                documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
         return report(mechanism, save.perform(call));
     }
 

@@ -203,9 +203,11 @@ public final class DocumentTransitions {
      *
      * The pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
      * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}. Every
-     * write of the store asks the person directory again for the owner of the draft and the author of its commits, so
-     * that pseudonym agrees with the one of the request unless the directory's answer for the caller changes during the
-     * call. A non-success of that
+     * write of the store asks the person directory again for the owner of the draft and the author of its commits, and
+     * expects that pseudonym ({@link Caller#expecting(String)}), so the pseudonym of the request, the owner of the
+     * draft and the author of the commits are one. When the directory's answer for the caller changes during the call,
+     * the next write ends the transition with the passed-on {@link GitOutcome#CONFLICT} and the detail
+     * {@value Caller#IDENTITY_CHANGED}, nothing written under the other pseudonym. A non-success of that
      * resolution ends the transition with the passed-on outcome of the directory, nothing written and the verifier not
      * called.
      *

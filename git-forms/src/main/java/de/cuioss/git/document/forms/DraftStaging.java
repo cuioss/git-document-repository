@@ -26,6 +26,7 @@ import java.util.Optional;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -189,8 +190,11 @@ final class DraftStaging {
         if (edits.isEmpty()) {
             return Restoration.SKIPPED;
         }
-        if (!writer.draft(call.caller(), call.key(), edits, RESTORE_MESSAGE).isOk()) {
-            return Restoration.FAILED;
+        StoreResult<String> restored = writer.draft(call.caller(), call.key(), edits, RESTORE_MESSAGE);
+        if (!restored.isOk()) {
+            // the directory answers another pseudonym than the call staged under: that draft is not this author's to
+            // write into, so nothing is restored there, and nothing is redirected
+            return Caller.IDENTITY_CHANGED.equals(restored.detail()) ? Restoration.SKIPPED : Restoration.FAILED;
         }
         return edits.size() == restoring.paths().size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
     }

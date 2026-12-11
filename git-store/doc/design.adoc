@@ -351,6 +351,16 @@ The save commit is signed (<<GDR-STORE-12>>); its message is the caller's, then 
 pseudonym and the trailers of `attestation` (<<GDR-STORE-13>>). The pseudonym is resolved first through the person
 directory (<<GDR-STORE-19>>); a non-success of the directory is the save's `NotSaved`, nothing read or written.
 
+*One identity for an operation of several writes.* The directory is asked on every draft, save and finalize, so its
+answer for a caller may change between two writes of one operation, a binding another instance published and a fetch
+delivered for example. A caller that `expecting(pseudonym)` a pseudonym, the `Caller` an operation of several writes
+builds from the pseudonym it resolved once, makes the store compare every answer with it: another answer ends the write
+as the passed-on `CONFLICT`, detail `Caller.IDENTITY_CHANGED` (`identity: the pseudonym of the caller changed during the
+operation`), nothing read, written or pushed, and the same for `StoreWriter.pseudonym(caller)`. The expectation is a
+check against the directory's answer: it never names the author, so no draft, save or finalize signature takes a
+pseudonym, and the directory stays the one source of it (`StoreWriterDraftTest`, nested class `ExpectedPseudonym`). A
+caller without an expectation follows the directory on every write, as before.
+
 *Message.* `git interpret-trailers` reads a line that starts with `---` as the end of the message, so the trailers
 after it would not be read as trailers. A caller's message with such a line is `NotSaved`, `MALFORMED`, detail
 `message: a line starts with ---`, naming the rule, never the message, before anything is read or written. The message
@@ -422,6 +432,8 @@ the save at once as the passed-on `UNREACHABLE` or `CREDENTIALS_INVALID`, nothin
 |a changed path conflicts (<<GDR-STORE-4>>) |`Conflicting`, passed-on `CONFLICT` |one
 |the person directory does not resolve the caller (<<GDR-STORE-19>>) |the directory's non-success, such as `REFUSED`
 |none
+|the directory answers another pseudonym than the caller expects (<<GDR-STORE-19>>) |`NotSaved`, passed-on `CONFLICT`,
+detail `identity: the pseudonym of the caller changed during the operation` |none
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
 that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one

@@ -337,12 +337,19 @@ final class PersonSave {
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
-        StoreResult<String> drafted = writer.draft(caller, key, edits, message);
+        // the draft and the save are authored by the pseudonym resolved here: a binding published between them ends
+        // the save as the store's identity conflict instead of looking for the draft under another pseudonym
+        StoreResult<String> author = writer.pseudonym(caller);
+        if (!author.isOk()) {
+            return new Failed(author);
+        }
+        Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
+        StoreResult<String> drafted = writer.draft(expecting, key, edits, message);
         if (!drafted.isOk()) {
             return new Failed(drafted);
         }
         var step = new Step(check, index, target.repository());
-        SaveResult saved = writer.save(caller, attestation, key, Map.of(), message, step);
+        SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
             // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
             case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);

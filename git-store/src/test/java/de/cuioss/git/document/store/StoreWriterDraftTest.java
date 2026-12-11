@@ -925,4 +925,108 @@ class StoreWriterDraftTest {
             }
         }
     }
+
+    @Nested
+    @DisplayName("One identity for the writes of an operation (GDR-STORE-19)")
+    class ExpectedPseudonym {
+
+        private static final String CHANGED = Caller.IDENTITY_CHANGED;
+
+        private void assertChanged(StoreResult<?> result, String message) {
+            assertAll(message,
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome()),
+                    () -> assertEquals(CHANGED, result.detail()));
+        }
+
+        @Test
+        @DisplayName("a caller that expects the pseudonym the directory answers writes as any caller")
+        void matchingExpectationWrites(@Remote LocalRemote remote) throws IOException {
+            var key = key(Kind.PER_DOCUMENT);
+            var author = pseudonym();
+            var caller = persons.caller(author).expecting(author);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                assertEquals(author, value(fixture.writer().pseudonym(caller)), "resolved");
+                value(fixture.writer().draft(caller, key, put(word()), word()));
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a draft as a conflict, nothing written")
+        void draftRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var after = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                value(fixture.writer().draft(expecting, key, put(word()), word()));
+                persons.register(caller.authority(), caller.subject(), after);
+
+                var drafted = fixture.writer().draft(expecting, key, put(word()), word());
+
+                assertChanged(drafted, "the second draft of the operation is refused");
+                try (Repository clone = fixture.openClone()) {
+                    assertNull(clone.exactRef(value(StoreReferences.draft(after, key))),
+                            "no draft is written under the pseudonym the directory answers now");
+                }
+                assertTrue(value(fixture.writer().drafts(after)).isEmpty(), "the other pseudonym holds no draft");
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a save as a conflict, nothing read or written")
+        void saveRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            persons.register(caller.authority(), caller.subject(), pseudonym());
+
+            try (var fixture = open(remote)) {
+                var saved = fixture.writer().save(expecting, ATTESTATION, key, Map.of(), word());
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved);
+                assertChanged(notSaved.toResult(), "the save is refused");
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a finalize as a conflict, nothing written")
+        void finalizeRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            persons.register(caller.authority(), caller.subject(), pseudonym());
+
+            try (var fixture = open(remote)) {
+                assertChanged(fixture.writer().finalizeVersion(expecting, ATTESTATION, key), "the finalize is refused");
+                assertChanged(fixture.writer().finalizeVersion(expecting, ATTESTATION, key, "0".repeat(40)),
+                        "the pinned finalize is refused");
+            }
+        }
+
+        @Test
+        @DisplayName("the expectation is a check: it never names the author, and a caller without one follows the directory")
+        void callerWithoutExpectationFollowsTheDirectory(@Remote LocalRemote remote) throws IOException {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var after = pseudonym();
+            var caller = persons.caller(before);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                persons.register(caller.authority(), caller.subject(), after);
+
+                value(fixture.writer().draft(caller, key, put(word()), word()));
+
+                assertEquals(1, value(fixture.writer().drafts(after)).size(), "the directory's answer names the draft");
+                assertTrue(value(fixture.writer().drafts(before)).isEmpty(), "the stale pseudonym names none");
+            }
+        }
+    }
 }

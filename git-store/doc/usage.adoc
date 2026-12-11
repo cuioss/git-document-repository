@@ -174,6 +174,12 @@ directory's non-success, passed on with nothing written. With the directory `git
 before the first write of a new user (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
 `writer.pseudonym(caller)` returns the pseudonym where the application needs it itself.
 
+An operation of several writes, such as a draft followed by a save, keeps one identity by building its `Caller` with
+`caller.expecting(pseudonym)` from the pseudonym it resolved once: when the directory answers another pseudonym for the
+pair before a later write, for example after a binding another instance published, that write ends as the passed-on
+`CONFLICT` with the detail `Caller.IDENTITY_CHANGED`, nothing written, and the application repeats the operation. The
+expectation only checks the directory's answer, it never names the author.
+
 === Write a draft
 
 [source,java]
