@@ -13,9 +13,12 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 Everything here is design. The two modules `git-messaging` and `git-messaging-inbox` do not exist yet. They build on
 further designs:
 
-* the contacts and the communication-type catalog of PLAN-07;
-* the inbox search and the new collection kind of PLAN-10;
-* the `notify` key of PLAN-15.
+* the person directory work of PLAN-03, and the contacts and communication-type catalog of PLAN-07;
+* the workflow model of PLAN-15 and PLAN-16, with its `notify` key;
+* the document search of PLAN-20.
+
+PLAN-10 builds the inbox, with its search and the new collection kind
+(xref:module-structure.adoc#_order[Module Structure, Order]).
 
 == The Problem
 
