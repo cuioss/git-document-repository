@@ -31,7 +31,7 @@ A *JSON Schema* per kind drives the form and validates the data before every sav
 (owner's decision, 2026-11-21; link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]).
 
 Mandatory fields are the exception: a save accepts them missing, so unfinished work can be shared. The transition out
-of the workflow's first state, such as submitting for review, and a release refuse it
+of the workflow's first state, such as submitting for review, and a finalize refuse it
 (xref:../requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2]).
 
 Any Draft 2020-12 validator can check the same data outside the application. The reverse does not hold: `git-forms`
@@ -93,20 +93,22 @@ own states instead of the defaults shown:
 |rework
 |save onto the working branch; back from review to draft
 
-|approve (release)
-|merge into `main` and tag, by the application; the signed release commit names the approver
+|approve (finalize)
+|merge into `main` as the next version, by the application; the signed version commit names the approver
 
 |revise
-|save onto the working branch; the next version starts as draft, `main` keeps the last release until the next
+|save onto the working branch; the next version starts as draft, `main` keeps the last version until the next
 approval
 
 |supersede
-|a last release marking the document withdrawn, for example when another replaces it; earlier tags stay
+|a last finalize marking the document withdrawn, for example when another replaces it; earlier versions stay
 |===
+
+A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`.
 
 *Identity verification* is declared per transition. The library calls the application's verifier before the
 transition writes anything and performs it only on confirmation; how to verify is the application's decision. By
-default every release, and so every approval, requires it, no other transition does, and an intermediate save never
+default every finalize, and so every approval, requires it, no other transition does, and an intermediate save never
 does (xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
 
 *Deadlines* per state are notification duties and review intervals, computed from the index and the history of the
@@ -129,7 +131,7 @@ in xref:../../git-forms/doc/design.adoc#stages[`git-forms`, Stages].
   `if`, `then` and `else` stays refused.
 * *Complete and reopen* are saves. `complete` records pseudonym and time in the part, which with its fragments is then
   read-only until `reopen` removes the record, even while the condition does not hold. Editing is never gated.
-* *The gate*: leaving the first state and every release are refused while an applicable stage is open, naming it.
+* *The gate*: leaving the first state and every finalize are refused while an applicable stage is open, naming it.
   They check the mandatory fields of every part except those of stages that do not apply.
 
 A stage's status (not applicable, open, completed) is derived from the data and offered to the index. Stages exist
@@ -152,7 +154,7 @@ Documents refer to each other by *typed references* across kinds and repositorie
 * `<catalog>:<id>` names a catalog entry, for example `team:payments` or `role:ciso`
   (xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
-On every `save` and `release`, not an intermediate save, `git-forms` checks through `LinkTargets` that the target
+On every `save` and `finalize`, not an intermediate save, `git-forms` checks through `LinkTargets` that the target
 exists: a document in the index of its alias's repository, a catalog entry through the catalog provider of
 `git-directory` (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store checks no link. A retired
 target stays resolvable, so old documents keep their meaning.
@@ -187,9 +189,9 @@ A collection is one of two kinds, since Git cannot nest a reference below anothe
 (xref:../requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]):
 
 * *Per-document*: each document gets a ULID, a sortable random identifier, naming its working branch
-  `refs/heads/<collection>/<id>`, data directory, release tag and link target.
-* *Numbered* (a register): all entries on one branch `refs/heads/<collection>`; a readable number names entry file, tag
-  and link target.
+  `refs/heads/<collection>/<id>`, data directory, versions and link target.
+* *Numbered* (a register): all entries on one branch `refs/heads/<collection>`; a readable number names entry file,
+  versions and link target.
 
 A readable number such as `R-042` (`prefix` and counter) is assigned on the first save from a counter file on the
 collection branch, changed in the same commit. Compare-and-swap makes it unique under concurrent creation: the loser

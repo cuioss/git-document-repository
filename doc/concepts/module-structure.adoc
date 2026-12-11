@@ -52,7 +52,7 @@ writing, compare-and-swap, in-core merge, notes; working trees (xref:../requirem
 configuration (xref:../requirements/git-testing.adoc[requirements])
 
 |`git-store`
-|Registry, configuration, codecs, providers; drafts, save, release, draft expiry, index, listeners; signature,
+|Registry, configuration, codecs, providers; drafts, save, finalize, draft expiry, index, listeners; signature,
 identity trailers from the application's `Attestation`, signature verification; anchoring with the provider `signed`
 (xref:storage-engine.adoc[Storage Engine], xref:identity-and-signing.adoc[Identity and Signing])
 

@@ -28,10 +28,10 @@ import java.util.OptionalInt;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
@@ -47,9 +47,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The checkpoints of one bare clone (GDR-STORE-16): a checkpoint is a commit whose tree holds the single file
  * {@value #REFS_FILE}, one line {@code <object id> SP <reference name> LF} per listed reference sorted by name in byte
- * order ({@link StoreReferences#listedByCheckpoint}: the branches, tags and notes, without the checkpoint tags and the
- * notes of anchor proofs), whose parent is the previous checkpoint (none for the first), whose author and committer is
- * the technical user and whose message is {@code Checkpoint <n>}. It is signed through {@link CommitSignatures} with
+ * order ({@link StoreReferences#listedByCheckpoint}: the branches, Git tags and notes, without the checkpoint tags and
+ * the notes of anchor proofs), whose parent is the previous checkpoint (none for the first), whose author and committer
+ * is the technical user and whose message is {@code Checkpoint <n>}. It is signed through {@link CommitSignatures} with
  * {@code GitCommitSigning(signer, null, null)} and carries no identity trailers (GDR-STORE-12, GDR-STORE-13).
  * <p>
  * The commit is reachable only through its tag {@code refs/tags/checkpoints/<n>}, {@code n} from 1, which is written

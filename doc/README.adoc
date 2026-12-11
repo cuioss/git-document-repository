@@ -80,6 +80,41 @@ These rules keep every document short and readable; apply them to each file you 
 * *Diagram first* for a structure, a flow or a lifecycle; the text adds only what the picture cannot show.
 * *State a fact once*, where it belongs (requirement, then design, then guide), and link to it from elsewhere.
 * *Keep anchors and ids.* `[#GDR-X-n]` anchors and file paths stay stable: other repositories link to them.
+* *Use the glossary.* Above `git-core`, a document uses the domain terms below; `git-core` uses Git's terms
+  (xref:adr/0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).
+
+[[_glossary]]
+.Glossary of the domain terms
+[cols="1,4"]
+|===
+|Term |Meaning
+
+|draft
+|The state a user works on, unshared until saved: its reference and commits are never pushed, and a save pushes its
+changes as one new commit. Who may read it is the application's access control.
+
+|save
+|Stores the draft and keeps the document open for further work.
+
+|finalize
+|Freezes the saved state into the next version.
+
+|version
+|A numbered state of a document: signed, possibly identity-verified, and never changed afterwards.
+
+|checkpoint
+|The technical term of anchoring for a signed snapshot of the repository's references, whose proof is then obtained.
+It is pending from the push of its tag until the push of its proof. One whose tag push failed is not yet pending: the
+local clone keeps it for a later push.
+
+|tag
+|A tag of a tag catalog, the feature of ADR-0013, and nothing else.
+|===
+
+Neither "release" nor "tag" names a version above `git-core`, and the libraries do not use "publish" as a name for
+finalizing. "Git tag" and "checkpoint tag" appear only where a text explains what Git stores; "template tag" stays the
+template language's term. The Maven release of the libraries and the release of a lock or a reservation keep their
+words.
 
 [[_concepts]]
 == Concepts
@@ -106,7 +141,7 @@ for approvals
 repositories with the rotation of `persons`, repositories per class
 
 |xref:concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]
-|Derived, complementary and assuring stores, anchoring of releases and checkpoints, post-commit listeners
+|Derived, complementary and assuring stores, anchoring of versions and checkpoints, post-commit listeners
 
 |xref:concepts/schema-driven-documents.adoc[Schema-Driven Documents]
 |Schema, data and generated output, workflow, deadlines, links, tags and the document search, running numbers
@@ -168,7 +203,7 @@ clients
 |Commits name pseudonyms; a pluggable person directory keeps persons in Git by default
 
 |xref:adr/0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[0007]
-|Releases and checkpoints are anchored through a pluggable provider
+|Versions and checkpoints are anchored through a pluggable provider
 
 |xref:adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[0008]
 |Documents are schema-driven YAML data with AsciiDoc fragments and generated output
@@ -213,13 +248,11 @@ for a known pseudonym.
 `git-timestamp` and `git-directory` declare no EasyMock and write doubles of simple functional contracts, such as
 `SigningKeySource`, by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
-* xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, release, index, listeners,
+* xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, finalize, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
 and `git-directory` (every write path).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
 none of their own. Whether a module works in a native image is verified by the consumer that builds one.
-* xref:requirements/general.adoc#GDR-GEN-6[GDR-GEN-6]: not met. Names saying release, and `git-core` types naming Git
-objects without the prefix `Git`, stay until PLAN-22 renames them.
 * xref:requirements/general.adoc#GDR-GEN-7[GDR-GEN-7]: met in part. The concepts document the default, and
 `directory.persons.repository` places the person entries in any registered repository; the inbox of PLAN-10 does not
 exist yet.
@@ -237,7 +270,8 @@ installs `RefusingFS.systemReader`, the recommended setup.
 |Implemented.
 
 |xref:requirements/git-store.adoc[git-store]
-|Registry, outcome list, the write path (drafts, explicit save, conflicts, draft expiry), release with tag, identity,
+|Registry, outcome list, the write path (drafts, explicit save, conflicts, draft expiry), finalize into a version,
+identity,
 index with contributors and snapshots, post-commit listeners, codecs, signature, verification, anchoring, own
 timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search
 a|* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to

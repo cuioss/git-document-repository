@@ -582,9 +582,9 @@ A `tsa` that names no name of the signer is refused with the detail
 * a proof of one octet above 1 MiB is refused before parsing, while one of exactly 1 MiB reaches the parser.
 
 `Rfc3161AnchoringTest` runs end to end with `anchor.provider = rfc3161`: `StoreProviders.select` with the configured
-provider, a release onto a `git-testing` local remote, `StoreWriter.anchor()`, and `AnchorVerification.verifyAnchors`
-reporting a complete anchoring with every proof verified. An unreachable authority leaves the release commit pending
-without failing the release.
+provider, a finalize onto a `git-testing` local remote, `StoreWriter.anchor()`, and `AnchorVerification.verifyAnchors`
+reporting a complete anchoring with every proof verified. An unreachable authority leaves the version commit pending
+without failing the finalize.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-timestamp`

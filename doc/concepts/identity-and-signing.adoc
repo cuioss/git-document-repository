@@ -18,8 +18,8 @@ and groups; in the first iteration no right derives from the directory's roles (
 xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
 * *No user needs a Git account.* Users log in at the application only, which authenticates them as it decides.
-* *The application merges releases.* Only the technical user may push to the protected `main`, and nobody may
-  force-push, so the application creates and signs the release commit.
+* *The application merges versions.* Only the technical user may push to the protected `main`, and nobody may
+  force-push, so the application creates and signs the version commit.
 * *Rights are the application's.* The Git server enforces only the technical user's access; the evidence of who did
   what lies in the signed commits, not in its audit log.
 
@@ -59,9 +59,9 @@ Identity-Verification: performed <3>
     <<_identity_verification>>).
 
 The application defines and documents the trailer keys and what an auditor reads from them. A repository can require
-keys (`commit.required-trailers`); the store refuses a save or release lacking one, without reading its value.
+keys (`commit.required-trailers`); the store refuses a save or finalize lacking one, without reading its value.
 
-A release commit carries the trailers of the approving user. Since the application merges the release, the approval
+A version commit carries the trailers of the approving user. Since the application merges the version, the approval
 is part of the signed commit, and the repository is the evidence.
 
 The signature shows:
@@ -95,8 +95,8 @@ attestation says, for example after a renewed sign-in. Every commit is signed th
 confidence in the identity behind an approval.
 
 The workflow declares it per transition (`verify-identity`, see
-xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). By default every release, and so every
-approval, requires it and nothing else does. A workflow may exempt a release or require it for a save, such as the
+xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). By default every finalize, and so every
+approval, requires it and nothing else does. A workflow may exempt a finalize or require it for a save, such as the
 submission into review; never for an intermediate save, which is automatic and never pushed
 (xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
 
@@ -107,7 +107,7 @@ The libraries enforce _that_ a verification ran, never _what_ was verified: no m
 A workflow requiring verification cannot run without a verifier, so "no verification" is always a verifier the
 application wrote.
 
-Every save and release commit of a verified transition carries `Identity-Verification: performed` after the
+Every save and version commit of a verified transition carries `Identity-Verification: performed` after the
 attestation. It records the caller's statement that a verification ran; the store cannot check it, since the
 application holds the signing key. Through `git-forms` the statement follows a verified result. Who may approve is a
 matter of access (see <<_one_technical_user>>).
@@ -129,7 +129,7 @@ The signature holds only when the operator gets five things right.
 ** The Git server can additionally require signed commits; when it marks one verified differs per vendor (table
    below). The technical user's key is therefore registered with its account, under the committer email the
    application writes.
-. *Combine with an anchor.* A proof for a release or checkpoint shows the signed commits it reaches existed before a
+. *Combine with an anchor.* A proof for a version or checkpoint shows the signed commits it reaches existed before a
   time: the own timestamp, signed with a separate anchor key, or an RFC 3161 timestamp from an independent authority.
   If the commit-signing key is later compromised or expires, only commits no earlier proof reaches are suspect.
 . *Separate responsibilities.* When Git administration and operation of the application or KMS lie with different

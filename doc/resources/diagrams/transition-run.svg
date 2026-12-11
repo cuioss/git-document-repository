@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Sequence diagram: five actors, dashed lifelines, solid requests, dashed returns,
-  activation bars; a transition on release with identity verification.
+  activation bars; a transition on finalize with identity verification.
   theme-handling: A (theme-neutral)
   see pm-documents:ref-svg-diagrams/standards/theme-handling.md
 -->
@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">A transition run of git-forms</title>
-  <desc  id="desc">The application calls perform on DocumentTransitions. DocumentTransitions reads the current state from the clone, on the local target branch, else main; a transition the workflow does not have, or whose from is not the current state, is TRANSITION_REFUSED. For a transition that requires it, the IdentityVerifier is called once, outside every lock of the store, and answers VERIFIED, NOT_VERIFIED or UNAVAILABLE; only VERIFIED continues. DocumentTransitions writes the edits and the file with the state to as a draft through StoreWriter, then saves the draft with a TransitionStep. On every attempt, on the remote tip, the step checks the state, merges the file, validates the data, checks the link targets, checks required and regenerates the output; it returns the files of the attempt or a refusal. The store commits and pushes with lease and returns the saved commit. A transition on release then calls release, pinned to the saved commit. DocumentTransitions returns Performed, Refused, Conflicting or NotPerformed.</desc>
+  <desc  id="desc">The application calls perform on DocumentTransitions. DocumentTransitions reads the current state from the clone, on the local target branch, else main; a transition the workflow does not have, or whose from is not the current state, is TRANSITION_REFUSED. For a transition that requires it, the IdentityVerifier is called once, outside every lock of the store, and answers VERIFIED, NOT_VERIFIED or UNAVAILABLE; only VERIFIED continues. DocumentTransitions writes the edits and the file with the state to as a draft through StoreWriter, then saves the draft with a TransitionStep. On every attempt, on the remote tip, the step checks the state, merges the file, validates the data, checks the link targets, checks required and regenerates the output; it returns the files of the attempt or a refusal. The store commits and pushes with lease and returns the saved commit. A transition on finalize then calls finalizeVersion, pinned to the saved commit, and receives the version. DocumentTransitions returns Performed, Refused, Conflicting or NotPerformed.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -94,12 +94,12 @@
   <line class="arrow-return" x1="675" y1="542" x2="295" y2="542" marker-end="url(#arrow)"/>
   <text x="488" y="534" class="arrow-lbl">saved commit | outcome</text>
 
-  <!-- release -->
+  <!-- finalize -->
   <line class="arrow" x1="295" y1="574" x2="680" y2="574" marker-end="url(#arrow)"/>
-  <text x="488" y="566" class="arrow-lbl">release, pinned to the saved commit</text>
+  <text x="488" y="566" class="arrow-lbl">finalizeVersion, pinned to the saved commit</text>
   <line class="arrow-return" x1="680" y1="604" x2="295" y2="604" marker-end="url(#arrow)"/>
-  <text x="488" y="596" class="arrow-lbl">tag | outcome</text>
-  <text x="304" y="626" class="note-lbl">transitions on release only</text>
+  <text x="488" y="596" class="arrow-lbl">version | outcome</text>
+  <text x="304" y="626" class="note-lbl">transitions on finalize only</text>
 
   <line class="arrow-return" x1="285" y1="642" x2="90" y2="642" marker-end="url(#arrow)"/>
   <text x="188" y="634" class="arrow-lbl">Result</text>

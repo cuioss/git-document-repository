@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  * without changes writes no commit, so its save calls no step.
  * <p>
  * The step runs under the locks of the save: the shared side of the clone's maintenance lock, the lock of the draft and
- * the transport lock. Every other save, release and fetch of the clone waits while it runs, so a step is expected to
+ * the transport lock. Every other save, finalize and fetch of the clone waits while it runs, so a step is expected to
  * return within milliseconds, reading the view only and calling no remote service. It should not call the writer it
  * belongs to; one that does gets {@link StoreOutcome#REFUSED} from {@link StoreWriter#expireDrafts}, which would need
  * the exclusive side of the maintenance lock the step's thread already holds shared, instead of a deadlock.
