@@ -67,8 +67,7 @@ The call is `send(sender, attestation, recipients, body, types...)`
 D3). It replaces the signature `send(sender, attestation, body, types...)` of the owner's decision of 2026-12-08, which
 named no recipients. The signatures are a sketch; the module fixes them.
 
-* *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym, as for every save (D4). An
-  external channel receives this pseudonym, never a name.
+* *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym, as for every save (D4).
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).
@@ -114,7 +113,7 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 |The application
 |===
 
-* *The mapping* names one channel per type id of the catalog. The libraries ship no e-mail or chat channel.
+* *The mapping* names at most one channel per type id of the catalog. The libraries ship no e-mail or chat channel.
 * *An expected failure is a result.* A refused or unreachable server is a failed or unavailable outcome, not an
   exception.
 * *The SPI states what an implementation may throw.* By the owner's rule of 2026-12-07, it never declares or catches a
@@ -233,6 +232,3 @@ application's duty, as for an attestation.
 * xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
   -- the `persons` repository and its rotation.
 * xref:module-structure.adoc[Module Structure] -- the planned modules and their proposed edges.
-
-The concept stops at the library's edge: how a channel formats an e-mail, and when the application schedules its runs,
-remain the application's.

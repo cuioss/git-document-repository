@@ -46,8 +46,8 @@ persons (repository, directory.persons.repository)
   refs/heads/<collection>/<pseudonym>  ← planned inbox: one branch per recipient, not a path on main
 ----
 
-The inbox in the listing is design of the planned module `git-messaging-inbox`: each recipient's messages lie on a
-branch of their own (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
+The inbox in the listing is design of the planned module `git-messaging-inbox`
+(xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
 * *Roles and teams* lie at the fixed paths above; an application catalog at the path its configuration names,
   `catalog/` being only a convention.
