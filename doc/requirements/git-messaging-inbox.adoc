@@ -88,7 +88,8 @@ D14 and D18.
 == GDR-INBOX-8: Rotation of `persons`
 
 * A rotation of the `persons` repository must carry every open message into the new repository.
-* It must not carry a done message, even one within its retention.
+* It must not carry a done message, even one within its retention. This is an exception to the current files that
+  xref:general.adoc#GDR-GEN-8[GDR-GEN-8] names.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D12, and
