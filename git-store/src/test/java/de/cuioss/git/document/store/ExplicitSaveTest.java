@@ -334,11 +334,17 @@ class ExplicitSaveTest {
     }
 
     /**
-     * The writer under test with its clone, its technical user, its clock, its transport double and its pause between
-     * lost leases, which never sleeps.
+     * The writer under test with its clone, its technical user, its clock, its transport double, its pause between
+     * lost leases, which never sleeps, and its person directory.
      */
     private record Fixture(StoreWriter writer, Path gitDir, TechnicalUser user, Instant now,
-    ScriptedRepositoryOperations operations, RecordingLeasePause pause) implements AutoCloseable {
+    ScriptedRepositoryOperations operations, RecordingLeasePause pause, TestPersonDirectory persons)
+            implements AutoCloseable {
+
+        /** The caller the directory of the writer resolves to the author. */
+        Caller caller(Author author) {
+            return persons.caller(author);
+        }
 
         Repository openClone() throws IOException {
             return new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
@@ -352,7 +358,7 @@ class ExplicitSaveTest {
         }
 
         String draft(Author author, DocumentKey key, List<GitTreeEdit> edits) {
-            return value(writer.draft(author, key, edits, word()));
+            return value(writer.draft(caller(author), key, edits, word()));
         }
 
         SaveResult save(Author author, DocumentKey key, Map<String, String> expected) {
@@ -360,7 +366,7 @@ class ExplicitSaveTest {
         }
 
         SaveResult save(Author author, DocumentKey key, Map<String, String> expected, String message) {
-            return writer.save(author, ATTESTATION, key, expected, message);
+            return writer.save(caller(author), ATTESTATION, key, expected, message);
         }
 
         @Override
@@ -385,9 +391,11 @@ class ExplicitSaveTest {
         var gitDir = temp.resolve(word() + ".git");
         var now = time();
         var operations = new ScriptedRepositoryOperations();
+        var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
-        return new Fixture(writer, gitDir, user, now, operations, pause);
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
+                new StoreProviders(source, persons, null)));
+        return new Fixture(writer, gitDir, user, now, operations, pause, persons);
     }
 
     /** A signing key source that cannot be reached for any call. */
@@ -641,7 +649,7 @@ class ExplicitSaveTest {
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, puts(files(word() + "d")));
 
-                var result = fixture.writer().save(author, ATTESTATION, key, Map.of(), word(),
+                var result = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(), word(),
                         attempt -> new SaveStep.Edits(attempt.tipContent(large).map(content -> List.<GitTreeEdit>of())
                                 .orElse(List.of())));
 
@@ -1367,7 +1375,7 @@ class ExplicitSaveTest {
                 var draft = fixture.draft(author, key, puts(files(word() + "x")));
                 int fetches = fixture.operations().fetches().size();
 
-                var result = fixture.writer().save(author, reserved, key, Map.of(), word());
+                var result = fixture.writer().save(fixture.caller(author), reserved, key, Map.of(), word());
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
@@ -1391,12 +1399,13 @@ class ExplicitSaveTest {
                 var draft = fixture.draft(author, key, puts(files(word() + "x")));
                 int fetches = fixture.operations().fetches().size();
                 var writer = fixture.writer();
+                var caller = fixture.caller(author);
                 var attestation = throwing(thrown);
                 Map<String, String> expectedBlobIds = Map.of();
                 var message = word();
 
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> writer.save(author, attestation, key, expectedBlobIds, message),
+                        () -> writer.save(caller, attestation, key, expectedBlobIds, message),
                         "the exception of the attestation is not caught");
 
                 assertSame(thrown, failure, "the same exception");
@@ -1426,7 +1435,7 @@ class ExplicitSaveTest {
                 var message = word();
 
                 var saved = assertInstanceOf(SaveResult.Saved.class,
-                        fixture.writer().save(author, counting, key, Map.of(), message));
+                        fixture.writer().save(fixture.caller(author), counting, key, Map.of(), message));
 
                 assertAll(
                         () -> assertEquals(2, fixture.operations().pushes().size(), "a second attempt"),

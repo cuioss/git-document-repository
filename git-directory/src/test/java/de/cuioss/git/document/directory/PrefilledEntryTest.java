@@ -27,6 +27,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -39,10 +40,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 
 
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -92,15 +94,26 @@ class PrefilledEntryTest {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
     }
 
-    /** An administrator whose pseudonym names no entry. */
-    private static Author administrator() {
-        return Author.of(new Pseudonyms().next());
+    /**
+     * An administrator whose pair no entry holds, so the directory resolves a pseudonym held in memory for it, which
+     * names no entry.
+     */
+    private static Caller administrator() {
+        return Caller.of(AUTHORITY, word());
     }
 
     /** The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}. */
     private static GitPersonDirectory directoryOf(String alias) {
+        return directoryOf(alias, new Pseudonyms()::next);
+    }
+
+    /**
+     * The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}, drawing every new
+     * pseudonym from the given source.
+     */
+    private static GitPersonDirectory directoryOf(String alias, Supplier<String> newPseudonyms) {
         return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
-                new Pseudonyms()::next, () -> {
+                newPseudonyms, () -> {
                 }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
     }
 
@@ -148,6 +161,8 @@ class PrefilledEntryTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
+            String administratorPseudonym = value(persons.pseudonym(administrator.authority(),
+                    administrator.subject()));
             var saved = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
             String pseudonym = value(saved);
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
@@ -163,9 +178,10 @@ class PrefilledEntryTest {
                     () -> assertEquals(List.of(pseudonym), value(persons.holders(TEAM, ROLE)), "holds its role"),
                     () -> assertEquals(List.of(pseudonym), value(persons.unbound(MEMBERSHIPS)).stream()
                             .map(PersonEntry.Member::pseudonym).toList(), "a binding candidate"),
-                    () -> assertEquals(administrator.pseudonym(), commit.getAuthorIdent().getName(),
+                    () -> assertNotEquals(administratorPseudonym, pseudonym, "the entry takes its own pseudonym"),
+                    () -> assertEquals(administratorPseudonym, commit.getAuthorIdent().getName(),
                             "the administrator authors the save"),
-                    () -> assertEquals(List.of(administrator.pseudonym()), commit.getFooterLines("Actor"),
+                    () -> assertEquals(List.of(administratorPseudonym), commit.getFooterLines("Actor"),
                             "the administrator is the Actor"));
             assertNotDisclosed(remote.repository(), name);
         }
@@ -624,20 +640,23 @@ class PrefilledEntryTest {
     @Test
     @DisplayName("GDR-DIR-7: the pseudonym of an unbound entry authors no directory save before its binding")
     void shouldRefuseUnboundPseudonymAsAuthor(@Remote LocalRemote remote) throws Exception {
-        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        String pseudonym = new Pseudonyms().next();
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), "name: " + word()
+                + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n"));
         var alias = word();
-        var persons = directoryOf(alias);
+        // the source holds the unbound entry's pseudonym for the author's pair, so the store resolves it as the author
+        var persons = directoryOf(alias, () -> pseudonym);
 
         try (var ignored = attached(remote, alias, persons)) {
-            String pseudonym = value(persons.saveUnbound(administrator(), attestation(), word(), MEMBERSHIPS));
-            ObjectId tip = mainCommit(remote.repository()).getId();
-            var unboundAuthor = Author.of(pseudonym);
+            var unboundAuthor = administrator();
+            String resolved = value(persons.pseudonym(unboundAuthor.authority(), unboundAuthor.subject()));
 
             var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS));
             var change = recorded(persons.save(unboundAuthor, attestation(),
                     new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
 
             assertAll(
+                    () -> assertEquals(pseudonym, resolved, "the author resolves to the unbound entry's pseudonym"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), newEntry.outcome(),
                             "no new entry"),
                     () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, newEntry.detail(), "the detail"),

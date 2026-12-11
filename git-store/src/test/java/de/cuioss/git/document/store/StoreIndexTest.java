@@ -113,6 +113,9 @@ class StoreIndexTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -341,7 +344,8 @@ class StoreIndexTest {
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(interval), List.of(),
-                TestKeys.ed25519().source(), operations, Clock.fixed(now, ZoneOffset.UTC)));
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), operations,
+                Clock.fixed(now, ZoneOffset.UTC)));
         Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
         contributors.put(layout.documents(), recorder);
         contributors.put(layout.numbered(), recorder);
@@ -583,10 +587,11 @@ class StoreIndexTest {
     }
 
     /** Writes a draft of one file of the document and saves it. */
-    private static String save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
-        value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
+    private String save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
+        var caller = persons.caller(author);
+        value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
                 word()));
-        var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
+        var saved = writer.save(caller, ATTESTATION, key, Map.of(), word());
         return assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved).commitId();
     }
 
@@ -672,7 +677,7 @@ class StoreIndexTest {
             var layout = layout(remote.repository());
 
             try (var fixture = open(remote, layout)) {
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, layout.working()));
+                var version = value(fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, layout.working()));
 
                 assertAll(
                         () -> assertEquals(Optional.of(version.commitId()),
@@ -835,9 +840,9 @@ class StoreIndexTest {
             var later = content();
 
             try (var fixture = open(remote, layout)) {
-                var first = value(fixture.writer().finalizeVersion(author, ATTESTATION, layout.working()));
+                var first = value(fixture.writer().finalizeVersion(persons.caller(author), ATTESTATION, layout.working()));
                 save(fixture.writer(), author, layout.working(), path(layout.working(), ".json"), later);
-                var second = value(fixture.writer().finalizeVersion(author, ATTESTATION, layout.working()));
+                var second = value(fixture.writer().finalizeVersion(persons.caller(author), ATTESTATION, layout.working()));
                 var sourcesBefore = fixture.index().sources();
                 var firstValue = entry(filesOf(layout.working(), layout.workingTree()));
                 var shortName = first.reference().substring(StoreReferences.GIT_TAGS.length());
@@ -888,7 +893,8 @@ class StoreIndexTest {
             contributors.put(layout.numbered(), recorder);
 
             try (var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
-                         configuration(Duration.ofMinutes(1)), List.of(), TestKeys.ed25519().source(),
+                         configuration(Duration.ofMinutes(1)), List.of(),
+                         new StoreProviders(TestKeys.ed25519().source(), persons, null),
                          new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)))) {
                 var failure = assertThrows(IllegalStateException.class, () -> StoreIndex.open(writer, contributors),
                         "the exception of the contributor leaves open");

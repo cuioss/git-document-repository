@@ -352,14 +352,17 @@ class IdentityTrailersTest {
                     new UsernamePasswordCredentialsProvider(word(), word()));
             var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
 
+            var persons = new TestPersonDirectory();
+            var caller = persons.caller(author);
+
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-                         TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                         Clock.fixed(time(), ZoneOffset.UTC)))) {
-                var draftId = value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
+                         new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                         new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
+                var draftId = value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
                         word().getBytes(StandardCharsets.UTF_8))), draftMessage));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
-                        writer.save(author, attestation, key, Map.of(), saveMessage));
-                var version = value(writer.finalizeVersion(author, attestation, key));
+                        writer.save(caller, attestation, key, Map.of(), saveMessage));
+                var version = value(writer.finalizeVersion(caller, attestation, key));
 
                 try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
                              .build()) {
@@ -400,14 +403,17 @@ class IdentityTrailersTest {
             var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
             var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
 
+            var persons = new TestPersonDirectory();
+            var caller = persons.caller(author);
+
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-                         TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                         Clock.fixed(time(), ZoneOffset.UTC)))) {
-                value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
+                         new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                         new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
                         word().getBytes(StandardCharsets.UTF_8))), word()));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
-                        writer.save(author, attestation, key, Map.of(), saveMessage));
-                var version = value(writer.finalizeVersion(author, attestation, key));
+                        writer.save(caller, attestation, key, Map.of(), saveMessage));
+                var version = value(writer.finalizeVersion(caller, attestation, key));
 
                 var save = parse(remote.repository(), saved.commitId());
                 var finalized = parse(remote.repository(), version.commitId());

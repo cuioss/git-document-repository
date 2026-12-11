@@ -38,7 +38,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Opens the bare clone of one {@link StoreWriter}: checks the arguments of {@link StoreWriter#open}, builds the
- * {@link Providers} from the signing key source or the selected {@link StoreProviders}, clones the remote if the clone
+ * {@link Providers} from the selected {@link StoreProviders}, whose person directory the writer itself holds, clones
+ * the remote if the clone
  * does not exist yet, opens the clone on a {@link RefusingFS}, refuses declared collections that hold one name twice
  * and a clone whose {@code origin} is not the registered remote, and builds the parts that work on the opened clone
  * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag of the
@@ -74,7 +75,7 @@ final class CloneOpening {
     }
 
     /**
-     * The arguments both overloads of {@link StoreWriter#open} share, as the caller passed them. The record checks
+     * The arguments of {@link StoreWriter#open}, as the caller passed them. The record checks
      * nothing itself: {@link CloneOpening} checks every argument, in the order of {@link StoreWriter#open}, after the
      * providers.
      *
@@ -92,19 +93,6 @@ final class CloneOpening {
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
     Clock clock, LeasePause pause) {
-    }
-
-    /**
-     * Opens the bare clone of a repository with the signing key source only, nothing anchored; see
-     * {@link StoreWriter#open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, SigningKeySource, RepositoryOperations, Clock)}.
-     *
-     * @param arguments the shared arguments of {@code open}
-     * @param signing   the active signing key source
-     * @return the results of {@link StoreWriter#open}, with the clone as the value
-     * @throws NullPointerException if an argument or a collection is {@code null}
-     */
-    static StoreResult<StoreClone> open(Arguments arguments, SigningKeySource signing) {
-        return open(arguments, new Providers(signing, null));
     }
 
     /**

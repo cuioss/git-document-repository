@@ -82,7 +82,10 @@ final class CloneWrites {
         this.requiredTrailers = List.copyOf(Objects.requireNonNull(requiredTrailers, "requiredTrailers"));
     }
 
-    /** Writes a draft under the shared side of the maintenance lock; see {@link StoreWriter#draft}. */
+    /**
+     * Writes a draft of the author the writer resolved through the directory under the shared side of the maintenance
+     * lock; see {@link StoreWriter#draft}.
+     */
     StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
         return clone.guard().shared(() -> parts.drafts().write(author, key, edits, message));
     }
@@ -93,9 +96,10 @@ final class CloneWrites {
     }
 
     /**
-     * Saves a draft; see {@link StoreWriter#save(Author, Attestation, DocumentKey, Map, String, SaveStep)}. The
-     * trailers of the attestation are read once and checked ({@link IdentityTrailers#read}) before anything is read
-     * from or written to the clone; every attempt of the save writes that checked snapshot.
+     * Saves a draft of the author the writer resolved through the directory; see
+     * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}. The trailers of the
+     * attestation are read once and checked ({@link IdentityTrailers#read}) before anything is read from or written to
+     * the clone; every attempt of the save writes that checked snapshot.
      */
     SaveResult save(Author author, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
             String message, @Nullable SaveStep step) {
@@ -116,9 +120,9 @@ final class CloneWrites {
     }
 
     /**
-     * Finalizes a document or entry into its next version, pinned to a commit or not; see
-     * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey, String)} and
-     * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey)}. The trailers of the attestation are read
+     * Finalizes a document or entry into its next version, pinned to a commit or not, as the author the writer
+     * resolved through the directory; see {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}
+     * and {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey)}. The trailers of the attestation are read
      * once and checked before anything is read from or written to the clone; every attempt writes that checked
      * snapshot.
      */

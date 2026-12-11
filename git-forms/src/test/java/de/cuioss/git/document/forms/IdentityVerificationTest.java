@@ -52,7 +52,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -93,7 +93,7 @@ class IdentityVerificationTest {
     /** The trailer of a verified save or version commit (GDR-STORE-13). */
     private static final String EVIDENCE = "Identity-Verification: performed";
 
-    private static final Author AUTHOR = Author.of("p-author");
+    private static final Caller AUTHOR =TestPersons.caller("p-author");
 
     @TempDir
     Path temp;
@@ -361,7 +361,7 @@ class IdentityVerificationTest {
             value(fixture.writer().fetch());
             changed = assertThrows(IllegalStateException.class,
                     () -> fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()), "a RuntimeException");
-            assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))),
+            assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key))),
                     "no draft written before the verifier");
         }
         Path second = Files.createDirectories(temp.resolve("second"));
@@ -451,11 +451,11 @@ class IdentityVerificationTest {
     void fourEyes(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var reviewer = Author.of("p-reviewer");
+        var reviewer = TestPersons.caller("p-reviewer");
         List<VerificationRequest> requests = new ArrayList<>();
         IdentityVerifier approverIsNotAuthor = request -> {
             requests.add(request);
-            return AUTHOR.pseudonym().equals(request.pseudonym()) ? VerificationResult.NOT_VERIFIED
+            return TestPersons.pseudonymOf(AUTHOR).equals(request.pseudonym()) ? VerificationResult.NOT_VERIFIED
                     : VerificationResult.VERIFIED;
         };
         try (var fixture = open(remote, approverIsNotAuthor)) {

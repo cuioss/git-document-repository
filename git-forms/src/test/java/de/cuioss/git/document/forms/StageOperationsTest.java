@@ -48,7 +48,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -82,7 +82,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions, the stage operations (GDR-FORMS-5)")
 class StageOperationsTest {
 
-    static final Author AUTHOR = Author.of("p-author");
+    static final Caller AUTHOR =TestPersons.caller("p-author");
 
     /** The pseudonym of the author of a completion written by the fixtures, never the author of a test. */
     static final String OTHER = "p-other";
@@ -285,7 +285,7 @@ class StageOperationsTest {
                     () -> assertEquals(saved, ObjectId.fromString(result.commitId()), "the save commit"),
                     () -> assertEquals(seeded, parent(remote.repository(), saved), "one commit on the seed"),
                     () -> assertEquals(true, triage.get("relevant"), "the part of the tip kept"),
-                    () -> assertEquals(AUTHOR.pseudonym(), completion.get("by"), "by is the pseudonym"),
+                    () -> assertEquals(TestPersons.pseudonymOf(AUTHOR), completion.get("by"), "by is the pseudonym"),
                     () -> assertTrue(String.valueOf(completion.get("at"))
                             .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"), "at in UTC to the second"),
                     () -> assertEquals("draft", state(remote.repository(), StoreReferences.target(key),
@@ -400,7 +400,7 @@ class StageOperationsTest {
             Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
             assertAll(
                     () -> assertEquals(true, triage.get("relevant"), "the draft's edit of the part saved"),
-                    () -> assertEquals(AUTHOR.pseudonym(), completion.get("by"), "by is the pseudonym"),
+                    () -> assertEquals(TestPersons.pseudonymOf(AUTHOR), completion.get("by"), "by is the pseudonym"),
                     () -> assertTrue(completion.containsKey("at"), "at written"));
         }
     }
@@ -827,7 +827,7 @@ class StageOperationsTest {
                         () -> assertEquals("autosave\n", draftFile(fixture, key, autosaved),
                                 "the draft as the listener wrote it"),
                         () -> assertEquals(ObjectId.fromString(Objects.requireNonNull(recreated.get())),
-                                tip(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))),
+                                tip(fixture.bareClone(), value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key))),
                                 "no restore commit on top of the draft the listener wrote"));
             }
         }
@@ -1003,7 +1003,7 @@ class StageOperationsTest {
 
     /** A file of the author's draft in the writer's clone with its mode, empty when the draft holds none. */
     private static Optional<GitTreeEdit.Put> draftPut(Fixture fixture, DocumentKey key, String path) {
-        return new CloneReader(fixture.bareClone()).file(value(StoreReferences.draft(AUTHOR.pseudonym(), key)),
+        return new CloneReader(fixture.bareClone()).file(value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key)),
                 path);
     }
 
@@ -1015,7 +1015,7 @@ class StageOperationsTest {
 
     /** A file of the author's draft in the writer's clone, {@code null} when the draft holds none. */
     private static @Nullable String draftFile(Fixture fixture, DocumentKey key, String path) {
-        return files(fixture.bareClone(), value(StoreReferences.draft(AUTHOR.pseudonym(), key))).get(path);
+        return files(fixture.bareClone(), value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key))).get(path);
     }
 
     /** The part of a document in the author's draft in the writer's clone, empty when the draft holds none. */

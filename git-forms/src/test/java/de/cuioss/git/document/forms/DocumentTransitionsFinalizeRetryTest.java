@@ -53,7 +53,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -101,7 +101,7 @@ class DocumentTransitionsFinalizeRetryTest {
     /** The attempts of a save and a finalize in the configuration of the fixture. */
     private static final int ATTEMPTS = 3;
 
-    private static final Author AUTHOR = Author.of("p-author");
+    private static final Caller AUTHOR =TestPersons.caller("p-author");
 
     @TempDir
     Path temp;

@@ -132,12 +132,12 @@ class SignatureVerificationTest {
     }
 
     /** The store, its signing key and its fixed commit time, saving onto {@code main} of the remote. */
-    private record Store(StoreWriter writer, TestKeys.Source source, Instant now, DocumentKey key)
-            implements AutoCloseable {
+    private record Store(StoreWriter writer, TestKeys.Source source, Instant now, DocumentKey key,
+    TestPersonDirectory persons) implements AutoCloseable {
 
         /** Saves one new file onto {@code main} and returns the commit. */
         ObjectId save() {
-            var author = Author.of("p-" + word());
+            var author = persons.caller("p-" + word());
             value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word(),
                     word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,
@@ -154,13 +154,14 @@ class SignatureVerificationTest {
     private Store open(LocalRemote remote) {
         var source = TestKeys.ed25519().source();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                 temp.resolve(word() + ".git"),
                 new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
-                configuration(), List.of(), source, new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                Clock.fixed(now, ZoneOffset.UTC)));
+                configuration(), List.of(), new StoreProviders(source, persons, null),
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC)));
         var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
-        return new Store(writer, source, now, key);
+        return new Store(writer, source, now, key, persons);
     }
 
     /** Writes an allowed-signers file. */
@@ -334,7 +335,7 @@ class SignatureVerificationTest {
     void repositoryKeysAreNeverConsulted(@Remote LocalRemote remote) throws Exception {
         try (var store = open(remote)) {
             var trusted = line("", store.source().key());
-            var author = Author.of("p-" + word());
+            var author = store.persons().caller("p-" + word());
             value(store.writer().draft(author, store.key(), List.of(new GitTreeEdit.Put(
                     ".allowed_signers", (trusted + "\n").getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class, store.writer().save(author, ATTESTATION, store.key(),

@@ -58,7 +58,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -293,7 +293,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            String prefilled = value(persons.saveUnbound(Author.of(new Pseudonyms().next()), attestation(), word(),
+            String prefilled = value(persons.saveUnbound(Caller.of(AUTHORITY, word()), attestation(), word(),
                     withHash));
 
             var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
@@ -500,9 +500,7 @@ class FirstLoginTest {
                     () -> assertEquals(chosen, value(login), "the next login is OK"),
                     () -> assertEquals(chosen, heldAfter, "the pair resolves to the bound entry"),
                     () -> assertNotEquals(held, chosen, "a pseudonym was held before"),
-                    () -> assertEquals(chosen, commit.getAuthorIdent().getName(), "the author is the bound pseudonym"),
                     () -> assertEquals("", commit.getAuthorIdent().getEmailAddress(), "without an address"),
-                    () -> assertEquals(List.of(chosen), commit.getFooterLines("Actor"), "the Actor"),
                     () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
                     () -> assertTrue(file.contains("\nsince: " + SINCE + "\n"), "since is kept as written"),

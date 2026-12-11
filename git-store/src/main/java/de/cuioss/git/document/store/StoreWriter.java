@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -106,12 +107,20 @@ public final class StoreWriter implements AutoCloseable {
     /** The opened clone and the parts that work on it; every operation delegates to it. */
     private final StoreClone clone;
 
-    private StoreWriter(StoreClone clone) {
+    /** The active person directory, asked for the author pseudonym of every draft, save and finalize. */
+    private final PersonDirectory persons;
+
+    private StoreWriter(StoreClone clone, PersonDirectory persons) {
         this.clone = clone;
+        this.persons = persons;
     }
 
     /**
-     * Opens the write path of a repository, cloning its remote first if the bare clone does not exist yet.
+     * Opens the write path of a repository, cloning its remote first if the bare clone does not exist yet, with the
+     * providers selected at start: the signing key source signs every save and version commit under
+     * {@code signing.key}, the person directory resolves the author pseudonym of every draft, save and finalize
+     * (GDR-STORE-19), and the anchor provider, when one is active, anchors the version commits and checkpoints of the
+     * repository (GDR-STORE-15).
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -119,10 +128,9 @@ public final class StoreWriter implements AutoCloseable {
      * @param configuration   the configuration of the store; {@code signing.key} must be set
      * @param collections     the declared collections of the repository, in declaration order; no name twice
      *                        (GDR-STORE-2)
-     * @param signing         the active signing key source ({@link StoreProviders#signing()}), which signs every save
-     *                        and version commit under {@code signing.key}
+     * @param providers       the selected providers ({@link StoreProviders#load} or {@link StoreProviders#select})
      * @param operations      the repository operations of {@code git-core}
-     * @param clock           the clock of every commit time
+     * @param clock           the clock of every commit time and of the due checks of the anchoring
      * @return {@link StoreOutcome#OK} with the writer; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code collections: a name is declared twice} for collections that declare one name twice, checked with
      *         {@link StoreReferences#collections(List)}, or with the detail {@code signing.key is missing} for a
@@ -135,34 +143,6 @@ public final class StoreWriter implements AutoCloseable {
      *         a path
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
-    // operator-selected: AaIOFP3oAtdQWIZKzKJs: public API decided by the operator (collections argument)
-    @SuppressWarnings("java:S107")
-    public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
-            StoreConfiguration configuration, List<DocumentCollection> collections, SigningKeySource signing,
-            RepositoryOperations operations, Clock clock) {
-        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
-                clock, LeasePause.backoff()), signing);
-    }
-
-    /**
-     * Opens the write path of a repository like
-     * {@link #open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, SigningKeySource, RepositoryOperations, Clock)},
-     * with the providers selected at start: the signing key source signs every save and version commit, and the anchor
-     * provider, when one is active, anchors the version commits and checkpoints of the repository (GDR-STORE-15).
-     *
-     * @param storeRepository the repository of the registry
-     * @param gitDir          the git directory of the bare clone
-     * @param user            the technical user: committer and holder of the transport credentials
-     * @param configuration   the configuration of the store; {@code signing.key} must be set
-     * @param collections     the declared collections of the repository, in declaration order; no name twice
-     *                        (GDR-STORE-2)
-     * @param providers       the selected providers ({@link StoreProviders#load} or {@link StoreProviders#select})
-     * @param operations      the repository operations of {@code git-core}
-     * @param clock           the clock of every commit time and of the due checks of the anchoring
-     * @return the results of
-     *         {@link #open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, SigningKeySource, RepositoryOperations, Clock)}
-     * @throws NullPointerException if an argument or a collection is {@code null}
-     */
     // operator-selected: AaIOFP3oAtdQWIZKzKJt: public API decided by the operator (collections argument)
     @SuppressWarnings("java:S107")
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
@@ -170,20 +150,6 @@ public final class StoreWriter implements AutoCloseable {
             RepositoryOperations operations, Clock clock) {
         return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
                 clock, LeasePause.backoff()), providers);
-    }
-
-    /**
-     * Opens the write path of a repository with the signing key source only, like the public form, with the
-     * {@link LeasePause} of the arguments; the seam through which the tests of the package pass a pause that never
-     * sleeps.
-     *
-     * @param arguments the arguments of {@code open}, the pause included
-     * @param signing   the active signing key source
-     * @return the results of the public form
-     * @throws NullPointerException if an argument or a collection is {@code null}
-     */
-    static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, SigningKeySource signing) {
-        return writer(CloneOpening.open(arguments, signing));
     }
 
     /**
@@ -197,15 +163,12 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
     static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, StoreProviders providers) {
-        return writer(CloneOpening.open(arguments, providers));
-    }
-
-    /** The writer over an opened clone, or the non-success of opening it. */
-    private static StoreResult<StoreWriter> writer(StoreResult<StoreClone> opened) {
+        Objects.requireNonNull(providers, "providers");
+        StoreResult<StoreClone> opened = CloneOpening.open(arguments, providers);
         if (!opened.isOk()) {
             return new StoreResult<>(opened.outcome(), null, opened.detail());
         }
-        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value())));
+        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value()), providers.persons()));
     }
 
     /**
@@ -218,24 +181,67 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Resolves the pseudonym of a caller through the active {@link PersonDirectory} (GDR-STORE-19): the pseudonym every
+     * draft, save and finalize of the caller is written under. The directory is asked on every call; nothing is
+     * cached. The detail of a non-success is that of the directory, which names no authority, subject or address.
+     *
+     * @param caller the caller
+     * @return {@link StoreOutcome#OK} with the pseudonym, or the non-success of the directory, for example
+     *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}
+     * @throws NullPointerException if {@code caller} is {@code null}; an exception of the directory propagates
+     *                              unchanged
+     */
+    public StoreResult<String> pseudonym(Caller caller) {
+        Objects.requireNonNull(caller, "caller");
+        StoreResult<String> resolved = persons.pseudonym(caller.authority(), caller.subject());
+        if (!resolved.isOk()) {
+            return resolved;
+        }
+        return StoreResult.ok(Objects.requireNonNull(resolved.value(), "pseudonym"));
+    }
+
+    /**
+     * Resolves the author of a write: the pseudonym of the caller through the active directory, with the caller's
+     * address.
+     *
+     * @param caller the caller
+     * @return {@link StoreOutcome#OK} with the author, or the non-success of {@link #pseudonym(Caller)}
+     */
+    private StoreResult<Author> author(Caller caller) {
+        StoreResult<String> resolved = pseudonym(caller);
+        if (!resolved.isOk()) {
+            return new StoreResult<>(resolved.outcome(), null, resolved.detail());
+        }
+        return StoreResult.ok(new Author(Objects.requireNonNull(resolved.value()), caller.email()));
+    }
+
+    /**
      * Writes an intermediate save: the next commit of {@code refs/drafts/<pseudonym>/<collection>/<id>}, created at
      * the tip of the local target branch (else {@code main}) when the user has no draft of the document yet
      * (GDR-STORE-2). The draft stays in the clone and is never pushed; its commit is unsigned and carries no trailers.
+     * <p>
+     * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
+     * non-success of the directory is returned passed on, with nothing read or written.
      *
-     * @param author  the author, whose pseudonym names the draft reference
+     * @param caller  the caller, whose pseudonym names the draft reference and the commit's author
      * @param key     the document or entry
      * @param edits   the edits, applied onto the draft's current tree
      * @param message the commit message
-     * @return {@link StoreOutcome#OK} with the full id of the draft commit, {@link StoreOutcome#MALFORMED} for a
-     *         pseudonym outside {@code [A-Za-z0-9-]+}, or the passed-on Git outcome that prevented the write
-     * @throws NullPointerException if an argument is {@code null}
+     * @return {@link StoreOutcome#OK} with the full id of the draft commit, the non-success of the directory,
+     *         {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+}, or the passed-on Git
+     *         outcome that prevented the write
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    public StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        Objects.requireNonNull(author, "author");
+    public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
         Objects.requireNonNull(message, "message");
-        return clone.writes().draft(author, key, edits, message);
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return clone.writes().draft(Objects.requireNonNull(author.value()), key, edits, message);
     }
 
     /**
@@ -272,21 +278,24 @@ public final class StoreWriter implements AutoCloseable {
      * after those references were emitted; an exception an {@link IndexContributor} or a {@link CommitListener} throws
      * there is added to it as suppressed.
      * <p>
-     * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is read or
+     * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
+     * non-success of the directory is returned passed on as {@link SaveResult.NotSaved}, with nothing read, written or
+     * pushed and the attestation not read. An exception of the attestation's {@link Attestation#trailers()} propagates
+     * unchanged before anything is read or
      * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
      * commit propagates unchanged as well: the commit stays pushed and the draft deleted, and the remaining indexes and
      * listeners of the save are not called.
      *
-     * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
+     * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
-     * @param attestation     what the application attests about the author, written after {@code Actor}
+     * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
      *                        path to be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @return {@link SaveResult.Saved} with the commit the target branch points at, {@link SaveResult.Conflicting}
      *         with every conflicting path, or {@link SaveResult.NotSaved} with the outcome that prevented the save, for
-     *         example {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
+     *         example the non-success of the directory, {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
      *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize
@@ -302,16 +311,17 @@ public final class StoreWriter implements AutoCloseable {
      *         for a permanent rejection of the push, for example by a protected branch or a hook,
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
-     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}
+     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}; an exception of the
+     *                              directory propagates unchanged
      */
-    public SaveResult save(Author author, Attestation attestation, DocumentKey key,
+    public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return clone.writes().save(author, attestation, key, expectedBlobIds, message, null);
+        return saveAs(caller, attestation, key, expectedBlobIds, message, null);
     }
 
     /**
-     * Saves the draft of the author for the document onto its target branch like
-     * {@link #save(Author, Attestation, DocumentKey, Map, String)}, with a per-attempt step (GDR-STORE-3); the
+     * Saves the draft of the caller for the document onto its target branch like
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String)}, with a per-attempt step (GDR-STORE-3); the
      * commit that carries the step's edits is signed and carries the identity trailers. The step runs on every
      * attempt, the first and each re-application onto a new tip, after the conflict check; it sees the tip and the tree
      * the draft's changes produce on it through a read-only {@link SaveStep.Attempt}. Its {@link SaveStep.Edits} are
@@ -334,7 +344,8 @@ public final class StoreWriter implements AutoCloseable {
      *                        path to be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @param step            the per-attempt step
-     * @return the results of {@link #save(Author, Attestation, DocumentKey, Map, String)}, and
+     * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}, the non-success of the
+     *         directory included, and
      *         {@link SaveResult.NotSaved} with
      *         {@link StoreOutcome#REFUSED} and the detail {@code <target>: step: refused} for a {@link SaveStep.Refusal},
      *         or with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} and the detail
@@ -343,12 +354,31 @@ public final class StoreWriter implements AutoCloseable {
      *         attempt; in both cases nothing is pushed, the draft stays unchanged and so does the target branch on the
      *         remote, while the fetch that attempt ran before the step may still have moved the local mirror of the
      *         target in the clone, emitted to the index and the listeners as after any fetch
-     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}
+     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}; an exception of the
+     *                              directory propagates unchanged
      */
-    public SaveResult save(Author author, Attestation attestation, DocumentKey key,
+    public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return clone.writes().save(author, attestation, key, expectedBlobIds, message,
-                Objects.requireNonNull(step, "step"));
+        return saveAs(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, "step"));
+    }
+
+    /**
+     * Saves after the arguments were checked and the author was resolved through the directory; a non-success of the
+     * directory is the save's {@link SaveResult.NotSaved}, nothing read or written.
+     */
+    private SaveResult saveAs(Caller caller, Attestation attestation, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step) {
+        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
+        Objects.requireNonNull(message, "message");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return SaveResult.NotSaved.of(author);
+        }
+        return clone.writes().save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message,
+                step);
     }
 
     /**
@@ -378,7 +408,7 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * This form finalizes the tip of the working or collection branch as each attempt finds it after its fetch, so a
      * save that moves the branch between a caller's save and this finalize is finalized with it. A caller that
-     * finalizes what it saved uses {@link #finalizeVersion(Author, Attestation, DocumentKey, String)}, pinned to the
+     * finalizes what it saved uses {@link #finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the
      * commit of that save.
      * <p>
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
@@ -393,12 +423,18 @@ public final class StoreWriter implements AutoCloseable {
      * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
      * as suppressed.
      * <p>
+     * The pseudonym of the user who finalizes is resolved first through the active {@link PersonDirectory}
+     * ({@link #pseudonym(Caller)}); a non-success of the directory is returned passed on, with nothing fetched, written
+     * or pushed and the attestation not read.
+     * <p>
      * The method is not named {@code finalize}, which would read as {@link Object}'s finalizer.
      *
-     * @param author      the user who finalizes, author of the version commit and its trailer {@code Actor}
+     * @param caller      the user who finalizes, whose pseudonym is the author of the version commit and its trailer
+     *                    {@code Actor}
      * @param attestation what the application attests about that user, written after {@code Actor}
      * @param key         the document or numbered entry
-     * @return {@link StoreOutcome#OK} with the {@link Version}; {@link StoreOutcome#INCOMPLETE} with the detail
+     * @return {@link StoreOutcome#OK} with the {@link Version}; the non-success of the directory;
+     *         {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code <reference>: not pushed (<outcome>)} when {@code main} moved and the push of the version reference
      *         failed or the remote holds the reference at another commit; {@link StoreOutcome#MALFORMED} for a
      *         malformed attestation (detail {@code attestation: trailer <n>: <rule>}), an attestation without a
@@ -417,15 +453,15 @@ public final class StoreWriter implements AutoCloseable {
      *         again), or the passed-on outcome that ended the finalize, for
      *         example {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}; no detail names a path, a content or
      *         a pseudonym
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    public StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key) {
-        return clone.writes().finalizeVersion(author, attestation, key, null);
+    public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key) {
+        return finalizeAs(caller, attestation, key, null);
     }
 
     /**
      * Finalizes a document or numbered entry pinned to the commit a save wrote (GDR-STORE-6), as
-     * {@link #finalizeVersion(Author, Attestation, DocumentKey)} does, with one difference: every attempt, after its
+     * {@link #finalizeVersion(Caller, Attestation, DocumentKey)} does, with one difference: every attempt, after its
      * fetch and before it writes anything, compares the tip of the working or collection branch with
      * {@code expectedCommitId} and refuses the finalize when they differ, and the merge input is that commit itself, so
      * the version holds exactly the saved commit. A save of the same document by another writer or clone after the
@@ -438,28 +474,46 @@ public final class StoreWriter implements AutoCloseable {
      * {@code newerSaveExists} {@code true} finalizes again to make its saved commit the next version. This is the
      * form for a caller that saves and then finalizes what it saved.
      *
-     * @param author           the user who finalizes, author of the version commit and its trailer {@code Actor}
+     * @param caller           the user who finalizes, whose pseudonym is the author of the version commit and its
+     *                         trailer {@code Actor}
      * @param attestation      what the application attests about that user, written after {@code Actor}
      * @param key              the document or numbered entry
      * @param expectedCommitId the full id of the commit to finalize, 40 lower-case hexadecimal digits, as
      *                         {@link SaveResult.Saved} returns it
-     * @return the results of {@link #finalizeVersion(Author, Attestation, DocumentKey)}, among them
+     * @return the results of {@link #finalizeVersion(Caller, Attestation, DocumentKey)}, the non-success of the
+     *         directory included, among them
      *         {@link StoreOutcome#OK} with a {@link Version} that names an earlier version commit whose missing
      *         reference this finalize completed, and {@link StoreOutcome#MALFORMED} with the detail
      *         {@code expectedCommitId: not a full commit id} for an id of another form, or the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code <branch>: no longer points to the saved commit} when the branch moved, nothing written or pushed;
      *         an exception of an {@link IndexContributor} or a {@link CommitListener} replaces the result as in
-     *         {@link #finalizeVersion(Author, Attestation, DocumentKey)}: the references the finalize pushed stay
+     *         {@link #finalizeVersion(Caller, Attestation, DocumentKey)}: the references the finalize pushed stay
      *         pushed, after an {@link StoreOutcome#INCOMPLETE} finalize {@code main} without the version reference,
      *         which a later finalize of the same key pushes while the remote lacks it; when the remote holds the
      *         reference at another commit, the later finalize counts that version and takes the next number
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    public StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key,
+    public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return clone.writes().finalizeVersion(author, attestation, key,
-                Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
+        return finalizeAs(caller, attestation, key, Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
+    }
+
+    /**
+     * Finalizes after the arguments were checked and the author was resolved through the directory; a non-success of
+     * the directory is the finalize's result, nothing fetched, written or pushed.
+     */
+    private StoreResult<Version> finalizeAs(Caller caller, Attestation attestation, DocumentKey key,
+            @Nullable String expectedCommitId) {
+        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(key, "key");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return clone.writes().finalizeVersion(Objects.requireNonNull(author.value()), attestation, key,
+                expectedCommitId);
     }
 
     /**

@@ -103,6 +103,9 @@ class AnchorNotesTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -157,7 +160,7 @@ class AnchorNotesTest {
         var provider = new ScriptedAnchorProvider(providerId);
         var gitDir = temp.resolve(word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(providerId), List.of(),
-                new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), provider), operations,
+                new StoreProviders(TestKeys.ed25519().source(), persons, provider), operations,
                 Clock.fixed(now, ZoneOffset.UTC)));
         return new Fixture(writer, operations, provider, user, gitDir);
     }
@@ -393,7 +396,7 @@ class AnchorNotesTest {
         commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
         try (var fixture = open(remote)) {
-            var author = Author.of(word());
+            var author = persons.caller(word());
             value(fixture.writer().draft(author, key,
                     List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
             var saved = assertInstanceOf(SaveResult.Saved.class,

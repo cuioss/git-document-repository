@@ -128,7 +128,7 @@ final class DraftStaging {
         } catch (ReadFailure e) {
             return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
-        StoreResult<String> drafted = writer.draft(call.author(), call.key(), edits, call.change().message());
+        StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());
         if (!drafted.isOk()) {
             return Drafted.ended(TransitionOutcomes.passOn(drafted));
         }
@@ -189,7 +189,7 @@ final class DraftStaging {
         if (edits.isEmpty()) {
             return Restoration.SKIPPED;
         }
-        if (!writer.draft(call.author(), call.key(), edits, RESTORE_MESSAGE).isOk()) {
+        if (!writer.draft(call.caller(), call.key(), edits, RESTORE_MESSAGE).isOk()) {
             return Restoration.FAILED;
         }
         return edits.size() == restoring.paths().size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;

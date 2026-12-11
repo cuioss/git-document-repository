@@ -77,7 +77,7 @@ final class TransitionSave {
      */
     Result perform(TransitionCall call) {
         if (call.transition().mechanism() == Mechanism.INTERMEDIATE_SAVE) {
-            StoreResult<String> drafted = writer.draft(call.author(), call.key(), call.change().edits(),
+            StoreResult<String> drafted = writer.draft(call.caller(), call.key(), call.change().edits(),
                     call.change().message());
             return drafted.isOk() ? new Result.Performed(Objects.requireNonNull(drafted.value()), call.key(), null)
                     : TransitionOutcomes.passOn(drafted);
@@ -90,7 +90,7 @@ final class TransitionSave {
      * the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize after it.
      */
     private Result save(TransitionCall call) {
-        StoreResult<String> draftRef = StoreReferences.draft(call.author().pseudonym(), call.key());
+        StoreResult<String> draftRef = StoreReferences.draft(call.pseudonym(), call.key());
         if (!draftRef.isOk()) {
             return TransitionOutcomes.passOn(draftRef);
         }
@@ -113,7 +113,7 @@ final class TransitionSave {
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, Objects.requireNonNull(base.value()));
-            saved = writer.save(call.author(), call.commitAttestation(), call.key(),
+            saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
                     call.change().expectedBlobIds(), call.change().message(), step);
             restoreGuard.returned();
         }
@@ -254,7 +254,7 @@ final class TransitionSave {
      */
     private Result finalizeVersion(TransitionCall call, DocumentKey key, String savedCommitId,
             @Nullable DocumentKey allocated) {
-        StoreResult<Version> finalized = writer.finalizeVersion(call.author(), call.commitAttestation(), key,
+        StoreResult<Version> finalized = writer.finalizeVersion(call.caller(), call.commitAttestation(), key,
                 savedCommitId);
         if (!finalized.isOk()) {
             return TransitionOutcomes.passOn(finalized, allocated);

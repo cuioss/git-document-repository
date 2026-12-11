@@ -301,7 +301,9 @@ class StoreReferencesTest {
             var opened = StoreWriter.open(new StoreRepository(name(), "https://example.invalid/" + name() + ".git",
                             name(), null), Path.of(name() + ".git"),
                     new TechnicalUser(name(), null, new UsernamePasswordCredentialsProvider(name(), name())),
-                    configuration, declared, TestKeys.ed25519().source(), operations, Clock.systemUTC());
+                    configuration, declared,
+                    new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), null), operations,
+                    Clock.systemUTC());
 
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "collections: a name is declared twice"),

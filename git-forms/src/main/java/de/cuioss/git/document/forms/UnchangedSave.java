@@ -104,12 +104,12 @@ final class UnchangedSave {
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        StoreResult<String> drafted = writer.draft(call.author(), call.key(), stale, call.change().message());
+        StoreResult<String> drafted = writer.draft(call.caller(), call.key(), stale, call.change().message());
         if (!drafted.isOk()) {
             return TransitionOutcomes.passOn(drafted);
         }
         var step = context.step(call, Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
-        SaveResult result = writer.save(call.author(), call.commitAttestation(), call.key(), Map.of(),
+        SaveResult result = writer.save(call.caller(), call.commitAttestation(), call.key(), Map.of(),
                 call.change().message(), step);
         return switch (result) {
             case SaveResult.Saved(String commitId) -> new Result.Performed(commitId, call.key(), null);

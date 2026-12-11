@@ -49,7 +49,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -112,9 +112,12 @@ class ErasureTest {
                 + "  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
     }
 
-    /** An administrator whose pseudonym names no entry. */
-    private static Author administrator() {
-        return Author.of(new Pseudonyms().next());
+    /**
+     * An administrator whose pair no entry holds, so the directory resolves a pseudonym held in memory for it, which
+     * names no entry.
+     */
+    private static Caller administrator() {
+        return Caller.of(AUTHORITY, word());
     }
 
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
@@ -174,6 +177,8 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
             ObjectId entryBlob = blobOf(remote.repository(), mainCommit(remote.repository()), path(erased));
+            String administratorPseudonym = value(persons.pseudonym(administrator.authority(),
+                    administrator.subject()));
 
             var result = persons.erase(erased, administrator, attestation());
             RevCommit commit = mainCommit(remote.repository());
@@ -196,9 +201,9 @@ class ErasureTest {
                             "the history is not rewritten"),
                     () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), entry,
                             "the former member with the recorded memberships"),
-                    () -> assertEquals(administrator.pseudonym(), commit.getAuthorIdent().getName(),
+                    () -> assertEquals(administratorPseudonym, commit.getAuthorIdent().getName(),
                             "the administrator authors the erasure"),
-                    () -> assertEquals(List.of(administrator.pseudonym()), commit.getFooterLines("Actor"),
+                    () -> assertEquals(List.of(administratorPseudonym), commit.getFooterLines("Actor"),
                             "the administrator is the Actor"),
                     () -> assertTrue(commit.getFullMessage().contains(erased), "the message names the pseudonym"),
                     () -> texts.forEach(text -> assertAll(

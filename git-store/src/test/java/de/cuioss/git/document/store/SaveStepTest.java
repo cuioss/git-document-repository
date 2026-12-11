@@ -247,9 +247,14 @@ class SaveStepTest {
         }
     }
 
-    /** The writer under test with its clone and its transport double. */
-    private record Fixture(StoreWriter writer, Path gitDir, ScriptedRepositoryOperations operations)
-            implements AutoCloseable {
+    /** The writer under test with its clone, its transport double and its person directory. */
+    private record Fixture(StoreWriter writer, Path gitDir, ScriptedRepositoryOperations operations,
+    TestPersonDirectory persons) implements AutoCloseable {
+
+        /** The caller the directory of the writer resolves to the author. */
+        Caller caller(Author author) {
+            return persons.caller(author);
+        }
 
         @Nullable
         ObjectId localTip(String ref) throws IOException {
@@ -260,11 +265,11 @@ class SaveStepTest {
         }
 
         String draft(Author author, DocumentKey key, List<GitTreeEdit> edits) {
-            return value(writer.draft(author, key, edits, word()));
+            return value(writer.draft(caller(author), key, edits, word()));
         }
 
         SaveResult save(Author author, DocumentKey key, SaveStep step) {
-            return writer.save(author, ATTESTATION, key, Map.of(), word(), step);
+            return writer.save(caller(author), ATTESTATION, key, Map.of(), word(), step);
         }
 
         @Override
@@ -279,9 +284,11 @@ class SaveStepTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+        var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-                TestKeys.ed25519().source(), operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, gitDir, operations);
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), operations,
+                Clock.fixed(now, ZoneOffset.UTC)));
+        return new Fixture(writer, gitDir, operations, persons);
     }
 
     @Test

@@ -319,16 +319,24 @@ class FinalizeVersionTest {
         }
     }
 
-    /** The writer under test with its transport double and its pause between lost leases, which never sleeps. */
-    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause)
-            implements AutoCloseable {
+    /**
+     * The writer under test with its transport double, its pause between lost leases, which never sleeps, and its
+     * person directory.
+     */
+    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause,
+    TestPersonDirectory persons) implements AutoCloseable {
+
+        /** The caller the directory of the writer resolves to the author. */
+        Caller caller(Author author) {
+            return persons.caller(author);
+        }
 
         StoreResult<Version> finalizeVersion(Author author, DocumentKey key) {
-            return writer.finalizeVersion(author, ATTESTATION, key);
+            return writer.finalizeVersion(caller(author), ATTESTATION, key);
         }
 
         StoreResult<Version> finalizeVersion(Author author, DocumentKey key, ObjectId pinned) {
-            return writer.finalizeVersion(author, ATTESTATION, key, pinned.name());
+            return writer.finalizeVersion(caller(author), ATTESTATION, key, pinned.name());
         }
 
         @Override
@@ -357,9 +365,11 @@ class FinalizeVersionTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+        var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
-        return new Fixture(writer, operations, pause);
+                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
+                new StoreProviders(source, persons, null)));
+        return new Fixture(writer, operations, pause, persons);
     }
 
     /** A signing key source over a generated key that can be switched to unavailable. */
@@ -445,7 +455,7 @@ class FinalizeVersionTest {
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = fixture.persons().caller(pseudonym());
 
                 var failure = assertThrows(IllegalStateException.class,
                         () -> writer.finalizeVersion(author, throwing, key),
@@ -471,7 +481,7 @@ class FinalizeVersionTest {
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = fixture.persons().caller(pseudonym());
                 var pinned = forked.working().name();
 
                 var failure = assertThrows(UnsupportedOperationException.class,
@@ -748,10 +758,10 @@ class FinalizeVersionTest {
             var crafted = message(key, 1) + "\n\n" + trailers(author.pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(forger, key, List.of(new GitTreeEdit.Put(
+                value(fixture.writer().draft(fixture.caller(forger), key, List.of(new GitTreeEdit.Put(
                         key.collection().name() + "/" + key.id() + ".json",
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(forger, ATTESTATION, key, Map.of(), crafted);
+                var refused = fixture.writer().save(fixture.caller(forger), ATTESTATION, key, Map.of(), crafted);
 
                 var version = value(fixture.finalizeVersion(author, key));
 
@@ -779,9 +789,9 @@ class FinalizeVersionTest {
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path,
+                value(fixture.writer().draft(fixture.caller(author), key, List.of(new GitTreeEdit.Put(path,
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, ATTESTATION, key, Map.of(),
+                var refused = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(),
                         message(key, 1) + "\n\n" + word());
 
                 var version = value(fixture.finalizeVersion(author, key));
@@ -814,9 +824,9 @@ class FinalizeVersionTest {
             var forged = content();
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(entryPath,
+                value(fixture.writer().draft(fixture.caller(author), mainKey, List.of(new GitTreeEdit.Put(entryPath,
                         forged.getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), message(key, 1));
+                var refused = fixture.writer().save(fixture.caller(author), ATTESTATION, mainKey, Map.of(), message(key, 1));
                 var mainAfterRefusal = tip(remote.repository(), StoreReferences.MAIN);
 
                 var version = value(fixture.finalizeVersion(author, key));
@@ -847,9 +857,9 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 for (String subject : subjects) {
-                    value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(word(),
+                    value(fixture.writer().draft(fixture.caller(author), mainKey, List.of(new GitTreeEdit.Put(word(),
                             content().getBytes(StandardCharsets.UTF_8))), word()));
-                    var saved = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), subject);
+                    var saved = fixture.writer().save(fixture.caller(author), ATTESTATION, mainKey, Map.of(), subject);
 
                     assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved);
                 }
@@ -1052,10 +1062,10 @@ class FinalizeVersionTest {
             Thread.State[] parked = new Thread.State[1];
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(saver, saveKey, List.of(new GitTreeEdit.Put(word(),
+                value(fixture.writer().draft(fixture.caller(saver), saveKey, List.of(new GitTreeEdit.Put(word(),
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 fixture.operations().beforeNextPush(() -> {
-                    save[0] = new Thread(() -> saved.set(fixture.writer().save(saver, ATTESTATION, saveKey, Map.of(),
+                    save[0] = new Thread(() -> saved.set(fixture.writer().save(fixture.caller(saver), ATTESTATION, saveKey, Map.of(),
                             word())));
                     save[0].start();
                     try {
@@ -1625,12 +1635,13 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
+                var caller = fixture.caller(author);
                 assertAll(
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, abbreviated),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, abbreviated),
                                 "abbreviated"),
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, upperCase),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, upperCase),
                                 "upper case"),
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, word()), "no hex"),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, word()), "no hex"),
                         () -> assertEquals(List.of(), fixture.operations().fetches(), "nothing fetched"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing pushed"));
             }

@@ -121,6 +121,9 @@ class DraftExpiryTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
     }
@@ -230,11 +233,15 @@ class DraftExpiryTest {
         return gitDir;
     }
 
-    private static StoreWriter open(StoreRepository storeRepository, Path gitDir, StoreConfiguration configuration,
+    private StoreWriter open(StoreRepository storeRepository, Path gitDir, StoreConfiguration configuration,
             Instant now) {
-        return value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(),
-                TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                Clock.fixed(now, ZoneOffset.UTC)));
+        return value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(), providers(),
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC)));
+    }
+
+    /** The providers of every writer: the test key and the person directory of the test. */
+    private StoreProviders providers() {
+        return new StoreProviders(TestKeys.ed25519().source(), persons, null);
     }
 
     /**
@@ -326,11 +333,11 @@ class DraftExpiryTest {
 
             String staleCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
-                staleCommitId = value(staleWriter.draft(staleAuthor, staleKey,
+                staleCommitId = value(staleWriter.draft(persons.caller(staleAuthor), staleKey,
                         List.of(new GitTreeEdit.Put(word(), staleContent)), word()));
             }
             try (var writer = open(storeRepository, gitDir, configuration, now)) {
-                var freshCommitId = value(writer.draft(freshAuthor, freshKey,
+                var freshCommitId = value(writer.draft(persons.caller(freshAuthor), freshKey,
                         List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 ObjectId staleCommit = ObjectId.fromString(staleCommitId);
@@ -392,7 +399,7 @@ class DraftExpiryTest {
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var deleted = value(writer.expireDrafts(now));
 
@@ -426,7 +433,7 @@ class DraftExpiryTest {
             try (var writer = open(storeRepository, gitDir,
                          configuration(Period.parse(StoreConfigurationTest.LARGEST_EXPIRY)), now)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var result = assertDoesNotThrow(() -> writer.expireDrafts(now), "the expiry throws nothing");
 
@@ -461,7 +468,7 @@ class DraftExpiryTest {
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
                 var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
 
                 var beyond = assertDoesNotThrow(() -> writer.expireDrafts(Instant.MAX), "Instant.MAX throws nothing");
@@ -566,7 +573,7 @@ class DraftExpiryTest {
             var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
             String staleCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
-                staleCommitId = value(staleWriter.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())),
+                staleCommitId = value(staleWriter.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())),
                         word()));
             }
             var clock = new PausingClock(now);
@@ -574,9 +581,9 @@ class DraftExpiryTest {
 
             String updated;
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(),
-                         TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
+                         providers(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
                  ExecutorService executor = Executors.newSingleThreadExecutor()) {
-                Future<StoreResult<String>> update = executor.submit(() -> writer.draft(author, key,
+                Future<StoreResult<String>> update = executor.submit(() -> writer.draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(word(), content())), word()));
                 assertTrue(clock.awaitPaused(), "the update pauses before its compare-and-swap");
                 var expiryRun = new Thread(() -> expired.set(writer.expireDrafts(now)));

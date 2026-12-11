@@ -38,10 +38,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -74,6 +75,11 @@ class ConfirmationTest {
 
     @TempDir
     Path temp;
+
+    /** The caller of the subject under {@link #AUTHORITY}: the pair of a bound entry confirms it as its own author. */
+    private static Caller caller(String subject) {
+        return Caller.of(AUTHORITY, subject);
+    }
 
     private static String path(String pseudonym) {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
@@ -139,7 +145,8 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: confirming sets confirmed to today, keeps the other lines and drops the entry from the listing")
     void shouldConfirmEntry(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
-        commitOnMain(remote.repository(), Map.of(path(due), bound(word(), TODAY.minusYears(2))));
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(due), bound(subject, TODAY.minusYears(2))));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -147,7 +154,7 @@ class ConfirmationTest {
             var persons = attached(remote, alias, INTERVAL, opened);
             var before = value(persons.unconfirmed());
 
-            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            var confirmed = persons.confirm(due, caller(subject), attestation());
             String file = fileOnMain(remote.repository(), path(due)).orElse("");
 
             assertAll(
@@ -171,10 +178,13 @@ class ConfirmationTest {
         String inPlace = pseudonyms.next();
         String flow = pseudonyms.next();
         String name = word();
-        String block = "subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\"\nconfirmed: \"2020-01-01\"\n"
+        String inPlaceSubject = word();
+        String flowSubject = word();
+        String block = "subject-hash: \"" + value(SubjectHash.of(AUTHORITY, inPlaceSubject))
+                + "\"\nconfirmed: \"2020-01-01\"\n"
                 + "name: \"" + name + "\"\nmemberships:\n  - team: \"Team #1\"\n    role: 'C#'\nsince: \"2020-01-01\"\n";
         // a flow mapping cannot be edited line by line, so the canonical form is written; no comment is in it
-        String flowMapping = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+        String flowMapping = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, flowSubject))
                 + "\", confirmed: \"2020-01-01\", name: \"" + name + "\", memberships: [{team: \"Team #1\", role: 'C#'}]"
                 + ", since: \"2020-01-01\"}\n";
         Map<String, String> files = new TreeMap<>();
@@ -188,8 +198,8 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var inPlaceConfirmed = persons.confirm(inPlace, Author.of(inPlace), attestation());
-            var flowConfirmed = persons.confirm(flow, Author.of(flow), attestation());
+            var inPlaceConfirmed = persons.confirm(inPlace, caller(inPlaceSubject), attestation());
+            var flowConfirmed = persons.confirm(flow, caller(flowSubject), attestation());
 
             assertAll(
                     () -> assertEquals(inPlace, value(inPlaceConfirmed),
@@ -209,7 +219,8 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: confirming keeps the comment of the confirmed line and every other line byte for byte")
     void shouldKeepCommentOfConfirmedLine(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
-        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String subject = word();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\n";
         String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
         commitOnMain(remote.repository(), Map.of(path(due), head + "confirmed: 2020-01-01 # verified by payroll\n"
                 + tail));
@@ -219,7 +230,7 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            var confirmed = persons.confirm(due, caller(subject), attestation());
             String file = fileOnMain(remote.repository(), path(due)).orElse("");
 
             assertAll(
@@ -235,7 +246,8 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: confirm REFUSES an entry whose comment follows a bare carriage return and writes nothing, so the comment is never dropped")
     void shouldRefuseConfirmationOfCommentAfterBareCarriageReturn(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
-        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, word())) + "\n";
+        String subject = word();
+        String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\n";
         String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\n";
         // YAML reads the bare carriage return as a line break, so the # after it starts a comment line
         String entry = head + "confirmed: 2020-01-01\r# verified by payroll\n" + tail;
@@ -246,7 +258,7 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            var confirmed = persons.confirm(due, caller(subject), attestation());
 
             assertAll(
                     () -> assertTrue(persons.entry(due).isOk(), "the entry reads"),
@@ -269,10 +281,13 @@ class ConfirmationTest {
         var pseudonyms = new Pseudonyms();
         String extended = pseudonyms.next();
         String plain = pseudonyms.next();
+        String extendedSubject = word();
+        String plainSubject = word();
         // flow mappings cannot be edited line by line; the first holds a key the operator added
-        String withNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
+        String withNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, extendedSubject))
+                + "\", confirmed: \"2020-01-01\""
                 + ", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\", note: kept}\n";
-        String withoutNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word()))
+        String withoutNote = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, plainSubject))
                 + "\", confirmed: \"2020-01-01\", name: \"" + word() + "\", memberships: [], since: \"2020-01-01\"}\n";
         Map<String, String> files = new TreeMap<>();
         files.put(path(extended), withNote);
@@ -284,9 +299,9 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var refused = persons.confirm(extended, Author.of(extended), attestation());
+            var refused = persons.confirm(extended, caller(extendedSubject), attestation());
             var notWritten = mainCommit(remote.repository()).getId();
-            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+            var rewritten = persons.confirm(plain, caller(plainSubject), attestation());
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -312,12 +327,18 @@ class ConfirmationTest {
         String nested = pseudonyms.next();
         String commented = pseudonyms.next();
         String plain = pseudonyms.next();
-        String start = "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, word())) + "\", confirmed: \"2020-01-01\""
-                + ", name: \"" + word() + "\", memberships: [";
+        String nestedSubject = word();
+        String commentedSubject = word();
+        String plainSubject = word();
+        Function<String, String> start = subject -> "{subject-hash: \"" + value(SubjectHash.of(AUTHORITY, subject))
+                + "\", confirmed: \"2020-01-01\", name: \"" + word() + "\", memberships: [";
         // flow mappings cannot be edited line by line; confirm does not own the memberships
-        String withNestedKey = start + "{team: \"t\", role: \"r\", grade: 3}], since: \"2020-01-01\"}\n";
-        String withComment = start + "{team: \"t\", role: \"r\"}], since: \"2020-01-01\"} # kept by the operator\n";
-        String withoutExtra = start + "{team: \"u\", role: \"r\"}, {team: \"t\", role: \"r\"}], since: \"2020-01-01\"}\n";
+        String withNestedKey = start.apply(nestedSubject)
+                + "{team: \"t\", role: \"r\", grade: 3}], since: \"2020-01-01\"}\n";
+        String withComment = start.apply(commentedSubject)
+                + "{team: \"t\", role: \"r\"}], since: \"2020-01-01\"} # kept by the operator\n";
+        String withoutExtra = start.apply(plainSubject)
+                + "{team: \"u\", role: \"r\"}, {team: \"t\", role: \"r\"}], since: \"2020-01-01\"}\n";
         Map<String, String> files = new TreeMap<>();
         files.put(path(nested), withNestedKey);
         files.put(path(commented), withComment);
@@ -329,10 +350,10 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var refusedNested = persons.confirm(nested, Author.of(nested), attestation());
-            var refusedComment = persons.confirm(commented, Author.of(commented), attestation());
+            var refusedNested = persons.confirm(nested, caller(nestedSubject), attestation());
+            var refusedComment = persons.confirm(commented, caller(commentedSubject), attestation());
             var notWritten = mainCommit(remote.repository()).getId();
-            var rewritten = persons.confirm(plain, Author.of(plain), attestation());
+            var rewritten = persons.confirm(plain, caller(plainSubject), attestation());
             String plainFile = fileOnMain(remote.repository(), path(plain)).orElse("");
 
             assertAll(
@@ -363,7 +384,8 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: an interval reaching before the earliest date lists no entry and confirming still works")
     void shouldStayTotalForIntervalBeyondEarliestDate(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
-        commitOnMain(remote.repository(), Map.of(path(bound), bound(word(), TODAY.minusYears(5))));
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(subject, TODAY.minusYears(5))));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -372,7 +394,7 @@ class ConfirmationTest {
             var persons = attached(remote, alias, "P1999999990Y", opened);
 
             var listed = persons.unconfirmed();
-            var confirmed = persons.confirm(bound, Author.of(bound), attestation());
+            var confirmed = persons.confirm(bound, caller(subject), attestation());
 
             assertAll(
                     () -> assertEquals(List.of(), value(listed), "nothing is due"),
@@ -387,7 +409,8 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: a confirmation that would make the entry exceed the reader's bound is MALFORMED and writes nothing")
     void shouldRefuseConfirmationBeyondTheReaderBound(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
-        String base = bound(word(), TODAY.minusYears(2));
+        String subject = word();
+        String base = bound(subject, TODAY.minusYears(2));
         // the entry reads at one byte below the bound; quoting the new date adds two bytes
         String entry = base + "padding: \"" + "x".repeat(DirectoryYaml.MAX_FILE_BYTES - 13 - base.length()) + "\"\n";
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), entry));
@@ -397,7 +420,7 @@ class ConfirmationTest {
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
 
-            var confirmed = persons.confirm(due, Author.of(due), attestation());
+            var confirmed = persons.confirm(due, caller(subject), attestation());
 
             assertAll(
                     () -> assertEquals(DirectoryYaml.MAX_FILE_BYTES - 1, entry.length(), "the entry reads"),
@@ -424,7 +447,7 @@ class ConfirmationTest {
 
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
-            var administrator = Author.of(new Pseudonyms().next());
+            var administrator = caller(word());
 
             var ofUnbound = persons.confirm(unbound, administrator, attestation());
             var ofMissing = persons.confirm(new Pseudonyms().next(), administrator, attestation());

@@ -107,6 +107,9 @@ class CommitListenerTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -278,8 +281,8 @@ class CommitListenerTest {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        return value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(), source,
-                new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)));
+        return value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
+                new StoreProviders(source, persons, null), new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)));
     }
 
     private StoreWriter open(LocalRemote remote) {
@@ -287,10 +290,11 @@ class CommitListenerTest {
     }
 
     /** Writes a draft of one file of the document and saves it. */
-    private static SaveResult save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
-        value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
+    private SaveResult save(StoreWriter writer, Author author, DocumentKey key, String path, String text) {
+        var caller = persons.caller(author);
+        value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(path, text.getBytes(StandardCharsets.UTF_8))),
                 word()));
-        return writer.save(author, ATTESTATION, key, Map.of(), word());
+        return writer.save(caller, ATTESTATION, key, Map.of(), word());
     }
 
     private static String saved(SaveResult result) {
@@ -309,7 +313,7 @@ class CommitListenerTest {
         try (var writer = open(remote); var working = writer.subscribe(layout.working(), onWorking);
              var main = writer.subscribe("main", onMain)) {
             var commit = saved(save(writer, author, layout.key(), layout.file(), text));
-            var version = value(writer.finalizeVersion(author, ATTESTATION, layout.key()));
+            var version = value(writer.finalizeVersion(persons.caller(author), ATTESTATION, layout.key()));
 
             List<String> mainCommits = onMain.commits();
             assertAll(
@@ -470,7 +474,7 @@ class CommitListenerTest {
             var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
             var key = layout.key();
             var finalizeFailure = assertThrows(IllegalStateException.class,
-                    () -> writer.finalizeVersion(author, ATTESTATION, key), "the finalize propagates");
+                    () -> writer.finalizeVersion(persons.caller(author), ATTESTATION, key), "the finalize propagates");
             onMain.close();
             var nothingMoved = value(writer.fetch());
 
@@ -491,7 +495,7 @@ class CommitListenerTest {
         var onWorking = new Recording();
 
         try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), onWorking)) {
-            value(writer.draft(author, layout.key(),
+            value(writer.draft(persons.caller(author), layout.key(),
                     List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
@@ -504,7 +508,7 @@ class CommitListenerTest {
             };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    () -> writer.save(persons.caller(author), ATTESTATION, key, expectedBlobIds, message, step),
                     "the exception of the step reaches the caller");
             var nothingMoved = value(writer.fetch());
 
@@ -529,7 +533,7 @@ class CommitListenerTest {
         };
 
         try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), throwing)) {
-            value(writer.draft(author, layout.key(),
+            value(writer.draft(persons.caller(author), layout.key(),
                     List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
             tree.put(word() + ".txt", content());
@@ -542,7 +546,7 @@ class CommitListenerTest {
             };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, ATTESTATION, key, expectedBlobIds, message, step),
+                    () -> writer.save(persons.caller(author), ATTESTATION, key, expectedBlobIds, message, step),
                     "an exception reaches the caller");
 
             assertAll(
@@ -569,7 +573,7 @@ class CommitListenerTest {
             try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
                 var key = layout.key();
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> writer.finalizeVersion(author, ATTESTATION, key),
+                        () -> writer.finalizeVersion(persons.caller(author), ATTESTATION, key),
                         "the exception of the signing key source reaches the caller");
                 var nothingMoved = value(writer.fetch());
 

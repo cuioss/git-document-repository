@@ -112,6 +112,9 @@ class StoreWriterDraftTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
     }
@@ -351,7 +354,7 @@ class StoreWriterDraftTest {
         var gitDir = temp.resolve(word() + ".git");
         var now = time();
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(),
-                TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), new JGitRepositoryOperations(RemotePolicy.localOnly()),
                 Clock.fixed(now, ZoneOffset.UTC)));
         return new Fixture(writer, gitDir, user, now);
     }
@@ -388,7 +391,7 @@ class StoreWriterDraftTest {
             var message = word();
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path, content)),
+                var commitId = value(fixture.writer().draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(path, content)),
                         message));
 
                 var commit = fixture.parse(commitId);
@@ -418,7 +421,7 @@ class StoreWriterDraftTest {
             var key = key(Kind.NUMBERED);
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(Author.of(pseudonym()), key, put(word()), word()));
+                var commitId = value(fixture.writer().draft(persons.caller(pseudonym()), key, put(word()), word()));
 
                 assertEquals(List.of(main), List.of(fixture.parse(commitId).getParents()),
                         "the parent is the tip of main");
@@ -429,7 +432,7 @@ class StoreWriterDraftTest {
         @DisplayName("GDR-STORE-2: in an empty repository the first draft commit is a root commit")
         void draftInEmptyRepository(@Remote LocalRemote remote) throws Exception {
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(Author.of(pseudonym()), key(Kind.MAIN), put(word()),
+                var commitId = value(fixture.writer().draft(persons.caller(pseudonym()), key(Kind.MAIN), put(word()),
                         word()));
 
                 assertEquals(0, fixture.parse(commitId).getParentCount(), "no parent");
@@ -448,9 +451,9 @@ class StoreWriterDraftTest {
             var secondContent = content();
 
             try (var fixture = open(remote)) {
-                var first = value(fixture.writer().draft(author, key,
+                var first = value(fixture.writer().draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(firstPath, firstContent)), word()));
-                var second = value(fixture.writer().draft(author, key,
+                var second = value(fixture.writer().draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(secondPath, secondContent)), word()));
 
                 assertAll(
@@ -471,7 +474,7 @@ class StoreWriterDraftTest {
             try (var fixture = open(remote)) {
                 assertAll(
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"),
-                                fixture.writer().draft(Author.of(invalid), key(Kind.MAIN), put(word()), word()),
+                                fixture.writer().draft(persons.caller(invalid), key(Kind.MAIN), put(word()), word()),
                                 "the draft is refused"),
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"),
                                 fixture.writer().drafts(invalid), "the listing is refused"));
@@ -483,11 +486,11 @@ class StoreWriterDraftTest {
         void refusesNull(@Remote LocalRemote remote) {
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 var key = key(Kind.MAIN);
                 var edits = put(word());
                 var message = word();
-                Author nullAuthor = nullValue();
+                Caller nullAuthor = nullValue();
                 DocumentKey nullKey = nullValue();
                 List<GitTreeEdit> nullEdits = nullValue();
                 String nullText = nullValue();
@@ -679,12 +682,12 @@ class StoreWriterDraftTest {
             var configuration = configuration(null);
             var user = user(null);
             var mine = registered(remote);
-            var signing = TestKeys.ed25519().source();
-            value(StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), signing, operations,
+            var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
+            value(StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), providers, operations,
                     clock)).close();
 
-            var refused = StoreWriter.open(mine, gitDir, user, configuration, List.of(), signing, operations, clock);
-            var reused = StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), signing,
+            var refused = StoreWriter.open(mine, gitDir, user, configuration, List.of(), providers, operations, clock);
+            var reused = StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), providers,
                     operations, clock);
 
             try {
@@ -716,16 +719,16 @@ class StoreWriterDraftTest {
             var configuration = configuration(null);
             var user = user(null);
             var scripted = new ScriptedRepositoryOperations();
-            var author = Author.of(pseudonym());
+            var author = persons.caller(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
             AtomicReference<StoreResult<List<String>>> expired = new AtomicReference<>();
             AtomicReference<Thread> expiryRun = new AtomicReference<>();
 
-            var signing = TestKeys.ed25519().source();
+            var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
 
-            try (var saving = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), signing,
+            try (var saving = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                          scripted, clock));
-                 var expiring = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), signing,
+                 var expiring = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                          new JGitRepositoryOperations(RemotePolicy.localOnly()), clock))) {
                 value(saving.draft(author, key, put(word()), word()));
                 scripted.beforeNextPush(() -> {
@@ -772,9 +775,9 @@ class StoreWriterDraftTest {
             try (var fixture = open(remote)) {
                 List<String> commitIds = new ArrayList<>();
                 for (DocumentKey key : keys) {
-                    commitIds.add(value(fixture.writer().draft(user, key, put(word()), word())));
+                    commitIds.add(value(fixture.writer().draft(persons.caller(user), key, put(word()), word())));
                 }
-                value(fixture.writer().draft(other, keys.getFirst(), put(word()), word()));
+                value(fixture.writer().draft(persons.caller(other), keys.getFirst(), put(word()), word()));
 
                 List<Draft> expected = new ArrayList<>();
                 for (int index = 0; index < keys.size(); index++) {
@@ -802,7 +805,7 @@ class StoreWriterDraftTest {
             var foreign = value(StoreReferences.draft(user.pseudonym(), key(Kind.NUMBERED)));
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(user, key, put(word()), word()));
+                var commitId = value(fixture.writer().draft(persons.caller(user), key, put(word()), word()));
                 try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
                     var blob = inserter.insert(Constants.OBJ_BLOB, content());
                     inserter.flush();
@@ -830,7 +833,7 @@ class StoreWriterDraftTest {
             var branch = "refs/heads/" + word();
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(Author.of(pseudonym()), key(Kind.PER_DOCUMENT), put(word()), word()));
+                value(fixture.writer().draft(persons.caller(pseudonym()), key(Kind.PER_DOCUMENT), put(word()), word()));
                 Iterable<PushResult> results;
                 try (Repository clone = fixture.openClone(); Git git = Git.wrap(clone)) {
                     commit(clone, branch, word(), main);
@@ -863,7 +866,7 @@ class StoreWriterDraftTest {
             var user = user(address());
 
             try (var fixture = open(remote, configuration(null), user)) {
-                var commit = fixture.parse(value(fixture.writer().draft(author, key(Kind.MAIN), put(word()), word())));
+                var commit = fixture.parse(value(fixture.writer().draft(persons.caller(author), key(Kind.MAIN), put(word()), word())));
 
                 assertAll(
                         () -> assertEquals(author.pseudonym(), commit.getAuthorIdent().getName(), "author name"),
@@ -882,7 +885,7 @@ class StoreWriterDraftTest {
             var user = user(address());
 
             try (var fixture = open(remote, configuration(true), user)) {
-                var commit = fixture.parse(value(fixture.writer().draft(author, key(Kind.MAIN), put(word()), word())));
+                var commit = fixture.parse(value(fixture.writer().draft(persons.caller(author), key(Kind.MAIN), put(word()), word())));
 
                 assertAll(
                         () -> assertEquals(author.email(), commit.getAuthorIdent().getEmailAddress(), "author address"),
