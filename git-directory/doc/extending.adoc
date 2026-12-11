@@ -75,6 +75,10 @@ provider `git` shows what a provider must do beyond the interface:
 
 * *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
   nothing, after an erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+* *Create no pseudonym in `pseudonym`.* The store calls `pseudonym(authority, subject)` for the author of every draft,
+  save and finalize, so it only looks up; a pair the provider does not know is a non-success, which the store passes on
+  with nothing written. `git` creates a pseudonym only in its first login `login`, and its `bind` holds the chosen
+  pseudonym while the save runs, so that save is authored by it.
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
 * *Keep person data out of every detail, log message and `toString`*
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'
@@ -82,7 +86,8 @@ provider `git` shows what a provider must do beyond the interface:
 * *Answer from memory.* A resolution reads only the value published at the last read of `main`, so it can run
   inside the save step of the store, as the catalog resolution of `git-forms` does.
 * *Return expected failures, let the rest propagate.* `git` returns an unreadable tip or blob of `main` as a failed
-  result and marks itself stale. Every other exception of a read propagates unchanged, out of `attach` after a
+  result and marks itself stale. A provider that reads the writer's clone takes it from `StoreWriter.repository()`.
+  Every other exception of a read propagates unchanged, out of `attach` after a
   rollback and out of its `CommitListener` to the caller that delivered the commit
   (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 
@@ -119,7 +124,5 @@ application that replaces `git` loses the operations of `GitPersonDirectory` out
 [#_known_gaps]
 == Known gaps
 
-* `git-store` reads only the `id()` of the active person directory: the caller passes the author of a save, not the
-  provider (open defect of xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
 * `Catalogs` has no provider interface, so a catalog comes only from the directory's repository. A catalog kept
   elsewhere needs an own `CatalogResolver` for `git-forms` and has no `Catalogs.entry`.

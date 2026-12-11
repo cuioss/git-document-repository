@@ -89,23 +89,24 @@ Source: `DirectoryFixtures.openPersons`.
 var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
         List.of(new DocumentCollection("persons", DocumentCollection.Kind.MAIN)), providers,
         new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
-Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
 ----
 +
 Source: `DirectoryFixtures.openPersons`, where the collection is the package-private constant `PersonSave.PERSONS`.
+The writer resolves the author of every save through the person directory it holds, the directory `git` included.
 
-. *Attach* each instance to the writer of its repository and that writer's own bare clone: the person directory to
-  `directory.persons.repository`, the catalogs to `directory.repository`. `attach` returns the subscription. The
-  example uses one repository, so one writer:
+. *Attach* each instance to the writer of its repository and that writer's own bare clone, which
+  `StoreWriter.repository()` returns: the person directory to `directory.persons.repository`, the catalogs to
+  `directory.repository`. `attach` returns the subscription. The example uses one repository, so one writer:
 +
 [source,java]
 ----
-value(persons.attach(opened.writer(), opened.repository()));
-value(catalogs.attach(opened.writer(), opened.repository()));
+value(persons.attach(writer, writer.repository()));
+value(catalogs.attach(writer, writer.repository()));
 ----
 +
-Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`. The tests drop the returned
-subscriptions; an application keeps each and closes it (<<_limits>>).
+Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`, which pass the writer and the
+clone of their fixture. The tests drop the returned subscriptions; an application keeps each and closes it
+(<<_limits>>).
 
 . *Pass the catalogs to `git-forms`* as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, so the
   catalog links of a document are checked on every save.
@@ -138,9 +139,11 @@ The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids mat
 === Resolve persons
 
 * `pseudonym(authority, subject)` returns the pseudonym of the pair: that of the bound entry with its subject hash,
-  otherwise a new one held in memory until the first login saves an entry. The pair reaches the repository only as
-  the subject hash, the SHA-256 over authority, a line feed and subject (xref:design.adoc#pseudonyms[Design,
-  Pseudonyms]).
+  otherwise the one a `login` holds in memory for the pair until the first login saves an entry. It creates none: a
+  pair with neither is `REFUSED` with `pseudonym: no entry and no login in progress`
+  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). The store calls it for the author of every write, so a user
+  writes only after a `login`. The pair reaches the repository only as the subject hash, the SHA-256 over authority, a
+  line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 * `entry(pseudonym)` returns a `PersonEntry`: a member with name and memberships or, for a pseudonym listed in
   `erasures.yaml`, a former member with the memberships recorded there. A pseudonym without an entry is the passed-on
   `NOT_FOUND`.
@@ -149,11 +152,12 @@ The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids mat
 === First login
 
 . Call `login(authority, subject)`. It answers `OK` with the pseudonym for a bound pair and `ENTRY_REQUIRED`
-  otherwise.
+  otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created.
 . On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among `unbound(memberships)`. A create:
 +
 [source,java]
 ----
+recorded(persons.login(AUTHORITY, subject));
 String held = value(persons.pseudonym(AUTHORITY, subject));
 var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
 var login = recorded(persons.login(AUTHORITY, subject));
@@ -162,8 +166,10 @@ var login = recorded(persons.login(AUTHORITY, subject));
 Source: `FirstLoginTest#shouldCreateBoundEntry`, with `AUTHORITY = "https://idp.example"` and memberships of
 `team:payments` and `role:security-champion`. The created entry carries the pseudonym held before.
 +
-`bind(pseudonym, authority, subject, name, memberships, attestation)` binds a prefilled entry instead. An entry that is
-bound or holds none of the entered memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
+`bind(pseudonym, authority, subject, name, memberships, attestation)` binds a prefilled entry instead. While its save
+runs it holds the chosen pseudonym for the pair, so the save is authored by the chosen pseudonym and the pair resolves
+to it from then on, never to the one a `login` held (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). An
+entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
@@ -179,28 +185,32 @@ An administrator prepares entries for a first login to bind:
 
 [source,java]
 ----
-String prefilled = value(persons.saveUnbound(Author.of(new Pseudonyms().next()), attestation(), word(), withHash));
+String prefilled = value(persons.saveUnbound(administrator, attestation(), word(), withHash));
 var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
 ----
 
-Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`. The test draws the administrator's
-pseudonym from the package-private `Pseudonyms`; an application passes that of the administrator's own entry, which
-must be bound (else `REFUSED`, `author: names an unbound entry`).
+Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`, where `administrator` is
+`DirectoryFixtures.loggedIn(persons, AUTHORITY)`: a `Caller` whose first login is in progress. The administrator
+argument is the `Caller` the application authenticated; the writer resolves its pseudonym through the directory, so an
+administrator without an entry or a login in progress is refused with the directory's outcome, nothing written. An
+application passes the caller of the administrator's own entry, which must be bound (else `REFUSED`,
+`author: names an unbound entry`).
 
 === Periodic confirmation
 
 With `directory.confirmation-interval` set:
 
 . `unconfirmed()` lists the bound entries whose `confirmed` date lies more than the interval before today.
-. `confirm(pseudonym, author, attestation)` sets it to today, keeping every other line of the file:
+. `confirm(pseudonym, caller, attestation)` sets it to today, keeping every other line of the file:
 +
 [source,java]
 ----
 var before = value(persons.unconfirmed());
-var confirmed = persons.confirm(due, Author.of(due), attestation());
+var confirmed = persons.confirm(due, caller(subject), attestation());
 ----
 +
-Source: `ConfirmationTest#shouldConfirmEntry`.
+Source: `ConfirmationTest#shouldConfirmEntry`, whose `caller(subject)` is `Caller.of(AUTHORITY, subject)`, the pair
+bound to `due`.
 
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.
@@ -215,13 +225,14 @@ list and how to ask.
 var result = persons.erase(erased, administrator, attestation());
 ----
 
-Source: `ErasureTest#shouldEraseInOneCommit`. A later login with the same authority and subject is `ENTRY_REQUIRED`
+Source: `ErasureTest#shouldEraseInOneCommit`; `administrator` is a `Caller` as for the prefilled entries. A later login with the same authority and subject is `ENTRY_REQUIRED`
 and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`).
 
 === The writes go through the concrete class
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
-`Actor` naming the author. Hold the instance as `GitPersonDirectory` to write: the `PersonDirectory` writes without an
+`Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes and
+`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write: the `PersonDirectory` writes without an
 attestation (`save`, `saveUnbound`, `bind`, `erase`) answer `REFUSED` with
 `<operation>: needs an author and an attestation, use the attested methods of GitPersonDirectory`.
 
@@ -267,9 +278,10 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 
 What the application owes:
 
-* *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it `pseudonym` is
-  `REFUSED` (`pseudonym: too many held in memory`).
-* *Pass the writer's own clone* to `attach`; the module cannot check it (`git-store` has no accessor for it).
+* *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
+  would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
+* *Pass the writer's own clone* to `attach`: `StoreWriter.repository()` of the same writer. The module does not check
+  that the two belong together.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
 * *Initialise `erasures.yaml` as a block sequence* when creating it. A flow sequence `[]` is read, but every erasure
   is then refused with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
@@ -280,6 +292,4 @@ What the application owes:
 
 == Known gaps
 
-* The author of a save of `git-store` is passed by the caller and not read from the person directory (open defect of
-  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
 * The catalogs are read-only: the module offers no write of a catalog entry.

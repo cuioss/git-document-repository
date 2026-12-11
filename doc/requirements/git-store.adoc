@@ -71,6 +71,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 
 * A finalize must merge the document's working branch into `main` and store the merge commit as the next version, the
   Git tag `refs/tags/<collection>/<id>/v<n>`, `n` counting the document's versions from 1.
+* `n` must not exceed 999999999. A finalize whose next version would exceed it must be refused with nothing written or
+  pushed.
 * For a numbered collection it must copy only the entry's paths from the collection branch onto `main`; a path
   `main` changed since the entry's previous version is a conflict.
 * `main` must be pushed first, with lease, then the version. When the push of `main` fails, the finalize must delete
@@ -90,6 +92,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 
 * On `expireDrafts`, drafts unchanged for `drafts.expiry` must be deleted by compare-and-delete
   (xref:git-core.adoc#GDR-CORE-5[GDR-CORE-5]), keeping a draft changed meanwhile.
+* `expireDrafts` must not wait for another operation on the repository: while one holds it, the expiry must return a
+  conflict at once, deleting nothing, and the caller retries.
 * A garbage collection must remove objects reachable only from deleted drafts.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-7[GDR-STORE-7].
@@ -155,6 +159,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-12[GDR-STORE-12].
   before any write.
 * Every save and version commit must carry the trailer keys of `commit.required-trailers`.
 * The commit of an attestation marked as verified must carry `Identity-Verification: performed` after it.
+* Every version commit must carry, last, the trailer `Source-Commit` with the full id of the finalized source commit.
+* `Actor`, `Identity-Verification` and `Source-Commit` are reserved to the store: an attestation using one of them is
+  malformed.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
 
@@ -242,9 +249,6 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 * Outside the provider's own entries, the store must write no data from the provider into a repository except
   pseudonyms.
 
-NOTE: Open defect: "The author pseudonym of every save must come from it" is not enforced: the caller passes the
-author. A fix is planned.
-
 NOTE: <<GDR-STORE-24>> replaces the holders of a role in a team and the unbound entries holding a membership with one
 search. Both stay required here until PLAN-19 implements that search.
 
@@ -261,7 +265,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 * `commit.email` must be a boolean; otherwise `MALFORMED`, detail `commit.email is malformed`: the key, never the
   value.
 * `commit.required-trailers` must be a list of strings, each a trailer key of <<GDR-STORE-13>>: ASCII
-  letters, digits and `-`, at most 64 characters, neither `Actor` nor `Identity-Verification`, ignoring case. Otherwise
+  letters, digits and `-`, at most 64 characters, none of `Actor`, `Identity-Verification` and `Source-Commit`,
+  ignoring case. Otherwise
   `MALFORMED`, detail `commit.required-trailers[<index>] is malformed`, zero-based.
 * The list may hold at most 32 distinct keys, ignoring case. More are `MALFORMED`, detail
   `commit.required-trailers has more than 32 distinct keys`: the rule, never a key.
@@ -286,7 +291,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 NOTE: Met in part, a limit of JGit 7.8.1.202611041320-r. A blob within the bound stored as a delta against a larger
 object loads that object. The signature verification loads a larger commit whole when it is packed as a delta or is
 the delta base of an object it reads. On 2026-12-03 the owner accepted this for commits and recorded it
-for blobs. A test of the blob case is planned.
+for blobs. `ExplicitSaveBlobBoundTest` pins the blob case, so a change of the JGit behaviour shows.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-21[GDR-STORE-21].
 

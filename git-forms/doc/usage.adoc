@@ -46,7 +46,7 @@ requires de.cuioss.git.document.forms;
 |===
 |Dependency |Scope and reason
 
-|`de.cuioss:git-store` |`compile`; `requires transitive`: `StoreResult.Outcome`, `StoreWriter`, `StoreIndex`, `Author`,
+|`de.cuioss:git-store` |`compile`; `requires transitive`: `StoreResult.Outcome`, `StoreWriter`, `StoreIndex`, `Caller`,
 `Attestation`, `DocumentKey` and JGit's `Repository` appear in the public API; `git-core` and JGit come through it
 |`de.cuioss:cui-java-tools` |`compile`, declared in the POM; logging through `CuiLogger`; its module is read through
 the transitive requirement of `git-store`
@@ -84,9 +84,11 @@ a part of its own; `"format": "gdr-link"` marks a link field
 Each example follows the test named under it. The examples take `value()` of a result as the tests do; an application
 checks `isOk()` first. Defined elsewhere:
 
-* `registry`, `writer`, `gitDir`, `author` and `attestation`: the wiring of
+* `registry`, `writer`, `gitDir`, `caller` and `attestation`: the wiring and the tasks of
   xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`]; `gitDir` is the directory passed to
-  `StoreWriter.open`.
+  `StoreWriter.open`. `caller` is the `Caller` the application authenticated: `git-forms` resolves its pseudonym
+  through `StoreWriter.pseudonym(caller)` before anything is written, so a caller the person directory does not know
+  ends the call with the directory's outcome, nothing written.
 * `configurationDirectory`: the directory holding `kinds.yaml`.
 * `schemaBytes`, `workflowBytes`, `templateBytes`: the contents of the files the kind names.
 * `catalogs` and `verifier`: the application's code (xref:extending.adoc[Extending `git-forms`]).
@@ -149,7 +151,8 @@ IndexContributor<Boolean> contributor = document -> Boolean.TRUE;
 StoreIndex<Boolean> index = Objects.requireNonNull(StoreIndex.open(writer, Map.of(collection, contributor)).value());
 ----
 +
-Source: `DocumentTransitionsTest.open` and `DocumentTransitionsTest.collection`. To evaluate stages or deadlines,
+Source: `DocumentTransitionsTest.open` and `DocumentTransitionsTest.collection`. `writer.repository()` returns the
+clone the writer itself opened, for a reader that needs no handle of its own. To evaluate stages or deadlines,
 register `Stages.contributor()` or `Deadlines.contributor()` instead (see the tasks below).
 . Build the link targets from the kinds, the index of every repository a link may name, by its alias, and a
   `CatalogResolver`:
@@ -198,7 +201,7 @@ The names of the transitions are free: a transition such as `approve` or `publis
 
 === Perform a transition
 
-`perform` takes the author, the attestation, the key, the name of the transition and a `Change`: the edits, the
+`perform` takes the caller, the attestation, the key, the name of the transition and a `Change`: the edits, the
 expected blob ids and the message. A new document gets its key from `RunningNumbers.newKey(kind)`; its edits put its
 data and its fragments:
 
@@ -209,7 +212,7 @@ String directory = kind.collection() + "/" + key.id() + "/";
 List<GitTreeEdit> edits = List.of(
         new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
         new GitTreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
-DocumentTransitions.Result result = transitions.perform(author, attestation, key, "submit",
+DocumentTransitions.Result result = transitions.perform(caller, attestation, key, "submit",
         DocumentTransitions.Change.of(edits, "Transition submit"));
 ----
 
@@ -249,14 +252,14 @@ Source: `StageOperationsTest.workflow`, over `StageOperationsTest.SCHEMA`, whose
 
 [source,java]
 ----
-DocumentTransitions.Result completed = transitions.complete(author, attestation, key, "triage",
+DocumentTransitions.Result completed = transitions.complete(caller, attestation, key, "triage",
         DocumentTransitions.Change.of(List.of(), "Complete triage"));
 ----
 
 Source: `IdentityVerificationTest#stageOperationIsVerified`.
 
-* `complete` writes `completion: {at, by}` into the part and keeps the state; `reopen(author, attestation, key, stage,
-  change)` removes it.
+* `complete` writes `completion: {at, by}` into the part and keeps the state, `by` being the caller's pseudonym;
+  `reopen(caller, attestation, key, stage, change)` removes it.
 * A completed part and its fragments are read-only until reopened.
 * While an applicable stage is open, the transition out of the initial state and every finalize are refused with
   `STAGES_OPEN`.
@@ -462,7 +465,8 @@ numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which al
 |`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or finalizes, or a predecessor
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
-|passed on |`MALFORMED` for a configuration file, document or template the module refuses; `UNAVAILABLE` for a
+|passed on |the non-success of the person directory for a caller it does not know, nothing written; `MALFORMED` for
+a configuration file, document or template the module refuses; `UNAVAILABLE` for a
 verifier that cannot decide; `FAILED` for a verifier that returns no result and for a catalog resolver that fails on
 its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
 |See <<passed-on>>.

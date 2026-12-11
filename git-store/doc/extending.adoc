@@ -31,8 +31,8 @@ the caller of the operation, as each section's _Failure behaviour_ states. The s
 notes commit, to read the public key and to sign
 |`AnchorProvider` |a provider selected by `anchor.provider`, none by default |the due check, to obtain a proof;
 `AnchorVerification`, to verify one
-|`PersonDirectory` |a provider selected by `directory.persons.provider`, default `git` |the selection only
-(<<_persondirectory>>)
+|`PersonDirectory` |a provider selected by `directory.persons.provider`, default `git` |every draft, save and
+finalize, to resolve the caller's pseudonym (<<_persondirectory>>)
 |`IndexContributor` |argument of `StoreIndex.open`, one per collection |every refresh and snapshot of the index, once
 per document read
 |`SaveStep` |argument of `StoreWriter.save` |every attempt of that save
@@ -173,26 +173,35 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 `saveUnbound(name, memberships)`, `unbound(memberships)`, `bind(pseudonym, authority, subject)` and
 `erase(pseudonym)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail address.
 
+`pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry,
+or of a first login in progress, and a non-success for a pair it does not know. The store calls it with the `Caller`'s
+authority and subject before every draft, save and finalize and writes the answer as the author; a pseudonym comes
+into being only through the directory's own writes, such as a first login or a binding.
+
 A provider over the operator's own source of persons returns `NOT_SUPPORTED` for saving an entry, an unbound entry or
 a binding, and `MANAGED_BY_SOURCE` for an erasure.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is
 `GitPersonDirectory` of `git-directory`; `ServiceLoader` creates it unconfigured, so the application passes the
-configured instance as a candidate (xref:../../git-directory/doc/design.adoc[`git-directory` Design]). The tests
-register `TestPersonDirectory`.
+configured instance as a candidate (xref:../../git-directory/doc/design.adoc[`git-directory` Design]). A provider
+that reads the writer's clone takes it from `StoreWriter.repository()`. The tests register `TestPersonDirectory`, which
+answers only the pairs a test registered or logged in.
 
 *Registration.* `provides de.cuioss.git.document.store.PersonDirectory with <class>;` and the file
 `META-INF/services/de.cuioss.git.document.store.PersonDirectory`, or a candidate passed to `StoreProviders.select`.
 Exactly one candidate must carry the configured id, as for an anchor provider; otherwise the selection ends as
 `MALFORMED`, naming the service interface and the configuration key.
 
-*Failure behaviour.* A provider reports every failure it expects as a `StoreResult`. `git-store` calls `id()` only;
-the author of a save comes from the caller (<<_known_gaps>>).
+*Failure behaviour.* A provider reports every failure it expects as a `StoreResult`. `git-store` calls `id()` during
+the selection and `pseudonym` during the write path.
 
+* A non-success of `pseudonym` is the result of the draft, save or finalize, passed on with nothing read or written
+  (`StoreWriterSignatureTest`). An exception of `pseudonym` is not caught and propagates to the caller of the operation.
 * `id()` returning `null` ends the selection as `MALFORMED` with `PersonDirectory: a provider id cannot be read`.
 * An exception of `id()` propagates out of the selection (`StoreProviders.IdSnapshot.readId`).
-* A provider `ServiceLoader` cannot load or instantiate (`ServiceConfigurationError`) ends the selection as
-  `MALFORMED` naming the interface.
+* A provider `ServiceLoader` cannot load or instantiate (`ServiceConfigurationError`), or whose class fails to link
+  (a `LinkageError` such as `NoClassDefFoundError`), ends the selection as `MALFORMED` with
+  `PersonDirectory: a provider cannot be loaded`. The same holds for the other two service interfaces.
 
 === `IndexContributor`
 
@@ -354,8 +363,5 @@ the remote policy and the refusing file system, hold for the JGit implementation
 [#_known_gaps]
 == Known gaps
 
-* The person directory is selected but not used for the author of a save; the caller passes the `Author`. That the
-  author pseudonym comes from the active provider
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]) is an open defect.
 * The provider selection is tested on the class path only. The lookup through a provider module's `provides`
   directive is `ServiceLoader`'s own; no test of `git-store` exercises it.

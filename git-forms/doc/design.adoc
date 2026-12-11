@@ -829,10 +829,17 @@ currentState)` returns the transition or `TRANSITION_REFUSED`: `transition: not 
 * the application's `IdentityVerifier` (<<GDR-FORMS-7>>), `null` only for a workflow none of whose transitions
   requires identity verification.
 
-`perform` takes the `Author`, the `Attestation` of
+`perform` takes the `Caller` of `git-store`, the `Attestation` of
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `DocumentKey`, the transition name and the
 record `DocumentTransitions.Change`: the caller's edits, the expected blob ids of
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] and the message.
+
+*The caller's pseudonym.* After the collection check and before anything is read or written, `perform`, `complete` and
+`reopen` resolve the caller's pseudonym once through `StoreWriter.pseudonym(caller)`, which asks the person directory
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). That pseudonym is the one of the
+`VerificationRequest` (<<GDR-FORMS-7>>) and of `by` in a stage's `completion`; the store resolves the same one for the
+owner of the draft and the author of every commit it writes. A non-success of the resolution ends the call with the
+directory's outcome passed on, nothing written and the verifier not called. `git-forms` never builds an author itself.
 
 The current state is the field
 `state` of `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the
@@ -854,7 +861,7 @@ transition was verified.
    (<<GDR-FORMS-2>>);
 ** regenerates the output (<<GDR-FORMS-4>>).
 * `finalize` is the same single save, its commit carrying the state and the regenerated output, followed by
-  `StoreWriter.finalizeVersion(author, attestation, key, expectedCommitId)`
+  `StoreWriter.finalizeVersion(caller, attestation, key, expectedCommitId)`
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The finalize is pinned to the saved commit:
   a new version commit is written only from it, and the finalize is refused when the working or collection branch
   moved after it, for example by another writer's or clone's save of the same document.
@@ -915,7 +922,7 @@ state is read. For example, a `save` of `approved` to `approved` can remove a re
 tip ends the call with the outcome and findings a finalize of it through a save returns (`MANDATORY_FIELDS_MISSING` for
 a missing required field), and nothing is written.
 
-A tip that passes runs only `StoreWriter.finalizeVersion(author, attestation, key, tip)`, pinned to that tip: no second
+A tip that passes runs only `StoreWriter.finalizeVersion(caller, attestation, key, tip)`, pinned to that tip: no second
 state write, no draft, none of the caller's edits, no second verification. The finalize fetches first, so a branch that
 moved since the clone was read is refused by the pin, nothing written. Each failure of the first finalize is thus
 repaired by a retry, or ends with the passed-on failure and nothing written: `UNREACHABLE`, a lease lost on every
@@ -1073,13 +1080,13 @@ completion:
 
 The part's schema must accept the key `completion`, an object of the two strings `at` and `by`, as the document's
 schema must accept `state`. A part schema that refuses it makes every `complete` end as `INVALID`. `by` is the
-`Author`'s pseudonym, so the part holds no personal data beyond a pseudonym
+caller's pseudonym the person directory resolves, so the part holds no personal data beyond a pseudonym
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 ==== Complete and Reopen
 
-`DocumentTransitions.complete(author, attestation, key, stage, change)` and
-`DocumentTransitions.reopen(author, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
+`DocumentTransitions.complete(caller, attestation, key, stage, change)` and
+`DocumentTransitions.reopen(caller, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
 <<GDR-FORMS-5>>. Each is an operation over the mechanism `save` that keeps the state and never finalizes. It:
 
 . reads the current state as `perform` does;
@@ -1319,7 +1326,7 @@ setting of its own: no switch, no accepted method, no maximum age. An applicatio
 stage)` carries:
 
 * the `Attestation` the caller passed to `perform`, `complete` or `reopen`, unchanged;
-* the author's pseudonym and the `DocumentKey`;
+* the caller's pseudonym, resolved through `StoreWriter.pseudonym(caller)` before the call, and the `DocumentKey`;
 * the `Transition`: its name, the state it leaves and enters, and its mechanism. For a stage operation it is the
   current state's self-loop on `save` named `complete` or `reopen`;
 * the stage name of a `complete` or `reopen`, `null` for a transition.
