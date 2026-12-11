@@ -43,8 +43,11 @@ content (repository, directory.repository)
 persons (repository, directory.persons.repository)
   persons/<pseudonym>.yaml      ← one entry per person: name, memberships, hash of the login, no authority, no subject
   erasures.yaml                 ← erased pseudonyms with their date and memberships, no name
-  inbox                         ← the inbox of PLAN-10 (design)
+  refs/heads/<collection>/<pseudonym>  ← planned inbox: one branch per recipient, not a path on main
 ----
+
+The inbox in the listing is design of the planned module `git-messaging-inbox`: each recipient's messages lie on a
+branch of their own (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
 * *Roles and teams* lie at the fixed paths above; an application catalog at the path its configuration names,
   `catalog/` being only a convention.
@@ -500,7 +503,8 @@ drift, not remove it; hence no right depends on it in the first iteration.
 . *Inheritance of a tag through a team*: whether a person holds the tags of the teams they belong to.
 . *Rights derived from tags.* None today (<<_tags_on_persons>>); a right would need tags set by an administrator
   only.
-. *Sending a message to every holder of a tag*, for example through the inbox of PLAN-10.
+. *Sending a message to every holder of a tag*, for example through the planned inbox
+  (xref:messaging.adoc[Messaging]).
 
 == Related
 

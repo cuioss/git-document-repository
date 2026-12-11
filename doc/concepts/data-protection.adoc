@@ -102,6 +102,14 @@ gone only once the old repository, its clones and backups are deleted. Each oper
 officer whether the history suffices between rotations, or without one. Erasure without any history needs a provider
 whose source offers it.
 
+The planned inbox holds messages to a person, which an erasure must reach as well
+(xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]):
+
+* *The erase operation is the application's duty.* `git-messaging-inbox` offers it and does not depend on
+  `git-directory`, so the application calls it together with the erasure in the person directory.
+* *The history keeps removed and erased messages*, those removed by retention included, like earlier entries.
+* *A rotation of `persons` keeps the open inbox items*; the new history no longer holds the removed and erased ones.
+
 === What Has to Be Done Right
 
 The application and the operator observe:
@@ -140,7 +148,8 @@ The documented default installation has two repositories
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
 * *`content`* holds the configuration, the catalogs and the documents.
-* *`persons`* holds the person entries, `erasures.yaml` and the inbox of PLAN-10 (design).
+* *`persons`* holds the person entries, `erasures.yaml` and the planned inbox, one branch per recipient
+  (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
 *`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. The earlier history, with the
 erased entries in it, is gone only once the old repository, its clones and backups are deleted. `erasures.yaml` is one

@@ -34,7 +34,11 @@ image::../resources/diagrams/module-structure.svg["Module structure: six existin
 
 Two modules are planned: `git-messaging` (message model, sending API, channel SPI, mapping of catalog types to
 channels) and `git-messaging-inbox` (the application-local channel: inbox, done, tasks of a workflow). Their edges
-are proposed: `git-messaging` -> `git-store`; `git-messaging-inbox` -> `git-messaging` and `git-forms`.
+are proposed: `git-messaging` -> `git-store`; `git-messaging-inbox` -> `git-messaging` and `git-forms`. The design is
+in xref:messaging.adoc[Messaging] and
+xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014];
+the requirements are in xref:../requirements/git-messaging.adoc[`git-messaging`] and
+xref:../requirements/git-messaging-inbox.adoc[`git-messaging-inbox`].
 
 All six existing modules are implemented; `git-core` hardens with the one limit of
 xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1].
@@ -68,6 +72,15 @@ condition language, deadlines, typed links, running numbers, identity verificati
 |`git-directory` (optional)
 |Catalogs (read only), the person directory `git` with its attested writes, reference resolution
 (xref:directory-and-catalogs.adoc[Directory and Catalogs])
+
+|`git-messaging` (planned)
+|Message model, the call `send`, channel SPI, mapping of communication types to channels
+(xref:messaging.adoc[Messaging], xref:../requirements/git-messaging.adoc[requirements])
+
+|`git-messaging-inbox` (planned)
+|The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due
+notifications of a workflow (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox],
+xref:../requirements/git-messaging-inbox.adoc[requirements])
 |===
 
 The first two modules extend JGit; the others are the aspects of the document store. An application, with its user
@@ -77,6 +90,14 @@ interface, is not part of this repository; its kinds of documents are configurat
 
 `git-store` builds on `git-core`, `git-forms` and `git-timestamp` on `git-store`, `git-directory` on `git-forms`.
 `git-testing` depends on no module and declares JGit directly for its fixtures.
+
+The planned messaging modules add proposed edges only
+(xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]):
+
+* `git-messaging` builds on `git-store`, and `git-messaging-inbox` on `git-messaging` and `git-forms`.
+* Neither depends on `git-directory`: both reach `PersonDirectory` through `git-store`.
+* The channel SPI of `git-messaging` is a further service interface. The application maps each communication type to
+  one channel; `git-messaging-inbox` provides the channel of `INTERNAL`.
 
 `git-store` defines three service interfaces that `ServiceLoader` finds (JPMS or `META-INF/services`), so no module
 calls one it does not depend on. Configuration names the provider:
@@ -147,6 +168,9 @@ xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
   (xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client: `pm-mcp-core`, Order of the Switch-Over]).
 . *Add the aspect modules as the store needs them.* Done in the order `git-store`, `git-forms`, `git-timestamp`,
   `git-directory`, without changing a `git-core` contract the foundation's clients use.
+. *Add the messaging modules* `git-messaging` and `git-messaging-inbox` after the designs they build on: the contacts
+  and communication-type catalog of PLAN-07, the inbox search and new collection kind of PLAN-10, and the `notify` key
+  of PLAN-15.
 
 == Open Questions
 
@@ -158,5 +182,7 @@ JGit still works in the native image of `pm-mcpd` against the first `SNAPSHOT`.
 
 * xref:../adr/0004-The_libraries_are_one_reactor_of_separately_consumed_modules_and_the_JGit_foundation_is_shared_with_its_clients.adoc[ADR-0004]
   -- the module cut and the shared foundation.
+* xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]
+  -- the planned messaging modules.
 * xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`] -- the first client of the foundation.
 * xref:../requirements/general.adoc[General requirements] -- layering and dependency isolation.
