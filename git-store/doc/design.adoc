@@ -719,6 +719,10 @@ with those of the version commit).
 * A pin equal to the commit A merged gets A with `newerSaveExists` `false`, whatever the branch did since: a pinned
   retry completes the earlier version without a newer save reported. `FinalizeVersionTest` covers it with a save that
   moved the branch before the pinned retry.
+* A pin the clone does not hold as a commit (an id it never fetched, or one that names a tree or a blob) cannot be the
+  commit A merged: the repair of A still succeeds, with `newerSaveExists` `true` in a per-document and in a numbered
+  collection alike, and the retry finds that the branch does not point to the pin, a passed-on `CONFLICT`.
+  `FinalizeVersionTest` covers a numbered entry with a missing and with a tree id as the pin.
 
 Refusing the completion (a passed-on `CONFLICT`) was not chosen: nothing else completes A's version, so every retry
 would find the same missing `v<n>` and be refused. A caller that always pins, as `git-forms` does

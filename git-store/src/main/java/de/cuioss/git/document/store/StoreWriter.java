@@ -440,7 +440,8 @@ public final class StoreWriter implements AutoCloseable {
      * whatever the pin, since that finalizes nothing new. The {@link Version} of such a completion names that earlier
      * version commit and its number, not {@code expectedCommitId}, and {@link Version#newerSaveExists()} tells whether
      * {@code expectedCommitId} is newer than that version, comparing the pinned commit, not the fetched tip of the
-     * branch, with what the version merged; a caller that gets
+     * branch, with what the version merged, and is {@code true} when the clone does not hold
+     * {@code expectedCommitId} as a commit; a caller that gets
      * {@code newerSaveExists} {@code true} finalizes again to make its saved commit the next version. This is the
      * form for a caller that saves and then finalizes what it saved.
      *

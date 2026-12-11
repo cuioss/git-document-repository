@@ -36,6 +36,8 @@ import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -119,7 +121,8 @@ import org.jspecify.annotations.Nullable;
  * pinned commit, not the fetched tip of the branch, with what that earlier version merged (for a numbered entry, the
  * entry's paths of the pinned commit with those of the version commit): a pinned finalize whose saved commit came after
  * the earlier version gets {@code newerSaveExists} {@code true} also when the branch moved on to yet another commit
- * meanwhile, and one whose saved commit is the merged one gets {@code false} whatever the branch did; the caller with
+ * meanwhile, and one whose saved commit is the merged one gets {@code false} whatever the branch did; a pinned commit the clone does
+ * not hold as a commit cannot be the merged one, so it gets {@code true} and fails nothing; the caller with
  * {@code true} finalizes again to make its saved commit the next version. Refusing the completion instead would never end:
  * nothing else completes the earlier reference, so every retry of the pinned finalize would find the same version
  * commit without its reference and be refused again.
@@ -775,17 +778,34 @@ final class DocumentFinalization {
      * Whether a commit, the fetched tip of the working or collection branch or, for a pinned finalize, the pinned
      * commit, is newer than a merged version whose reference is missing: for a per-document collection, it is not the
      * parent the version commit merged (or, onto an absent {@code main}, its only parent); for a numbered collection, a
-     * path of the entry differs between the version commit and it.
+     * path of the entry differs between the version commit and it. A pinned commit the clone does not hold as a commit
+     * (an id it never fetched, or one that names a tree or a blob) cannot be what the version merged, so it is newer in
+     * both kinds of collection and reading it fails nothing.
      */
     private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             RevCommit commit = walk.parseCommit(version);
             if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
-                return !onlyEntryUnchanged(repository, commit.getTree(), commitTree(repository, source), key);
+                @Nullable ObjectId sourceTree = heldCommitTree(repository, source);
+                return sourceTree == null || !onlyEntryUnchanged(repository, commit.getTree(), sourceTree, key);
             }
             RevCommit merged = commit.getParent(commit.getParentCount() == 2 ? 1 : 0);
             return !merged.equals(source);
+        }
+    }
+
+    /**
+     * The tree of a commit, or {@code null} when the clone does not hold the object or it is no commit. Only a commit id
+     * the caller passed in can be one of those: the tips this class reads come from the clone itself.
+     */
+    private static @Nullable ObjectId heldCommitTree(Repository repository, AnyObjectId commit) throws IOException {
+        try {
+            return commitTree(repository, commit);
+        } catch (MissingObjectException | IncorrectObjectTypeException e) {
+            LOGGER.debug("The pinned commit of a finalize is not a commit of the clone: %s",
+                    e.getClass().getSimpleName());
+            return null;
         }
     }
 

@@ -1065,6 +1065,65 @@ class FinalizeVersionTest {
             }
         }
 
+        /** The pin of a repair, resolved from the commit the unfinished finalize saved. */
+        private interface PinOf {
+
+            ObjectId of(Repository repository, ObjectId saved) throws IOException;
+        }
+
+        /**
+         * A numbered entry whose finalize merged v1 without its reference is repaired by a finalize pinned to a commit
+         * the clone does not hold as a commit: the repair completes v1 and reports a newer save, as for a per-document
+         * collection, and the retry that pins the same id is the conflict of the pin check.
+         */
+        private void numberedRepairWithAPin(LocalRemote remote, PinOf pinOf) throws IOException {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var reference = StoreReferences.version(key, 1);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var saved = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, saved);
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var pin = pinOf.of(remote.repository(), saved);
+
+                var repaired = fixture.finalizeVersion(author, key, pin);
+                var retried = fixture.finalizeVersion(author, key, pin);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Version(reference, versionCommit.name(), 1, true)),
+                                repaired, "v1 completed; a pin that is no commit of the clone is not v1's commit"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), reference),
+                                "the reference on the remote"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), retried.outcome(),
+                                "the retry is the conflict of the pin check"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged by the repair and the retry"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered repair pinned to an id the clone never fetched completes v1, newer save")
+        void numberedRepairPinnedToAMissingCommit(@Remote LocalRemote remote) throws Exception {
+            numberedRepairWithAPin(remote, (repository, saved) -> ObjectId.fromString("1".repeat(40)));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered repair pinned to a tree id completes v1, newer save")
+        void numberedRepairPinnedToATree(@Remote LocalRemote remote) throws Exception {
+            numberedRepairWithAPin(remote, (repository, saved) -> {
+                try (var walk = new RevWalk(repository)) {
+                    return walk.parseCommit(saved).getTree().copy();
+                }
+            });
+        }
+
         @Test
         @DisplayName("GDR-STORE-6: a refused push of main is REJECTED at once; no version reference reaches the remote")
         void refusedPushOfMainIsRejected(@Remote LocalRemote remote) {

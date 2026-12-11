@@ -155,7 +155,9 @@ final class DraftStaging {
      * written again after a save deleted the draft, started from another commit, a pushed one that carries what the
      * call staged for example, and is left as it is. A draft that no longer exists is not written again. The
      * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
-     * result of the operation is reported either way; what happened is returned, never thrown. The check and the
+     * result of the operation is reported either way; what happened is returned, never thrown. A restore for a caller
+     * whose pseudonym the directory answers differently now than when the call staged is {@link Restoration#SKIPPED}:
+     * it writes nothing, and the staged edits stay in the draft of the first pseudonym. The check and the
      * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
      * operation restores nothing.
      *
@@ -418,11 +420,13 @@ final class DraftStaging {
         PARTLY_RESTORED,
         /**
          * Nothing was put back: a later draft write changed every path, the draft no longer exists, its tip does not
-         * have the call's draft commit in its history, or a save whose step or save threw applied it
-         * ({@link #restoreUnapplied}).
+         * have the call's draft commit in its history, a save whose step or save threw applied it
+         * ({@link #restoreUnapplied}), or the person directory answers another pseudonym than the call staged under, so
+         * the restore is no write into that author's draft and the staged edits stay in the draft of the first
+         * pseudonym ({@link Caller#IDENTITY_CHANGED}).
          */
         SKIPPED,
-        /** Nothing was put back: the clone could not be read or the draft write failed. */
+        /** Nothing was put back: the clone could not be read or the draft write failed for another reason. */
         FAILED
     }
 
