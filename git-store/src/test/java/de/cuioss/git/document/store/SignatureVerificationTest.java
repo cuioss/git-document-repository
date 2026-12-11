@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -93,7 +94,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * commit, or over a shallow boundary that changed while it ran, is {@code INCOMPLETE}. Crafted commits pin the header
  * rules: a signed merge verifies and both parents are walked, a {@code mergetag} header is part of the signed payload, a
  * second {@code gpgsig} header is {@code INVALID}, a commit above the read bound is {@code MALFORMED}, a commit JGit
- * cannot parse is the passed-on {@code FAILED}, any other exception of the repository propagates, and no log record
+ * cannot parse, or whose tree or parent header names an object of another type, is the passed-on {@code FAILED}, any other exception of the repository propagates, and no log record
  * names the reference.
  * <p>
  * The commit time of the store is fixed per test, and every validity bound lies a day away from it, so the fixture
@@ -385,6 +386,51 @@ class SignatureVerificationTest {
 
         assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                 reference + ": CorruptObjectException"), result, "the corrupt commit as a read failure");
+    }
+
+    /**
+     * A commit whose tree header and parent header name one object: JGit 7.8.1 {@code RevCommit.parseCanonical} looks
+     * the tree up first ({@code RevWalk.lookupTree}), which puts a {@code RevTree} of that id into the pool of the walk,
+     * and then casts the pooled object of the parent id to {@code RevCommit} ({@code RevWalk.lookupCommit}), a
+     * {@link ClassCastException}. {@code CommitParsing} turns it into a {@code CorruptObjectException}, so the
+     * verification reports the passed-on {@code FAILED} instead of letting the exception escape. The object named is a
+     * commit in one case, so the tree header names a commit, and a tree in the other, so the parent header names a tree.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"tree header names a commit", "parent header names a tree"})
+    @DisplayName("GDR-STORE-14: a header naming an object of another type is the passed-on FAILED, never an exception")
+    void headerOfAnotherType(String shape, @Remote LocalRemote remote) throws Exception {
+        var reference = "refs/heads/" + word();
+        var time = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+        ObjectId named;
+        if (shape.startsWith("tree")) {
+            named = commit(remote.repository(), "refs/heads/" + word(), time.minusSeconds(1), null);
+        } else {
+            try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
+                var tree = new TreeFormatter();
+                tree.append(word(), FileMode.REGULAR_FILE,
+                        inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
+                named = inserter.insert(tree);
+                inserter.flush();
+            }
+        }
+        String ident = word() + " <> " + time.getEpochSecond() + " +0000";
+        String raw = "tree " + named.name() + "\nparent " + named.name() + "\nauthor " + ident + "\ncommitter " + ident
+                + "\n\n" + word() + "\n";
+        ObjectId mismatched;
+        try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
+            mismatched = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
+            inserter.flush();
+        }
+        // a reference update parses its new target, so the commit is reached as the parent of a valid one
+        commit(remote.repository(), reference, time.plusSeconds(1), null, mismatched);
+        var signers = allowed(line("", TestKeys.ed25519()));
+
+        var result = assertDoesNotThrow(() -> SignatureVerification.verify(remote.repository(), reference, signers),
+                "no exception escapes the verification");
+
+        assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                reference + ": CorruptObjectException"), result, "the commit of the mismatched header as a read failure");
     }
 
     @Test
