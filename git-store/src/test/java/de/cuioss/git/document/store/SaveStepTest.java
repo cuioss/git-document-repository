@@ -349,7 +349,7 @@ class SaveStepTest {
             var drafted = ObjectId.fromString(fixture.draft(author, key, puts(Map.of(word() + "d", content()))));
             ObjectId withGitlink;
             try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile())
-                    .setMustExist(true).build(); ObjectInserter inserter = clone.newObjectInserter()) {
+                         .setMustExist(true).build(); ObjectInserter inserter = clone.newObjectInserter()) {
                 Map<String, FileMode> modes = new TreeMap<>();
                 Map<String, ObjectId> ids = new TreeMap<>();
                 try (TreeWalk walk = new TreeWalk(clone)) {

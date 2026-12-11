@@ -101,7 +101,7 @@ class DocumentTransitionsFinalizeRetryTest {
     /** The attempts of a save and a finalize in the configuration of the fixture. */
     private static final int ATTEMPTS = 3;
 
-    private static final Caller AUTHOR =TestPersons.caller("p-author");
+    private static final Caller AUTHOR = TestPersons.caller("p-author");
 
     @TempDir
     Path temp;

@@ -200,7 +200,7 @@ class StoreWriterSignatureTest {
 
         private static Map<String, String> cloneReferences(Path gitDir) throws IOException {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
-                    .build()) {
+                         .build()) {
                 return references(clone);
             }
         }

@@ -581,9 +581,9 @@ class WritePathSecretsTest {
             Map<String, String> expectedBlobIds = Map.of();
             var message = word();
             propagated.add(assertThrows(IllegalStateException.class,
-                    () -> writer.save(persons.caller(author),throwing, key, expectedBlobIds, message), "the save propagates"));
+                    () -> writer.save(persons.caller(author), throwing, key, expectedBlobIds, message), "the save propagates"));
             propagated.add(assertThrows(IllegalStateException.class,
-                    () -> writer.finalizeVersion(persons.caller(author),throwing, key), "the finalize propagates"));
+                    () -> writer.finalizeVersion(persons.caller(author), throwing, key), "the finalize propagates"));
             tipAfterThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
                     .getObjectId();
             rendered.add(assertInstanceOf(SaveResult.Saved.class,

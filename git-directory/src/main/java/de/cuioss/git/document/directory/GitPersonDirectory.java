@@ -1061,15 +1061,15 @@ public final class GitPersonDirectory implements PersonDirectory {
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content));
             return written("create", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
                     tip -> {
-                Optional<String> bound = tip.holderOf(subjectHash);
-                if (bound.isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
-                }
-                if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
-                }
-                return newEntryAdmitted(tip);
-            });
+                        Optional<String> bound = tip.holderOf(subjectHash);
+                        if (bound.isPresent()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+                        }
+                        if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+                        }
+                        return newEntryAdmitted(tip);
+                    });
         }
     }
 

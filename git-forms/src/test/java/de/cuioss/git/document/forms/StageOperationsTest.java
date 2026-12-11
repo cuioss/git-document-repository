@@ -82,7 +82,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions, the stage operations (GDR-FORMS-5)")
 class StageOperationsTest {
 
-    static final Caller AUTHOR =TestPersons.caller("p-author");
+    static final Caller AUTHOR = TestPersons.caller("p-author");
 
     /** The pseudonym of the author of a completion written by the fixtures, never the author of a test. */
     static final String OTHER = "p-other";

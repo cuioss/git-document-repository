@@ -544,7 +544,7 @@ final class DocumentFinalization {
         var now = committing.clock().instant();
         CommitIdentities identities = committing.identities();
         String message = Objects.requireNonNull(IdentityTrailers.append(subject, author.pseudonym(),
-                identity.trailers(), identity.verified(), source.name()).value(),
+                        identity.trailers(), identity.verified(), source.name()).value(),
                 "the pseudonym was checked before the attempts");
         return new GitCommitMetadata(identities.author(author, now), identities.committer(now), message,
                 signing.signing());

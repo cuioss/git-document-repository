@@ -395,7 +395,7 @@ class ExplicitSaveTest {
         var operations = new ScriptedRepositoryOperations();
         var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
+                        List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, gitDir, user, now, operations, pause, persons);
     }
@@ -534,7 +534,7 @@ class ExplicitSaveTest {
                 assertAll(
                         () -> assertTrue(closed.get(), "the close ended while the save paused"),
                         () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
-                                target + ": lease refused, writer closed during the retry pause"), result,
+                                        target + ": lease refused, writer closed during the retry pause"), result,
                                 "the save ends after the pause"),
                         () -> assertEquals(List.of(1), pause.calls(), "the one pause"),
                         () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),

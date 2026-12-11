@@ -375,7 +375,7 @@ class FinalizeVersionTest {
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
+                        List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, operations, pause, persons);
     }

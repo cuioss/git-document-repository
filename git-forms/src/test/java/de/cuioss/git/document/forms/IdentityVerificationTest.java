@@ -97,7 +97,7 @@ class IdentityVerificationTest {
     /** The start of the trailer of a version commit naming its finalized source commit (GDR-STORE-13). */
     private static final String SOURCE_COMMIT = "Source-Commit: ";
 
-    private static final Caller AUTHOR =TestPersons.caller("p-author");
+    private static final Caller AUTHOR = TestPersons.caller("p-author");
 
     @TempDir
     Path temp;
