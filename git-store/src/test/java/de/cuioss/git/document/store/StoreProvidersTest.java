@@ -15,6 +15,10 @@
  */
 package de.cuioss.git.document.store;
 
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -281,7 +285,7 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
             var thrown = new IllegalStateException("password=" + secret);
-            var failing = new ThrowingIdSigningKeySource(thrown);
+            var failing = throwingIdSigningKeySource(thrown);
             var configuration = configuration(signingId, personsId, null);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId), failing);
             List<AnchorProvider> anchors = List.of();
@@ -292,6 +296,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
             assertSecretAbsentFromLog(secret);
         }
 
@@ -301,7 +306,7 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
             var thrown = new NoClassDefFoundError(secret());
-            var failing = new ThrowingIdPersonDirectory(thrown);
+            var failing = throwingIdPersonDirectory(thrown);
             var configuration = configuration(signingId, personsId, null);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
             List<AnchorProvider> anchors = List.of();
@@ -312,6 +317,7 @@ class StoreProvidersTest {
                     "the error of id() is not caught");
 
             assertSame(thrown, failure, "the same error");
+            verify(failing);
         }
 
         @Test
@@ -321,7 +327,7 @@ class StoreProvidersTest {
             var personsId = id();
             var anchorId = id();
             var thrown = new IllegalArgumentException(secret());
-            var failing = new ThrowingIdAnchorProvider(thrown);
+            var failing = throwingIdAnchorProvider(thrown);
             var configuration = configuration(signingId, personsId, anchorId);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
             List<AnchorProvider> anchors = List.of(new TestAnchorProvider(anchorId), failing);
@@ -332,6 +338,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
         }
 
         @Test
@@ -340,11 +347,14 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
 
+            var nullId = nullIdSigningKeySource();
+
             var result = StoreProviders.select(configuration(signingId, personsId, null),
-                    List.of(new NullIdSigningKeySource(), new TestSigningKeySource(signingId)), List.of(),
+                    List.of(nullId, new TestSigningKeySource(signingId)), List.of(),
                     List.of(new TestPersonDirectory(personsId)));
 
             assertRefused("SigningKeySource: a provider id cannot be read", result);
+            verify(nullId);
         }
 
         @Test
@@ -472,7 +482,8 @@ class StoreProvidersTest {
             List<SigningKeySource> signing = List.of(
                     new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference),
                     new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference));
-            List<AnchorProvider> anchors = List.of(new ThrowingIdAnchorProvider(thrown));
+            var failing = throwingIdAnchorProvider(thrown);
+            List<AnchorProvider> anchors = List.of(failing);
             List<PersonDirectory> persons = List.of(new TestPersonDirectory());
 
             var failure = assertThrows(IllegalStateException.class,
@@ -480,6 +491,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
         }
 
         @Test
@@ -675,72 +687,42 @@ class StoreProvidersTest {
         }
     }
 
-    /** Throws an unchecked throwable, a {@link RuntimeException} or an {@link Error}. */
-    private static String fail(Throwable failure) {
-        if (failure instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        throw (Error) failure;
+    /*
+     * The doubles whose only behaviour is their id() are EasyMock mocks: each expects exactly one call of id() and
+     * fails any other call with an AssertionError, so a selection that asked a candidate twice or used it beyond its id
+     * would fail the test. An unchecked throwable, a RuntimeException or an Error, needs no throws clause in andThrow.
+     */
+
+    /** A signing key source whose {@code id()} throws the failure, asked once. */
+    private static SigningKeySource throwingIdSigningKeySource(Throwable failure) {
+        SigningKeySource source = mock(SigningKeySource.class);
+        expect(source.id()).andThrow(failure);
+        replay(source);
+        return source;
     }
 
-    /** A signing key source whose {@code id()} throws. */
-    private static final class ThrowingIdSigningKeySource extends TestSigningKeySource {
-
-        private final Throwable failure;
-
-        ThrowingIdSigningKeySource(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
+    /** A signing key source whose {@code id()} returns {@code null} against its contract, asked once. */
+    private static SigningKeySource nullIdSigningKeySource() {
+        SigningKeySource source = mock(SigningKeySource.class);
+        expect(source.id()).andReturn(null);
+        replay(source);
+        return source;
     }
 
-    /** A signing key source whose {@code id()} returns {@code null}, against its contract. */
-    private static final class NullIdSigningKeySource extends TestSigningKeySource {
-
-        @Override
-        public String id() {
-            return nullValue();
-        }
+    /** A person directory whose {@code id()} throws the failure, asked once. */
+    private static PersonDirectory throwingIdPersonDirectory(Throwable failure) {
+        PersonDirectory directory = mock(PersonDirectory.class);
+        expect(directory.id()).andThrow(failure);
+        replay(directory);
+        return directory;
     }
 
-    /** A person directory whose {@code id()} throws. */
-    private static final class ThrowingIdPersonDirectory extends TestPersonDirectory {
-
-        private final Throwable failure;
-
-        ThrowingIdPersonDirectory(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
-    }
-
-    /** An anchor provider whose {@code id()} throws. */
-    private static final class ThrowingIdAnchorProvider extends TestAnchorProvider {
-
-        private final Throwable failure;
-
-        ThrowingIdAnchorProvider(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
-    }
-
-    /** Returns {@code null} where the signature forbids it, for a provider that breaks its contract. */
-    @SuppressWarnings("unchecked")
-    private static <T> T nullValue() {
-        return (T) null;
+    /** An anchor provider whose {@code id()} throws the failure, asked once. */
+    private static AnchorProvider throwingIdAnchorProvider(Throwable failure) {
+        AnchorProvider provider = mock(AnchorProvider.class);
+        expect(provider.id()).andThrow(failure);
+        replay(provider);
+        return provider;
     }
 
     /** A signing key source that cannot be reached, with a secret in its detail. */
