@@ -165,7 +165,6 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
     static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, StoreProviders providers) {
-        Objects.requireNonNull(providers, "providers");
         StoreResult<StoreClone> opened = CloneOpening.open(arguments, providers);
         if (!opened.isOk()) {
             return new StoreResult<>(opened.outcome(), null, opened.detail());
