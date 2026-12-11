@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-22",
+  "slug": "domain-terms",
+  "workstream": "WS-07",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-22-domain-terms",
+  "pr": "144,145,146",
+  "landing": "landings/PLAN-22.md",
+  "seq": 22
+}

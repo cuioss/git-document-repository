@@ -274,6 +274,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - 2026-12-10 — **PLAN-22 emitted** (operator: analyze, land and emit). Alone, as the owner decided; the only staged plan
   whose dependencies are met. Not recorded as launched until the operator confirms the start.
 
+- 2026-12-11 — **PLAN-22 shipped** (`plan-22-domain-terms-012`, PRs #144, #145, #146, `f1f090e`; landings/PLAN-22.md).
+  Delivered in three PRs after CodeRabbit refused the one PR (#143) as too large. Read on three layers by one leaf: no
+  blocker, no lost test, one major which is the owner's own narrowing of GDR-GEN-6's "publish" rule. Minors stay in the
+  record. Candidate lesson 005 was already on file; the other ten concern `plan-marshall`. PLAN-07, PLAN-11 and PLAN-21
+  carry a note on the new `git-core` names. The Watch on `-Ppre-commit` rewrites is retired: none on `f1f090e`.
+- 2026-12-11 — **PLAN-03 and PLAN-08 emitted** (operator: analyze, land and emit). Both admitted: dependencies shipped,
+  nothing in flight, one shared file (`AGENTS.md`). Not recorded as launched until the operator confirms.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -291,13 +299,26 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Recurred with PLAN-18** (`plan-18-tags-concept-011.md`: the same four plus `effort`); re-read by `review-gate`
   for #140 after the merge: 0 open threads, 1 review-body finding, 0 disposed, `merge_allowed: false` (the finding is
   minor and listed in the PR body).
+  **Recurred with PLAN-22** (`plan-22-domain-terms-012.md`: the three keys plus `effort`); re-read by `review-gate`
+  for #143 to #146: 0 open threads, one finding on #146 not disposed.
   [keep: open_item — recurs for every plan-marshall landing until the lane records them]
+
+- **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
+  2026-12-11): `architecture resolve --command quality-gate` gives `verify`, `CLAUDE.md` names `verify -Ppre-commit`. A
+  plan can pass its gate without license headers and OpenRewrite having run. The operator decides which is right.
+  [keep: open_item — project configuration, no plan]
 
 ## Watches
 
-- **`-Ppre-commit` rewrites outside the footprint** (carried, HO-19): every code plan's Done-when reports it; the first
-  landing that reports none retires it. — at each landing.
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
+- **Remote branch left by PLAN-22:** `feature/plan-22-domain-terms` (`874add8`, closed #143). Delete on the operator's
+  word.
+  [keep: open_item — cleanup owed]
+- **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
+  `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.
+  [keep: open_item — the consumer has not been told]
+- **`ConcurrentWritersTest` still flakes** (fixture teardown, PLAN-22 candidate 005; lesson `2026-11-22-21-001`).
+  [keep: open_item — cause unknown, no plan carries it]
 - **Work from PLAN-18 without a deliverable** (operator): GDR-STORE-25 (draft search), GDR-DIR-15 (tags on catalog
   entries) and the own tag write for bound entries (GDR-DIR-12). PLAN-19 holds six of six; the choice is a new plan or
   a PLAN-19 over the cap. Decide before PLAN-19 is emitted.
@@ -315,7 +336,5 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
   is unstaged and asked at the next operator turn.
   [keep: open_item — owner questions remain unanswered]
-
-(The `-Ppre-commit` watch is still armed; PLAN-01 changed comments only and reported no rewrite outside its footprint.)
 
 <!-- condensed: history.md -->

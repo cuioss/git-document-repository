@@ -76,6 +76,10 @@ verified in the plan, against the same version, and stated in the design.
 
 ## Standing Constraints
 
+- **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
+  prefix `Git`. Where this spec says `TreeEdit`, read `GitTreeEdit` (likewise `GitCommitMetadata`, `GitCommitSigning`,
+  `GitTreeOperation`); lines cited at an older base have moved.
+
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
   this spec says "release" of a document (`release`, `Release`, release tag, `SAVED_NOT_RELEASED`), read finalize
   and version, and use the names PLAN-22 introduced (`finalizeVersion`, `Version`, mechanism `finalize`). "Tag" above
