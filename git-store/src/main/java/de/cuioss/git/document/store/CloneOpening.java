@@ -42,8 +42,8 @@ import org.jspecify.annotations.Nullable;
  * the remote if the clone
  * does not exist yet, opens the clone on a {@link RefusingFS}, refuses declared collections that hold one name twice
  * and a clone whose {@code origin} is not the registered remote, and builds the parts that work on the opened clone
- * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag of the
- * clone: among them one {@link CommitSignatures} per clone over the
+ * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag the
+ * {@link ExplicitSave.Clone} carries, so a save or finalize reads it after a pause between two attempts: among them one {@link CommitSignatures} per clone over the
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
  * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentFinalization} with the {@link LeasePause}
@@ -155,12 +155,13 @@ final class CloneOpening {
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
         var guard = RepositoryGuard.of(gitDirectory);
-        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard);
+        // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it
+        var closed = new AtomicBoolean();
+        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard, closed);
         var listeners = new ListenerDispatch(storeRepository.alias(), repository);
         var events = new StoreEvents(listeners, guard::insideCallback);
         var signatures = new CommitSignatures(storeRepository.alias(), signing, keyReference);
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
-        var closed = new AtomicBoolean();
         var schedules = new CloneSchedules(bareClone,
                 new CloneSchedules.Transport(operations, user, configuration.fetch().interval(),
                         configuration.anchor().retryInterval()),
@@ -174,7 +175,7 @@ final class CloneOpening {
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
-        return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules, closed));
+        return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules));
     }
 
     /**

@@ -116,9 +116,11 @@ import org.jspecify.annotations.Nullable;
  * version commit only: a merged version of the same number whose reference is missing is completed by its reference,
  * as above, whatever the pin, because that finalizes nothing new. The {@link Version} of such a completion names the
  * earlier version commit and its number, not the pinned commit, and its {@link Version#newerSaveExists()} compares the
- * fetched tip of the branch with what that earlier version merged, as for an unpinned finalize; a pinned finalize whose
- * saved commit came after the earlier version therefore gets {@code newerSaveExists} {@code true}, and the caller
- * finalizes again to make its saved commit the next version. Refusing the completion instead would never end:
+ * pinned commit, not the fetched tip of the branch, with what that earlier version merged (for a numbered entry, the
+ * entry's paths of the pinned commit with those of the version commit): a pinned finalize whose saved commit came after
+ * the earlier version gets {@code newerSaveExists} {@code true} also when the branch moved on to yet another commit
+ * meanwhile, and one whose saved commit is the merged one gets {@code false} whatever the branch did; the caller with
+ * {@code true} finalizes again to make its saved commit the next version. Refusing the completion instead would never end:
  * nothing else completes the earlier reference, so every retry of the pinned finalize would find the same version
  * commit without its reference and be refused again.
  * <p>
@@ -137,7 +139,10 @@ import org.jspecify.annotations.Nullable;
  * Between two attempts the finalize pauses through its {@link LeasePause}, after the transport lock was released and
  * never after the last attempt, with the bounded backoff of {@link LeasePause#backoff()} by default; a pause that is
  * interrupted sets the interrupt flag again and ends the finalize as {@link GitOutcome#REJECTED} with the detail
- * {@code refs/heads/main: lease refused, retry interrupted}. Every other failure of the push of {@code main}, for
+ * {@code refs/heads/main: lease refused, retry interrupted}. After the pause the finalize reads the closed flag of the
+ * clone: a writer closed while the pause slept ends the finalize as {@link GitOutcome#REJECTED} with the detail
+ * {@code refs/heads/main}{@value ExplicitSave#RETRY_CLOSED}, before the next attempt touches the released repository.
+ * Every other failure of the push of {@code main}, for
  * example a rejection by a protected branch, ends the finalize at once with its passed-on outcome. Every failure of the
  * push of {@code main}, a lost lease included, deletes the local version reference of the attempt at once, expecting
  * the version commit, that of the last attempt included, best effort: a delete that fails is only logged and leaves the
@@ -235,11 +240,13 @@ final class DocumentFinalization {
      * @param expectedCommitId the full commit id the working or collection branch must point to on every attempt that
      *                         writes a version commit, which is then the merge input; {@code null} to finalize the tip
      *                         of the branch as each attempt finds it. It is not compared when the attempt only
-     *                         completes the missing reference of a merged version of the same number
+     *                         completes the missing reference of a merged version of the same number; there it is what
+     *                         {@link Version#newerSaveExists()} compares with the version
      * @return {@link StoreOutcome#OK} with the {@link Version}, also when the remote refused the version reference
      *         because it already holds it at the version commit, and also when the attempt only completed the missing
      *         reference of a merged version, whose commit the {@link Version} then names, pinned or not, with
-     *         {@link Version#newerSaveExists()} {@code true} when the branch moved on since that version;
+     *         {@link Version#newerSaveExists()} {@code true} when the pinned commit, or without a pin the branch, moved
+     *         on since that version;
      *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the version reference is missing or held at
      *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
      *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
@@ -249,8 +256,9 @@ final class DocumentFinalization {
      *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
      *         commit, or a numbered entry whose paths {@code main} changed since the previous version,
-     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease or when
-     *         the pause after a lost lease was interrupted, or the passed-on outcome that ended the finalize, for
+     *         {@link GitOutcome#REJECTED} for a rejected push of {@code main}, after every attempt lost its lease, when
+     *         the pause after a lost lease was interrupted or when the writer was closed during that pause
+     *         ({@value ExplicitSave#RETRY_CLOSED}), or the passed-on outcome that ended the finalize, for
      *         example {@link GitOutcome#UNREACHABLE}. An exception of an index contributor or a commit listener called
      *         after the locks were released propagates unchanged
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
@@ -293,8 +301,14 @@ final class DocumentFinalization {
             LOGGER.debug("A finalize in %s lost its lease on %s, its local version reference deleted, attempt %s of %s",
                     clone.alias(), StoreReferences.MAIN, attempt, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
-            if (attempt < attempts && !pause.pause(attempt)) {
-                return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_INTERRUPTED);
+            if (attempt < attempts) {
+                if (!pause.pause(attempt)) {
+                    return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_INTERRUPTED);
+                }
+                // a close during the pause released the repository: the next attempt would touch it
+                if (clone.isClosed()) {
+                    return passedOn(GitOutcome.REJECTED, StoreReferences.MAIN + ExplicitSave.RETRY_CLOSED);
+                }
             }
         }
         return passedOn(GitOutcome.REJECTED,
@@ -336,8 +350,11 @@ final class DocumentFinalization {
             if (merged != null) {
                 LOGGER.debug("A version in %s is on %s without its reference; pushing the reference only",
                         clone.alias(), StoreReferences.MAIN);
+                // a pinned finalize asks whether its saved commit is newer than the version, not the branch tip
+                @Nullable ObjectId pinned = request.pinned();
+                ObjectId compared = pinned == null ? source : pinned;
                 return Optional.of(referenceAndPush(request, merged, reference, number,
-                        movedOn(repository, merged, request.key(), source)));
+                        movedOn(repository, merged, request.key(), compared)));
             }
             return checkedAndWritten(request,
                     new Attempt(main, source, versions.previous(), number, reference, message), lazySigning);
@@ -755,10 +772,10 @@ final class DocumentFinalization {
     }
 
     /**
-     * Whether the working or collection branch moved on since a merged version whose reference is missing: for a
-     * per-document collection, its tip is no longer the parent the version commit merged (or, onto an absent
-     * {@code main}, its only parent); for a numbered collection, a path of the entry differs between the version
-     * commit and the tip.
+     * Whether a commit, the fetched tip of the working or collection branch or, for a pinned finalize, the pinned
+     * commit, is newer than a merged version whose reference is missing: for a per-document collection, it is not the
+     * parent the version commit merged (or, onto an absent {@code main}, its only parent); for a numbered collection, a
+     * path of the entry differs between the version commit and it.
      */
     private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {

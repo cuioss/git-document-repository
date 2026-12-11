@@ -70,6 +70,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -84,7 +85,8 @@ import org.junit.jupiter.api.io.TempDir;
  * The per-attempt step of an explicit save against a {@code git-testing} local remote (GDR-STORE-3): the step runs on
  * every attempt and sees the new tip on a re-application, its edits land in the one signed, trailer-carrying save
  * commit (GDR-STORE-12, GDR-STORE-13), its refusal pushes
- * nothing, and a step that throws ends the save after one attempt with the class name only. With every log record
+ * nothing, and a step that throws ends the save after one attempt with the class name only. A draft holding a gitlink
+ * is refused before the step runs. With every log record
  * captured down to trace, no path, content or pseudonym reaches a log record or a detail (GDR-NFR-3).
  * {@link ScriptedRepositoryOperations} moves the remote between fetch and push, so the first attempt loses its lease.
  * <p>
@@ -323,6 +325,77 @@ class SaveStepTest {
                     () -> assertEquals(List.of(moved[0]),
                             List.of(parse(remote.repository(), ObjectId.fromString(saved.commitId())).getParents()),
                             "the save commit is on the new tip"));
+        }
+    }
+
+    /**
+     * A gitlink (mode {@code 160000}) a foreign tool wrote into a draft, saved with a step: the gitlink is refused
+     * before the blobs of the draft are read, which is before the step would run, so the step is never called. The
+     * draft tree is rewritten with {@link TreeFormatter}, whose entries are appended in name order as it requires for
+     * flat names (JGit 7.8.1).
+     */
+    @Test
+    @DisplayName("GDR-STORE-3: a draft holding a gitlink saved with a step is MALFORMED; the step never runs")
+    void gitlinkWithStepIsMalformed(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var tipId = commit(remote.repository(), target, Map.of(word() + "b", content()));
+        var gitlink = word() + "g";
+        var author = Author.of(pseudonym());
+        var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+        List<String> stepCalls = new ArrayList<>();
+
+        try (var fixture = open(remote)) {
+            var drafted = ObjectId.fromString(fixture.draft(author, key, puts(Map.of(word() + "d", content()))));
+            ObjectId withGitlink;
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile())
+                    .setMustExist(true).build(); ObjectInserter inserter = clone.newObjectInserter()) {
+                Map<String, FileMode> modes = new TreeMap<>();
+                Map<String, ObjectId> ids = new TreeMap<>();
+                try (TreeWalk walk = new TreeWalk(clone)) {
+                    walk.addTree(parse(clone, drafted).getTree());
+                    while (walk.next()) {
+                        modes.put(walk.getPathString(), walk.getFileMode(0));
+                        ids.put(walk.getPathString(), walk.getObjectId(0));
+                    }
+                }
+                modes.put(gitlink, FileMode.GITLINK);
+                // a gitlink names a commit of another repository, which the clone does not hold
+                ids.put(gitlink, new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, bytes(content())));
+                var tree = new TreeFormatter();
+                modes.forEach((name, mode) -> tree.append(name, mode, ids.get(name)));
+                var commit = new CommitBuilder();
+                var ident = new PersonIdent(pseudonym(), "");
+                commit.setTreeId(inserter.insert(tree));
+                commit.setParentId(drafted);
+                commit.setAuthor(ident);
+                commit.setCommitter(ident);
+                commit.setMessage(word());
+                withGitlink = inserter.insert(commit);
+                inserter.flush();
+                RefUpdate update = clone.updateRef(draftRef);
+                update.setNewObjectId(withGitlink);
+                update.setForceUpdate(true);
+                update.disableRefLog();
+                var written = update.update();
+                assertTrue(written == RefUpdate.Result.FAST_FORWARD || written == RefUpdate.Result.FORCED,
+                        () -> "the draft holding the gitlink is written: " + written);
+            }
+
+            var result = fixture.save(author, key, attempt -> {
+                stepCalls.add(attempt.tip());
+                return new SaveStep.Edits(List.of());
+            });
+
+            var draftTip = withGitlink;
+            assertAll(
+                    () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                            "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                    () -> assertEquals(List.of(), stepCalls, "the step is never called"),
+                    () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
+                    () -> assertEquals(draftTip, fixture.localTip(draftRef), "the draft is kept"));
         }
     }
 

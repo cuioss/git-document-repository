@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +41,8 @@ import org.junit.jupiter.api.io.TempDir;
  * it, so the map shrinks back to empty after the saves of many distinct drafts, and a save that registered the lock of
  * a draft while another save of that draft releases it still meets the same lock as every later save, so two saves of
  * one draft never run unserialised. The question whether a thread is inside a callback (GDR-STORE-16) answers from
- * that thread's own holds and never waits. The draft reference names are generated.
+ * that thread's own holds and never waits. The exclusive side (GDR-STORE-7) is never waited for: a held lock is a
+ * conflict at once, after the re-entry refusal. The draft reference names are generated.
  */
 @EnableGeneratorController
 @DisplayName("RepositoryGuard draft locks (GDR-STORE-3)")
@@ -132,6 +134,58 @@ class RepositoryGuardTest {
             release.countDown();
             assertTrue(holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the holder ended");
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-7: the exclusive side is not waited for while another thread holds the shared side")
+    void exclusiveBusyWithoutWaiting() throws Exception {
+        var guard = guard();
+        var held = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holder = new FutureTask<>(() -> guard.shared(() -> {
+            held.countDown();
+            await(release);
+            return Boolean.TRUE;
+        }));
+        var thread = Thread.ofPlatform().name("shared-holder").start(holder);
+        var ran = new AtomicBoolean();
+        try {
+            assertTrue(held.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the other thread holds the shared side");
+            var asked = new FutureTask<>(() -> guard.exclusive(() -> {
+                ran.set(true);
+                return StoreResult.ok(Boolean.TRUE);
+            }));
+            Thread.ofPlatform().name("exclusive-asker").start(asked);
+
+            // the answer comes while the shared side is still held: the request did not queue for it
+            var busy = asked.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                            busy.outcome(), "a held lock is a conflict"),
+                    () -> assertEquals(RepositoryGuard.BUSY, busy.detail(), "the detail names the rule"),
+                    () -> assertFalse(ran.get(), "the action did not run"));
+        } finally {
+            release.countDown();
+            assertTrue(holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the holder ended");
+            thread.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
+        }
+
+        var free = guard.exclusive(() -> StoreResult.ok(Boolean.TRUE));
+
+        assertTrue(free.isOk(), "once the shared side is released the exclusive side runs the action");
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-7: a re-entry from the shared side is refused before the lock is tried")
+    void reentryRefusedFirst() {
+        var guard = guard();
+
+        var reentered = guard.shared(() -> guard.exclusive(() -> StoreResult.ok(Boolean.TRUE)));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.REFUSED, reentered.outcome(), "a re-entry is refused, not busy"),
+                () -> assertEquals(RepositoryGuard.REENTERED, reentered.detail(), "the re-entry detail"));
     }
 
     @Test

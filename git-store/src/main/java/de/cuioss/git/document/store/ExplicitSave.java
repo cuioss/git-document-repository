@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -137,7 +138,10 @@ import org.jspecify.annotations.Nullable;
  * up to the configured attempts, then the save is {@link GitOutcome#REJECTED}. Between two attempts the save pauses
  * through its {@link LeasePause}, after the transport lock was released and never after the last attempt, with the
  * bounded backoff of {@link LeasePause#backoff()} by default; a pause that is interrupted sets the interrupt flag again
- * and ends the save as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_INTERRUPTED}. A
+ * and ends the save as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_INTERRUPTED}. After
+ * the pause the save reads the closed flag of the clone ({@link Clone#isClosed()}): a writer closed while the pause
+ * slept ends the save the same way, as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_CLOSED},
+ * before the next attempt touches the released repository. A
  * permanent rejection of the push, for
  * example by a protected branch or a hook, ends the save at once as {@link GitOutcome#REJECTED}, and an unreachable
  * remote or invalid credentials end the save at once with nothing changed. Only after the remote accepted the commit
@@ -189,6 +193,12 @@ final class ExplicitSave {
      * was refused.
      */
     static final String RETRY_INTERRUPTED = ": lease refused, retry interrupted";
+
+    /**
+     * The detail of a save or finalize whose writer was closed during the pause after a lost lease, after the reference
+     * whose lease was refused; the next attempt does not run.
+     */
+    static final String RETRY_CLOSED = ": lease refused, writer closed during the retry pause";
 
     /**
      * The largest blob the store reads into memory, 16 MiB: every read of a blob that a fetched branch, Git tag or note
@@ -266,8 +276,10 @@ final class ExplicitSave {
      * @param repository the opened bare clone
      * @param gitDir     the git directory of the bare clone, for the transport operations
      * @param guard      the in-process coordination of the clone
+     * @param closed     the closed flag of the clone, set by {@link StoreClone#close()} before it releases the
+     *                   repository; a save or finalize reads it after each pause between two attempts
      */
-    record Clone(String alias, Repository repository, Path gitDir, RepositoryGuard guard) {
+    record Clone(String alias, Repository repository, Path gitDir, RepositoryGuard guard, AtomicBoolean closed) {
 
         /**
          * Checks the components.
@@ -276,6 +288,7 @@ final class ExplicitSave {
          * @param repository the opened clone
          * @param gitDir     the git directory
          * @param guard      the guard
+         * @param closed     the closed flag
          * @throws NullPointerException if a component is {@code null}
          */
         Clone {
@@ -283,6 +296,16 @@ final class ExplicitSave {
             Objects.requireNonNull(repository, "repository");
             Objects.requireNonNull(gitDir, "gitDir");
             Objects.requireNonNull(guard, "guard");
+            Objects.requireNonNull(closed, "closed");
+        }
+
+        /**
+         * Whether the clone was closed, its repository released or about to be.
+         *
+         * @return {@code true} once {@link StoreClone#close()} set the flag
+         */
+        boolean isClosed() {
+            return closed.get();
         }
     }
 
@@ -361,7 +384,8 @@ final class ExplicitSave {
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
      *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
-     *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}) or at once for a permanent
+     *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}), when the writer was closed
+     *         during that pause (detail {@code <target>}{@value #RETRY_CLOSED}) or at once for a permanent
      *         rejection of the push, or the passed-on outcome that ended the save, for example
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
@@ -436,8 +460,14 @@ final class ExplicitSave {
             }
             LOGGER.debug("A save in %s lost its lease, attempt %s of %s", clone.alias(), attempt, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
-            if (attempt < attempts && !pause.pause(attempt)) {
-                return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
+            if (attempt < attempts) {
+                if (!pause.pause(attempt)) {
+                    return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
+                }
+                // a close during the pause released the repository: the next attempt would touch it
+                if (clone.isClosed()) {
+                    return notSaved(GitOutcome.REJECTED, request.target() + RETRY_CLOSED);
+                }
             }
         }
         return notSaved(GitOutcome.REJECTED,

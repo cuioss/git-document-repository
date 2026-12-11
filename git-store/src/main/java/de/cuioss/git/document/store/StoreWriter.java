@@ -263,7 +263,7 @@ public final class StoreWriter implements AutoCloseable {
      * commit on the remote tip, pushed with lease by the technical user, re-applied onto a new tip up to
      * {@code save.max-attempts}; then the local target branch moves and the draft is deleted by compare-and-delete.
      * Between two attempts after a lost lease the save pauses, with a bounded backoff and jitter, outside the transport
-     * lock and never after the last attempt: at most 94.26 s together for 100 attempts. Every changed path with an
+     * lock and never after the last attempt, bounded together as GDR-STORE-3 states. Every changed path with an
      * expected blob id that differs on the fetched tip is a conflict (GDR-STORE-4, GDR-STORE-5); a changed path
      * without one overwrites a concurrent change.
      * <p>
@@ -309,7 +309,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
      *         {@code <target>: lease refused on every attempt (<n>)}), when the pause after a lost lease was interrupted
-     *         (detail {@code <target>: lease refused, retry interrupted}, the interrupt flag set again) or at once
+     *         (detail {@code <target>: lease refused, retry interrupted}, the interrupt flag set again), when the
+     *         writer was closed during that pause (detail
+     *         {@code <target>: lease refused, writer closed during the retry pause}) or at once
      *         for a permanent rejection of the push, for example by a protected branch or a hook,
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
@@ -400,7 +402,7 @@ public final class StoreWriter implements AutoCloseable {
      * The finalize runs under the shared side of the clone's maintenance lock, each attempt, from the fetch to the push
      * of the version reference, under its transport lock. A lost lease of {@code main} starts the next attempt, up to
      * {@code save.max-attempts}, after a pause with a bounded backoff and jitter, outside the transport lock and never
-     * after the last attempt: at most 94.26 s together for 100 attempts. When {@code main} moved on the remote and the
+     * after the last attempt, bounded together as GDR-STORE-3 states. When {@code main} moved on the remote and the
      * version reference is missing there, a repeated finalize creates and pushes the missing reference on the version
      * commit instead of merging again, and reports in {@link Version#newerSaveExists()} whether the working or
      * collection branch moved on since that commit. A push of the version reference the remote refuses is checked by a
@@ -456,7 +458,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code main}, after every attempt lost its lease (detail
      *         {@code refs/heads/main: lease refused on every attempt (<n>)}) or when the pause after a lost lease was
      *         interrupted (detail {@code refs/heads/main: lease refused, retry interrupted}, the interrupt flag set
-     *         again), or the passed-on outcome that ended the finalize, for
+     *         again) or when the writer was closed during that pause (detail
+     *         {@code refs/heads/main: lease refused, writer closed during the retry pause}), or the passed-on outcome
+     *         that ended the finalize, for
      *         example {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}; no detail names a path, a content or
      *         a pseudonym
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
@@ -476,7 +480,8 @@ public final class StoreWriter implements AutoCloseable {
      * only: a merged version of the same number whose reference is missing is completed by its reference as before,
      * whatever the pin, since that finalizes nothing new. The {@link Version} of such a completion names that earlier
      * version commit and its number, not {@code expectedCommitId}, and {@link Version#newerSaveExists()} tells whether
-     * the branch moved on since that version, comparing its fetched tip as the unpinned form does; a caller that gets
+     * {@code expectedCommitId} is newer than that version, comparing the pinned commit, not the fetched tip of the
+     * branch, with what the version merged; a caller that gets
      * {@code newerSaveExists} {@code true} finalizes again to make its saved commit the next version. This is the
      * form for a caller that saves and then finalizes what it saved.
      *
@@ -529,9 +534,12 @@ public final class StoreWriter implements AutoCloseable {
      * kept; then a garbage collection runs. Both run under the exclusive side of the clone's maintenance lock, so no
      * draft write or save of this writer runs meanwhile.
      * <p>
-     * The exclusive side cannot be taken by a thread that holds the shared side: a call from a {@link SaveStep} or
-     * another callback that runs under the locks of an operation of the clone is refused instead of waiting for
-     * itself.
+     * The expiry never waits for that lock: while a draft write, a save, a finalize or another expiry of the clone holds
+     * it, the expiry ends at once as the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the
+     * detail {@code maintenance: the lock is held by another operation, retry later}, nothing deleted and no garbage
+     * collected, and the caller retries later. The exclusive side cannot be taken by a thread that holds the shared
+     * side: a call from a {@link SaveStep} or another callback that runs under the locks of an operation of the clone is
+     * refused first, instead of waiting for itself.
      *
      * @param now the current time
      * @return {@link StoreOutcome#OK} with the full names of the deleted draft references, sorted, possibly none;
@@ -541,7 +549,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code now: out of range for drafts.expiry} when {@code now} or {@code now} minus {@code drafts.expiry}
      *         lies outside the range of {@link java.time.OffsetDateTime}, such as {@link Instant#MAX}, with no draft
      *         deleted and no garbage collected; or the passed-on
-     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
+     *         {@code maintenance: the lock is held by another operation, retry later} when another operation of the
+     *         clone holds the maintenance lock, or when another garbage collection holds
      *         {@code gc.pid}, or {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a failed read, delete or
      *         garbage collection
      * @throws NullPointerException if {@code now} is {@code null}
@@ -722,6 +732,13 @@ public final class StoreWriter implements AutoCloseable {
      * ({@code GIT_STORE-114}) with the alias. The caller closes the writer again after the callback returned. An index
      * refresh and a {@link CommitListener} run after the operation released every lock, so a close from them closes
      * the writer as a close from outside every callback does.
+     * <p>
+     * The close waits for no save, finalize, draft write or draft expiry. A save or finalize that sleeps in the pause
+     * between two attempts after a lost lease (bounded as GDR-STORE-3 states) reads the closed flag when the pause ends
+     * and ends as {@link de.cuioss.git.document.core.GitOutcome#REJECTED} with the detail
+     * {@code <reference>: lease refused, writer closed during the retry pause}, without touching the released clone. An
+     * operation that is running while the close releases the clone may fail on it; the caller closes the writer after
+     * its operations returned.
      */
     @Override
     public void close() {

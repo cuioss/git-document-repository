@@ -266,7 +266,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
     /**
      * Checks that a period can be subtracted from a representable time: subtracting it from the epoch
      * ({@link Instant#EPOCH} at {@link ZoneOffset#UTC}) must neither leave the range of {@link OffsetDateTime} nor
-     * overflow, so the draft expiry, which subtracts it from the current time, never throws.
+     * overflow. This bounds the configured period only: the draft expiry subtracts it from the {@code now} its caller
+     * passes, and a {@code now} near the end of that range, such as {@link Instant#MAX}, can still leave it; the expiry
+     * then ends as {@link StoreOutcome#MALFORMED} with the detail {@code now: out of range for drafts.expiry}, nothing
+     * deleted ({@link DraftExpiry}).
      *
      * @param period the period
      * @return {@code true} when the period can be subtracted from the epoch
@@ -483,7 +486,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * <p>
      * {@link StoreConfiguration#from(Map, RemotePolicy)} accepts a {@code drafts.expiry} only when it is positive and
      * can be subtracted from the epoch in UTC without leaving the range of {@link OffsetDateTime}; any other period is
-     * {@link StoreOutcome#MALFORMED} naming the key.
+     * {@link StoreOutcome#MALFORMED} naming the key. The check covers the configured period, not every time the expiry
+     * is later run with: {@link StoreWriter#expireDrafts} with a {@code now} from which the period cannot be subtracted
+     * within that range, such as {@link Instant#MAX}, is {@link StoreOutcome#MALFORMED} with the detail
+     * {@code now: out of range for drafts.expiry}, no draft deleted.
      *
      * @param expiry the period after which an unchanged draft is deleted ({@code drafts.expiry})
      * @since 0.1

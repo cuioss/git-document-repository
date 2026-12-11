@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 
@@ -95,7 +96,8 @@ import org.junit.jupiter.params.provider.EnumSource;
  * trailer {@code Actor} and the trailers of a fixed {@link Attestation}; the signature itself is checked by
  * {@link CommitSignatureTest}. The attestation of a save is read once, before anything is read or written: a malformed
  * one, one without a key of {@code commit.required-trailers} and one whose {@code trailers()} throws end the save with
- * nothing written (GDR-STORE-13), as does a message with a line that starts with {@code ---}. The pruning fetch of a save keeps the drafts of a clone whose stored fetch refspec
+ * nothing written (GDR-STORE-13), as does a message with a line that starts with {@code ---}. A close of the writer
+ * while a save sleeps between two attempts ends the save as {@code REJECTED} without a further attempt. The pruning fetch of a save keeps the drafts of a clone whose stored fetch refspec
  * reaches beyond the mirrored namespaces.
  * <p>
  * Names, ids, pseudonyms, paths, contents, addresses and times are generated; the reference prefixes, the outcomes and
@@ -494,6 +496,52 @@ class ExplicitSaveTest {
                         () -> assertEquals(draft, fixture.localTip(draftRef), "the draft is kept"));
             }
         }
+
+        /**
+         * The writer is closed by another thread while the save sleeps in its pause; the close does not wait for the
+         * save, and the save reads the closed flag when the pause ends and starts no further attempt on the released
+         * clone.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a close while the pause sleeps ends the save as REJECTED, no further attempt")
+        void closeDuringPauseEndsTheSave(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.recording();
+
+            try (var fixture = open(remote, configuration(null, ATTEMPTS), user(null), TestKeys.ed25519().source(),
+                         pause)) {
+                var draft = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                fixture.operations().failPushTo(target, refusals(ATTEMPTS));
+                var closed = new AtomicBoolean();
+                pause.runDuring(() -> {
+                    // the close runs on another thread, as an application closes its writer; the save holds the
+                    // shared maintenance lock, so a close from its own thread would be refused as a callback
+                    var closing = Thread.ofPlatform().name("closing").start(fixture.writer()::close);
+                    try {
+                        closing.join();
+                        closed.set(true);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+
+                var result = fixture.save(author, key, Map.of());
+
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                assertAll(
+                        () -> assertTrue(closed.get(), "the close ended while the save paused"),
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.REJECTED),
+                                target + ": lease refused, writer closed during the retry pause"), result,
+                                "the save ends after the pause"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draft, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
     }
 
     @Nested
@@ -590,6 +638,45 @@ class ExplicitSaveTest {
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
                         () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
                         () -> assertEquals(draftTip, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        /**
+         * A gitlink added to a draft after an earlier save applied it: the applied-draft reference records the draft
+         * commit that save applied, so the save takes only the paths changed since that commit, and the gitlink is the
+         * one among them.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a gitlink among the paths changed since the applied draft saves as MALFORMED")
+        void gitlinkChangedSinceAppliedIsMalformed(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var tipId = commit(remote.repository(), target, files(word() + "b"));
+            var gitlink = word() + "g";
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+
+            try (var fixture = open(remote)) {
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+                try (Repository clone = fixture.openClone()) {
+                    RefUpdate applied = clone.updateRef(StoreReferences.applied(draftRef));
+                    applied.setNewObjectId(drafted);
+                    applied.disableRefLog();
+                    assertEquals(RefUpdate.Result.NEW, applied.update(), "the applied-draft reference is written");
+                }
+                var withGitlink = addGitlink(fixture, draftRef, drafted, gitlink);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "draft: a gitlink path cannot be saved"), result, "malformed, naming the class of path"),
+                        () -> assertFalse(String.valueOf(result).contains(gitlink), "the detail names no path"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(withGitlink, fixture.localTip(draftRef), "the draft is kept"),
+                        () -> assertEquals(drafted, fixture.localTip(StoreReferences.applied(draftRef)),
+                                "the applied-draft reference is kept"));
             }
         }
 

@@ -22,8 +22,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * A hand-written test double of {@link LeasePause}: it records the lost-attempt count of every call and never sleeps,
  * so a test that loses a lease on purpose does not wait for the backoff of {@link LeasePause#backoff()}. Optionally it
  * behaves like an interrupted pause at one lost-attempt count: it sets the interrupt flag of the calling thread and
- * answers {@code false}, as the default does when its sleep is interrupted. The double is safe for use by several
- * threads.
+ * answers {@code false}, as the default does when its sleep is interrupted, and optionally it runs an action inside
+ * every pause ({@link #runDuring}). The double is safe for use by several threads.
  */
 final class RecordingLeasePause implements LeasePause {
 
@@ -53,9 +53,24 @@ final class RecordingLeasePause implements LeasePause {
         return new RecordingLeasePause(lostAttempts);
     }
 
+    /** What runs inside every pause, before it ends; nothing by default. */
+    private volatile Runnable during = () -> {
+    };
+
+    /**
+     * Sets what runs inside every later pause, on the pausing thread, before the pause ends: a test that closes the
+     * writer while a save or finalize sleeps between two attempts.
+     *
+     * @param action the action
+     */
+    void runDuring(Runnable action) {
+        during = action;
+    }
+
     @Override
     public boolean pause(int lostAttempts) {
         calls.add(lostAttempts);
+        during.run();
         if (lostAttempts == interruptedAt) {
             Thread.currentThread().interrupt();
             return false;

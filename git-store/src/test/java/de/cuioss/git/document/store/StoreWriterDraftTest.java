@@ -709,7 +709,7 @@ class StoreWriterDraftTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-7: two writers of one clone share its guard, so an expiry waits for the other's save")
+        @DisplayName("GDR-STORE-7: two writers of one clone share its guard: an expiry during the other's save is busy")
         void writersOfOneCloneShareTheGuard(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN, word());
             var storeRepository = registered(remote);
@@ -754,8 +754,11 @@ class StoreWriterDraftTest {
                         () -> assertNotNull(target, "the remote has the target"),
                         () -> assertEquals(saved.commitId(), Objects.requireNonNull(target).getObjectId().name(),
                                 "the remote holds the save"),
-                        () -> assertEquals(List.of(), value(Objects.requireNonNull(expired.get())),
-                                "no draft is stale"));
+                        () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                                        null, RepositoryGuard.BUSY), expired.get(),
+                                "the expiry of the other writer meets the save's lock and does not wait for it"),
+                        () -> assertEquals(StoreResult.ok(List.<String>of()), expiring.expireDrafts(now),
+                                "after the save the lock is free and the expiry runs"));
             }
         }
     }

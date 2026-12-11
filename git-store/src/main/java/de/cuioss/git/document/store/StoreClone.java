@@ -16,7 +16,6 @@
 package de.cuioss.git.document.store;
 
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -44,27 +43,25 @@ final class StoreClone {
     private final ListenerDispatch listeners;
     private final CloneWrites writes;
     private final CloneSchedules schedules;
-    private final AtomicBoolean closed;
 
     /**
      * Holds an opened clone with the parts that work on it.
      *
-     * @param clone     the opened bare clone with its maintenance, transport and anchoring locks
+     * @param clone     the opened bare clone with its maintenance, transport and anchoring locks and its closed flag,
+     *                  shared with {@code schedules}, a save and a finalize
      * @param events    the notification seam of the clone
      * @param listeners the listener dispatch, the last observer of the events
      * @param writes    the writes of the clone
      * @param schedules the fetch and the schedules of the clone
-     * @param closed    the closed flag, shared with {@code schedules}
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreClone(ExplicitSave.Clone clone, StoreEvents events, ListenerDispatch listeners, CloneWrites writes,
-            CloneSchedules schedules, AtomicBoolean closed) {
+            CloneSchedules schedules) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.events = Objects.requireNonNull(events, "events");
         this.listeners = Objects.requireNonNull(listeners, "listeners");
         this.writes = Objects.requireNonNull(writes, "writes");
         this.schedules = Objects.requireNonNull(schedules, "schedules");
-        this.closed = Objects.requireNonNull(closed, "closed");
     }
 
     /**
@@ -136,6 +133,14 @@ final class StoreClone {
      * the caller of the operation. This is the chosen mechanism; the alternative, to
      * hold the repository open until the delivery ends, would let a close wait for a listener.
      * <p>
+     * The close waits for no save, finalize, draft write or draft expiry: it takes neither side of the maintenance lock
+     * nor the transport lock. A save or finalize that sleeps in the pause between two attempts after a lost lease
+     * ({@link LeasePause}, bounded as GDR-STORE-3 states) reads the closed flag when the pause ends and, when the clone
+     * was closed meanwhile, ends as the passed-on {@link de.cuioss.git.document.core.GitOutcome#REJECTED} with the
+     * detail {@code <reference>}{@value ExplicitSave#RETRY_CLOSED}, without a further attempt on the released
+     * repository. A close between that read and the next attempt, or while an attempt runs, is the close-versus-operation
+     * window GDR-STORE-6 states: the operation may then fail on the released repository.
+     * <p>
      * The close catches nothing: an exception of the repository's release propagates unchanged to its caller.
      */
     void close() {
@@ -145,7 +150,7 @@ final class StoreClone {
             return;
         }
         guard.anchoring(() -> {
-            if (!closed.getAndSet(true)) {
+            if (!clone.closed().getAndSet(true)) {
                 clone.repository().close();
             }
             return Boolean.TRUE;

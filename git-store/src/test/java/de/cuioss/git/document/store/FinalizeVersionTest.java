@@ -1029,6 +1029,41 @@ class FinalizeVersionTest {
             }
         }
 
+        /**
+         * A pinned finalize merged v1 but its reference did not reach the remote; another save then moved the working
+         * branch. The retry pinned to the same saved commit completes v1 and compares that pinned commit, not the moved
+         * tip, with what v1 merged: its saved commit is in v1, so no newer save of its own exists.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a pinned repair after another save reports newerSaveExists against the pin, false")
+        void pinnedRepairComparesThePin(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var reference = StoreReferences.version(key, 1);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, forked.working());
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var later = commit(remote.repository(), StoreReferences.target(key),
+                        merged(tree(remote.repository(), forked.working()), files(word() + "n")), forked.working());
+
+                var repaired = fixture.finalizeVersion(author, key, forked.working());
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(List.of(forked.main(), forked.working()),
+                                parents(remote.repository(), versionCommit), "v1 merged the pinned commit"),
+                        () -> assertEquals(StoreResult.ok(new Version(reference, versionCommit.name(), 1, false)),
+                                repaired, "v1 completed; the pinned commit is no newer than v1"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), reference),
+                                "the reference on the remote"),
+                        () -> assertEquals(later, tip(remote.repository(), StoreReferences.target(key)),
+                                "the working branch moved on to the other save"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-6: a refused push of main is REJECTED at once; no version reference reaches the remote")
         void refusedPushOfMainIsRejected(@Remote LocalRemote remote) {
