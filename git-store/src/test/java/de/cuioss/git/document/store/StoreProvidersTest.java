@@ -138,6 +138,23 @@ class StoreProvidersTest {
                 () -> "no log record at " + level + " carries " + text);
     }
 
+    /**
+     * Asserts that a DEBUG record carries the prefix followed by one of the accepted class names. The prefix alone, or
+     * followed by any other class name, is not enough; the failure message lists the DEBUG records that carry the
+     * prefix.
+     */
+    private static void assertDebugLoggedWithOneOf(String prefix, List<String> acceptedClassNames) {
+        var records = TestLoggerFactory.getTestHandler().getRecords().stream()
+                .filter(logRecord -> Level.FINE.equals(logRecord.getLevel()))
+                .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                .filter(message -> message.contains(prefix))
+                .toList();
+        assertTrue(records.stream().anyMatch(message -> acceptedClassNames.stream()
+                        .anyMatch(className -> message.contains(prefix + className))),
+                () -> "a DEBUG record carries " + prefix + " followed by one of " + acceptedClassNames
+                        + ", the records carrying the prefix are " + records);
+    }
+
     @Nested
     @DisplayName("Selection over explicit candidates")
     class Select {
@@ -833,10 +850,12 @@ class StoreProvidersTest {
 
         /**
          * A registered provider class that fails to link: the class loader answers its name with a
-         * {@link NoClassDefFoundError}, as for a class whose superclass or a class it needs is missing. JDK 21
-         * {@code ServiceLoader} wraps only a {@code ClassNotFoundException} of {@code Class.forName}, so this error
-         * reaches the iterator unwrapped; the detail names the service, never the class, and the message of the error is
-         * not logged.
+         * {@link NoClassDefFoundError}, as for a class whose superclass or a class it needs is missing. The
+         * {@code ServiceLoader} iterator of the running JDK decides whether that error arrives unwrapped (JDK 21 wraps
+         * only a {@code ClassNotFoundException} of {@code Class.forName}) or wrapped in a
+         * {@link ServiceConfigurationError} (observed on the Java 27 CI job). The DEBUG record names whichever of the
+         * two classes arrived; either way the start is MALFORMED with the same detail, which names the service, never
+         * the class, and the message of the error is not logged.
          */
         @Test
         @DisplayName("GDR-NFR-3: a provider whose class fails to link is MALFORMED naming the service, never the class")
@@ -859,8 +878,8 @@ class StoreProvidersTest {
             }
 
             assertRefused("SigningKeySource: a provider cannot be loaded", result);
-            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.DEBUG,
-                    SigningKeySource.class.getName() + " failed with " + NoClassDefFoundError.class.getName());
+            assertDebugLoggedWithOneOf(SigningKeySource.class.getName() + " failed with ",
+                    List.of(NoClassDefFoundError.class.getName(), ServiceConfigurationError.class.getName()));
             assertSecretAbsent(secret, result);
             assertFalse(String.valueOf(result.detail()).contains(providerClass), "the detail names no class");
         }
