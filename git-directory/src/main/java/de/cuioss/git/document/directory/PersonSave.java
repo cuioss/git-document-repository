@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
  * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. Whether the attached clone
- * is the writer's own clone is not checked: {@code git-store} offers no accessor for it.
+ * is the writer's own clone, {@link StoreWriter#repository()}, is not checked.
  */
 final class PersonSave {
 

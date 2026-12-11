@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
+import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -707,6 +708,19 @@ public final class StoreWriter implements AutoCloseable {
         Objects.requireNonNull(listener, "listener");
         String full = branch.startsWith(StoreReferences.HEADS) ? branch : StoreReferences.HEADS + branch;
         return clone.subscribe(full, listener);
+    }
+
+    /**
+     * Returns the opened bare clone of this writer, for the reads of a component attached to the writer, such as a
+     * person directory or a catalog that reads the clone the writer keeps current. Every write goes through the writer
+     * only: a reference moved or an object written through the returned repository bypasses the locks, the lease, the
+     * signature and the events of the store. The repository belongs to the writer, which releases it on
+     * {@link #close()}; the caller never closes it, and does not use it after the writer was closed.
+     *
+     * @return the opened bare clone
+     */
+    public Repository repository() {
+        return clone.repository();
     }
 
     /**

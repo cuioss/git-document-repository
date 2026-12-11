@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -705,6 +706,33 @@ class StoreWriterDraftTest {
                 if (reused.isOk()) {
                     Objects.requireNonNull(reused.value()).close();
                 }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: repository() returns the bare clone the writer opened, which holds its drafts")
+        void repositoryIsTheOpenedClone(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            var key = key(Kind.PER_DOCUMENT);
+
+            try (var fixture = open(remote)) {
+                var commitId = value(fixture.writer().draft(caller, key, put(word()), word()));
+
+                var repository = fixture.writer().repository();
+
+                var draftRef = repository.exactRef(value(StoreReferences.draft(pseudonym, key)));
+                assertAll(
+                        () -> assertSame(fixture.writer().storeClone().repository(), repository,
+                                "the accessor returns the repository of the opened clone"),
+                        () -> assertSame(repository, fixture.writer().repository(), "every call returns that one"),
+                        () -> assertTrue(repository.isBare(), "the clone is bare"),
+                        () -> assertEquals(fixture.gitDir().toRealPath(), repository.getDirectory().toPath().toRealPath(),
+                                "the git directory the writer was opened on"),
+                        () -> assertNotNull(draftRef, "the draft the writer wrote is read through it"),
+                        () -> assertEquals(commitId, Objects.requireNonNull(draftRef).getObjectId().name(),
+                                "the draft reference points at the draft commit"));
             }
         }
 

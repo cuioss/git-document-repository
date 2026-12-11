@@ -70,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  * configuration map, passes it to {@code StoreProviders.select} as a candidate, where
  * {@code directory.persons.provider = git} selects it, and attaches it with {@link #attach(StoreWriter, Repository)}
  * to the writer of the persons' repository ({@code directory.persons.repository}, default {@code directory.repository})
- * and the JGit repository of its bare clone. The provider reads the entries {@code persons/<pseudonym>.yaml} and
+ * and the JGit repository of its bare clone, {@link StoreWriter#repository()}. The provider reads the entries {@code persons/<pseudonym>.yaml} and
  * {@code erasures.yaml} of the tip of {@code main} at the attach and again whenever the store delivers a new commit of
  * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index and reuses what the
  * previous index parsed of every unchanged file. A read that fails, a tip with more than
@@ -392,11 +392,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * <p>
      * Closing the returned subscription ends the reads, removes the published entries, so that every read is
      * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. The
-     * provider does not check that {@code clone} is the writer's own clone: {@code git-store} offers no accessor for it,
-     * so passing the writer's clone is the caller's obligation.
+     * provider does not check that {@code clone} is the writer's own clone: the caller passes the repository
+     * {@link StoreWriter#repository()} returns for {@code writer}.
      *
      * @param writer the writer of the repository {@code directory.persons.repository} names
-     * @param clone  the JGit repository of the writer's bare clone
+     * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #NOT_CONFIGURED} for the unconfigured instance; the
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail
