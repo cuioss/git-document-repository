@@ -86,6 +86,8 @@ the new collection kind and the query records are design: no code exists.
 ** Each recipient has one branch, holding that recipient's messages as files. A new collection kind of `git-store`
    keys the branch by the recipient's pseudonym. The concept proposes its name, for example `PER_KEY`; PLAN-10 builds
    it.
+** The branch starts empty, not at the tip of `main`, and holds only that recipient's message files. A copy of `main`
+   would keep person entries that an erasure no longer reaches.
 ** A message is keyed by a ULID.
 ** A recipient's messages are read through `find(InboxQuery)` of PLAN-10
    (xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
@@ -99,6 +101,7 @@ the new collection kind and the query records are design: no code exists.
    together with the erasure in the person directory.
 ** The removal is immediate when the application does both. This refines the decision of 2026-12-08, which named no
    operation, and needs no edge to `git-directory`.
+** D20 adds in which order the application calls both, and what it waits for.
 ** A rotation of `persons` keeps the open messages and drops the history (ADR-0012).
 
 === Workflows
@@ -109,9 +112,11 @@ the new collection kind and the query records are design: no code exists.
    `PersonDirectory.find(PersonQuery)` (ADR-0010).
 ** Leaving the state ends the task; no user marks it done.
 ** A due deadline is not a task, and a stage creates none.
-* *D14, deadline messages (owner, 2026-12-08).* The library sends none on its own.
-** `git-messaging-inbox` offers `dueNotifications(since, until)`: the deadlines that became due in that window,
-   computed from the history like the deadlines themselves.
+* *D14, deadline messages (owner, 2026-12-08, refined 2026-12-11).* The library sends none on its own.
+** `git-messaging-inbox` finds the deadlines that became due in a window, computed from the history like the deadlines
+   themselves.
+** The search is a `find` call over a query record holding `since` and `until`, for example `find(DueQuery)`
+   (ADR-0010). This replaces the call `dueNotifications(since, until)` of 2026-12-08.
 ** The application's scheduler calls it with the window since its last run. It sends each notification through
    `send` with its own technical sender.
 ** Nothing is stored; the window the application keeps prevents a second send. D18 states the limit.
@@ -131,14 +136,14 @@ These rules close gaps the decisions above leave. They are not the owner's, and 
   an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a send would write
   messages for an erased person. A recipient the directory cannot answer for receives nothing either. Its outcome is
   the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
-* *D18, the notification window.* The window of `dueNotifications` excludes `since` and includes `until`, so adjacent
-  windows share no deadline. The kept window prevents a second send after a completed run only: a run that stops after
-  a send and before it keeps the window end sends that window again, so a notification can arrive twice.
+* *D18, the notification window.* The window of D14 excludes `since` and includes `until`, so adjacent windows share
+  no deadline. The kept window prevents a second send after a completed run only. A run that stops after a send and
+  before it keeps the window end sends that window again. A notification can therefore arrive twice.
 * *D19, the start of the retention.* The retention is counted from the instant a message is marked done.
-* *D20, a send running during an erasure.* Such a send, or one on an instance whose directory has not taken up the
-  erasure yet, can save its message after the erase operation. The application erases in the person directory first and
-  calls the inbox erase operation once every instance that sends has taken up the erasure and every send already running
-  has returned.
+* *D20, a send running during an erasure.* Such a send can save its message after the erase operation. So can a send
+  on an instance whose directory has not taken up the erasure yet. The application erases in the person directory
+  first. It calls the inbox erase operation once every instance that sends has taken up the erasure. It also waits
+  until every send already running has returned.
 * *D21, a template without an absolute link.* A template that gives no absolute link is refused at open as
   `MALFORMED`, because the owner asks for a fully qualified link.
 
@@ -206,7 +211,9 @@ keeps the window instead.
 === Properties of the design
 
 * An application sends one call to any mix of channels and gets one outcome per type and recipient.
-* External channels see pseudonyms only, and an internal message is signed and attested like every save.
+* The library hands an external channel no name: it passes pseudonyms, the address, and the application's subject and
+  text. The address and the text can still name a person.
+* An internal message is signed and attested like every save.
 * Inbox references grow with persons, not with messages. Concurrent senders to one recipient retry under the lease.
 * The inbox follows the erasure, the retention and the rotation of the other personal data in `persons`.
 * Tasks and due notifications never disagree with the workflow, because they are computed from it.
@@ -218,8 +225,8 @@ keeps the window instead.
 * The library neither retries nor schedules: the application owns both.
 * Assignment to a person and attachments are not available.
 * `git-messaging` needs the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07 first.
-* `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16 and the document search of
-  PLAN-20. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
+* `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
+  and the document search of PLAN-20. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
 * The rotation of ADR-0012 does not yet say how the recipient branches are carried.
 
 === When this is revisited

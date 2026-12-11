@@ -5,11 +5,11 @@
   theme-handling: A (theme-neutral)
   see pm-documents:ref-svg-diagrams/standards/theme-handling.md
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 470"
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The flow of one send of git-messaging</title>
-  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, or a subject and text over 64 KiB, is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. A recipient that is a former member or unknown receives nothing, with the outcome UNKNOWN_RECIPIENT. Then, for every other recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order; INTERNAL needs no contact. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel the call requested, or an earlier fallback reached, is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
+  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, or a subject and text over 64 KiB, is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. Each recipient is checked through the PersonDirectory: one that is a former member or unknown receives nothing, with the outcome UNKNOWN_RECIPIENT, and one the directory cannot answer for receives nothing, with the directory's outcome. Then, for every remaining recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order; INTERNAL needs no contact. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel the call requested, or an earlier fallback reached, is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -21,7 +21,6 @@
       .item-b     { font-size: 12px; fill: #6e7681; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-anchor: middle; font-weight: 700; }
       .lbl        { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
       .start      { text-anchor: start; }
-      .end        { text-anchor: end; }
       .region-lbl { font-size: 12px; font-weight: 600; fill: #6e7681; text-anchor: start; }
       .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
       .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
@@ -32,8 +31,8 @@
   </defs>
 
   <!-- region: per recipient and type -->
-  <rect class="region" x="440" y="60" width="414" height="330" rx="6" ry="6"/>
-  <text x="452" y="80" class="region-lbl">for each recipient and type</text>
+  <rect class="region" x="580" y="60" width="414" height="330" rx="6" ry="6"/>
+  <text x="592" y="80" class="region-lbl">for each recipient and type</text>
 
   <!-- start -->
   <circle cx="30" cy="150" r="7" class="arrow-fill"/>
@@ -60,52 +59,60 @@
   <text x="380" y="146" class="hdr">sender</text>
   <text x="380" y="164" class="sub">to its pseudonym</text>
   <text x="380" y="200" class="sub">PersonDirectory</text>
-  <line class="arrow" x1="435" y1="150" x2="488" y2="150" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="435" y1="150" x2="448" y2="150" marker-end="url(#arrow)"/>
+
+  <!-- recipient check -->
+  <rect class="stroke" x="450" y="120" width="110" height="60" rx="6" ry="6"/>
+  <text x="505" y="146" class="hdr">recipient</text>
+  <text x="505" y="164" class="sub">known?</text>
+  <text x="505" y="200" class="sub">former or unknown:</text>
+  <text x="505" y="214" class="item-b">UNKNOWN_RECIPIENT</text>
+  <text x="505" y="234" class="sub">no answer: the</text>
+  <text x="505" y="248" class="sub">directory's outcome</text>
+  <line class="arrow" x1="560" y1="150" x2="628" y2="150" marker-end="url(#arrow)"/>
 
   <!-- address decision -->
-  <path class="stroke" d="M540,110 L590,150 L540,190 L490,150 Z"/>
-  <text x="540" y="155" class="hdr">address?</text>
-  <text x="540" y="102" class="sub">preferred, else first</text>
-  <line class="arrow" x1="590" y1="150" x2="658" y2="150" marker-end="url(#arrow)"/>
-  <text x="624" y="142" class="lbl">found</text>
+  <path class="stroke" d="M680,110 L730,150 L680,190 L630,150 Z"/>
+  <text x="680" y="155" class="hdr">address?</text>
+  <text x="680" y="94" class="sub">preferred, else first;</text>
+  <text x="680" y="106" class="sub">INTERNAL needs none</text>
+  <line class="arrow" x1="730" y1="150" x2="798" y2="150" marker-end="url(#arrow)"/>
+  <text x="764" y="142" class="lbl">found</text>
 
   <!-- deliver -->
-  <rect class="stroke" x="660" y="120" width="130" height="60" rx="6" ry="6"/>
-  <text x="725" y="146" class="hdr">deliver</text>
-  <text x="725" y="164" class="sub">through the channel</text>
-  <text x="725" y="102" class="sub">failed or unavailable:</text>
-  <text x="725" y="114" class="sub">no fallback, no retry</text>
-  <line class="arrow" x1="790" y1="150" x2="858" y2="150" marker-end="url(#arrow)"/>
+  <rect class="stroke" x="800" y="120" width="130" height="60" rx="6" ry="6"/>
+  <text x="865" y="146" class="hdr">deliver</text>
+  <text x="865" y="164" class="sub">through the channel</text>
+  <text x="865" y="102" class="sub">failed or unavailable:</text>
+  <text x="865" y="114" class="sub">no fallback, no retry</text>
+  <line class="arrow" x1="930" y1="150" x2="998" y2="150" marker-end="url(#arrow)"/>
 
   <!-- result -->
-  <rect class="stroke" x="860" y="120" width="120" height="60" rx="6" ry="6"/>
-  <text x="920" y="142" class="hdr">result</text>
-  <text x="920" y="158" class="sub">one outcome per</text>
-  <text x="920" y="172" class="sub">type and recipient</text>
+  <rect class="stroke" x="1000" y="120" width="120" height="60" rx="6" ry="6"/>
+  <text x="1060" y="142" class="hdr">result</text>
+  <text x="1060" y="158" class="sub">one outcome per</text>
+  <text x="1060" y="172" class="sub">type and recipient</text>
 
   <!-- fallback branch -->
-  <line class="arrow" x1="540" y1="190" x2="540" y2="268" marker-end="url(#arrow)"/>
-  <text x="550" y="234" class="lbl start">none</text>
-  <text x="534" y="212" class="lbl end">INTERNAL needs</text>
-  <text x="534" y="226" class="lbl end">no contact</text>
-  <rect class="stroke" x="470" y="270" width="140" height="60" rx="6" ry="6"/>
-  <text x="540" y="296" class="hdr">fallback</text>
-  <text x="540" y="314" class="item-b">messaging.fallback</text>
-  <text x="540" y="350" class="sub">default: EMAIL, then INTERNAL</text>
-  <text x="540" y="366" class="sub">requested or reached:</text>
-  <text x="540" y="380" class="sub">dropped, reported</text>
-  <text x="842" y="380" class="lbl end">unknown recipient: UNKNOWN_RECIPIENT</text>
+  <line class="arrow" x1="680" y1="190" x2="680" y2="268" marker-end="url(#arrow)"/>
+  <text x="690" y="234" class="lbl start">none</text>
+  <rect class="stroke" x="610" y="270" width="140" height="60" rx="6" ry="6"/>
+  <text x="680" y="296" class="hdr">fallback</text>
+  <text x="680" y="314" class="item-b">messaging.fallback</text>
+  <text x="680" y="350" class="sub">default: EMAIL, then INTERNAL</text>
+  <text x="680" y="366" class="sub">requested or reached:</text>
+  <text x="680" y="380" class="sub">dropped, reported</text>
 
-  <path class="arrow" d="M610,285 Q690,260 712,183" marker-end="url(#arrow)"/>
-  <text x="702" y="236" class="lbl start">next type with an address:</text>
-  <text x="702" y="250" class="lbl start">DELIVERED_BY_FALLBACK</text>
+  <path class="arrow" d="M750,285 Q830,260 852,183" marker-end="url(#arrow)"/>
+  <text x="842" y="236" class="lbl start">next type with an address:</text>
+  <text x="842" y="250" class="lbl start">DELIVERED_BY_FALLBACK</text>
 
-  <line class="arrow" x1="610" y1="315" x2="858" y2="315" marker-end="url(#arrow)"/>
-  <text x="734" y="307" class="lbl">chain ends</text>
-  <rect class="stroke" x="860" y="285" width="120" height="60" rx="6" ry="6"/>
-  <text x="920" y="311" class="item-b">NO_ADDRESS</text>
-  <text x="920" y="329" class="sub">nothing delivered</text>
-  <line class="arrow" x1="920" y1="285" x2="920" y2="182" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="750" y1="315" x2="998" y2="315" marker-end="url(#arrow)"/>
+  <text x="874" y="307" class="lbl">chain ends</text>
+  <rect class="stroke" x="1000" y="285" width="120" height="60" rx="6" ry="6"/>
+  <text x="1060" y="311" class="item-b">NO_ADDRESS</text>
+  <text x="1060" y="329" class="sub">nothing delivered</text>
+  <line class="arrow" x1="1060" y1="285" x2="1060" y2="182" marker-end="url(#arrow)"/>
 
-  <text x="500" y="440" class="caption">Delivery to INTERNAL is a signed, attested save in the recipient's inbox; an external channel receives the sender's pseudonym only.</text>
+  <text x="570" y="440" class="caption">Delivery to INTERNAL is a signed, attested save in the recipient's inbox; an external channel receives the sender's pseudonym only.</text>
 </svg>

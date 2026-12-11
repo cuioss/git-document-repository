@@ -106,8 +106,8 @@ The planned inbox holds messages to a person, which an erasure must reach as wel
 (xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]):
 
 * *The erase operation is the application's duty.* `git-messaging-inbox` offers it and does not depend on
-  `git-directory`, so the application calls it after the erasure in the person directory, once every instance that
-  sends has taken up the erasure and every send already running has returned.
+  `git-directory`. The application calls it after the erasure in the person directory. Before that call, every sending
+  instance has taken up the erasure, and every running send has returned.
 * *The history keeps removed and erased messages*, those removed by retention included, like earlier entries.
 * *A rotation of `persons` keeps the open messages*; the new history no longer holds the removed and erased ones.
 
@@ -123,8 +123,9 @@ The application and the operator observe:
   identifier of a person or session. The application answers for carrying none it does not mean to keep
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
-* *Data minimisation.* Name, memberships and, by design, tags only. The email address comes from the login when needed,
-  never stored.
+* *Data minimisation.* The entry holds a name and memberships and, by design, tags and contacts only. A contact, such
+  as an email address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging,
+  Sending]). It is design of PLAN-07, and like the entry it stays in the history after an erasure.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased

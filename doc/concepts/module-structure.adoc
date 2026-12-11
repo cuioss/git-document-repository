@@ -170,8 +170,8 @@ xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
   `git-directory`, without changing a `git-core` contract the foundation's clients use.
 . *Add the messaging modules* after the designs they build on.
 ** `git-messaging` follows the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
-** `git-messaging-inbox` follows `git-messaging`, the workflow model of PLAN-15 and PLAN-16 and the document search of
-   PLAN-20. PLAN-10 builds it, with the new collection kind and the inbox search.
+** `git-messaging-inbox` follows `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of
+   PLAN-19 and the document search of PLAN-20. PLAN-10 builds it, with the new collection kind and the inbox search.
 
 == Open Questions
 

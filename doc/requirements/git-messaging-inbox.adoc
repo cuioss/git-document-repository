@@ -17,6 +17,8 @@ The module does not exist yet, and no design document exists for it.
   `directory.repository`, one branch per recipient, keyed by the recipient's pseudonym.
 * Each message must be one file, keyed by a ULID.
 * A delivery to `INTERNAL` must be a signed save carrying the sender's attestation.
+* A recipient's branch must start empty and hold only that recipient's message files.
+* A later send must not deliver the message of a delivery that was reported failed or unavailable.
 * The module must offer no storage SPI for the inbox.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
@@ -35,6 +37,8 @@ D10.
 == GDR-INBOX-3: Marking a Message Done
 
 * Marking a message done must be a signed save carrying the recipient's attestation.
+* That save must name the blob id of the message it read (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5]), so that it
+  never writes a removed message again.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D10.
@@ -56,8 +60,8 @@ D11 and D19.
   or done.
 * The module must not depend on `git-directory`; the application must be able to call the erase operation together
   with the erasure in the person directory.
-* The application must call the erase operation after the erasure in the person directory, once every instance that
-  sends has taken up that erasure and every send already running has returned.
+* The application must call the erase operation after the erasure in the person directory. Before that call, every
+  sending instance must have taken up the erasure, and every running send must have returned.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D1, D12 and D20.
@@ -82,6 +86,8 @@ D13 and D15.
 * The module must send no deadline message on its own.
 * For a window `since` to `until`, the module must return the deadlines that became due after `since` and no later than
   `until`, computed from the history.
+* That search must be a `find` call over a query record holding the window
+  (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
 * The module must store nothing about which notifications were sent.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],

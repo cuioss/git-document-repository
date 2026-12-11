@@ -15,6 +15,7 @@ further designs:
 
 * the person directory work of PLAN-03, and the contacts and communication-type catalog of PLAN-07;
 * the workflow model of PLAN-15 and PLAN-16, with its `notify` key;
+* the person search of PLAN-19;
 * the document search of PLAN-20.
 
 PLAN-10 builds the inbox, with its search and the new collection kind
@@ -30,8 +31,9 @@ An application on these libraries reaches its users in more than one way:
 
 Each way needs the same three things: who gets the message, a link to the document, and a record of whether it arrived.
 Built per application, each repeats the person lookup, puts addresses into logs and stores tasks that drift from the
-workflow. Messaging gives one call for all of them. It keeps names out of every channel it does not own, and it derives
-tasks from the workflow instead of storing them.
+workflow. Messaging gives one call for all of them. It hands no name to a channel it does not own, and it derives
+tasks from the workflow instead of storing them. An address or the application's text can still name a person
+(<<_data_protection_of_message_content>>).
 
 == What a Message Is
 
@@ -78,6 +80,9 @@ named no recipients. The signatures are a sketch; the module fixes them.
 * *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym (D4), as
   xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save and `git-store` does not do
   yet.
+* *A technical sender*, such as the application's scheduler, needs a person entry before it sends. The application
+  creates it. Without one, its pseudonym is held in memory only and no longer resolves after a restart
+  (xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]).
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 * *Each recipient* is resolved through `PersonDirectory` first. A former member or an unknown pseudonym receives
@@ -102,6 +107,9 @@ A recipient without a contact of a requested type falls back along `messaging.fa
 
 The library delivers each message once (D8). A failed or unavailable channel never falls back to another type, and
 nothing is retried. Only the application knows whether a second message is wanted, so it decides from the outcomes.
+
+For the inbox this means that a later send must not deliver the message of a failed one. A failed save keeps its draft,
+and `git-store` offers no way to discard one today. PLAN-10 designs how the inbox avoids reusing it.
 
 == Channels and the SPI
 
@@ -149,11 +157,14 @@ image::../resources/diagrams/messaging-inbox-life-cycle.svg["The life cycle of a
 * *One branch per recipient.* A new collection kind of `git-store` keeps one branch per readable key, here the
   recipient's pseudonym. This concept proposes the name `PER_KEY`, with the branch `refs/heads/<collection>/<key>`;
   PLAN-10 builds it.
+* *The branch starts empty.* `git-store` starts a missing branch at the tip of `main` today, which in `persons` holds
+  the person entries. A recipient branch holds only that recipient's message files.
 * *One file per message*, keyed by a ULID. Concurrent senders to one recipient write different files and retry under
   the lease of the save.
 * *Read through `find(InboxQuery)`* of PLAN-10, like every search above `git-core`
   (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
-* *Marking done* is a signed, attested save by the recipient.
+* *Marking done* is a signed, attested save by the recipient. It names the blob id of the message it read
+  (xref:../requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5]), so it never writes a removed message again.
 
 References grow with persons, not with messages. One branch per message would make every fetch, index refresh and
 retention run grow with every message ever sent, which is why ADR-0014 rejects it.
@@ -164,7 +175,8 @@ A message leaves the current record in three ways (D11, D12). The history of `pe
 rotation.
 
 * *Retention.* A done message leaves the current record `messaging.inbox.retention` after it was marked done (D19). The
-  key defaults to `P90D`. The removal works like the expiry of a draft.
+  key defaults to `P90D`. The removal works like the expiry of a draft: no user triggers it. Unlike that expiry, it is
+  a commit on the recipient's branch, so the history keeps the message.
 * *Erasure.* `git-messaging-inbox` offers an erase operation that removes all messages in a person's inbox from the
   current record. The application calls it together with the erasure in the person directory. The removal is immediate
   when it does both.
@@ -173,11 +185,11 @@ rotation.
 The erase operation is the application's duty: `git-messaging-inbox` does not depend on `git-directory` and learns of
 no erasure on its own. An application that erases a person and forgets the inbox leaves the messages in place.
 
-A send that resolved a recipient before the erasure can save its message afterwards, and so can a send on another
-instance of the application, whose directory still answers from memory until it fetches
+A send that resolved a recipient before the erasure can save its message afterwards. So can a send on another instance
+of the application, whose directory still answers from memory until it fetches
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-8[GDR-DIR-8]). The application therefore erases in the person
-directory first and calls the erase operation once every instance that sends has taken up the erasure and every send
-already running has returned (D20).
+directory first. It calls the erase operation once every instance that sends has taken up the erasure. It also waits
+until every send already running has returned (D20).
 
 == Tasks from Workflows
 
@@ -193,11 +205,13 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 
 === Due Notifications
 
-The library sends no deadline message on its own (D14). `git-messaging-inbox` offers `dueNotifications(since, until)`:
-the deadlines that became due in that window, computed from the history like the deadlines themselves
-(xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents, Workflow]).
+The library sends no deadline message on its own (D14). `git-messaging-inbox` finds the deadlines that became due in a
+window, computed from the history like the deadlines themselves
+(xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents, Workflow]). The search is a `find` call over a
+query record holding `since` and `until`, for example `find(DueQuery)`
+(xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
 
-. The application's scheduler calls it with the window since its last run.
+. The application's scheduler searches the window since its last run.
 . It sends each notification through `send`, with its own technical sender.
 . It keeps the end of the window for the next run, so a later run does not send that window again.
 
