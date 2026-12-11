@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-08",
+  "slug": "messaging-concept",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "plan-08-messaging-concept",
+  "pr": "148",
+  "landing": "landings/PLAN-08.md",
+  "seq": 5
+}

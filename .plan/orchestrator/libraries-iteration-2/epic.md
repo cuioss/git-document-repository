@@ -282,6 +282,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - 2026-12-11 — **PLAN-03 and PLAN-08 emitted** (operator: analyze, land and emit). Both admitted: dependencies shipped,
   nothing in flight, one shared file (`AGENTS.md`). Not recorded as launched until the operator confirms.
 
+- 2026-12-11 — **PLAN-08 shipped** (`plan-08-messaging-concept-038`, PR #148, `bd72886`; landings/PLAN-08.md). No
+  blocker; ten open design points routed as inbound notes to PLAN-09 and PLAN-10. 37 candidate lessons: the project
+  ones consolidated into `2026-12-11-15-001` to `-003`, 16 concern `plan-marshall`. ADR-0014 holds D17 to D24 that the
+  owner did not decide. Nothing emitted: every staged plan waits on PLAN-03 (running) or later.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -311,6 +316,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
 ## Watches
 
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
+- **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
+  during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
+  staying failed. Requirements on `main` cite them. Retire when the owner has confirmed or changed them.
+  [keep: open_item — owner confirmation outstanding]
 - **Remote branch left by PLAN-22:** `feature/plan-22-domain-terms` (`874add8`, closed #143). Delete on the operator's
   word.
   [keep: open_item — cleanup owed]
