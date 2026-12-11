@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Messaging is two planned modules. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject, plain text of at most 64 KiB and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
+// summary: Messaging is two planned modules. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
 // tags: messaging, inbox, spi, data-protection, erasure, workflow
 // affects: git-messaging, git-messaging-inbox, git-store, git-forms
 // supersedes:
@@ -33,7 +33,7 @@ always provide a fully qualified link to the document to edit. In addition the a
 main application can implement stuff like email, teams, ...
 ____
 
-The decisions below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as each says. The modules,
+The decisions D1 to D16 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as each says. The modules,
 the new collection kind and the query records are design: no code exists.
 
 === Modules and the call
@@ -99,8 +99,7 @@ the new collection kind and the query records are design: no code exists.
    together with the erasure in the person directory.
 ** The removal is immediate when the application does both. This refines the decision of 2026-12-08, which named no
    operation, and needs no edge to `git-directory`.
-** A rotation of `persons` keeps the open messages and drops the history (ADR-0012). The plan that builds the rotation
-   decides how the recipient branches are carried.
+** A rotation of `persons` keeps the open messages and drops the history (ADR-0012).
 
 === Workflows
 
@@ -130,7 +129,8 @@ These rules close gaps the decisions above leave. They are not the owner's, and 
 
 * *D17, unknown recipients.* A recipient is resolved through `PersonDirectory` before any delivery. A former member or
   an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a send would write
-  messages for an erased person.
+  messages for an erased person. A recipient the directory cannot answer for receives nothing either. Its outcome is
+  the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
 * *D18, the notification window.* The window of `dueNotifications` excludes `since` and includes `until`, so adjacent
   windows share no deadline.
 * *D19, the start of the retention.* The retention is counted from the instant a message is marked done.

@@ -81,7 +81,8 @@ named no recipients. The signatures are a sketch; the module fixes them.
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 * *Each recipient* is resolved through `PersonDirectory` first. A former member or an unknown pseudonym receives
-  nothing, with the outcome `UNKNOWN_RECIPIENT` (D17).
+  nothing, with the outcome `UNKNOWN_RECIPIENT`. A recipient the directory cannot answer for receives nothing, with
+  the directory's outcome, such as `UNAVAILABLE` (D17).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).
   The contacts belong to the person entry of PLAN-07. `INTERNAL` needs none: it reaches every person by pseudonym.
 
@@ -159,7 +160,8 @@ retention run grow with every message ever sent, which is why ADR-0014 rejects i
 
 === Retention and Erasure
 
-A message leaves the current record in one of two ways; the history of `persons` keeps it in both (D11, D12).
+A message leaves the current record in three ways (D11, D12). The history of `persons` keeps it until the next
+rotation.
 
 * *Retention.* A done message leaves the current record `messaging.inbox.retention` after it was marked done (D19). The
   key defaults to `P90D`. The removal works like the expiry of a draft.

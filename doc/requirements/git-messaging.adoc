@@ -38,7 +38,8 @@ D2.
 * An external channel must receive the sender's pseudonym only, never authority, subject or name.
 * Each recipient must be resolved through `PersonDirectory` before any delivery.
 * A former member or an unknown pseudonym must receive nothing over any type, with the outcome `UNKNOWN_RECIPIENT`.
-* A recipient the directory cannot answer for must receive nothing.
+* A recipient the directory cannot answer for must receive nothing. Its outcome must be the directory's, such as
+  `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D3, D4 and D17.

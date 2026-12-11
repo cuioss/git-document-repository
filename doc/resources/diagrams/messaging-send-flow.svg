@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The flow of one send of git-messaging</title>
-  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, or a subject and text over 64 KiB, is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. A recipient that is a former member or unknown receives nothing, with the outcome UNKNOWN_RECIPIENT. Then, for every other recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order; INTERNAL needs no contact. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel this recipient already receives is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
+  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, or a subject and text over 64 KiB, is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. A recipient that is a former member or unknown receives nothing, with the outcome UNKNOWN_RECIPIENT. Then, for every other recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order; INTERNAL needs no contact. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel the call requested, or an earlier fallback reached, is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -50,8 +50,8 @@
   <rect class="stroke" x="200" y="120" width="100" height="60" rx="6" ry="6"/>
   <text x="250" y="146" class="hdr">validate</text>
   <text x="250" y="164" class="sub">body and link</text>
-  <text x="250" y="200" class="sub">no link, or text</text>
-  <text x="250" y="214" class="sub">over 64 KiB:</text>
+  <text x="250" y="200" class="sub">no link, or subject</text>
+  <text x="250" y="214" class="sub">and text over 64 KiB:</text>
   <text x="250" y="230" class="item-b">MALFORMED</text>
   <line class="arrow" x1="300" y1="150" x2="323" y2="150" marker-end="url(#arrow)"/>
 
