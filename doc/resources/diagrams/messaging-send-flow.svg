@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The flow of one send of git-messaging</title>
-  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, a link template missing at open or a body over 64 KiB is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. Then, for every recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel this recipient already receives is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
+  <desc  id="desc">The application calls send with sender, attestation, recipients, body and types. The body and its document link are validated: a missing link, or a subject and text over 64 KiB, is MALFORMED. The sender is resolved to its pseudonym through the PersonDirectory. A recipient that is a former member or unknown receives nothing, with the outcome UNKNOWN_RECIPIENT. Then, for every other recipient and every requested type, the address is resolved: the preferred contact of the type, else the first in entry order; INTERNAL needs no contact. With an address, the channel the type maps to delivers; a failed or unavailable channel never falls back, and nothing is retried. Without an address, the fallback chain of messaging.fallback, by default any type to EMAIL to INTERNAL, gives the next type; a fallback landing on a channel this recipient already receives is dropped and reported; a fallback that delivers is DELIVERED_BY_FALLBACK, naming the requested and the used type; a chain that ends without a delivery is NO_ADDRESS. The result holds one outcome per type and recipient.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -20,6 +20,8 @@
       .sub        { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
       .item-b     { font-size: 12px; fill: #6e7681; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-anchor: middle; font-weight: 700; }
       .lbl        { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
+      .start      { text-anchor: start; }
+      .end        { text-anchor: end; }
       .region-lbl { font-size: 12px; font-weight: 600; fill: #6e7681; text-anchor: start; }
       .caption    { font-size: 11px; fill: #6e7681; text-anchor: middle; font-style: italic; }
       .stroke     { stroke: #6e7681; stroke-width: 1.2; fill: none; }
@@ -30,7 +32,7 @@
   </defs>
 
   <!-- region: per recipient and type -->
-  <rect class="region" x="440" y="60" width="380" height="330" rx="6" ry="6"/>
+  <rect class="region" x="440" y="60" width="414" height="330" rx="6" ry="6"/>
   <text x="452" y="80" class="region-lbl">for each recipient and type</text>
 
   <!-- start -->
@@ -48,7 +50,7 @@
   <rect class="stroke" x="200" y="120" width="100" height="60" rx="6" ry="6"/>
   <text x="250" y="146" class="hdr">validate</text>
   <text x="250" y="164" class="sub">body and link</text>
-  <text x="250" y="200" class="sub">no link, no template,</text>
+  <text x="250" y="200" class="sub">no link, or text</text>
   <text x="250" y="214" class="sub">over 64 KiB:</text>
   <text x="250" y="230" class="item-b">MALFORMED</text>
   <line class="arrow" x1="300" y1="150" x2="323" y2="150" marker-end="url(#arrow)"/>
@@ -83,16 +85,20 @@
 
   <!-- fallback branch -->
   <line class="arrow" x1="540" y1="190" x2="540" y2="268" marker-end="url(#arrow)"/>
-  <text x="550" y="234" class="lbl" text-anchor="start">none</text>
+  <text x="550" y="234" class="lbl start">none</text>
+  <text x="534" y="212" class="lbl end">INTERNAL needs</text>
+  <text x="534" y="226" class="lbl end">no contact</text>
   <rect class="stroke" x="470" y="270" width="140" height="60" rx="6" ry="6"/>
   <text x="540" y="296" class="hdr">fallback</text>
   <text x="540" y="314" class="item-b">messaging.fallback</text>
   <text x="540" y="350" class="sub">default: EMAIL, then INTERNAL</text>
-  <text x="540" y="366" class="sub">channel already used: dropped, reported</text>
+  <text x="540" y="366" class="sub">requested or reached:</text>
+  <text x="540" y="380" class="sub">dropped, reported</text>
+  <text x="842" y="380" class="lbl end">unknown recipient: UNKNOWN_RECIPIENT</text>
 
   <path class="arrow" d="M610,285 Q690,260 712,183" marker-end="url(#arrow)"/>
-  <text x="712" y="236" class="lbl" text-anchor="start">next type with an address:</text>
-  <text x="712" y="250" class="lbl" text-anchor="start">DELIVERED_BY_FALLBACK</text>
+  <text x="702" y="236" class="lbl start">next type with an address:</text>
+  <text x="702" y="250" class="lbl start">DELIVERED_BY_FALLBACK</text>
 
   <line class="arrow" x1="610" y1="315" x2="858" y2="315" marker-end="url(#arrow)"/>
   <text x="734" y="307" class="lbl">chain ends</text>

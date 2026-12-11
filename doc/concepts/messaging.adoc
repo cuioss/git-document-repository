@@ -10,9 +10,12 @@ how the libraries tell a person: a sending API with a channel per type of commun
 the tasks a workflow computes. The decisions are recorded in
 xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
 
-Everything here is design. The two modules `git-messaging` and `git-messaging-inbox` do not exist yet, and they build
-on three further designs: the contacts and the communication-type catalog of PLAN-07, the inbox search and the new
-collection kind of PLAN-10, and the `notify` key of PLAN-15.
+Everything here is design. The two modules `git-messaging` and `git-messaging-inbox` do not exist yet. They build on
+further designs:
+
+* the contacts and the communication-type catalog of PLAN-07;
+* the inbox search and the new collection kind of PLAN-10;
+* the `notify` key of PLAN-15.
 
 == The Problem
 
@@ -24,7 +27,7 @@ An application on these libraries reaches its users in more than one way:
 
 Each way needs the same three things: who gets the message, a link to the document, and a record of whether it arrived.
 Built per application, each repeats the person lookup, puts addresses into logs and stores tasks that drift from the
-workflow. Messaging gives one call for all of them, keeps names out of every channel it does not own, and derives
+workflow. Messaging gives one call for all of them. It keeps names out of every channel it does not own, and it derives
 tasks from the workflow instead of storing them.
 
 == What a Message Is
@@ -53,8 +56,8 @@ D2, D3, D7).
 such as `CommunicationType.of("teams")`.
 |===
 
-Every message carries a document link. A `send` without one is `MALFORMED`, and a link template missing at open is
-`MALFORMED` as well
+Every message carries a document link. A `send` without one is `MALFORMED`. A configuration without the link template
+is refused at open, as `MALFORMED` as well
 (xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D6).
 
@@ -62,7 +65,7 @@ D6).
 
 One call sends one body to every recipient over every requested type and returns one outcome per type and recipient.
 
-image::../resources/diagrams/messaging-send-flow.svg["The flow of one send: validate body and link, resolve the sender's pseudonym, then for each recipient and type resolve the address, deliver through the channel or fall back along messaging.fallback, and collect one outcome per type and recipient",align=center]
+image::../resources/diagrams/messaging-send-flow.svg["The flow of one send: validate body and link, resolve the sender's pseudonym, then for each known recipient and type resolve the address, deliver through the channel or fall back along messaging.fallback, and collect one outcome per type and recipient",align=center]
 
 The call is `send(sender, attestation, recipients, body, types...)`
 (xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
@@ -74,8 +77,10 @@ named no recipients. The signatures are a sketch; the module fixes them.
   yet.
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
+* *Each recipient* is resolved through `PersonDirectory` first. A former member or an unknown pseudonym receives
+  nothing, with the outcome `UNKNOWN_RECIPIENT` (D17).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).
-  The contacts belong to the person entry of PLAN-07.
+  The contacts belong to the person entry of PLAN-07. `INTERNAL` needs none: it reaches every person by pseudonym.
 
 === Fallback
 
@@ -86,8 +91,8 @@ A recipient without a contact of a requested type falls back along `messaging.fa
 * A fallback delivery is the outcome `DELIVERED_BY_FALLBACK`, naming the requested and the used type.
 * A recipient receives at most one delivery per channel. A fallback landing on a channel the call requested, or an
   earlier fallback reached, is dropped and reported.
-* `NO_ADDRESS` remains only when the chain ends without a delivery. `INTERNAL` reaches every person by pseudonym, so the
-  default chain always finds an address.
+* `NO_ADDRESS` remains only when the chain ends without a delivery. The default chain ends in `INTERNAL`, which needs
+  no contact, so it always finds an address.
 
 === No Retry
 
@@ -153,12 +158,12 @@ retention run grow with every message ever sent, which is why ADR-0014 rejects i
 
 A message leaves the current record in one of two ways; the history of `persons` keeps it in both (D11, D12).
 
-* *Retention.* A done message leaves the current record after `messaging.inbox.retention`, by default `P90D`, like the
-  expiry of a draft.
-* *Erasure.* `git-messaging-inbox` offers an erase operation that removes all messages of a person from the current
-  record. The application calls it together with the erasure in the person directory. The removal is immediate when it
-  does both.
-* *Rotation.* A rotation of `persons` keeps the open messages and drops the history, as for the person entries.
+* *Retention.* A done message leaves the current record `messaging.inbox.retention` after it was marked done (D19). The
+  key defaults to `P90D`. The removal works like the expiry of a draft.
+* *Erasure.* `git-messaging-inbox` offers an erase operation that removes all messages in a person's inbox from the
+  current record. The application calls it together with the erasure in the person directory. The removal is immediate
+  when it does both.
+* *Rotation.* A rotation of `persons` keeps the open messages and drops the history, done messages included.
 
 The erase operation is the application's duty: `git-messaging-inbox` does not depend on `git-directory` and learns of
 no erasure on its own. An application that erases a person and forgets the inbox leaves the messages in place.
@@ -184,6 +189,8 @@ the deadlines that became due in that window, computed from the history like the
 . The application's scheduler calls it with the window since its last run.
 . It sends each notification through `send`, with its own technical sender.
 . It keeps the end of the window for the next run, so nothing is sent twice.
+
+The window excludes `since` and includes `until` (D18), so a deadline falls into exactly one of two adjacent windows.
 
 Nothing is stored by the library: the window the application keeps is the only state.
 
@@ -222,6 +229,11 @@ application's duty, as for an attestation.
 . *Who runs the retention.* The store schedules no draft expiry; whether the application also calls the inbox
   retention, and how often, is open.
 . *A type with no channel.* Which outcome a requested type receives when the mapping names no channel for it.
+. *A dropped fallback.* Which outcome the requested type receives when its fallback is dropped, and whether the chain
+  continues past the dropped channel.
+. *Rotation of the recipient branches.* ADR-0012 puts the kept files, open messages included, into one new root commit,
+  as xref:../requirements/general.adoc#GDR-GEN-8[GDR-GEN-8] requires. The plan that builds the rotation decides how each
+  recipient branch is carried, and amends GDR-GEN-8 if needed.
 . *Messages to every holder of a tag*, as asked in
   xref:directory-and-catalogs.adoc#_open_questions[Directory and Catalogs, Open Questions].
 

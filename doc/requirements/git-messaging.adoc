@@ -13,7 +13,8 @@ The module does not exist yet, and no design document exists for it.
 == GDR-MSG-1: Message Body
 
 * A body must hold a subject, plain text without HTML and a document link, and nothing else.
-* A body must be at most 64 KiB; a larger body must be refused as `MALFORMED`.
+* The subject and the text together must be at most 64 KiB; the document link does not count.
+* A larger body must be refused as `MALFORMED`.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D3 and D7.
@@ -35,9 +36,12 @@ D2.
 * The recipients must be a separate argument, given as pseudonyms, so one body can go to different people.
 * The sender, given as authority and subject, must be resolved to its pseudonym through `PersonDirectory`.
 * An external channel must receive the sender's pseudonym only, never authority, subject or name.
+* Each recipient must be resolved through `PersonDirectory` before any delivery.
+* A former member or an unknown pseudonym must receive nothing over any type, with the outcome `UNKNOWN_RECIPIENT`.
+* A recipient the directory cannot answer for must receive nothing.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D3 and D4.
+D3, D4 and D17.
 
 [#GDR-MSG-4]
 == GDR-MSG-4: Document Link
@@ -45,8 +49,8 @@ D3 and D4.
 * Every message must carry a link to the document it concerns.
 * The link must be filled from the configuration key `messaging.link-template` and the document's typed link
   `<alias>:<kind>/<id>`.
-* A send without a document link must be refused as `MALFORMED`, and so must every send while the template is missing
-  from the configuration read at open.
+* A send without a document link must be refused as `MALFORMED`.
+* A configuration without the template must be refused at open as `MALFORMED`.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D6.
@@ -66,14 +70,15 @@ D1 and D5.
 [#GDR-MSG-6]
 == GDR-MSG-6: Address Resolution and Fallback
 
-* The address of a type must be the recipient's `preferred` contact of that type, else the first in entry order.
-* A recipient without a contact of a requested type must fall back along `messaging.fallback`, an ordered list of type
-  ids.
+* A delivery to `INTERNAL` must need no contact: it reaches every recipient by pseudonym.
+* The address of any other type must be the recipient's `preferred` contact of that type, else the first in entry order.
+* A recipient without a contact of a requested type other than `INTERNAL` must fall back along `messaging.fallback`, an
+  ordered list of type ids.
 * The default of `messaging.fallback` must be any type, then `EMAIL`, then `INTERNAL`; an empty list must turn the
   fallback off.
 * A failed or unavailable channel must not fall back.
-* A recipient must receive at most one delivery per channel; a fallback landing on a channel already used must be
-  dropped and reported.
+* A recipient must receive at most one delivery per channel.
+* A fallback landing on a channel the call requested, or an earlier fallback reached, must be dropped and reported.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D9.

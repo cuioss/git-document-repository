@@ -42,16 +42,17 @@ D10.
 == GDR-INBOX-4: Retention
 
 * A done message must leave the current record after `messaging.inbox.retention`, by default `P90D`.
+* The period must be counted from the instant the message was marked done.
 * An open message must not leave the current record through retention.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D11.
+D11 and D19.
 
 [#GDR-INBOX-5]
 == GDR-INBOX-5: Erasing a Person's Messages
 
-* The module must offer an erase operation that removes every message of a person from the current record, open or
-  done.
+* The module must offer an erase operation that removes every message in a person's inbox from the current record, open
+  or done.
 * The module must not depend on `git-directory`; the application must be able to call the erase operation together
   with the erasure in the person directory.
 
@@ -76,17 +77,18 @@ D13 and D15.
 == GDR-INBOX-7: Due Notifications
 
 * The module must send no deadline message on its own.
-* For a window `since` to `until`, the module must return the deadlines that became due in it, computed from the
-  history.
+* For a window `since` to `until`, the module must return the deadlines that became due after `since` and no later than
+  `until`, computed from the history.
 * The module must store nothing about which notifications were sent.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
-D14.
+D14 and D18.
 
 [#GDR-INBOX-8]
 == GDR-INBOX-8: Rotation of `persons`
 
 * A rotation of the `persons` repository must carry every open message into the new repository.
+* It must not carry a done message, even one within its retention.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D12, and

@@ -168,9 +168,10 @@ xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
   (xref:../clients/pm-mcp-core.adoc#_order_of_the_switch_over[Client: `pm-mcp-core`, Order of the Switch-Over]).
 . *Add the aspect modules as the store needs them.* Done in the order `git-store`, `git-forms`, `git-timestamp`,
   `git-directory`, without changing a `git-core` contract the foundation's clients use.
-. *Add the messaging modules* `git-messaging` and `git-messaging-inbox` after the designs they build on: the contacts
-  and communication-type catalog of PLAN-07, the inbox search and new collection kind of PLAN-10, and the `notify` key
-  of PLAN-15.
+. *Add the messaging modules* after the designs they build on.
+** `git-messaging` follows the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
+** `git-messaging-inbox` follows `git-messaging`, the workflow model of PLAN-15 and PLAN-16 and the document search of
+   PLAN-20. PLAN-10 builds it, with the new collection kind and the inbox search.
 
 == Open Questions
 

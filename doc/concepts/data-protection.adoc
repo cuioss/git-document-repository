@@ -108,7 +108,7 @@ The planned inbox holds messages to a person, which an erasure must reach as wel
 * *The erase operation is the application's duty.* `git-messaging-inbox` offers it and does not depend on
   `git-directory`, so the application calls it together with the erasure in the person directory.
 * *The history keeps removed and erased messages*, those removed by retention included, like earlier entries.
-* *A rotation of `persons` keeps the open inbox items*; the new history no longer holds the removed and erased ones.
+* *A rotation of `persons` keeps the open messages*; the new history no longer holds the removed and erased ones.
 
 === What Has to Be Done Right
 
