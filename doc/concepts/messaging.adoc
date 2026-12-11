@@ -54,7 +54,9 @@ such as `CommunicationType.of("teams")`.
 |===
 
 Every message carries a document link. A `send` without one is `MALFORMED`, and a link template missing at open is
-`MALFORMED` as well.
+`MALFORMED` as well
+(xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
+D6).
 
 == Sending
 
@@ -67,7 +69,9 @@ The call is `send(sender, attestation, recipients, body, types...)`
 D3). It replaces the signature `send(sender, attestation, body, types...)` of the owner's decision of 2026-12-08, which
 named no recipients. The signatures are a sketch; the module fixes them.
 
-* *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym, as for every save (D4).
+* *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym (D4), as
+  xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save and `git-store` does not do
+  yet.
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).

@@ -94,7 +94,8 @@ D8 and D9.
 
 * The subject, text and addresses of a message must appear in no commit message, trailer, log line, result detail or
   exception message (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* A channel must receive pseudonyms and the recipient's address only, never a name from the person directory.
+* Of the sender and a recipient, a channel must receive only their pseudonyms and the recipient's address, never a name
+  from the person directory.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D4 and D5.

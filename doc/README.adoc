@@ -381,4 +381,5 @@ Each existing module holds a README, a design document, a usage guide and an ext
 |-
 |===
 
-The two planned modules do not exist yet; their design is in xref:concepts/messaging.adoc[Messaging].
+The two planned modules do not exist yet; their design is in xref:concepts/messaging.adoc[Messaging]. The proposed
+edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.

@@ -66,6 +66,8 @@ D1 and D12.
   through `PersonDirectory`.
 * Leaving the state must end the task.
 * A due deadline and a stage must create no task.
+* The holders of the role a workflow names with `notify: <team>/<role>` must be available as recipients of a request to
+  finalize a document. Holders of a right must not be listed.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D13 and D15.

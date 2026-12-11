@@ -18,8 +18,8 @@ Accepted
 
 == Decision
 
-An application built on the libraries tells its users what to do: a document waits for their approval, a deadline is
-due, an agent asks for a version. Some users read this in the application, others by e-mail or in a chat tool. How
+An application built on the libraries tells its users what to do. A document waits for their approval, a deadline is
+due, or an agent asks for a version. Some users read this in the application, others by e-mail or in a chat tool. How
 does a message reach a person, where does the local inbox live, and how does it meet erasure and the pseudonyms of
 xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006]?
 
@@ -46,11 +46,12 @@ the new collection kind and the query records are design: no code exists.
 * *D2, communication types (owner, 2026-12-08).* A type is an open id from the communication-type catalog of PLAN-07,
   such as `CommunicationType.of("teams")`. The constants `INTERNAL` and `EMAIL` name the types every application has.
 * *D3, the call (owner, 2026-12-11).* A message is sent by `send(sender, attestation, recipients, body, types...)`.
-  The recipients are a separate argument, so one body can go to different people. This replaces the call
+  The recipients are a separate argument of pseudonyms, so one body can go to different people. This replaces the call
   `send(sender, attestation, body, types...)` of 2026-12-08, which named no recipients.
 * *D4, the sender (owner, 2026-12-08).* The sender is `(authority, subject)`, resolved to its pseudonym through
-  `PersonDirectory` as every save is. Delivery to `INTERNAL` is a signed, attested save. An external channel receives
-  the sender's pseudonym only.
+  `PersonDirectory`, as xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save. That
+  section records that `git-store` does not do this yet. Delivery to `INTERNAL` is a signed, attested save. An external
+  channel receives the sender's pseudonym only.
 * *D5, the channel SPI (owner, 2026-12-07).* The application implements further channels, such as e-mail or a chat
   tool, and maps each type of the catalog to one. The SPI states what an implementation may throw, by the owner's rule
   on broad exceptions of the same day.
@@ -199,8 +200,8 @@ keeps the window instead.
 
 === When this is revisited
 
-When an application needs attachments or assignment to a person, a channel needs retries in the library, or one
-recipient's branch grows beyond what a fetch handles.
+When an application needs attachments or assignment to a person. Also when a channel needs retries in the library, or
+one recipient's branch grows beyond what a fetch handles.
 
 == Links
 
