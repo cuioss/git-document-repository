@@ -340,9 +340,9 @@ public final class StoreWriter implements AutoCloseable {
      * listeners before it propagates; an exception an {@link IndexContributor} or a {@link CommitListener} throws there
      * is added to it as suppressed.
      *
-     * @param author          the author, whose pseudonym names the draft reference, the commit's author and the
-     *                        trailer {@code Actor}
-     * @param attestation     what the application attests about the author, written after {@code Actor}
+     * @param caller          the user who saves; the pseudonym the directory holds for them names the draft
+     *                        reference, the commit's author and the trailer {@code Actor}
+     * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
      *                        path to be absent; empty for no check

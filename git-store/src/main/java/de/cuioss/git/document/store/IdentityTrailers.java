@@ -89,16 +89,16 @@ final class IdentityTrailers {
     private static final String DIVIDER = "---";
 
     /** U+2028 LINE SEPARATOR, which ends a line for a reader that follows Unicode. */
-    private static final char LINE_SEPARATOR = ' ';
+    private static final char LINE_SEPARATOR = 0x2028;
 
     /** U+2029 PARAGRAPH SEPARATOR, which ends a line for a reader that follows Unicode. */
-    private static final char PARAGRAPH_SEPARATOR = ' ';
+    private static final char PARAGRAPH_SEPARATOR = 0x2029;
 
     /** U+202A LEFT-TO-RIGHT EMBEDDING, the first of the bidirectional formatting characters refused in a value. */
-    private static final char BIDI_FIRST = '‪';
+    private static final char BIDI_FIRST = 0x202A;
 
     /** U+202E RIGHT-TO-LEFT OVERRIDE, the last of the bidirectional formatting characters refused in a value. */
-    private static final char BIDI_LAST = '‮';
+    private static final char BIDI_LAST = 0x202E;
 
     /** The form of a trailer key: ASCII letters, digits and {@code -}. */
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]+");

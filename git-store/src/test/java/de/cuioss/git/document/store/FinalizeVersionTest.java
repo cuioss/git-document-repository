@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
@@ -1536,6 +1537,49 @@ class FinalizeVersionTest {
                                 "the retry ends"),
                         () -> assertTrue(interrupted, "the interrupt flag is set again"),
                         () -> assertEquals(List.of(1), pause.calls(), "the one interrupted pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no v1"));
+            }
+        }
+
+        /**
+         * The writer is closed by another thread while the finalize sleeps in its pause; the close does not wait for the
+         * finalize, and the finalize reads the closed flag when the pause ends and starts no further attempt on the
+         * released clone.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a close while the pause sleeps ends the finalize as REJECTED, no further attempt")
+        void closeDuringPauseEndsTheFinalize(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.recording();
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(), pause)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+                var closed = new AtomicBoolean();
+                pause.runDuring(() -> {
+                    // the close runs on another thread, as an application closes its writer; the finalize holds the
+                    // shared maintenance lock, so a close from its own thread would be refused as a callback
+                    var closing = Thread.ofPlatform().name("closing").start(fixture.writer()::close);
+                    try {
+                        closing.join();
+                        closed.set(true);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertTrue(closed.get(), "the close ended while the finalize paused"),
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                        StoreReferences.MAIN + ": lease refused, writer closed during the retry pause"),
+                                result, "the finalize ends after the pause"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one pause"),
                         () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
                         () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
                                 "main unchanged"),
