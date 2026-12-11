@@ -72,10 +72,10 @@ and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (draft
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none, and `Author` is package-private. Save and version commits are SSH-signed and carry an
-`Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring: `anchor()`, `SignedAnchorProvider`,
-`VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's unchecked parse failures into
-`CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it ends. Log messages:
-`GitStoreLogMessages`. Details: [`git-store/README.adoc`](git-store/README.adoc).
+`Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring:
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
+unchecked parse failures into `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it
+ends. Log messages: `GitStoreLogMessages`. Details: [`git-store/README.adoc`](git-store/README.adoc).
 
 ### `git-forms`
 
