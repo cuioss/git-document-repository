@@ -149,8 +149,8 @@ public final class StoreWriter implements AutoCloseable {
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
             StoreConfiguration configuration, List<DocumentCollection> collections, StoreProviders providers,
             RepositoryOperations operations, Clock clock) {
-        return open(CloneOpening.Arguments.withBackoff(storeRepository, gitDir, user, configuration, collections,
-                operations, clock), providers);
+        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
+                clock, LeasePause.backoff()), providers);
     }
 
     /**

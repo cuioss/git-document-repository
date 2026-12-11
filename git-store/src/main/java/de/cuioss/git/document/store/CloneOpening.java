@@ -93,25 +93,6 @@ final class CloneOpening {
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
     Clock clock, LeasePause pause) {
-
-        /**
-         * The arguments of the public {@code open}: the bounded backoff of {@link LeasePause#backoff()} as the pause.
-         *
-         * @param storeRepository the repository of the registry
-         * @param gitDir          the git directory of the bare clone
-         * @param user            the technical user
-         * @param configuration   the configuration of the store
-         * @param collections     the declared collections of the repository
-         * @param operations      the repository operations of {@code git-core}
-         * @param clock           the clock of every commit time and of the due checks of the anchoring
-         * @return the arguments
-         */
-        static Arguments withBackoff(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
-                StoreConfiguration configuration, List<DocumentCollection> collections,
-                RepositoryOperations operations, Clock clock) {
-            return new Arguments(storeRepository, gitDir, user, configuration, collections, operations, clock,
-                    LeasePause.backoff());
-        }
     }
 
     /**
