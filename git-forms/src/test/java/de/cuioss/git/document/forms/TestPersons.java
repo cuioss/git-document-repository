@@ -29,14 +29,19 @@ import de.cuioss.git.document.store.StoreResult;
 
 /**
  * The person directory of the writers of the {@code git-forms} tests: for its one authority, {@value #AUTHORITY}, it
- * resolves every subject to the subject itself as pseudonym, so a test names the pseudonym it expects by creating the
- * caller with {@link #caller(String)}. Any other authority is {@link StoreOutcome#UNAVAILABLE}. The directory keeps no
- * entries: every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
+ * resolves a subject {@value #SUBJECT_PREFIX}{@code <pseudonym>} to the pseudonym, so a test names the pseudonym it
+ * expects by creating the caller with {@link #caller(String)}, and the subject always differs from the pseudonym: a
+ * test fails when the subject is written where the pseudonym belongs. Any other authority is
+ * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. The directory keeps no entries:
+ * every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
  */
 final class TestPersons implements PersonDirectory {
 
     /** The one authority the directory resolves. */
     static final String AUTHORITY = "test-authority";
+
+    /** The start of every subject the directory resolves; the pseudonym is the rest of the subject. */
+    static final String SUBJECT_PREFIX = "subject-of-";
 
     /** The directory every fixture of the package passes to its writer. */
     static final TestPersons DIRECTORY = new TestPersons();
@@ -50,10 +55,11 @@ final class TestPersons implements PersonDirectory {
      * The caller whose pseudonym the directory resolves to the given one.
      *
      * @param pseudonym the pseudonym the caller writes under
-     * @return the caller of {@value #AUTHORITY} with the pseudonym as subject, without address
+     * @return the caller of {@value #AUTHORITY} with the subject {@value #SUBJECT_PREFIX}{@code <pseudonym>}, which
+     *         differs from the pseudonym, without address
      */
     static Caller caller(String pseudonym) {
-        return Caller.of(AUTHORITY, pseudonym);
+        return Caller.of(AUTHORITY, SUBJECT_PREFIX + pseudonym);
     }
 
     /**
@@ -77,8 +83,13 @@ final class TestPersons implements PersonDirectory {
     public StoreResult<String> pseudonym(String authority, String subject) {
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(subject, "subject");
-        return AUTHORITY.equals(authority) ? StoreResult.ok(subject)
-                : StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory knows one authority");
+        if (!AUTHORITY.equals(authority)) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory knows one authority");
+        }
+        if (!subject.startsWith(SUBJECT_PREFIX) || subject.length() == SUBJECT_PREFIX.length()) {
+            return StoreResult.of(StoreOutcome.REFUSED, "the test directory knows no such subject");
+        }
+        return StoreResult.ok(subject.substring(SUBJECT_PREFIX.length()));
     }
 
     @Override

@@ -78,7 +78,8 @@ provider `git` shows what a provider must do beyond the interface:
 * *Create no pseudonym in `pseudonym`.* The store calls `pseudonym(authority, subject)` for the author of every draft,
   save and finalize, so it only looks up; a pair the provider does not know is a non-success, which the store passes on
   with nothing written. `git` creates a pseudonym only in its first login `login`, and its `bind` holds the chosen
-  pseudonym while the save runs, so that save is authored by it.
+  pseudonym while the save runs, on the bind's own thread only, so that save is authored by it and no other write of
+  the pair is.
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
 * *Keep person data out of every detail, log message and `toString`*
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'

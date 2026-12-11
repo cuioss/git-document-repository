@@ -45,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -530,6 +531,42 @@ class DocumentTransitionsTest {
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_NOT_PERFORMED.resolveIdentifierString()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a failed resolution of the caller's pseudonym is passed on by a transition, nothing written and the verifier not called")
+    void failedPseudonymResolutionIsPassedOn(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var working = commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+        var verifierCalls = new AtomicInteger();
+        IdentityVerifier counting = request -> {
+            verifierCalls.incrementAndGet();
+            return VerificationResult.VERIFIED;
+        };
+        // the test directory resolves only its one authority, so this caller has no pseudonym
+        var unknown = Caller.of("unknown-authority", TestPersons.SUBJECT_PREFIX + "p-author");
+        try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                new TestSigning(Integer.MAX_VALUE), counting)) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(unknown, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result, "not performed"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), result.outcome(),
+                            "the directory's outcome passed on"),
+                    () -> assertEquals(Optional.of("the test directory knows one authority"), result.detail(),
+                            "the directory's detail"),
+                    () -> assertEquals(0, verifierCalls.get(), "the verifier is not called"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 

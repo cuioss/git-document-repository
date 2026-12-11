@@ -185,7 +185,8 @@ a binding, and `MANAGED_BY_SOURCE` for an erasure.
 `GitPersonDirectory` of `git-directory`; `ServiceLoader` creates it unconfigured, so the application passes the
 configured instance as a candidate (xref:../../git-directory/doc/design.adoc[`git-directory` Design]). A provider
 that reads the writer's clone takes it from `StoreWriter.repository()`. The tests register `TestPersonDirectory`, which
-answers only the pairs a test registered or logged in.
+answers only the pairs a test scripted, through `register` or `caller`, and `UNAVAILABLE` for every other pair; it has
+no login.
 
 *Registration.* `provides de.cuioss.git.document.store.PersonDirectory with <class>;` and the file
 `META-INF/services/de.cuioss.git.document.store.PersonDirectory`, or a candidate passed to `StoreProviders.select`.

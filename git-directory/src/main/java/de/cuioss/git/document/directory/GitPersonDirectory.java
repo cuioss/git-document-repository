@@ -235,10 +235,12 @@ public final class GitPersonDirectory implements PersonDirectory {
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
 
     /**
-     * The pseudonym of the chosen entry a bind holds for its pair while its save runs, by subject hash, so the writer
-     * resolves it as the author; it takes precedence over the pseudonym a first login holds and never replaces it.
+     * The pseudonym of the chosen entry a bind holds for its pair while its save runs, by subject hash, together with
+     * the thread that runs the bind. Only a resolution on that thread, the one the writer resolves the author of the
+     * bind's save on, answers it, taking precedence over the pseudonym a first login holds without replacing it; a
+     * resolution on any other thread does not see it.
      */
-    private final Map<String, String> heldForBind = new ConcurrentHashMap<>();
+    private final Map<String, BindHold> heldForBind = new ConcurrentHashMap<>();
 
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
@@ -683,9 +685,11 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else
-     * the one held in memory for the pair, by a bind while its save runs or by a {@link #login(String, String)} of the
-     * pair until an entry holds its subject hash. It assigns none: a pair with neither a bound entry nor a held
-     * pseudonym is refused. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose
+     * the one held in memory for the pair: on the thread that runs a bind of the pair, while its save runs, the chosen
+     * pseudonym, so the writer authors the bind's own save under it; otherwise the one a {@link #login(String, String)}
+     * of the pair holds until an entry holds its subject hash. A call on any other thread while a bind runs answers as
+     * if no bind ran, so no other write of the pair is authored under the chosen pseudonym before its binding commit.
+     * It assigns none: a pair with neither a bound entry nor a held pseudonym is refused. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose
      * entry the index read after the held lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
@@ -715,7 +719,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        String forBind = heldForBind.get(subjectHash);
+        String forBind = heldForThisBind(subjectHash);
         String held = forBind != null ? forBind : heldInMemory.get(subjectHash);
         StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
         if (boundMeanwhile != null) {
@@ -725,6 +729,17 @@ public final class GitPersonDirectory implements PersonDirectory {
             return StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN);
         }
         return StoreResult.ok(held);
+    }
+
+    /**
+     * Returns the pseudonym a bind holds for a subject hash when the bind runs on the calling thread, so that only the
+     * resolution of the author of the bind's own save answers it.
+     *
+     * @return the chosen pseudonym, or {@code null} when no bind of the pair runs on the calling thread
+     */
+    private @Nullable String heldForThisBind(String subjectHash) {
+        BindHold hold = heldForBind.get(subjectHash);
+        return hold != null && hold.thread() == Thread.currentThread() ? hold.pseudonym() : null;
     }
 
     /**
@@ -1080,9 +1095,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can
      * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
      * as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The pair is the caller of the commit: from before its save until the save
-     * ends the bind holds the chosen pseudonym for the pair, so the writer resolves it through its person directory as
-     * the author and {@code Actor} of the commit, also when a login of the pair holds another pseudonym, and no login
-     * of the pair is needed; after a save that binds, the pseudonym a login held for the pair is dropped. The step
+     * ends the bind holds the chosen pseudonym for the pair on its own thread, the one the writer resolves the author of
+     * the save on, so the writer resolves it through its person directory as the author and {@code Actor} of the
+     * commit, also when a login of the pair holds another pseudonym, and no login of the pair is needed; a resolution
+     * of the pair on another thread meanwhile does not get the chosen pseudonym. After a save that binds, the pseudonym
+     * a login held for the pair is dropped. The step
      * checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
      *
@@ -1149,16 +1166,19 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String path = PersonSave.path(pseudonym);
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
-            // hold the chosen pseudonym for the pair while the save runs, so the writer resolves it as the author and
-            // Actor; the write lock admits one bind at a time, putIfAbsent never replaces another call's hold and
+            // hold the chosen pseudonym for the pair while the save runs, so the writer, which resolves the author of
+            // a save on the thread that calls it (StoreWriter.save), resolves it as the author and Actor; only this
+            // thread sees the hold, so no concurrent write of the pair is authored under a pseudonym not bound yet
+            // (GDR-DIR-7); the write lock admits one bind at a time, putIfAbsent never replaces another call's hold and
             // remove(key, value) drops only the hold of this call
-            boolean holding = heldForBind.putIfAbsent(subjectHash, pseudonym) == null;
+            var hold = new BindHold(pseudonym, Thread.currentThread());
+            boolean holding = heldForBind.putIfAbsent(subjectHash, hold) == null;
             try {
                 return written("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
                         tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
             } finally {
                 if (holding) {
-                    heldForBind.remove(subjectHash, pseudonym);
+                    heldForBind.remove(subjectHash, hold);
                 }
             }
         }
@@ -1771,6 +1791,10 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** A published index and whether the last read failed since. */
     private record Published(PersonIndex index, boolean stale) {
+    }
+
+    /** The chosen pseudonym a bind holds for its pair and the thread that runs the bind. */
+    private record BindHold(String pseudonym, Thread thread) {
     }
 
     /** The subscription of one attachment: closing it closes the store's subscription and detaches the provider. */

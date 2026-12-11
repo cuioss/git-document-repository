@@ -278,9 +278,10 @@ repository.
 . *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
   passed-on `REFUSED` with `pseudonym: too many held in memory`.
 . *Written or dropped.* `create` writes the held pseudonym as a new entry. `bind` writes into the chosen entry and
-  keeps that entry's pseudonym: while its save runs it holds the chosen pseudonym for the pair, so the writer resolves
-  it as the author and the pair answers it from then on
-  (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). A successful save of either releases the held one, as
+  keeps that entry's pseudonym: while its save runs it holds the chosen pseudonym for the pair on its own thread only,
+  so the writer resolves it as the author of that save, and the pair answers it once the save bound it
+  (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile a resolution of the pair on any other thread
+  gets what it would get without the bind (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
   does every read of `main` that finds the subject hash in an entry.
 . *Released.* `drop(authority, subject)` releases it when the application ends a first login without an entry. After a
   `drop` or a restart the pair gets a new one; nothing refers to the old one, since no save happened under it.
@@ -324,7 +325,12 @@ ends: the module learns of no session and keeps no session state. The binding re
 `create` needs a first login in progress: without a pseudonym held by `login` it is the passed-on `REFUSED` with
 `pseudonym: no entry and no login in progress`, nothing written (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`).
 `bind` holds the chosen pseudonym for the pair while its save runs, so the store, which resolves the author of the save
-through this directory, writes the chosen pseudonym, never one a `login` held.
+through this directory, writes the chosen pseudonym, never one a `login` held. The hold answers only on the thread that
+runs the bind: `StoreWriter.save` resolves the author on the thread that calls it, before the save starts. A
+concurrent write of the pair on another thread therefore resolves the bound entry or the pseudonym a `login` holds, or
+is refused, as without the bind; it is never authored under the chosen pseudonym, which may stay unbound when the bind
+fails (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: no save before its binding commit). No
+public save signature takes a pseudonym.
 
 *Kept lines.* An edit replaces only the keys the operation owns. The comment at the end of a single-line owned key
 (`confirmed: 2020-01-01 # verified`) stays after the new value. An owned key written over several lines that holds a

@@ -202,8 +202,10 @@ public final class DocumentTransitions {
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
      *
      * The pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
-     * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}, and the
-     * store resolves the same pseudonym for the owner of the draft and the author of the commits. A non-success of that
+     * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}. Every
+     * write of the store asks the person directory again for the owner of the draft and the author of its commits, so
+     * that pseudonym agrees with the one of the request unless the directory's answer for the caller changes during the
+     * call. A non-success of that
      * resolution ends the transition with the passed-on outcome of the directory, nothing written and the verifier not
      * called.
      *

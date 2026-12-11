@@ -1251,9 +1251,10 @@ reference, whose name may carry a document id.
 The verification walks the history itself, so that no commit above the blob bound of <<GDR-STORE-21>> is parsed:
 
 * It follows annotated tags from the reference's target, asking each object's size before parsing it; `RevWalk.peel`
-  would load the commit behind a tag first (JGit 7.8.1 `RevWalk.peel`, `RevCommit.parseHeaders`). Of an object above
-  the bound only the type is read, never the object. A non-commit above the bound, such as an annotated tag, is one
-  `MALFORMED` finding and ends the walk of that reference (`SignatureVerificationOversizedTest`).
+  would load the commit behind a tag first (JGit 7.8.1 `RevWalk.peel`, `RevCommit.parseHeaders`). Of a non-commit
+  above the bound, such as an annotated tag, only the type is read, never the object; it is one `MALFORMED` finding and
+  ends the walk of that reference (`SignatureVerificationOversizedTest`). Of a commit above the bound the header is
+  streamed for its parents and commit time, as the item on a larger commit below states.
 * A commit whose tree or parent header names an object of another type, the `ClassCastException` of JGit that
   `CommitParsing` turns into a `CorruptObjectException`, is the passed-on `FAILED`, never an escaping exception
   (`SignatureVerificationTest`).

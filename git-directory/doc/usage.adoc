@@ -167,8 +167,10 @@ Source: `FirstLoginTest#shouldCreateBoundEntry`, with `AUTHORITY = "https://idp.
 `team:payments` and `role:security-champion`. The created entry carries the pseudonym held before.
 +
 `bind(pseudonym, authority, subject, name, memberships, attestation)` binds a prefilled entry instead. While its save
-runs it holds the chosen pseudonym for the pair, so the save is authored by the chosen pseudonym and the pair resolves
-to it from then on, never to the one a `login` held (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). An
+runs it holds the chosen pseudonym for the pair on its own thread, so the save is authored by the chosen pseudonym and
+the pair resolves to it once bound, never to the one a `login` held
+(`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). A write of the pair on another thread while the bind runs
+is not authored under the chosen pseudonym (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). An
 entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
 

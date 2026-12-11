@@ -837,9 +837,11 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] and the mess
 *The caller's pseudonym.* After the collection check and before anything is read or written, `perform`, `complete` and
 `reopen` resolve the caller's pseudonym once through `StoreWriter.pseudonym(caller)`, which asks the person directory
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). That pseudonym is the one of the
-`VerificationRequest` (<<GDR-FORMS-7>>) and of `by` in a stage's `completion`; the store resolves the same one for the
-owner of the draft and the author of every commit it writes. A non-success of the resolution ends the call with the
-directory's outcome passed on, nothing written and the verifier not called. `git-forms` never builds an author itself.
+`VerificationRequest` (<<GDR-FORMS-7>>) and of `by` in a stage's `completion`. Every write of the store asks the person
+directory again for the owner of the draft and the author of the commit it writes, so these agree with that pseudonym
+unless the directory's answer for the caller changes during the call. A non-success of the resolution ends the call
+with the directory's outcome passed on, nothing written and the verifier not called. `git-forms` never builds an
+author itself.
 
 The current state is the field
 `state` of `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the

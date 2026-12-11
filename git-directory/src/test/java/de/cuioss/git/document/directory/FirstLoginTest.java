@@ -50,10 +50,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
@@ -571,6 +573,64 @@ class FirstLoginTest {
                     () -> assertTrue(file.contains("\nsince: " + SINCE + "\n"), "since is kept as written"),
                     () -> assertTrue(value(persons.unbound(MEMBERSHIPS)).isEmpty(), "no candidate is left"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
+    // the bind's save is reached through the signing key source, which the store calls on the thread of the save after
+    // it resolved the author and before the push; the hook resolves the pair there and on another thread
+    @DisplayName("GDR-DIR-7: while a bind's save runs only the bind's own thread resolves the chosen pseudonym, another thread gets what it would get without the bind")
+    void shouldConfineBindHoldToTheBindsThread(@Remote LocalRemote remote) throws Exception {
+        String chosen = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<StoreResult<String>> onBindThread = new AtomicReference<>();
+        AtomicReference<StoreResult<String>> onOtherThread = new AtomicReference<>();
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons, hookedSigning(beforeSign));
+        ExecutorService other = Executors.newSingleThreadExecutor();
+
+        try (opened) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            beforeSign.set(() -> {
+                onBindThread.set(persons.pseudonym(AUTHORITY, subject));
+                onOtherThread.set(resolvedOn(other, () -> persons.pseudonym(AUTHORITY, subject)));
+            });
+
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            RevCommit commit = mainCommit(remote.repository());
+
+            assertAll(
+                    () -> assertEquals(chosen, value(bound), () -> "the bind lands: " + bound.detail()),
+                    () -> assertEquals(chosen, commit.getAuthorIdent().getName(),
+                            "the bind's own save is authored by the chosen pseudonym"),
+                    () -> assertEquals(chosen, value(onBindThread.get()),
+                            "the bind's thread resolves the chosen pseudonym while the save runs"),
+                    () -> assertNotEquals(held, chosen, "a pseudonym was held before"),
+                    () -> assertEquals(held, value(onOtherThread.get()),
+                            "another thread gets the held pseudonym, as without the bind, never the chosen one"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        } finally {
+            other.shutdownNow();
+        }
+    }
+
+    /** Runs a call on an executor and waits for its result, so the calling thread blocks until the other one ran it. */
+    private static <V> V resolvedOn(ExecutorService executor, Callable<V> call) {
+        try {
+            return executor.submit(call).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException(e);
         }
     }
 
