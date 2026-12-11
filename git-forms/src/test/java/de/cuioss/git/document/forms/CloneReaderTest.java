@@ -54,8 +54,8 @@ import org.junit.jupiter.api.Test;
  * The read side of the bare clone of a writer for the transitions: a saved commit read as an attempt reports the mode
  * of a path as the view of the store does (GDR-STORE-3, the contract of {@code SaveStep.Attempt.mode}), a regular file,
  * an executable file and a symbolic link by their mode and a gitlink or a directory by none; the tip of a reference
- * and the release tags of a key with the one of its highest version, and whether a commit is in the history of
- * another, the reads the resumption of a release needs (GDR-FORMS-5).
+ * and the version references of a key with the one of its highest version, and whether a commit is in the history of
+ * another, the reads the resumption of a finalize needs (GDR-FORMS-5).
  * <p>
  * The modes and the reference layout are the contract and kept as literals; paths and contents are generated.
  */
@@ -142,46 +142,46 @@ class CloneReaderTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the tip of a reference and the release tags of a key, other tags ignored")
-    void tipAndReleaseTags(@InMemory Repository repository) throws Exception {
+    @DisplayName("GDR-FORMS-5: the tip of a reference and the version references of a key, other tags ignored")
+    void tipAndVersionTargets(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.PER_DOCUMENT), Ulid.next());
         var other = new DocumentKey(key.collection(), Ulid.next());
         var first = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         point(repository, StoreReferences.target(key), second);
-        point(repository, StoreReferences.releaseTag(key, 1), first);
-        point(repository, StoreReferences.releaseTag(key, 2), second);
-        point(repository, StoreReferences.releaseTag(other, 1), first);
-        point(repository, StoreReferences.releaseTags(key) + "latest", second);
+        point(repository, StoreReferences.version(key, 1), first);
+        point(repository, StoreReferences.version(key, 2), second);
+        point(repository, StoreReferences.version(other, 1), first);
+        point(repository, StoreReferences.versions(key) + "latest", second);
 
         var reader = new CloneReader(repository);
 
         assertAll(
                 () -> assertEquals(Optional.of(second.name()), reader.tip(StoreReferences.target(key)), "the tip"),
                 () -> assertEquals(Optional.empty(), reader.tip(StoreReferences.target(other)), "an absent branch"),
-                () -> assertEquals(List.of(first.name(), second.name()), reader.releaseTagTargets(key),
-                        "the release versions of the key only, in the order of their names"));
+                () -> assertEquals(List.of(first.name(), second.name()), reader.versionTargets(key),
+                        "the versions of the key only, in the order of their names"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the release tag of the highest version, by number and not by name")
-    void latestReleaseTag(@InMemory Repository repository) throws Exception {
+    @DisplayName("GDR-FORMS-5: the version reference of the highest version, by number and not by name")
+    void latestVersionTarget(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.NUMBERED), "R-001");
         var other = new DocumentKey(key.collection(), "R-002");
         var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
         var tenth = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        point(repository, StoreReferences.releaseTag(key, 2), second);
-        point(repository, StoreReferences.releaseTag(key, 10), tenth);
-        point(repository, StoreReferences.releaseTag(other, 11), second);
+        point(repository, StoreReferences.version(key, 2), second);
+        point(repository, StoreReferences.version(key, 10), tenth);
+        point(repository, StoreReferences.version(other, 11), second);
 
         var reader = new CloneReader(repository);
 
         assertAll(
-                () -> assertEquals(Optional.of(tenth.name()), reader.latestReleaseTagTarget(key),
+                () -> assertEquals(Optional.of(tenth.name()), reader.latestVersionTarget(key),
                         "v10 is higher than v2, whose name sorts after it"),
                 () -> assertEquals(Optional.empty(),
-                        reader.latestReleaseTagTarget(new DocumentKey(key.collection(), "R-003")),
-                        "a key without a release tag"));
+                        reader.latestVersionTarget(new DocumentKey(key.collection(), "R-003")),
+                        "a key without a version reference"));
     }
 
     @Test
@@ -192,16 +192,16 @@ class CloneReaderTest {
                 base);
         var unrelated = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE,
                 blob(repository, word()))));
-        var release = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+        var version = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
                 unrelated, saved);
 
         var reader = new CloneReader(repository);
 
         assertAll(
-                () -> assertTrue(reader.contains(release.name(), saved.name()), "the second parent"),
-                () -> assertTrue(reader.contains(release.name(), base.name()), "an ancestor further back"),
+                () -> assertTrue(reader.contains(version.name(), saved.name()), "the second parent"),
+                () -> assertTrue(reader.contains(version.name(), base.name()), "an ancestor further back"),
                 () -> assertTrue(reader.contains(saved.name(), saved.name()), "the commit itself"),
-                () -> assertFalse(reader.contains(saved.name(), release.name()), "a descendant is no ancestor"),
+                () -> assertFalse(reader.contains(saved.name(), version.name()), "a descendant is no ancestor"),
                 () -> assertFalse(reader.contains(saved.name(), unrelated.name()), "an unrelated commit"));
     }
 

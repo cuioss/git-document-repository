@@ -37,14 +37,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * The fetch and the schedules of one opened clone ({@link StoreClone}): the fetch with its mirror and the emission of
  * the moved references, the periodic fetch, the due check of the anchoring on demand and on the caller's schedule, and
- * the coalescing trigger that hands one due check to the registered schedule after a save, a release or a fetch. The
+ * the coalescing trigger that hands one due check to the registered schedule after a save, a finalize or a fetch. The
  * locks and their order are those {@link StoreWriter} documents; this class adds none.
  * <p>
  * The two scheduled runners, the periodic fetch and the due check of the anchoring off the caller's thread, catch
  * nothing: the fetch and the due check report every expected failure as a result, which the runner logs and after
  * which the schedule goes on. An exception, one of a {@link CommitListener}, an {@link IndexContributor} or an
  * {@link AnchorProvider} included, propagates to the caller's executor, and a {@link ScheduledExecutorService} ends a
- * schedule whose run threw; a due check handed over after a save, a release or a fetch hands its exception to the
+ * schedule whose run threw; a due check handed over after a save, a finalize or a fetch hands its exception to the
  * executor that ran it. A handed-over due check of a closed clone does not run, and every due check reads the closed
  * flag of the clone under the anchoring lock that {@link StoreClone#close()} takes ({@link AnchorEngine#dueCheck}).
  */
@@ -59,7 +59,7 @@ final class CloneSchedules {
     private final AtomicBoolean closed;
 
     /**
-     * The registration of the schedule whose executor runs the due checks after a save, a release or a fetch;
+     * The registration of the schedule whose executor runs the due checks after a save, a finalize or a fetch;
      * {@code null} until a schedule is registered and after it was cancelled.
      */
     private final AtomicReference<@Nullable Registration> anchorRegistration = new AtomicReference<>();
@@ -164,7 +164,7 @@ final class CloneSchedules {
 
     /**
      * Schedules the due check of the anchoring on the caller's executor at {@code anchor.retry-interval} and registers
-     * the executor for the due checks after a save, a release or a fetch; see {@link StoreWriter#anchorPeriodically}.
+     * the executor for the due checks after a save, a finalize or a fetch; see {@link StoreWriter#anchorPeriodically}.
      * The executor is registered only once the schedule exists: when it refuses the schedule, the refusal propagates
      * and the schedule registered before stays in effect.
      */
@@ -187,7 +187,7 @@ final class CloneSchedules {
     }
 
     /**
-     * Hands one due check to the executor of the registered schedule after the locks of a save, a release or a fetch
+     * Hands one due check to the executor of the registered schedule after the locks of a save, a finalize or a fetch
      * were released; a trigger while one is handed over through the same registration and not started yet coalesces
      * with it. Without a registration or a provider nothing happens, a handed-over due check whose registration ended
      * or whose clone was closed before it started does not run, and a refusal of the executor is ignored: the next

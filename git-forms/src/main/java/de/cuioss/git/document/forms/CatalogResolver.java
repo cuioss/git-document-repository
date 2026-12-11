@@ -37,7 +37,7 @@ import de.cuioss.git.document.store.StoreResult;
  * ({@link de.cuioss.git.document.store.SaveStep}); the save is not retried, and the detail names only the class of the
  * exception. Every other exception, a bug of the resolver included, propagates unchanged to the caller of the
  * {@link DocumentTransitions} operation whose save checks the link, with nothing pushed; the same holds when the link is
- * checked on the saved commit of an unchanged save or on the tip of a resumed release.
+ * checked on the saved commit of an unchanged save or on the tip of a resumed finalize.
  *
  * @since 0.1
  */

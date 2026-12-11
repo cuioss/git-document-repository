@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * {@link #validate(FormSchema, Map)} evaluates every keyword except {@code required}, so that a document with
  * mandatory fields missing can be saved; {@link #required(FormSchema, Map)} checks {@code required} alone, for a
- * transition that leaves the first state of its workflow and for a release. The data is a value of the JSON data model
+ * transition that leaves the first state of its workflow and for a finalize. The data is a value of the JSON data model
  * of ADR-0008 as {@link YamlReader} produces it; it reaches the validator through the library's own node type, so no
  * JSON provider is needed.
  * <p>

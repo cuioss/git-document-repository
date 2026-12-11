@@ -75,7 +75,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Per-branch post-commit listeners against a {@code git-testing} local remote (GDR-STORE-10): the calls after a pushed
- * save and a release, the oldest-first delivery of a fetch that moved a branch by several commits, an unsubscribed
+ * save and a finalize, the oldest-first delivery of a fetch that moved a branch by several commits, an unsubscribed
  * branch, a throwing listener whose exception reaches the caller of its trigger, delivers no commit twice and, thrown
  * inside {@code subscribe}, leaves no subscription registered, a listener that saves from within its call, a closed
  * subscription, and no progress kept across writers. With every log record captured down to trace, no path, content
@@ -89,7 +89,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("Post-commit listeners (GDR-STORE-10)")
 class CommitListenerTest {
 
-    /** The attempts of every save and release. */
+    /** The attempts of every save and finalize. */
     private static final int ATTEMPTS = 3;
 
     /** The deadline of every wait for another thread. */
@@ -101,7 +101,7 @@ class CommitListenerTest {
      */
     private static final String SCRATCH = "refs/scratch/commits";
 
-    /** The fixed attestation of every save and release. */
+    /** The fixed attestation of every save and finalize. */
     private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
@@ -298,8 +298,8 @@ class CommitListenerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-10: a listener is called after a pushed save and after a release, oldest first")
-    void calledAfterSaveAndRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-10: a listener is called after a pushed save and after a finalize, oldest first")
+    void calledAfterSaveAndFinalize(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var onWorking = new Recording();
@@ -309,17 +309,17 @@ class CommitListenerTest {
         try (var writer = open(remote); var working = writer.subscribe(layout.working(), onWorking);
              var main = writer.subscribe("main", onMain)) {
             var commit = saved(save(writer, author, layout.key(), layout.file(), text));
-            var release = value(writer.release(author, ATTESTATION, layout.key()));
+            var version = value(writer.finalizeVersion(author, ATTESTATION, layout.key()));
 
             List<String> mainCommits = onMain.commits();
             assertAll(
                     () -> assertEquals(List.of(commit), onWorking.commits(), "the save commit of the working branch"),
                     () -> assertEquals(List.of(layout.working()), onWorking.branches, "with the full branch name"),
-                    () -> assertEquals(release.commitId(), mainCommits.getLast(),
-                            "the release commit is the newest commit of main"),
+                    () -> assertEquals(version.commitId(), mainCommits.getLast(),
+                            "the version commit is the newest commit of main"),
                     () -> assertTrue(mainCommits.indexOf(commit) >= 0
-                            && mainCommits.indexOf(commit) < mainCommits.indexOf(release.commitId()),
-                            "the merged save commit comes before the release commit"),
+                            && mainCommits.indexOf(commit) < mainCommits.indexOf(version.commitId()),
+                            "the merged save commit comes before the version commit"),
                     () -> assertFalse(mainCommits.contains(layout.mainTip().name()),
                             "nothing older than the subscription"),
                     () -> assertNothingLeaks(List.of(author.pseudonym(), text, layout.file())));
@@ -450,8 +450,8 @@ class CommitListenerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-10: a throwing listener's exception reaches the caller of the fetch and the release")
-    void throwingListenerPropagatesToTheFetchAndTheRelease(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-10: a throwing listener's exception reaches the caller of the fetch and the finalize")
+    void throwingListenerPropagatesToTheFetchAndTheFinalize(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());
@@ -469,16 +469,16 @@ class CommitListenerTest {
             onWorking.close();
             var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
             var key = layout.key();
-            var releaseFailure = assertThrows(IllegalStateException.class,
-                    () -> writer.release(author, ATTESTATION, key), "the release propagates");
+            var finalizeFailure = assertThrows(IllegalStateException.class,
+                    () -> writer.finalizeVersion(author, ATTESTATION, key), "the finalize propagates");
             onMain.close();
             var nothingMoved = value(writer.fetch());
 
             assertAll(
                     () -> assertSame(thrown, fetchFailure, "the fetch passes the exception unchanged"),
-                    () -> assertSame(thrown, releaseFailure, "the release passes the exception unchanged"),
+                    () -> assertSame(thrown, finalizeFailure, "the finalize passes the exception unchanged"),
                     () -> assertEquals(List.of(), nothingMoved,
-                            "the clone kept what the fetch and the release moved, and the locks were released"));
+                            "the clone kept what the fetch and the finalize moved, and the locks were finalized"));
         }
     }
 
@@ -553,8 +553,8 @@ class CommitListenerTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-10: a release ended by an exception of the signing key source still delivers what its fetch moved")
-    void throwingSourceOnReleaseStillDeliversWhatItsFetchMoved(@Remote LocalRemote remote) {
+    @DisplayName("GDR-STORE-10: a finalize ended by an exception of the signing key source still delivers what its fetch moved")
+    void throwingSourceOnFinalizeStillDeliversWhatItsFetchMoved(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());
@@ -569,14 +569,14 @@ class CommitListenerTest {
             try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
                 var key = layout.key();
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> writer.release(author, ATTESTATION, key),
+                        () -> writer.finalizeVersion(author, ATTESTATION, key),
                         "the exception of the signing key source reaches the caller");
                 var nothingMoved = value(writer.fetch());
 
                 assertAll(
                         () -> assertSame(thrown, failure, "the exception passes unchanged"),
                         () -> assertEquals(List.of(moved.name()), onMain.commits(),
-                                "the commit of main the fetch of the release moved reached the listener"),
+                                "the commit of main the fetch of the finalize moved reached the listener"),
                         () -> assertEquals(List.of(), nothingMoved, "the clone kept what that fetch moved"));
             }
         }
@@ -924,13 +924,13 @@ class CommitListenerTest {
         var second = commit(repository, SCRATCH, files(), first);
         var dispatch = new ListenerDispatch(word(), repository);
         var inside = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
+        var version = new CountDownLatch(1);
         var listener = new Recording();
         var subscription = dispatch.subscribe(branch, (name, commitId) -> {
             listener.committed(name, commitId);
             inside.countDown();
             try {
-                assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
+                assertTrue(version.await(WAIT_SECONDS, TimeUnit.SECONDS), "finalized");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -944,7 +944,7 @@ class CommitListenerTest {
         ThreadStates.awaitParkedOrEnded(closer, WAIT_SECONDS);
         boolean waited = closer.isAlive();
 
-        release.countDown();
+        version.countDown();
         closer.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
         delivery.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
 

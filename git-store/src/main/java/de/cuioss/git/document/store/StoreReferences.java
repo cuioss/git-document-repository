@@ -23,8 +23,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The reference layout of a repository of the store (GDR-STORE-2): the released state, the working and collection
- * branches, the release tags (GDR-STORE-6), the drafts, the applied drafts and the push reference specifications.
+ * The reference layout of a repository of the store (GDR-STORE-2): the finalized state, the working and collection
+ * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts and the push
+ * reference specifications.
  * <p>
  * Every reference name is built from segments that contain no character git-check-ref-format(1) forbids, no dot and no
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
@@ -37,7 +38,7 @@ import java.util.regex.Pattern;
  */
 public final class StoreReferences {
 
-    /** The branch of the released state, {@code refs/heads/main}. */
+    /** The branch of the finalized state, {@code refs/heads/main}. */
     public static final String MAIN = "refs/heads/main";
 
     /** The prefix of every draft reference, {@code refs/drafts/}; never pushed (ADR-0003). */
@@ -52,7 +53,7 @@ public final class StoreReferences {
     public static final String APPLIED = "refs/applied/";
 
     /**
-     * The push reference specifications of the bare clone: the branches, the tags and the notes, each to the same name
+     * The push reference specifications of the bare clone: the branches, the Git tags and the notes, each to the same name
      * on the remote. They never carry {@code refs/drafts/*}, so no draft reaches the remote (ADR-0003).
      */
     public static final List<String> PUSH_REF_SPECS =
@@ -65,8 +66,8 @@ public final class StoreReferences {
     private static final List<String> LISTED_NAMESPACES = PUSH_REF_SPECS.stream()
             .map(spec -> spec.substring(0, spec.indexOf(':') - 1)).toList();
 
-    /** The prefix of every tag, {@code refs/tags/}. */
-    public static final String TAGS = "refs/tags/";
+    /** The prefix of every Git tag, {@code refs/tags/}. */
+    public static final String GIT_TAGS = "refs/tags/";
 
     /**
      * The prefix of every checkpoint tag, {@code refs/tags/checkpoints/} (GDR-STORE-16): {@code refs/tags/checkpoints/<n>}
@@ -97,16 +98,19 @@ public final class StoreReferences {
     private static final Pattern CHECKPOINT_NUMBER = Pattern.compile("[1-9]\\d{0,8}");
 
     /**
-     * The structure of a release tag, {@code refs/tags/<collection>/<id>/} followed by the last segment, which
-     * {@link #RELEASE_VERSION} parses.
+     * The structure of the reference of a version, {@code refs/tags/<collection>/<id>/} followed by the last segment,
+     * which {@link #VERSION_NUMBER} parses.
      */
-    private static final Pattern RELEASE_TAG = Pattern.compile("refs/tags/[a-z0-9-]+/[A-Za-z0-9-]+/([^/]*)");
+    private static final Pattern VERSION_REFERENCE = Pattern.compile("refs/tags/[a-z0-9-]+/[A-Za-z0-9-]+/([^/]*)");
 
     /** The form of a pseudonym. */
     private static final Pattern PSEUDONYM = Pattern.compile("[A-Za-z0-9-]+");
 
-    /** The last segment of a release tag, {@code v<n>} with {@code n} from 1 to 999999999 without leading zeros. */
-    private static final Pattern RELEASE_VERSION = Pattern.compile("v([1-9]\\d{0,8})");
+    /**
+     * The last segment of the reference of a version, {@code v<n>} with {@code n} from 1 to 999999999 without leading
+     * zeros.
+     */
+    private static final Pattern VERSION_NUMBER = Pattern.compile("v([1-9]\\d{0,8})");
 
     /** The detail of a refused pseudonym; it never carries the pseudonym. */
     static final String INVALID_PSEUDONYM = "pseudonym: invalid";
@@ -119,7 +123,7 @@ public final class StoreReferences {
      *
      * @param key the key of the document or entry
      * @return {@code refs/heads/<collection>/<id>} for a per-document collection, {@code refs/heads/<collection>} for a
-     *         numbered collection, and {@value #MAIN} for content without release
+     *         numbered collection, and {@value #MAIN} for content without versions
      * @throws NullPointerException if {@code key} is {@code null}
      */
     public static String target(DocumentKey key) {
@@ -133,68 +137,69 @@ public final class StoreReferences {
     }
 
     /**
-     * Returns the prefix of every release tag of a document or entry (GDR-STORE-6).
+     * Returns the prefix of the references of every version of a document or entry (GDR-STORE-6); each version is
+     * stored as a Git tag below it.
      *
      * @param key the key of the document or entry
      * @return {@code refs/tags/<collection>/<id>/}, ending in {@code /}
      * @throws NullPointerException if {@code key} is {@code null}
      */
-    public static String releaseTags(DocumentKey key) {
+    public static String versions(DocumentKey key) {
         Objects.requireNonNull(key, "key");
-        return TAGS + key.collection().name() + "/" + key.id() + "/";
+        return GIT_TAGS + key.collection().name() + "/" + key.id() + "/";
     }
 
     /**
-     * Returns the release tag of one version of a document or entry (GDR-STORE-6).
+     * Returns the reference of one version of a document or entry (GDR-STORE-6), the Git tag that stores it.
      *
-     * @param key     the key of the document or entry
-     * @param version the version {@code n}, counted from 1
+     * @param key    the key of the document or entry
+     * @param number the number {@code n} of the version, counted from 1
      * @return {@code refs/tags/<collection>/<id>/v<n>}
      * @throws NullPointerException     if {@code key} is {@code null}
-     * @throws IllegalArgumentException if {@code version} is less than 1
+     * @throws IllegalArgumentException if {@code number} is less than 1
      */
-    public static String releaseTag(DocumentKey key, int version) {
-        if (version < 1) {
-            throw new IllegalArgumentException("version: less than 1");
+    public static String version(DocumentKey key, int number) {
+        if (number < 1) {
+            throw new IllegalArgumentException("number: less than 1");
         }
-        return releaseTags(key) + "v" + version;
+        return versions(key) + "v" + number;
     }
 
     /**
-     * Parses the version of a release tag of a document or entry (GDR-STORE-6).
+     * Parses the number of the reference of a version of a document or entry (GDR-STORE-6).
      *
      * @param key the key of the document or entry
      * @param ref the full name of a reference
-     * @return the version {@code n} of {@code refs/tags/<collection>/<id>/v<n>}, or empty for any other reference,
-     *         a version with a leading zero or one above 999999999 included
+     * @return the number {@code n} of {@code refs/tags/<collection>/<id>/v<n>}, or empty for any other reference,
+     *         a number with a leading zero or one above 999999999 included
      * @throws NullPointerException if an argument is {@code null}
      */
-    public static OptionalInt releaseVersion(DocumentKey key, String ref) {
+    public static OptionalInt versionNumber(DocumentKey key, String ref) {
         Objects.requireNonNull(ref, "ref");
-        String prefix = releaseTags(key);
+        String prefix = versions(key);
         if (!ref.startsWith(prefix)) {
             return OptionalInt.empty();
         }
-        return version(ref.substring(prefix.length()));
+        return numberOf(ref.substring(prefix.length()));
     }
 
-    /** Parses the last segment of a release tag, {@code v<n>}; empty for any other segment. */
-    private static OptionalInt version(String segment) {
-        var version = RELEASE_VERSION.matcher(segment);
-        return version.matches() ? OptionalInt.of(Integer.parseInt(version.group(1))) : OptionalInt.empty();
+    /** Parses the last segment of the reference of a version, {@code v<n>}; empty for any other segment. */
+    private static OptionalInt numberOf(String segment) {
+        var number = VERSION_NUMBER.matcher(segment);
+        return number.matches() ? OptionalInt.of(Integer.parseInt(number.group(1))) : OptionalInt.empty();
     }
 
     /**
-     * Tells whether a reference is a release tag of some document or entry, {@code refs/tags/<collection>/<id>/v<n>}
-     * (GDR-STORE-6); a checkpoint tag is none.
+     * Tells whether a reference is the reference of a version of some document or entry,
+     * {@code refs/tags/<collection>/<id>/v<n>} (GDR-STORE-6); a checkpoint tag is none.
      *
      * @param ref the full name of a reference
-     * @return whether it has the form of a release tag
+     * @return whether it has the form of the reference of a version
      * @throws NullPointerException if {@code ref} is {@code null}
      */
-    public static boolean isReleaseTag(String ref) {
-        var tag = RELEASE_TAG.matcher(Objects.requireNonNull(ref, "ref"));
-        return tag.matches() && version(tag.group(1)).isPresent();
+    public static boolean isVersionReference(String ref) {
+        var reference = VERSION_REFERENCE.matcher(Objects.requireNonNull(ref, "ref"));
+        return reference.matches() && numberOf(reference.group(1)).isPresent();
     }
 
     /**
@@ -263,7 +268,7 @@ public final class StoreReferences {
 
     /**
      * Tells whether a reference is listed by a checkpoint: a reference in a namespace of {@link #PUSH_REF_SPECS} (a
-     * branch, a tag or a notes reference), but neither a checkpoint tag nor a notes reference of anchor proofs, which
+     * branch, a Git tag or a notes reference), but neither a checkpoint tag nor a notes reference of anchor proofs, which
      * the anchoring itself moves (GDR-STORE-16).
      *
      * @param ref the full name of a reference

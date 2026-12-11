@@ -47,8 +47,8 @@ import org.jspecify.annotations.Nullable;
  * document ({@link Stage}: {@code name}, {@code part}, {@code after}, {@code when}, {@code narrative}, and
  * {@code complete} and {@code reopen}, each with the optional boolean {@code verify-identity}, {@code false} by
  * default). The mechanisms are
- * {@code intermediate-save}, {@code save} and {@code release}; without {@code verify-identity} a transition on
- * {@code release} requires identity verification and every other does not. The deadlines are evaluated by
+ * {@code intermediate-save}, {@code save} and {@code finalize}; without {@code verify-identity} a transition on
+ * {@code finalize} requires identity verification and every other does not. The deadlines are evaluated by
  * {@link Deadlines} (GDR-FORMS-6), computed from the index and the history of the state and never stored.
  * {@link #defaultWorkflow()} is the default workflow of GDR-FORMS-5.
  * <p>
@@ -110,10 +110,10 @@ public final class Workflow {
             transitions:
               - { name: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
               - { name: submit,    from: draft,    to: review,     mechanism: save }
-              - { name: approve,   from: review,   to: approved,   mechanism: release }
+              - { name: approve,   from: review,   to: approved,   mechanism: finalize }
               - { name: rework,    from: review,   to: draft,      mechanism: save }
               - { name: revise,    from: approved, to: draft,      mechanism: save }
-              - { name: supersede, from: approved, to: superseded, mechanism: release }
+              - { name: supersede, from: approved, to: superseded, mechanism: finalize }
             deadlines:
               - { state: review,   within: P14D }
               - { state: approved, review-interval: P1Y }
@@ -140,7 +140,7 @@ public final class Workflow {
     /**
      * The default workflow of GDR-FORMS-5: the states {@code draft}, {@code review}, {@code approved} and
      * {@code superseded}; the transitions {@code edit} (intermediate-save), {@code submit}, {@code rework} and
-     * {@code revise} (save), {@code approve} and {@code supersede} (release, with identity verification); the deadlines
+     * {@code revise} (save), {@code approve} and {@code supersede} (finalize, with identity verification); the deadlines
      * {@code within: P14D} in {@code review} and {@code review-interval: P1Y} in {@code approved}.
      *
      * @return the default workflow

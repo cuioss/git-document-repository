@@ -83,7 +83,7 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     }
 
     /**
-     * The attestation the store writes into a save or release commit of the transition: the caller's attestation,
+     * The attestation the store writes into a save or version commit of the transition: the caller's attestation,
      * marked through {@link Attestation#verified(Attestation)} when the identity was verified, so the commit carries
      * the trailer {@code Identity-Verification: performed} after it.
      *

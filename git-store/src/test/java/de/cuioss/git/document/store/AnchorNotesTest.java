@@ -390,7 +390,7 @@ class AnchorNotesTest {
         var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
         var key = document();
         commit(repository, StoreReferences.target(key), Instant.ofEpochSecond(150_000), main);
-        commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
+        commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
         try (var fixture = open(remote)) {
             var author = Author.of(word());
@@ -409,7 +409,7 @@ class AnchorNotesTest {
             var secondNotes = parse(repository, notesTip);
             var firstNotes = secondNotes.getParent(0);
             assertAll(
-                    () -> assertEquals(2, anchoring.anchored().size(), "the release commit and the checkpoint"),
+                    () -> assertEquals(2, anchoring.anchored().size(), "the version commit and the checkpoint"),
                     () -> assertEquals(2, notePushes.size(), "one push per note"),
                     () -> assertEquals(ObjectId.zeroId().name(), notePushes.getFirst().expectedRemoteHead(),
                             "the first lease expects no notes reference"),
@@ -486,13 +486,13 @@ class AnchorNotesTest {
     void previousIsNewestAnchoredProof(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var older = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
-        var newer = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(300_000));
+        var older = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+        var newer = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(300_000));
 
         try (var fixture = open(remote)) {
             fixture.anchor();
             var checkpoint = checkpoint(repository, 1);
-            var late = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(250_000));
+            var late = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(250_000));
             fixture.anchor();
 
             var calls = fixture.provider().calls();
@@ -516,7 +516,7 @@ class AnchorNotesTest {
     void movedTipEndsDueCheckAndNextChainsOnRemoteProof(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var release = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
+        var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
         byte[] foreign = ("foreign " + word()).getBytes(StandardCharsets.US_ASCII);
 
         try (var fixture = open(remote)) {
@@ -533,7 +533,7 @@ class AnchorNotesTest {
             var moved = fixture.anchor();
             var checkpoint = checkpoint(repository, 1);
             var keptAfterMove = cloneTip(fixture,
-                    StoreReferences.retainedProofs(fixture.provider().id()) + release.name());
+                    StoreReferences.retainedProofs(fixture.provider().id()) + version.name());
             int pushesAfterMove = notePushes(fixture).size();
             var chained = fixture.anchor();
 
@@ -541,15 +541,15 @@ class AnchorNotesTest {
             var pushes = notePushes(fixture);
             var firstNotes = parse(repository, ObjectId.fromString(pushes.getFirst().localRef()));
             assertAll(
-                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(release.name(), checkpoint.name())),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name())),
                             moved, "the moved tip ends the due check before any note is written"),
                     () -> assertNull(keptAfterMove, "a proof of a moved tip is not kept"),
                     () -> assertEquals(0, pushesAfterMove, "and its note is not pushed"),
-                    () -> assertEquals(List.of(release.name(), checkpoint.name()), chained.anchored(),
+                    () -> assertEquals(List.of(version.name(), checkpoint.name()), chained.anchored(),
                             "the next due check anchors both"),
                     () -> assertArrayEquals(foreign, calls.get(1).previous(),
                             "with the proof the remote tip added as previous"),
-                    () -> assertEquals(release, calls.get(1).subject(), "for a new proof of the subject"),
+                    () -> assertEquals(version, calls.get(1).subject(), "for a new proof of the subject"),
                     () -> assertEquals(foreignTip[0].name(), pushes.getFirst().expectedRemoteHead(),
                             "the push leases the tip the proof extends"),
                     () -> assertEquals(List.of(foreignTip[0]), List.of(firstNotes.getParents()),
@@ -598,11 +598,11 @@ class AnchorNotesTest {
     void unkeptProofNotPublished(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var release = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
+        var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
         try (var fixture = open(remote)) {
             // a reference below the name of the kept reference makes its creation fail with LOCK_FAILURE
-            cloneRef(fixture, StoreReferences.retainedProofs(fixture.provider().id()) + release.name() + "/"
+            cloneRef(fixture, StoreReferences.retainedProofs(fixture.provider().id()) + version.name() + "/"
                     + word());
 
             var anchoring = fixture.anchor();
@@ -610,7 +610,7 @@ class AnchorNotesTest {
             var checkpoint = checkpoint(repository, 1);
             assertAll(
                     () -> assertEquals(
-                            new StoreWriter.Anchoring(List.of(), List.of(release.name(), checkpoint.name())),
+                            new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name())),
                             anchoring, "the subject stays pending and ends the due check"),
                     () -> assertEquals(List.of(), notePushes(fixture), "no note is pushed"),
                     () -> assertNull(cloneTip(fixture, fixture.notesRef()), "no note is written"),
@@ -628,14 +628,14 @@ class AnchorNotesTest {
             fixture.anchor();
             var checkpoint = checkpoint(repository, 1);
             notesCommit(repository, fixture.notesRef(), Map.of());
-            var release = commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
+            var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
             var anchoring = fixture.anchor();
 
             var calls = fixture.provider().calls();
             assertAll(
-                    () -> assertEquals(List.of(release.name()), anchoring.anchored(), "the release is anchored"),
-                    () -> assertEquals(release, calls.get(1).subject(), "with a proof of its own"),
+                    () -> assertEquals(List.of(version.name()), anchoring.anchored(), "the finalize is anchored"),
+                    () -> assertEquals(version, calls.get(1).subject(), "with a proof of its own"),
                     () -> assertArrayEquals(ScriptedAnchorProvider.proofOf(checkpoint), calls.get(1).previous(),
                             "chained on the earlier proof, not on none"));
         }
@@ -654,7 +654,7 @@ class AnchorNotesTest {
             proofs.put(main, word().getBytes(StandardCharsets.US_ASCII));
             proofs.put(other, word().getBytes(StandardCharsets.US_ASCII));
             var foreignTip = notesCommit(repository, fixture.notesRef(), proofs);
-            commit(repository, StoreReferences.releaseTag(document(), 1), Instant.ofEpochSecond(200_000));
+            commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
             var anchoring = fixture.writer().anchor();
 

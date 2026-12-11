@@ -251,7 +251,7 @@ other exception of a read propagates unchanged:
 
 * out of `attach`, also from a read the subscription runs before it returns; nothing stays subscribed or published,
   so the instance may be attached again;
-* out of the read after a new commit of `main`, marking nothing stale, to the caller of the `save`, `release` or
+* out of the read after a new commit of `main`, marking nothing stale, to the caller of the `save`, `finalizeVersion` or
   `fetch` that delivered the commit, a write of `GitPersonDirectory` included.
 
 The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis].

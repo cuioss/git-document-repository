@@ -56,7 +56,7 @@ import org.jspecify.annotations.Nullable;
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
  * checks read only the parts and fragments of the stages.
  * <p>
- * The gate of the transition out of the initial state and of every release (GDR-FORMS-2) is {@link #openStages}, the
+ * The gate of the transition out of the initial state and of every finalize (GDR-FORMS-2) is {@link #openStages}, the
  * open applicable stages that refuse it with {@link FormsOutcome#STAGES_OPEN}, and {@link #applicableOnly}, the
  * {@code required} check reduced to the document part and the parts of the applicable stages.
  */
@@ -208,7 +208,7 @@ final class StageChecks {
     }
 
     /**
-     * The open applicable stages of data, which the transition out of the initial state and every release refuse with
+     * The open applicable stages of data, which the transition out of the initial state and every finalize refuse with
      * {@link FormsOutcome#STAGES_OPEN} (GDR-FORMS-2).
      *
      * @param values the data, joined with its parts

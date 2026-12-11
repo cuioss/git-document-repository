@@ -200,7 +200,7 @@ class VerifyAnchorsTest {
         commit(repository, StoreReferences.MAIN);
         anchor(remote);
         var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
-        var release = commit(repository, StoreReferences.releaseTag(value(DocumentKey.of(collection, Ulid.next())), 1));
+        var version = commit(repository, StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1));
         var checkpoint = Objects.requireNonNull(repository.exactRef(StoreReferences.checkpoint(1)), "checkpoint 1")
                 .getObjectId();
         commit(repository, StoreReferences.checkpoint(3));
@@ -212,7 +212,7 @@ class VerifyAnchorsTest {
         assertAll(
                 () -> assertEquals(VerifyAnchors.FINDINGS, run.code(), "exit 1"),
                 () -> assertTrue(run.lines().contains("CHECKPOINT_MISSING refs/tags/checkpoints/2"), run.out()),
-                () -> assertTrue(run.lines().contains("NO_PROOF " + release.name()), run.out()),
+                () -> assertTrue(run.lines().contains("NO_PROOF " + version.name()), run.out()),
                 () -> assertTrue(run.lines().contains("REFERENCE_UNREACHABLE " + checkpoint.name() + " "
                         + StoreReferences.MAIN), run.out()),
                 () -> assertEquals("", run.err(), "nothing on standard error"));

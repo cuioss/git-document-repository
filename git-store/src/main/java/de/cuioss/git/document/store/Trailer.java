@@ -19,9 +19,9 @@ import java.util.Objects;
 
 /**
  * One trailer of an {@link Attestation}: a key and a value, written as the line {@code <key>: <value>} into a save or
- * release commit (GDR-STORE-13).
+ * version commit (GDR-STORE-13).
  * <p>
- * The record checks only that both are present. Their syntax is checked by the store on every save and release, so an
+ * The record checks only that both are present. Their syntax is checked by the store on every save and finalize, so an
  * attestation of the application's own type cannot bypass it (see {@link Attestation#of(Trailer...)}).
  *
  * @param key   the key of the trailer

@@ -21,7 +21,7 @@ import java.util.Objects;
  * A transition of a workflow (GDR-FORMS-5, GDR-FORMS-7): from one state to another on a mechanism of the store.
  * <p>
  * Whether the transition requires identity verification is resolved when the workflow is loaded: from the declaration
- * {@code verify-identity}, or by default, which requires it for the mechanism {@link Mechanism#RELEASE} only. A
+ * {@code verify-identity}, or by default, which requires it for the mechanism {@link Mechanism#FINALIZE} only. A
  * transition that requires it runs only after the {@link IdentityVerifier} of the application returned
  * {@link VerificationResult#VERIFIED}. A transition on {@link Mechanism#INTERMEDIATE_SAVE} keeps its state and never
  * requires identity verification.
@@ -62,10 +62,10 @@ public record Transition(String name, String from, String to, Mechanism mechanis
      * The identity verification a transition requires without a declaration (GDR-FORMS-7).
      *
      * @param mechanism the mechanism of the transition
-     * @return {@code true} for {@link Mechanism#RELEASE}, {@code false} otherwise
+     * @return {@code true} for {@link Mechanism#FINALIZE}, {@code false} otherwise
      * @throws NullPointerException if {@code mechanism} is {@code null}
      */
     public static boolean defaultVerifyIdentity(Mechanism mechanism) {
-        return Objects.requireNonNull(mechanism, "mechanism") == Mechanism.RELEASE;
+        return Objects.requireNonNull(mechanism, "mechanism") == Mechanism.FINALIZE;
     }
 }

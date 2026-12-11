@@ -157,7 +157,7 @@ class StoreReferencesTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-2: content without release is saved onto refs/heads/main")
+        @DisplayName("GDR-STORE-2: content without versions is saved onto refs/heads/main")
         void mainTarget() {
             var key = key(Kind.MAIN, readableId());
 

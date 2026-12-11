@@ -64,7 +64,7 @@ import org.jspecify.annotations.Nullable;
  * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started.
  * <p>
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
- * caller of the save, release or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
+ * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
  * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
  * called, and the moves still queued wait for the next trigger. Every commit of the move the listener was handed, the
  * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move stay

@@ -53,7 +53,7 @@ Each is a regular file of at most 1 MiB, read without following a symbolic link
 link:{rfc}/rfc6750#section-2.1[RFC 6750, 2.1], sent as `Authorization: Bearer <token>`
 |===
 
-The store's own keys select the provider (`anchor.provider: rfc3161`) and schedule it (`anchor.releases`,
+The store's own keys select the provider (`anchor.provider: rfc3161`) and schedule it (`anchor.versions`,
 `anchor.checkpoint-interval`, `anchor.retry-interval`; xref:../../git-store/doc/usage.adoc[Using `git-store`]).
 
 == Wiring order
@@ -109,13 +109,13 @@ provider is never usable through configuration alone: it never reaches the netwo
 +
 [source,java]
 ----
-var release = value(opened.writer().release(author(), ATTESTATION, key));
+var version = value(opened.writer().finalizeVersion(author(), ATTESTATION, key));
 var anchoring = value(opened.writer().anchor());
 
 var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
 ----
 +
-Source: `Rfc3161AnchoringTest#shouldAnchorAndVerifyRelease`: `opened` holds the `StoreWriter` and the configured
+Source: `Rfc3161AnchoringTest#shouldAnchorAndVerifyFinalize`: `opened` holds the `StoreWriter` and the configured
 provider; `author()`, `ATTESTATION` and `key` are the test's author, empty `Attestation` and document key; `remote` is
 the `git-testing` local remote. The same configured instance serves the verification.
 
@@ -247,7 +247,7 @@ file it names.
 |`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
 |The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. A later due check asks again: one
 the application runs with `anchor()`, or, while a schedule of `anchorPeriodically` is registered, one of that schedule
-at `anchor.retry-interval` or after a save, a release or a fetch. `rfc3161: the HTTPS client cannot be built` for an
+at `anchor.retry-interval` or after a save, a finalize or a fetch. `rfc3161: the HTTPS client cannot be built` for an
 unavailable default TLS context repeats until the JVM restarts with a readable key store and trust store: the JDK keeps
 the failure of its default context. After a refusal of the builder the next request builds the client again.
 |`REFUSED` |`obtain`: see <<_read_what_an_obtain_answers>>, or the unconfigured instance

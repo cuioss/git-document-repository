@@ -29,7 +29,7 @@ import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The per-attempt step of a transition on {@code save} or {@code release} (GDR-FORMS-2, GDR-FORMS-4, GDR-FORMS-5),
+ * The per-attempt step of a transition on {@code save} or {@code finalize} (GDR-FORMS-2, GDR-FORMS-4, GDR-FORMS-5),
  * run by the store on every attempt of the save, the first and each re-application onto a new remote tip.
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
@@ -41,7 +41,7 @@ import org.jspecify.annotations.Nullable;
  * merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data with
  * its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
  * (GDR-FORMS-8), and checks {@code required} when the transition leaves the initial state or has the mechanism
- * {@code release}. A link field whose text is of neither link form, or whose target does not exist, refuses the
+ * {@code finalize}. A link field whose text is of neither link form, or whose target does not exist, refuses the
  * attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the JSON Pointer of the field, the message
  * {@value #NO_SUCH_TARGET} for a missing target; the link text is data and appears in no detail or log. A resolution
  * that fails refuses the attempt with its outcome passed on. The links are checked on every attempt, so a re-applied
@@ -54,10 +54,10 @@ import org.jspecify.annotations.Nullable;
  * refused when the stage does not apply, is (not) completed, has an open predecessor
  * ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
  * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
- * When the transition leaves the initial state or releases, an open applicable stage refuses it with
+ * When the transition leaves the initial state or finalizes, an open applicable stage refuses it with
  * {@link FormsOutcome#STAGES_OPEN} naming the open stages, before {@code required}, which then keeps only the missing
  * fields of the document part and of the parts of the applicable stages (GDR-FORMS-2); the checks of a saved commit,
- * {@link #check(Attempt)} of an unchanged save and {@link #checkSaved(Attempt)} of a resumed release, apply the same
+ * {@link #check(Attempt)} of an unchanged save and {@link #checkSaved(Attempt)} of a resumed finalize, apply the same
  * gate. On success it returns the edit of the file
  * and, for a kind with a template, the output regenerated from exactly these data and the fragments of the attempt:
  * the output ({@value DocumentLayout#OUTPUT_FILE} of a document, {@code <collection>/<number>.adoc} of an entry) is the
@@ -78,7 +78,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The step records whether the store ran it: a save whose draft changes nothing calls no step, and
  * {@link DocumentTransitions} then applies the same checks through {@link #check(Attempt)} to the saved commit before
- * it releases anything; a resumed release, which saves nothing, applies the release-time checks to its saved tip
+ * it finalizes anything; a resumed finalize, which saves nothing, applies the finalize-time checks to its saved tip
  * through {@link #checkSaved(Attempt)}. A step serves one save and is called on the saving thread only.
  */
 final class TransitionStep implements SaveStep {
@@ -208,11 +208,11 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Applies the release-time checks to the saved state of a commit, for a resumed transition on {@code release}
-     * (GDR-FORMS-5), whose release runs no save and so no step: the file of the document or entry the commit holds is
+     * Applies the finalize-time checks to the saved state of a commit, for a resumed transition on {@code finalize}
+     * (GDR-FORMS-5), whose finalize runs no save and so no step: the file of the document or entry the commit holds is
      * taken as it is, with no state read and no merge, since it already carries the {@code to} of the transition. Its
      * data, joined with their parts through the same {@link OutputCheck} data path as an attempt, are validated, their
-     * link fields checked, {@code required} checked as for every transition on {@code release} (GDR-FORMS-2), and the
+     * link fields checked, {@code required} checked as for every transition on {@code finalize} (GDR-FORMS-2), and the
      * output regenerated, with the same refusal and findings, captured for {@link #captured()}, as an attempt of a save
      * of that commit. A missing file refuses as the passed-on {@link StoreOutcome#MALFORMED}. The returned edits are not
      * written.
@@ -452,10 +452,10 @@ final class TransitionStep implements SaveStep {
         return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
     }
 
-    /** Whether the transition checks {@code required}: it leaves the initial state, or it releases (GDR-FORMS-2). */
+    /** Whether the transition checks {@code required}: it leaves the initial state, or it finalizes (GDR-FORMS-2). */
     private boolean checksRequired() {
         boolean leavesInitial = transition.from().equals(initialState) && !transition.to().equals(initialState);
-        return leavesInitial || transition.mechanism() == Mechanism.RELEASE;
+        return leavesInitial || transition.mechanism() == Mechanism.FINALIZE;
     }
 
     private Refusal refuse(FormsResult.Outcome outcome, String detail, @Nullable ValidationResult findings) {

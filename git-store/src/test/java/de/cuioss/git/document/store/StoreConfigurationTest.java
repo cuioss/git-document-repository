@@ -239,7 +239,7 @@ class StoreConfigurationTest {
             var signed = new Anchor.Signed(word(), word(), word(), Duration.ofSeconds(count()));
             var anchor = new Anchor(alias(), false, Duration.ofHours(count()), Duration.ofMinutes(count()), signed);
             put(tree, "anchor.provider", Objects.requireNonNull(anchor.provider()));
-            put(tree, "anchor.releases", anchor.releases());
+            put(tree, "anchor.versions", anchor.versions());
             put(tree, "anchor.checkpoint-interval", anchor.checkpointInterval().toString());
             put(tree, "anchor.retry-interval", anchor.retryInterval().toString());
             put(tree, "anchor.signed.key-source", Objects.requireNonNull(signed.keySource()));
@@ -278,7 +278,7 @@ class StoreConfigurationTest {
                     () -> assertEquals(new Signing("file", null, null), configuration.signing(),
                             "signing: key source file, no key, no allowed signers"),
                     () -> assertNull(configuration.anchor().provider(), "anchor.provider: none"),
-                    () -> assertTrue(configuration.anchor().releases(), "anchor.releases: true"),
+                    () -> assertTrue(configuration.anchor().versions(), "anchor.versions: true"),
                     () -> assertEquals(Duration.parse("P1D"), configuration.anchor().checkpointInterval(),
                             "anchor.checkpoint-interval: P1D"),
                     () -> assertEquals(Duration.parse("PT15M"), configuration.anchor().retryInterval(),
@@ -533,7 +533,7 @@ class StoreConfigurationTest {
                 Arguments.of("anchor.provider", "UPPER", "anchor.provider"),
                 Arguments.of("anchor.provider", "a/b", "anchor.provider"),
                 Arguments.of("anchor.provider", "a.b", "anchor.provider"),
-                Arguments.of("anchor.releases", "true", "anchor.releases"),
+                Arguments.of("anchor.versions", "true", "anchor.versions"),
                 Arguments.of("anchor.checkpoint-interval", "P1Y", "anchor.checkpoint-interval"),
                 Arguments.of("anchor.retry-interval", "PT-1M", "anchor.retry-interval"),
                 Arguments.of("anchor.signed.key-source", 7, "anchor.signed.key-source"),
@@ -646,7 +646,7 @@ class StoreConfigurationTest {
         }
 
         @ParameterizedTest(name = "{0}: null")
-        @ValueSource(strings = {"save.max-attempts", "signing.key", "anchor.releases", "anchor.signed.max-clock-skew",
+        @ValueSource(strings = {"save.max-attempts", "signing.key", "anchor.versions", "anchor.signed.max-clock-skew",
                 "directory.persons.provider", "commit.email", "repositories"})
         @DisplayName("a key supplied with a null leaf is malformed, not absent, naming the key")
         void nullLeaf(String key) {

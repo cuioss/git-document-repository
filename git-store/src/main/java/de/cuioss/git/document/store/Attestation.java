@@ -19,26 +19,26 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * What an application attests about the user behind a save or a release: an ordered list of {@link Trailer}s that the
- * store writes verbatim, in their order, after the trailer {@code Actor} into the signed save or release commit
+ * What an application attests about the user behind a save or a finalize: an ordered list of {@link Trailer}s that the
+ * store writes verbatim, in their order, after the trailer {@code Actor} into the signed save or version commit
  * (GDR-STORE-13).
  * <p>
- * The store never interprets an attestation. It reads {@link #trailers()} exactly once per save or release, before
+ * The store never interprets an attestation. It reads {@link #trailers()} exactly once per save or finalize, before
  * anything is read from or written to the clone, and checks the syntax only: every key consists of ASCII letters,
  * digits and {@code -}, the form of a trailer key of {@code git interpret-trailers} (checked against its manual of Git
  * 2.56.1), of at most 64 characters; every value is on one line, without a control character, of at most 1024
  * characters; there are at most 32 trailers; no key occurs twice and none is reserved ({@code Actor} or
  * {@code Identity-Verification}), each compared without regard to case, as Git compares trailer keys. A violation ends
- * the save or release with {@link StoreOutcome#MALFORMED} before anything is written, with a detail naming the position
+ * the save or finalize with {@link StoreOutcome#MALFORMED} before anything is written, with a detail naming the position
  * and the rule, never a key or a value; so does a key that the configuration list {@code commit.required-trailers}
  * names and the attestation lacks.
  * <p>
  * An application may implement this interface with a type of its own, for example to carry typed values that its
- * verifier reads back; the store sees only {@link #trailers()}, which it calls once per save or release before anything
- * is read from or written to the clone. An implementation returns its trailers and throws nothing; the store catches
- * nothing around the call, so an exception it throws propagates unchanged to the caller of the save or release, with
- * nothing written. An implementation that returns {@code null} ends the call with {@link StoreOutcome#MALFORMED} and the
- * detail {@code attestation: no trailers}.
+ * verifier reads back; the store sees only {@link #trailers()}, which it calls once per save or finalize before
+ * anything is read from or written to the clone. An implementation returns its trailers and throws nothing; the store
+ * catches nothing around the call, so an exception it throws propagates unchanged to the caller of the save or
+ * finalize, with nothing written. An implementation that returns {@code null} ends the call with
+ * {@link StoreOutcome#MALFORMED} and the detail {@code attestation: no trailers}.
  * <p>
  * What goes into an attestation is the application's duty: the store writes every value into the history of the
  * repository for good, so an attestation carries no personal data beyond what the application deliberately records
@@ -61,7 +61,7 @@ public interface Attestation {
     List<Trailer> trailers();
 
     /**
-     * Builds an attestation from trailers, checking their syntax as the store checks it on every save and release.
+     * Builds an attestation from trailers, checking their syntax as the store checks it on every save and finalize.
      *
      * @param trailers the trailers, in the order they are written
      * @return {@link StoreOutcome#OK} with an immutable attestation of the trailers; {@link StoreOutcome#MALFORMED}

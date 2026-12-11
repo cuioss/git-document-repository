@@ -19,9 +19,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
 /**
- * The pause between two attempts of a save or a release after the push lost its lease (GDR-STORE-3, GDR-STORE-6), so
+ * The pause between two attempts of a save or a finalize after the push lost its lease (GDR-STORE-3, GDR-STORE-6), so
  * a remote whose lease keeps being refused, for example by a stale {@code .lock} file {@code git-core} reports as a
- * lost lease, is not retried back to back. {@link ExplicitSave} and {@link DocumentRelease} call it after an attempt
+ * lost lease, is not retried back to back. {@link ExplicitSave} and {@link DocumentFinalization} call it after an attempt
  * lost its lease and before the next one, never after the last attempt, and outside the transport lock of the clone,
  * so a fetch or another operation's attempt runs meanwhile; the maintenance lock, and for a save the lock of its draft,
  * stay held.
@@ -29,7 +29,7 @@ import java.util.random.RandomGenerator;
  * The default, {@link #backoff()}, waits at most {@value #BASE_MILLIS} ms after the first lost attempt and doubles
  * that bound per further lost attempt up to {@value #CAP_MILLIS} ms, and waits a random time between half the bound
  * and the bound (jitter), so two writers that lost to each other do not retry in step. For the largest
- * {@code save.max-attempts}, 100, the 99 pauses of a save or release together last at most {@value #MAX_TOTAL_MILLIS}
+ * {@code save.max-attempts}, 100, the 99 pauses of a save or finalize together last at most {@value #MAX_TOTAL_MILLIS}
  * ms, the sum of {@link #maximumDelayMillis(int)} over them.
  * <p>
  * The pause is a seam: the tests of the package pass one that records the calls and never sleeps.

@@ -87,7 +87,7 @@ import org.junit.jupiter.api.io.TempDir;
  * or result of a due check carries a credential, an address, a person name, the key path or key bytes, a document id or
  * a reference that carries one, or the detail of the provider, and none carries a throwable (GDR-STORE-15 to
  * GDR-STORE-17). No result detail, rendering or log record names a value of an {@link Attestation}, of a malformed one,
- * or the message of a {@code trailers()} that throws, whose exception propagates from the save and the release
+ * or the message of a {@code trailers()} that throws, whose exception propagates from the save and the finalize
  * (GDR-STORE-13).
  * <p>
  * Credentials, addresses, the person name, pseudonyms, paths and contents are generated; the configuration keys are the
@@ -494,17 +494,17 @@ class WritePathSecretsTest {
                 var author = new Author(pseudonym(), authorAddress);
                 value(writer.draft(author, key, put(word() + "x", word()), word()));
                 var saved = writer.save(author, attestation(), key, Map.of(), word());
-                var released = writer.release(author, attestation(), key);
+                var finalized = writer.finalizeVersion(author, attestation(), key);
                 assertAll(
                         () -> assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is not saved"),
                         () -> assertTrue(saved.outcome() == StoreOutcome.REFUSED
                                 || saved.outcome() == StoreOutcome.UNAVAILABLE, "the outcome of the source"),
-                        () -> assertTrue(released.outcome() == StoreOutcome.REFUSED
-                                || released.outcome() == StoreOutcome.UNAVAILABLE, "the outcome of the source"));
+                        () -> assertTrue(finalized.outcome() == StoreOutcome.REFUSED
+                                || finalized.outcome() == StoreOutcome.UNAVAILABLE, "the outcome of the source"));
                 texts.add(String.valueOf(saved));
                 saved.detail().ifPresent(texts::add);
-                texts.add(String.valueOf(released));
-                texts.add(String.valueOf(released.detail()));
+                texts.add(String.valueOf(finalized));
+                texts.add(String.valueOf(finalized.detail()));
                 texts.add(String.valueOf(source));
             }
         }
@@ -531,7 +531,7 @@ class WritePathSecretsTest {
                         GitStoreLogMessages.WARN.SIGNING_FAILED.resolveIdentifierString()),
                 () -> assertEquals(tipBefore, Objects.requireNonNull(remote.repository().exactRef(target))
                         .getObjectId(), "nothing was pushed"),
-                () -> assertNull(remote.repository().exactRef(StoreReferences.MAIN), "no release on main"));
+                () -> assertNull(remote.repository().exactRef(StoreReferences.MAIN), "no finalize on main"));
     }
 
     @Test
@@ -557,7 +557,7 @@ class WritePathSecretsTest {
         int firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
         List<Object> rendered = new ArrayList<>(List.of(attestation, Attestation.verified(attestation)));
         List<SaveResult> refusedSaves = new ArrayList<>();
-        List<StoreResult<Release>> refusedReleases = new ArrayList<>();
+        List<StoreResult<Version>> refusedFinalizes = new ArrayList<>();
         List<Throwable> propagated = new ArrayList<>();
         ObjectId tipBeforeThrowing;
         ObjectId tipAfterThrowing;
@@ -569,7 +569,7 @@ class WritePathSecretsTest {
             value(writer.draft(author, key, put(word() + "x", word()), word()));
             for (Attestation refused : List.of(reserved, controlled)) {
                 refusedSaves.add(writer.save(author, refused, key, Map.of(), word()));
-                refusedReleases.add(writer.release(author, refused, key));
+                refusedFinalizes.add(writer.finalizeVersion(author, refused, key));
             }
             tipBeforeThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
                     .getObjectId();
@@ -578,22 +578,22 @@ class WritePathSecretsTest {
             propagated.add(assertThrows(IllegalStateException.class,
                     () -> writer.save(author, throwing, key, expectedBlobIds, message), "the save propagates"));
             propagated.add(assertThrows(IllegalStateException.class,
-                    () -> writer.release(author, throwing, key), "the release propagates"));
+                    () -> writer.finalizeVersion(author, throwing, key), "the finalize propagates"));
             tipAfterThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
                     .getObjectId();
             rendered.add(assertInstanceOf(SaveResult.Saved.class,
                     writer.save(author, attestation, key, Map.of(), word()), "the attested save"));
-            rendered.add(value(writer.release(author, attestation, key)));
+            rendered.add(value(writer.finalizeVersion(author, attestation, key)));
         }
         rendered.addAll(refusedSaves);
-        rendered.addAll(refusedReleases);
+        rendered.addAll(refusedFinalizes);
 
         List<String> texts = new ArrayList<>();
         for (Object object : rendered) {
             texts.add(String.valueOf(object));
         }
         refusedSaves.forEach(result -> result.detail().ifPresent(texts::add));
-        refusedReleases.forEach(result -> texts.add(String.valueOf(result.detail())));
+        refusedFinalizes.forEach(result -> texts.add(String.valueOf(result.detail())));
         for (LogRecord logRecord : recordsFrom(firstRecord)) {
             texts.add(String.valueOf(logRecord.getMessage()));
             Object[] parameters = logRecord.getParameters();
@@ -608,12 +608,12 @@ class WritePathSecretsTest {
         }
         assertAll(
                 () -> assertTrue(propagated.stream().allMatch(failure -> failure == thrown),
-                        "the save and the release propagate the same exception of trailers()"),
+                        "the save and the finalize propagate the same exception of trailers()"),
                 () -> assertEquals(tipBeforeThrowing, tipAfterThrowing, "the throwing attestation pushed nothing"),
                 () -> assertTrue(refusedSaves.stream().allMatch(SaveResult.NotSaved.class::isInstance),
                         "no refused attestation is saved"),
-                () -> assertTrue(refusedReleases.stream().noneMatch(StoreResult::isOk),
-                        "no refused attestation is released"),
+                () -> assertTrue(refusedFinalizes.stream().noneMatch(StoreResult::isOk),
+                        "no refused attestation is finalized"),
                 () -> {
                     for (String secret : secrets) {
                         for (String text : texts) {
@@ -675,7 +675,7 @@ class WritePathSecretsTest {
     }
 
     /**
-     * Saves and releases a document with secrets in every input, then runs five due checks against a provider whose
+     * Saves and finalizes a document with secrets in every input, then runs five due checks against a provider whose
      * answers carry a secret: unavailable, throwing (which propagates), an unpushed note, a failed fetch, and the
      * final one.
      */
@@ -706,7 +706,7 @@ class WritePathSecretsTest {
         List<String> texts = new ArrayList<>();
         List<StoreResult<StoreWriter.Anchoring>> results = new ArrayList<>();
         int firstRecord;
-        String releaseTag;
+        String versionReference;
         IllegalStateException propagated;
 
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
@@ -716,7 +716,7 @@ class WritePathSecretsTest {
             var author = new Author(pseudonym(), authorAddress);
             value(writer.draft(author, key, put(path + "x", personName + " " + word()), word()));
             assertInstanceOf(SaveResult.Saved.class, writer.save(author, attestation(), key, Map.of(), word()), "saved");
-            releaseTag = value(writer.release(author, attestation(), key)).tag();
+            versionReference = value(writer.finalizeVersion(author, attestation(), key)).reference();
             firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
 
             results.add(writer.anchor());
@@ -744,7 +744,7 @@ class WritePathSecretsTest {
             }
         }
         List<String> secrets = List.of(userName, password, userAddress, authorAddress, personName, keyReference,
-                Base64.getEncoder().encodeToString(signing.key().publicKey()), providerDetail, key.id(), releaseTag,
+                Base64.getEncoder().encodeToString(signing.key().publicKey()), providerDetail, key.id(), versionReference,
                 target);
         return new AnchoringRun(results, propagated, records, texts, secrets);
     }
@@ -757,7 +757,7 @@ class WritePathSecretsTest {
 
         assertAll(
                 () -> assertEquals(2, value(results.getFirst()).pending().size(),
-                        "the release commit and the checkpoint are pending"),
+                        "the version commit and the checkpoint are pending"),
                 () -> assertTrue(value(results.getFirst()).anchored().isEmpty(), "unavailable: nothing anchored"),
                 () -> assertNotNull(run.propagated(), "throwing: the provider's exception propagated"),
                 () -> assertTrue(value(results.get(1)).anchored().isEmpty(), "unpushed: nothing anchored"),

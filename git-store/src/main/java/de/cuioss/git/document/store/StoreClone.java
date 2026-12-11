@@ -25,7 +25,7 @@ import org.eclipse.jgit.lib.Repository;
 /**
  * The opened bare clone of one {@link StoreWriter}: its alias, its repository and its notification seam, the listener
  * subscription, the closed flag and {@link #close()}, with the two parts that work on it: the writes
- * ({@link CloneWrites}: drafts, listing, save, release, expiry) and the fetch with the schedules
+ * ({@link CloneWrites}: drafts, listing, save, finalize, expiry) and the fetch with the schedules
  * ({@link CloneSchedules}: fetch, periodic fetch, anchoring). The writer is the public face of the store and delegates
  * every operation here; the behaviour, the locks and their order are those its documentation states.
  * {@link CloneOpening} opens the clone and builds these parts.
@@ -97,7 +97,7 @@ final class StoreClone {
     /**
      * Returns the writes of the clone.
      *
-     * @return drafts, listing, save, release and expiry
+     * @return drafts, listing, save, finalize and expiry
      */
     CloneWrites writes() {
         return writes;

@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * A stage whose {@code when} does not hold for the data is {@link StageStatus#NOT_APPLICABLE}; otherwise it is
  * {@link StageStatus#COMPLETED} when its part holds the key {@value #COMPLETION}, and {@link StageStatus#OPEN} else. A
  * predecessor is done when it is completed or does not apply. {@link #openStages(Map)} lists the open applicable stages,
- * which the transition out of the initial state and every release refuse with {@link FormsOutcome#STAGES_OPEN}
+ * which the transition out of the initial state and every finalize refuse with {@link FormsOutcome#STAGES_OPEN}
  * (GDR-FORMS-2); {@link #openPredecessors(Stage, Map)} lists the open predecessors of a stage, which refuse its
  * {@code complete}.
  * <p>

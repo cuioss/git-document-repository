@@ -27,11 +27,11 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The notification seam of one {@link StoreWriter} (GDR-STORE-9): the references a save, a release or a fetch of the
+ * The notification seam of one {@link StoreWriter} (GDR-STORE-9): the references a save, a finalize or a fetch of the
  * writer moved, handed to every registered observer.
  * <p>
- * An event carries the commit a save pushed onto its target branch, the commit a release pushed onto {@code main} and
- * its tag, and the reference updates of every fetch, each as the full reference name with its old and new id. An
+ * An event carries the commit a save pushed onto its target branch, the commit a finalize pushed onto {@code main} and
+ * its version reference, and the reference updates of every fetch, each as the full reference name with its old and new id. An
  * operation collects its updates while it runs and emits them once, on its own thread, after it released every lock of
  * the store ({@link RepositoryGuard}), so an observer that calls the store again cannot deadlock it and never runs
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered

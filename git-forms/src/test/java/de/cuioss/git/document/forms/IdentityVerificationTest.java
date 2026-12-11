@@ -72,8 +72,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The identity verification of a transition (GDR-FORMS-7, ADR-0009) against a {@code git-testing} local remote: the
  * application's {@link IdentityVerifier} is called exactly once per perform of a transition that requires it, a
- * resumed release included, before anything is written and, for a resumed release, before the fetch of the writer, so a
- * refusal ends a resumable release the same way whether its release is complete or not, and never for one that does
+ * resumed finalize included, before anything is written and, for a resumed finalize, before the fetch of the writer, so a
+ * refusal ends a resumable finalize the same way whether its finalize is complete or not, and never for one that does
  * not; only
  * {@link VerificationResult#VERIFIED} lets the transition run, {@link VerificationResult#NOT_VERIFIED} is
  * {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, {@link VerificationResult#UNAVAILABLE} the passed-on
@@ -81,7 +81,7 @@ import org.junit.jupiter.api.io.TempDir;
  * an exception of the verifier, a {@link RuntimeException}, an {@link Error} or a {@link VirtualMachineError}, propagates
  * unchanged with nothing written; a workflow that requires
  * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
- * four-eyes rule; and the save and release commits of a verified transition carry the trailer
+ * four-eyes rule; and the save and version commits of a verified transition carry the trailer
  * {@code Identity-Verification: performed}, those of an unverified one do not.
  * <p>
  * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
@@ -90,7 +90,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions, the identity verification (GDR-FORMS-7)")
 class IdentityVerificationTest {
 
-    /** The trailer of a verified save or release commit (GDR-STORE-13). */
+    /** The trailer of a verified save or version commit (GDR-STORE-13). */
     private static final String EVIDENCE = "Identity-Verification: performed";
 
     private static final Author AUTHOR = Author.of("p-author");
@@ -186,13 +186,13 @@ class IdentityVerificationTest {
                     () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
                             "the working branch unchanged"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "no tag"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: a verified release is called once, before any write, and performed")
-    void verifiedReleaseIsPerformed(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-7: a verified finalize is called once, before any write, and performed")
+    void verifiedFinalizeIsPerformed(@Remote LocalRemote remote) {
         var key = document();
         var working = inReview(remote, key);
         var verifier = new Recording(VerificationResult.VERIFIED);
@@ -200,20 +200,20 @@ class IdentityVerificationTest {
             verifier.observe(fixture, remote);
             value(fixture.writer().fetch());
 
-            var released = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var finalized = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             assertAll(
                     () -> assertEquals(1, verifier.requests.size(), "called exactly once"),
                     () -> assertEquals(List.of(Optional.empty()), verifier.draftsAtCall, "no draft at the call"),
                     () -> assertEquals(List.of(Optional.of(working)), verifier.targetsAtCall,
                             "the working branch untouched at the call"),
-                    () -> assertEquals(1, Objects.requireNonNull(released.release()).version(), "released as v1"));
+                    () -> assertEquals(1, Objects.requireNonNull(finalized.version()).number(), "finalized as v1"));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: a resumed release calls the verifier again, once, and is refused by a refusal")
-    void resumedReleaseIsVerified(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-7: a resumed finalize calls the verifier again, once, and is refused by a refusal")
+    void resumedFinalizeIsVerified(@Remote LocalRemote remote) {
         var key = document();
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         inReview(remote, key);
@@ -237,23 +237,23 @@ class IdentityVerificationTest {
 
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), first.outcome(),
-                            "the first release refused by the signing key source after its save"),
+                            "the first finalize refused by the signing key source after its save"),
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, refused.outcome(),
-                            "the resumed release is verified as well"),
+                            "the resumed finalize is verified as well"),
                     () -> assertEquals(3, requests.size(), "once per perform"),
                     () -> assertTrue(requests.stream().allMatch(request -> "approve".equals(request.transition()
                             .name())), "the resumed transition"),
                     () -> assertEquals(saved, tip(remote.repository(), StoreReferences.target(key)),
                             "no second state write"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
-                            "the saved state released by the verified resumption"),
-                    () -> assertEquals(1, Objects.requireNonNull(resumed.release()).version(), "v1"));
+                            "the saved state finalized by the verified resumption"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.version()).number(), "v1"));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: a refused resumable release fetches nothing, the same whether its release is complete or not")
-    void refusedResumableReleaseFetchesNothing(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-7: a refused resumable finalize fetches nothing, the same whether its finalize is complete or not")
+    void refusedResumableFinalizeFetchesNothing(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var incomplete = document();
         var complete = document();
@@ -285,15 +285,15 @@ class IdentityVerificationTest {
                     "identity: not verified");
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.REJECTED)),
-                            failed.outcome(), "the first release of one document failed after its save"),
-                    () -> assertEquals(notVerified, refusedIncomplete, "an incomplete release is refused"),
-                    () -> assertEquals(notVerified, refusedComplete, "a complete release is refused the same way"),
+                            failed.outcome(), "the first finalize of one document failed after its save"),
+                    () -> assertEquals(notVerified, refusedIncomplete, "an incomplete finalize is refused"),
+                    () -> assertEquals(notVerified, refusedComplete, "a complete finalize is refused the same way"),
                     () -> assertEquals(fetchesBefore, operations.fetches(), "no fetch before the refusal"),
                     () -> assertEquals(2, requests.size(), "the verifier called once per perform"),
                     () -> assertEquals(mainBefore, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(incomplete, 1)),
-                            "the incomplete release stays without its tag"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(complete, 2)), "no v2"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(incomplete, 1)),
+                            "the incomplete finalize stays without its version"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(complete, 2)), "no v2"));
         }
     }
 
@@ -377,11 +377,11 @@ class IdentityVerificationTest {
                 () -> assertSame(runtimeFailure, changed, "the verifier's RuntimeException, not a wrapper"),
                 () -> assertSame(errorFailure, unchanged, "the verifier's Error, not a wrapper"),
                 () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(key, 1)), "nothing released"),
+                () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "nothing finalized"),
                 () -> assertEquals(selfLoopTip, tip(remote.repository(), StoreReferences.target(selfLoop)),
                         "the unchanged save wrote nothing"),
-                () -> assertNull(tip(remote.repository(), StoreReferences.releaseTag(selfLoop, 1)),
-                        "nothing released"));
+                () -> assertNull(tip(remote.repository(), StoreReferences.version(selfLoop, 1)),
+                        "nothing finalized"));
     }
 
     @Test
@@ -422,7 +422,7 @@ class IdentityVerificationTest {
                 states: [draft, review]
                 transitions:
                   - { name: submit, from: draft, to: review, mechanism: save }
-                  - { name: close,  from: review, to: review, mechanism: release, verify-identity: false }
+                  - { name: close,  from: review, to: review, mechanism: finalize, verify-identity: false }
                 """)).value());
 
         try (var fixture = open(remote, DocumentTransitionsTest.VERIFY_EVERY)) {
@@ -467,7 +467,7 @@ class IdentityVerificationTest {
             var byAuthor = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var byReviewer = fixture.perform(reviewer, ATTESTATION, key, "approve", List.of());
 
-            var expected = new Transition("approve", "review", "approved", Mechanism.RELEASE, true);
+            var expected = new Transition("approve", "review", "approved", Mechanism.FINALIZE, true);
             assertAll(
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, byAuthor.outcome(), "the author refused"),
                     () -> performed(byReviewer),
@@ -535,7 +535,7 @@ class IdentityVerificationTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-7: the save and release commits of a verified transition carry the evidence trailer")
+    @DisplayName("GDR-FORMS-7: the save and version commits of a verified transition carry the evidence trailer")
     void evidenceTrailer(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -547,17 +547,17 @@ class IdentityVerificationTest {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             var submitted = message(remote.repository(), tip(remote.repository(), target));
 
-            var released = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var finalized = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
             var approvedSave = message(remote.repository(), tip(remote.repository(), target));
-            var release = message(remote.repository(), ObjectId.fromString(released.commitId()));
+            var versionMessage = message(remote.repository(), ObjectId.fromString(finalized.commitId()));
 
             assertAll(
                     () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the attestation of the save"),
                     () -> assertFalse(submitted.contains(EVIDENCE), "an unverified save carries no evidence"),
                     () -> assertTrue(approvedSave.contains("Auth-Method: mfa\n" + EVIDENCE),
                             "the evidence after the attestation of the verified save"),
-                    () -> assertTrue(release.contains("Auth-Method: mfa\n" + EVIDENCE),
-                            "the evidence after the attestation of the verified release"));
+                    () -> assertTrue(versionMessage.contains("Auth-Method: mfa\n" + EVIDENCE),
+                            "the evidence after the attestation of the verified finalize"));
         }
     }
 }

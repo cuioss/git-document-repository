@@ -2,20 +2,20 @@
 
 `git-store` turns a server-side Git repository into the persistence of versioned documents. It works on a local bare
 clone of the repository's remote, writes commits in core without a working tree and pushes with lease. Every save and
-release commit is signed in the SSH signature format and carries identity trailers. Module
+version commit is signed in the SSH signature format and carries identity trailers. Module
 `de.cuioss.git.document.store`; it depends on `git-core` only.
 
-The store keeps drafts in its bare clone and pushes branches, tags and notes:
+The store keeps drafts in its bare clone and pushes branches, Git tags and notes:
 
-image::../doc/resources/diagrams/store-reference-layout.svg["Reference layout of git-store: drafts and retained anchoring results stay in the bare clone; branches, release and checkpoint tags and anchor notes are pushed",align=center]
+image::../doc/resources/diagrams/store-reference-layout.svg["Reference layout of git-store: drafts and retained anchoring results stay in the bare clone; branches, versions and checkpoint tags, both stored as Git tags, and anchor notes are pushed",align=center]
 
 == Scope
 
 The module provides:
 
 * the repository registry and the typed configuration;
-* drafts, the explicit save with lease, the release with its tag and the draft expiry;
-* the signature and the identity trailers of every save and release commit, with their verification;
+* drafts, the explicit save with lease, the finalize into a version and the draft expiry;
+* the signature and the identity trailers of every save and version commit, with their verification;
 * the in-memory index the consumer fills, and post-commit listeners;
 * the anchoring, with `signed`, the store's own timestamp provider;
 * the person directory interface.
@@ -48,29 +48,29 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 |`PersonDirectory` |Service interface of the person directory
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
-|`StoreWriter` |The write path of one repository: drafts, save, release, expiry, fetch, anchoring, listeners
+|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
 |`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
 |`Author` |The author of a draft or save, named by pseudonym
 |`TechnicalUser` |The committer of every commit and holder of the transport credentials
-|`Attestation` |The trailers an application attests for a save or release
+|`Attestation` |The trailers an application attests for a save or finalize
 |`Trailer` |One key and value of an attestation
 |`Draft` |One draft of a user, as listed
 |`SaveStep` |The optional per-attempt step of a save: adds edits or refuses
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
-|`Release` |A completed release: tag, commit, version, `branchMovedOn`
+|`Version` |A version created by a finalize: reference, commit id, number, `newerSaveExists`
 |`FetchSchedule` |The periodic fetch on the caller's executor
 |`AnchorSchedule` |The periodic anchoring due check on the caller's executor
 |`StoreIndex` |The in-memory index of one repository
 |`IndexContributor` |The consumer's code that turns one document into the value the index keeps
 |`CommitListener` |A listener of the new commits of one branch
 |`Codec` |Converts a value to the content of a file and back; implemented above `git-store`
-|`StoreReferences` |The reference layout: branches, drafts, release and checkpoint tags, notes
+|`StoreReferences` |The reference layout: branches, drafts, versions and checkpoint tags, notes
 |`StoreResult`, `StoreOutcome` |The result of an operation; the closed list of outcomes
 |`AllowedSigners` |The keys a signature verification trusts
 |`SignatureVerification` |Lists the commits without a signature valid at their committer time
-|`AnchorVerification` |Checks the checkpoints, release tags and stored proofs of one anchor provider
+|`AnchorVerification` |Checks the checkpoints, versions and stored proofs of one anchor provider
 |`VerifySignatures`, `VerifyAnchors` |The CI main classes of the two verifications
 |`GitStoreLogMessages` |The log records of the module
 |===

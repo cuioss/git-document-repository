@@ -75,7 +75,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
     private static final String SIGNING_KEY = "signing.key";
     private static final String SIGNING_ALLOWED_SIGNERS = "signing.allowed-signers";
     static final String ANCHOR_PROVIDER = "anchor.provider";
-    private static final String ANCHOR_RELEASES = "anchor.releases";
+    private static final String ANCHOR_VERSIONS = "anchor.versions";
     private static final String ANCHOR_CHECKPOINT_INTERVAL = "anchor.checkpoint-interval";
     private static final String ANCHOR_RETRY_INTERVAL = "anchor.retry-interval";
     private static final String SIGNED_KEY_SOURCE = "anchor.signed.key-source";
@@ -345,9 +345,9 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
             // the id becomes part of the notes reference refs/notes/anchors/<id>, so it uses the alias alphabet
             return tree.malformed(ANCHOR_PROVIDER);
         }
-        var releases = tree.bool(ANCHOR_RELEASES);
-        if (!releases.isOk()) {
-            return retype(releases);
+        var versions = tree.bool(ANCHOR_VERSIONS);
+        if (!versions.isOk()) {
+            return retype(versions);
         }
         var checkpointInterval = boundedDuration(tree, ANCHOR_CHECKPOINT_INTERVAL);
         if (!checkpointInterval.isOk()) {
@@ -361,7 +361,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
         if (!signed.isOk()) {
             return retype(signed);
         }
-        return StoreResult.ok(new Anchor(providerId, orDefault(releases.value(), true),
+        return StoreResult.ok(new Anchor(providerId, orDefault(versions.value(), true),
                 orDefault(checkpointInterval.value(), Anchor.DEFAULT_CHECKPOINT_INTERVAL),
                 orDefault(retryInterval.value(), Anchor.DEFAULT_RETRY_INTERVAL),
                 Objects.requireNonNull(signed.value())));
@@ -565,7 +565,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * @param provider           the id of the active anchor provider ({@code anchor.provider}), of the form
      *                           {@code [a-z0-9-]+} when read by {@link StoreConfiguration#from(Map, RemotePolicy)};
      *                           {@code null} when none is active, so nothing is anchored
-     * @param releases           whether the commit of every release tag is anchored ({@code anchor.releases}),
+     * @param versions           whether the commit of every version is anchored ({@code anchor.versions}),
      *                           default {@code true}
      * @param checkpointInterval the interval between checkpoints ({@code anchor.checkpoint-interval}), default
      *                           {@code P1D}
@@ -574,7 +574,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * @param signed             the section {@code anchor.signed}
      * @since 0.1
      */
-    public record Anchor(@Nullable String provider, boolean releases, Duration checkpointInterval,
+    public record Anchor(@Nullable String provider, boolean versions, Duration checkpointInterval,
     Duration retryInterval, Signed signed) {
 
         /** The default interval between checkpoints, {@code P1D}. */
@@ -587,7 +587,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
          * Checks that the intervals and the section {@code signed} are present.
          *
          * @param provider           the id of the anchor provider, or {@code null}
-         * @param releases           whether release commits are anchored
+         * @param versions           whether version commits are anchored
          * @param checkpointInterval the interval between checkpoints
          * @param retryInterval      the interval of the due check and retry
          * @param signed             the section {@code anchor.signed}
@@ -675,9 +675,9 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * @param email            whether author and committer of every commit {@code git-store} writes carry an e-mail
      *                         address ({@code commit.email}), default {@value #DEFAULT_EMAIL}; {@code false} keeps both
      *                         e-mail fields empty, so that no address reaches the history (GDR-NFR-3)
-     * @param requiredTrailers the keys of the trailers every save and release commit must carry
+     * @param requiredTrailers the keys of the trailers every save and version commit must carry
      *                         ({@code commit.required-trailers}), in configuration order, default none; the
-     *                         {@link Attestation} of a save or release that lacks one ends it as
+     *                         {@link Attestation} of a save or finalize that lacks one ends it as
      *                         {@link StoreOutcome#MALFORMED} before anything is written. Only the presence of a key is
      *                         checked; what its value means is the application's convention
      * @since 0.1

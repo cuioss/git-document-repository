@@ -1020,7 +1020,7 @@ class ExplicitSaveTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-3: content without release is saved onto main")
+        @DisplayName("GDR-STORE-3: content without versions is saved onto main")
         void mainKindSavesOntoMain(@Remote LocalRemote remote) {
             var main = commit(remote.repository(), StoreReferences.MAIN, files(word()));
             var key = key(Kind.MAIN);

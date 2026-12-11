@@ -94,12 +94,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchoring engine through {@link StoreWriter} against a {@code git-testing} local remote (GDR-STORE-15,
- * GDR-STORE-16): without an active provider nothing is anchored; the commit of every release tag is a subject unless
- * {@code anchor.releases} is {@code false}; a checkpoint is due only once {@code anchor.checkpoint-interval} has passed
+ * GDR-STORE-16): without an active provider nothing is anchored; the commit of every version reference is a subject unless
+ * {@code anchor.versions} is {@code false}; a checkpoint is due only once {@code anchor.checkpoint-interval} has passed
  * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, refusing or
- * blocking provider leaves every save, release and fetch successful; the exception of a throwing provider propagates to
+ * blocking provider leaves every save, finalize and fetch successful; the exception of a throwing provider propagates to
  * the caller of {@link StoreWriter#anchor()}, leaves the subject pending and ends a periodic schedule; and a due check
- * runs after a save, a release and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
+ * runs after a save, a finalize and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
  * <p>
  * {@link ScriptedAnchorProvider} records every request; {@link ScriptedRepositoryOperations} records every fetch and
  * push. Names, ids, pseudonyms, paths and contents are generated; the reference layout, the configuration keys and the
@@ -119,7 +119,7 @@ class AnchorEngineTest {
     /** The deadline of a wait for a due check handed to an executor. */
     private static final Duration WAIT = Duration.ofSeconds(30);
 
-    /** The fixed attestation of every save and release. */
+    /** The fixed attestation of every save and finalize. */
     private static final Attestation ATTESTATION = Attestation.empty();
 
     @TempDir
@@ -143,7 +143,7 @@ class AnchorEngineTest {
         return value(DocumentKey.of(collection, Ulid.next()));
     }
 
-    private static StoreConfiguration configuration(@Nullable String provider, @Nullable Boolean releases,
+    private static StoreConfiguration configuration(@Nullable String provider, @Nullable Boolean versions,
             Duration retry) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
@@ -156,8 +156,8 @@ class AnchorEngineTest {
         }
         anchor.put("checkpoint-interval", INTERVAL.toString());
         anchor.put("retry-interval", retry.toString());
-        if (releases != null) {
-            anchor.put("releases", releases);
+        if (versions != null) {
+            anchor.put("versions", versions);
         }
         tree.put("anchor", anchor);
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
@@ -210,7 +210,7 @@ class AnchorEngineTest {
         }
     }
 
-    private Fixture open(LocalRemote remote, @Nullable ScriptedAnchorProvider provider, @Nullable Boolean releases,
+    private Fixture open(LocalRemote remote, @Nullable ScriptedAnchorProvider provider, @Nullable Boolean versions,
             Duration retry) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
@@ -218,7 +218,7 @@ class AnchorEngineTest {
         var clock = new MovableClock(Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next()));
         var providers = new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), provider);
         var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
-                configuration(provider == null ? null : provider.id(), releases, retry), List.of(), providers,
+                configuration(provider == null ? null : provider.id(), versions, retry), List.of(), providers,
                 operations, clock));
         return new Fixture(writer, operations, provider, clock);
     }
@@ -252,7 +252,7 @@ class AnchorEngineTest {
         }
     }
 
-    /** A per-document repository whose working branch forked from {@code main}, ready to release and to save. */
+    /** A per-document repository whose working branch forked from {@code main}, ready to finalize and to save. */
     private static DocumentKey forked(Repository remote) throws IOException {
         var key = document();
         var main = commit(remote, StoreReferences.MAIN);
@@ -436,13 +436,13 @@ class AnchorEngineTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: the commit of a release tag is anchored together with the first checkpoint")
-        void releaseCommitsAnchored(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: the commit of a version reference is anchored together with the first checkpoint")
+        void finalizeCommitsAnchored(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
 
             try (var fixture = open(remote)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
-                var releaseCommit = ObjectId.fromString(release.commitId());
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var finalizeCommit = ObjectId.fromString(version.commitId());
 
                 var anchoring = fixture.anchor();
 
@@ -450,25 +450,25 @@ class AnchorEngineTest {
                 var notesRef = StoreReferences.anchorNotes(fixture.anchors().id());
                 var notes = notes(remote.repository(), notesRef);
                 assertAll(
-                        () -> assertEquals(Set.of(releaseCommit.name(), checkpoint.name()),
-                                Set.copyOf(anchoring.anchored()), "the release commit and the checkpoint"),
+                        () -> assertEquals(Set.of(finalizeCommit.name(), checkpoint.name()),
+                                Set.copyOf(anchoring.anchored()), "the version commit and the checkpoint"),
                         () -> assertEquals(List.of(), anchoring.pending(), "nothing pending"),
-                        () -> assertEquals(Set.of(releaseCommit, checkpoint), Set.copyOf(fixture.anchors().subjects()),
+                        () -> assertEquals(Set.of(finalizeCommit, checkpoint), Set.copyOf(fixture.anchors().subjects()),
                                 "the provider was asked for both"),
                         () -> assertEquals(2, fixture.anchors().calls().size(), "once each"),
-                        () -> assertEquals(Set.of(releaseCommit, checkpoint), notes.keySet(),
+                        () -> assertEquals(Set.of(finalizeCommit, checkpoint), notes.keySet(),
                                 "both carry a note on the remote"));
             }
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: with anchor.releases false the commit of a release tag is no subject")
-        void releasesFalseAnchorsCheckpointsOnly(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-15: with anchor.versions false the commit of a version reference is no subject")
+        void versionsFalseAnchorsCheckpointsOnly(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
             var provider = new ScriptedAnchorProvider("a" + word());
 
             try (var fixture = open(remote, provider, false, NO_RETRY)) {
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
 
                 var anchoring = fixture.anchor();
 
@@ -476,9 +476,9 @@ class AnchorEngineTest {
                 var notes = notes(remote.repository(), StoreReferences.anchorNotes(provider.id()));
                 assertAll(
                         () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the checkpoint only"),
-                        () -> assertEquals(List.of(checkpoint), provider.subjects(), "the release was not asked for"),
-                        () -> assertFalse(notes.containsKey(ObjectId.fromString(release.commitId())),
-                                "the release commit carries no note"));
+                        () -> assertEquals(List.of(checkpoint), provider.subjects(), "the version commit was not asked for"),
+                        () -> assertFalse(notes.containsKey(ObjectId.fromString(version.commitId())),
+                                "the version commit carries no note"));
             }
         }
     }
@@ -596,7 +596,7 @@ class AnchorEngineTest {
     class Failing {
 
         @Test
-        @DisplayName("GDR-STORE-15: with the provider unavailable a save, a release and a fetch succeed; the subjects stay pending")
+        @DisplayName("GDR-STORE-15: with the provider unavailable a save, a finalize and a fetch succeed; the subjects stay pending")
         void unavailableProviderLeavesOperationsSuccessful(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
             var executor = executor();
@@ -605,7 +605,7 @@ class AnchorEngineTest {
                 var schedule = fixture.writer().anchorPeriodically(executor);
 
                 var saved = save(fixture.writer(), key);
-                var released = fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "a due check ran after the operations");
                 // no handed-over due check may run once the provider recovers: only the due checks below count
@@ -618,13 +618,13 @@ class AnchorEngineTest {
                 fixture.anchors().recover();
                 var retried = fixture.anchor();
 
-                var releaseCommit = Objects.requireNonNull(released.value(), "the release").commitId();
+                var finalizeCommit = Objects.requireNonNull(finalized.value(), "the finalize").commitId();
                 assertAll(
                         () -> assertFalse(saved.commitId().isEmpty(), "the save is saved"),
-                        () -> assertTrue(released.isOk(), "the release succeeds"),
+                        () -> assertTrue(finalized.isOk(), "the finalize succeeds"),
                         () -> assertTrue(fetched.isOk(), "the fetch succeeds"),
                         () -> assertEquals(List.of(), pending.anchored(), "nothing anchored"),
-                        () -> assertTrue(pending.pending().contains(releaseCommit), "the release commit is pending"),
+                        () -> assertTrue(pending.pending().contains(finalizeCommit), "the version commit is pending"),
                         () -> assertNull(noteBefore, "no note on the remote"),
                         () -> assertEquals(Set.copyOf(pending.pending()), Set.copyOf(retried.anchored()),
                                 "the next due check anchors every pending subject"),
@@ -766,7 +766,7 @@ class AnchorEngineTest {
          * not send such a commit (its upload pack parses every commit it packs, and a clone of a remote that holds one
          * fails as {@code transport failed}), so the commit is placed in the clone itself, behind the local-only
          * reference of a kept checkpoint, which phase one parses ({@code Checkpoints.repair}) as it parses every
-         * fetched checkpoint, release and notes commit.
+         * fetched checkpoint, finalize and notes commit.
          */
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"tree id that is no object id", "commit that ends after its tree line",
@@ -860,7 +860,7 @@ class AnchorEngineTest {
         }
 
         /**
-         * A release commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
+         * A version commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
          * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
          * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code CommitParsing.committer} converts
          * into a {@code CorruptObjectException}. JGit's transport does not read the committer line, so the commit
@@ -871,7 +871,7 @@ class AnchorEngineTest {
         void committerOutOfRangeEndsIncomplete(@Remote LocalRemote remote) throws Exception {
             var main = commit(remote.repository(), StoreReferences.MAIN);
             var tree = remote.repository().parseCommit(main).getTree().copy();
-            MalformedObjects.committerOutOfRangeCommit(remote.repository(), StoreReferences.releaseTag(document(), 1),
+            MalformedObjects.committerOutOfRangeCommit(remote.repository(), StoreReferences.version(document(), 1),
                     tree);
 
             try (var fixture = open(remote)) {
@@ -927,7 +927,7 @@ class AnchorEngineTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-15: a provider that blocks delays no save, release or fetch")
+        @DisplayName("GDR-STORE-15: a provider that blocks delays no save, finalize or fetch")
         void blockingProviderDelaysNothing(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
             var executor = executor();
@@ -947,7 +947,7 @@ class AnchorEngineTest {
 
                 var saved = save(fixture.writer(), key);
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "the due check after the save asks the provider");
-                var released = fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 var savedAgain = save(fixture.writer(), key);
                 var notesWhileBlocked = remote.repository()
@@ -961,11 +961,11 @@ class AnchorEngineTest {
 
                 assertAll(
                         () -> assertTrue(providerStillWaiting,
-                                "the save, release, fetch and second save finished before the provider wait ended"),
+                                "the save, version, fetch and second save finished before the provider wait ended"),
                         () -> assertEquals(Boolean.TRUE, awaited.get(),
                                 "the provider was released by the test, not by the end of its wait"),
                         () -> assertFalse(saved.commitId().isEmpty(), "the first save is saved"),
-                        () -> assertTrue(released.isOk(), "the release returns while the provider blocks"),
+                        () -> assertTrue(finalized.isOk(), "the finalize returns while the provider blocks"),
                         () -> assertTrue(fetched.isOk(), "the fetch returns while the provider blocks"),
                         () -> assertFalse(savedAgain.commitId().isEmpty(), "the second save is saved"),
                         () -> assertNull(notesWhileBlocked, "the blocked due check had published nothing"),
@@ -1317,7 +1317,7 @@ class AnchorEngineTest {
     class Triggers {
 
         @Test
-        @DisplayName("GDR-STORE-16: a due check runs after the push of a save and a release and after a fetch")
+        @DisplayName("GDR-STORE-16: a due check runs after the push of a save and a finalize and after a fetch")
         void dueCheckAfterPushAndFetch(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
             var executor = executor();
@@ -1340,14 +1340,14 @@ class AnchorEngineTest {
                 fixture.anchor();
                 var two = checkpoint(remote.repository(), 2);
 
-                var release = value(fixture.writer().release(Author.of(pseudonym()), ATTESTATION, key));
-                assertTrue(provider.awaitCalls(3, WAIT), "a due check after the release");
+                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                assertTrue(provider.awaitCalls(3, WAIT), "a due check after the finalize");
                 var last = fixture.anchor();
                 schedule.cancel();
 
                 assertAll(
-                        () -> assertEquals(List.of(one, two, ObjectId.fromString(release.commitId())),
-                                provider.subjects(), "the checkpoints and the release commit, in turn"),
+                        () -> assertEquals(List.of(one, two, ObjectId.fromString(version.commitId())),
+                                provider.subjects(), "the checkpoints and the version commit, in turn"),
                         () -> assertEquals(List.of(), last.pending(), "nothing pending"));
             } finally {
                 stop(executor);

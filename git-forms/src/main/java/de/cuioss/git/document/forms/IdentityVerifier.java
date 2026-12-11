@@ -22,7 +22,7 @@ package de.cuioss.git.document.forms;
  * {@code git-forms} never checks an identity itself: for a transition whose {@link Transition#verifyIdentity()} is
  * {@code true}, {@link DocumentTransitions#perform} calls the verifier the application passed to
  * {@link DocumentTransitions}, and only a {@link VerificationResult#VERIFIED} lets the transition run. The verifier is
- * called once per perform of such a transition, a resumed release included, after the transition was looked up and
+ * called once per perform of such a transition, a resumed finalize included, after the transition was looked up and
  * before anything is written, outside every lock of the store, so it may take the time a renewed authentication of the
  * user takes. It is never called for a transition that does not require verification.
  * <p>

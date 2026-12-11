@@ -80,11 +80,11 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
-         * A release completed, {@code main} and the release tag both on the remote: the repository alias, the release
-         * tag and the release commit id.
+         * A finalize completed, {@code main} and the version reference both on the remote: the repository alias, the
+         * version reference and the version commit id.
          */
-        public static final LogRecord RELEASED = LogRecordModel.builder()
-                .template("Released repository %s, tag %s at commit %s")
+        public static final LogRecord FINALIZED = LogRecordModel.builder()
+                .template("Finalized repository %s, version %s at commit %s")
                 .prefix(PREFIX)
                 .identifier(5)
                 .build();
@@ -198,21 +198,22 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
-         * A release moved {@code main} on the remote, but its tag is missing there: the repository alias, the missing
-         * release tag and the release commit id; a repeated release creates the tag on that commit.
+         * A finalize moved {@code main} on the remote, but its version reference is missing there: the repository
+         * alias, the missing version reference and the version commit id; a repeated finalize creates the reference on
+         * that commit.
          */
-        public static final LogRecord RELEASE_INCOMPLETE = LogRecordModel.builder()
-                .template("Released repository %s onto main, but the tag %s is missing for commit %s")
+        public static final LogRecord FINALIZE_INCOMPLETE = LogRecordModel.builder()
+                .template("Finalized repository %s onto main, but the version %s is missing for commit %s")
                 .prefix(PREFIX)
                 .identifier(105)
                 .build();
 
         /**
-         * A release did not complete, nothing of it on the remote: the repository alias, the branch of the document or
-         * entry and the outcome.
+         * A finalize did not complete, nothing of it on the remote: the repository alias, the branch of the document
+         * or entry and the outcome.
          */
-        public static final LogRecord RELEASE_NOT_COMPLETED = LogRecordModel.builder()
-                .template("Did not complete the release of repository %s, reference %s: %s")
+        public static final LogRecord FINALIZE_NOT_COMPLETED = LogRecordModel.builder()
+                .template("Did not complete the finalize of repository %s, reference %s: %s")
                 .prefix(PREFIX)
                 .identifier(106)
                 .build();
@@ -227,10 +228,10 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
-         * A save, release, checkpoint or anchor note was refused because its commit could not be signed, nothing of it
+         * A save, finalize, checkpoint or anchor note was refused because its commit could not be signed, nothing of it
          * on the remote; a signing key source that throws is not logged here, its exception propagates: the repository
          * alias, the class of the reference
-         * ({@code main}, {@code branch}, {@code tag}, {@code checkpoint tag}, {@code notes reference}) and the outcome,
+         * ({@code main}, {@code branch}, {@code version}, {@code checkpoint tag}, {@code notes reference}) and the outcome,
          * never the reference name, the key reference, key material, the detail of the signing key source or a
          * throwable.
          */

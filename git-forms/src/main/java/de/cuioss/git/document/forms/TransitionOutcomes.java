@@ -89,7 +89,7 @@ final class TransitionOutcomes {
 
     /**
      * The result of an {@link UncheckedIOException} thrown by the checks of a step that ran outside a save of the store,
-     * the verification of an unchanged save or of the tip of a resumed release, for example by a
+     * the verification of an unchanged save or of the tip of a resumed finalize, for example by a
      * {@link CatalogResolver} for its own I/O failure: the passed-on {@link GitOutcome#FAILED}, its detail naming the
      * target branch and the class of the exception by {@link Class#getName()} only, as the store names a step that
      * throws one; never its message.
@@ -137,17 +137,17 @@ final class TransitionOutcomes {
     }
 
     /**
-     * The result of a release that completed only an earlier, incomplete release of an older state, the branch having
-     * moved on since ({@link de.cuioss.git.document.store.Release#branchMovedOn()}): the state the transition saved is
-     * not released (GDR-FORMS-5).
+     * The result of a finalize that completed only an earlier, incomplete finalize of an older state, the branch having
+     * moved on since ({@link de.cuioss.git.document.store.Version#newerSaveExists()}): the state the transition saved
+     * has no version (GDR-FORMS-5).
      *
      * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), under which the
      *                     caller performs the transition again; {@code null} when the save allocated none
-     * @return {@link FormsOutcome#SAVED_NOT_RELEASED} with {@link DocumentTransitions#SAVED_NOT_RELEASED_DETAIL}
+     * @return {@link FormsOutcome#SAVED_NOT_FINALIZED} with {@link DocumentTransitions#SAVED_NOT_FINALIZED_DETAIL}
      */
-    static Result savedNotReleased(@Nullable DocumentKey allocatedKey) {
-        return new Result.NotPerformed(FormsOutcome.SAVED_NOT_RELEASED, DocumentTransitions.SAVED_NOT_RELEASED_DETAIL,
-                allocatedKey);
+    static Result savedNotFinalized(@Nullable DocumentKey allocatedKey) {
+        return new Result.NotPerformed(FormsOutcome.SAVED_NOT_FINALIZED,
+                DocumentTransitions.SAVED_NOT_FINALIZED_DETAIL, allocatedKey);
     }
 
     /**
@@ -215,7 +215,7 @@ final class TransitionOutcomes {
 
     /**
      * The name of an outcome: the constant of {@link FormsOutcome}, of the store or of Git, so
-     * {@link FormsOutcome#SAVED_NOT_RELEASED} is logged as {@code SAVED_NOT_RELEASED}.
+     * {@link FormsOutcome#SAVED_NOT_FINALIZED} is logged as {@code SAVED_NOT_FINALIZED}.
      *
      * @param outcome the outcome
      * @return the name of its constant

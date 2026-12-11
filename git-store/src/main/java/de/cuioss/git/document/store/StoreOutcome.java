@@ -33,7 +33,7 @@ public enum StoreOutcome implements StoreResult.Outcome {
     OK,
 
     /**
-     * Incomplete: raised by a release whose tag is still missing after {@code main} moved, and by a signature
+     * Incomplete: raised by a finalize whose version reference is still missing after {@code main} moved, and by a signature
      * verification whose history reaches a shallow boundary.
      */
     INCOMPLETE,

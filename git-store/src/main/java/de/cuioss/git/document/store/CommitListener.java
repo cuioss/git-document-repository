@@ -21,15 +21,15 @@ package de.cuioss.git.document.store;
  * <p>
  * The store calls the listener with each new commit of its branch, oldest first and once: every commit reachable from
  * the branch that was not reachable from its tip when the listener subscribed (from the tip of any branch, for a
- * branch that did not exist yet), after every save or release the store pushed onto the branch, and after every fetch
- * that moved the branch. The call happens on the thread of the save, release or fetch, after it released every lock of
+ * branch that did not exist yet), after every save or finalize the store pushed onto the branch, and after every fetch
+ * that moved the branch. The call happens on the thread of the save, finalize or fetch, after it released every lock of
  * the store, and after the index was refreshed, or on the thread of a concurrent trigger of the same subscription that
  * was delivering already; the calls of one subscription never overlap. A listener may call the store, a save included:
  * the commits that call adds are delivered after the listener returned, and listeners that save onto each other's
  * branches never deadlock.
  * <p>
  * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
- * throws propagates unchanged to the caller of the save, release or fetch that triggered the call, or of
+ * throws propagates unchanged to the caller of the save, finalize or fetch that triggered the call, or of
  * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, the remaining
  * listeners of that commit are not called, and every commit of the move the listener was handed, the one it threw on
  * included, counts as delivered and is never delivered again; the later commits of the same move stay queued and are
