@@ -23,7 +23,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 
 * An intermediate save must be a commit on `refs/drafts/<pseudonym>/<collection>/<id>`: the user's pseudonym and
   the document.
-* The push refspec must carry `refs/heads/*`, the tags and `refs/notes/*`, never `refs/drafts/*`.
+* The push refspec must carry `refs/heads/*`, the Git tags and `refs/notes/*`, never `refs/drafts/*`.
 * The store must list a user's drafts.
 
 NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-19 implements it.
@@ -67,18 +67,19 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-4[GDR-STORE-4].
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 
 [#GDR-STORE-6]
-== GDR-STORE-6: Release
+== GDR-STORE-6: Finalizing a Version
 
-* A release must merge the document's working branch into `main` and tag the merge commit
-  `refs/tags/<collection>/<id>/v<n>`, `n` counting the document's releases from 1.
+* A finalize must merge the document's working branch into `main` and store the merge commit as the next version, the
+  Git tag `refs/tags/<collection>/<id>/v<n>`, `n` counting the document's versions from 1.
 * For a numbered collection it must copy only the entry's paths from the collection branch onto `main`; a path
-  `main` changed since the entry's previous release is a conflict.
-* `main` must be pushed first, with lease, then the tag. When the push of `main` fails, the release must delete its
-  local tag, best effort; a failed delete is left to the next pruning fetch.
-* When `main` moved but the tag is missing, the release must report incomplete. Repeating it must create the missing
-  tag on the merged commit instead of merging again; a tag the remote holds at the released commit completes it.
-* An existing release tag must never be moved or deleted.
-* A release pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
+  `main` changed since the entry's previous version is a conflict.
+* `main` must be pushed first, with lease, then the version. When the push of `main` fails, the finalize must delete
+  its local version reference, best effort; a failed delete is left to the next pruning fetch.
+* When `main` moved but the version is missing, the finalize must report incomplete. Repeating it must create the
+  missing version on the merged commit instead of merging again; a version the remote holds at the finalized commit
+  completes it.
+* An existing version must never be moved or deleted.
+* A finalize pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
   working or collection branch no longer points to it.
 * `main` must be protected on the Git server: only the technical user pushes to it, nobody force-pushes.
 
@@ -109,10 +110,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
 == GDR-STORE-9: In-Memory Index
 
 * The store must build an index from `main` and every working and collection branch (<<GDR-STORE-2>>) at start and
-  after every fetch, save and release.
+  after every fetch, save and finalize.
 * The consumer must supply the index content through an index interface.
 * The store must fetch every `fetch.interval`, so outside changes reach the index.
-* It must build an index from a tag or commit for a reporting date, keeping the current index.
+* It must build an index from a version or commit for a reporting date, keeping the current index.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
 
@@ -120,7 +121,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
 == GDR-STORE-10: Post-Commit Listeners
 
 * The store must call every registered listener in process with each new commit of its subscribed branches, oldest
-  first: after every save or release it pushed and every fetch moving a subscribed branch.
+  first: after every save or finalize it pushed and every fetch moving a subscribed branch.
 * A listener's exception propagates to the caller of the triggering operation; the commit stays pushed, its
   remaining listeners uncalled.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
@@ -148,11 +149,11 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-12[GDR-STORE-12].
 [#GDR-STORE-13]
 == GDR-STORE-13: Identity Trailers
 
-* Every save or release commit must carry the trailer `Actor` with the acting user's pseudonym, then the
+* Every save or version commit must carry the trailer `Actor` with the acting user's pseudonym, then the
   application's attestation trailers, verbatim and in order. Checkpoints and notes carry none.
-* The store must check only an attestation's syntax, never interpret it; a malformed one must end the save or release
+* The store must check only an attestation's syntax, never interpret it; a malformed one must end the save or finalize
   before any write.
-* Every save and release commit must carry the trailer keys of `commit.required-trailers`.
+* Every save and version commit must carry the trailer keys of `commit.required-trailers`.
 * The commit of an attestation marked as verified must carry `Identity-Verification: performed` after it.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
@@ -174,7 +175,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
   previous proof in the repository; verify a stored proof, reporting the time it establishes.
 * At most one provider must be active, named by `anchor.provider`; without one the store must anchor nothing.
 * The store must decide which subjects are anchored (<<GDR-STORE-16>>); a provider must only obtain and verify proofs.
-* A failing or unreachable provider must not block or fail a save, release or fetch.
+* A failing or unreachable provider must not block or fail a save, finalize or fetch.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-15[GDR-STORE-15].
 
@@ -183,7 +184,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-15[GDR-STORE-15].
 
 With an active provider the store must:
 
-* anchor every release tag's commit once the tag exists, unless `anchor.releases` is `false`;
+* anchor every version's commit once the version exists, unless `anchor.versions` is `false`;
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since; checkpoint tags and anchor notes, which the anchoring moves, must not make a checkpoint due;
 * record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
@@ -202,7 +203,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
   requested, so no proof forks the chain.
 * A verification must check every stored proof and list every missing checkpoint number, every break of the
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
-  from it or, for a tag, no longer its target.
+  from it or, for a Git tag, no longer its target.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-17[GDR-STORE-17].
 
@@ -275,12 +276,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 * Every blob the store reads into memory must be bounded by 16 MiB, size checked from the object header before
   loading:
 ** documents handed to an index contributor (<<GDR-STORE-9>>);
-** files a release copies (<<GDR-STORE-6>>);
+** files a finalize copies (<<GDR-STORE-6>>);
 ** files of the fetched base a save step sees, and draft files a save writes (<<GDR-STORE-3>>);
 ** the anchoring's notes and kept proofs, and a checkpoint's file `refs` (<<GDR-STORE-16>>, <<GDR-STORE-17>>);
 ** notes the anchor verification reads;
 ** every commit the signature verification checks (<<GDR-STORE-14>>).
-* A document file above 16 MiB can be written to a draft, but not saved, released or indexed.
+* A document file above 16 MiB can be written to a draft, but not saved, finalized or indexed.
 
 NOTE: Met in part, a limit of JGit 7.8.1.202611041320-r. A blob within the bound stored as a delta against a larger
 object loads that object. The signature verification loads a larger commit whole when it is packed as a delta or is

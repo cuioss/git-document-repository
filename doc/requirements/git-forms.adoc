@@ -24,7 +24,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
   document missing mandatory fields can be saved.
 * A validation failure must prevent the save and be reported per field: JSON Pointer
   (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) and message.
-* A transition leaving the workflow's first state, and every `release` transition, must also check `required`. It must
+* A transition leaving the workflow's first state, and every `finalize` transition, must also check `required`. It must
   be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
 * For a workflow with stages (<<GDR-FORMS-5>>), that check must cover the document part, the applicable stages' parts
   and every split part of no stage. While an applicable stage is open, such a transition must be refused with the
@@ -61,7 +61,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 
 * A workflow must declare its states, under its own names, and the allowed transitions.
 * Every transition must map onto a store mechanism: `intermediate-save` (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]),
-  `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `release` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
+  `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `finalize` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
 * A disallowed transition must be refused with the outcome transition refused.
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
   predecessors, an applicability condition and narrative fragments. A stage's status (not applicable, open,
@@ -96,13 +96,13 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 == GDR-FORMS-7: Identity Verification per Transition
 
 * A transition may declare with the boolean `verify-identity` whether it requires identity verification. Without it,
-  a `release` transition (every approval is one) must require it; every other must not.
+  a `finalize` transition (every approval is one) must require it; every other must not.
 * An `intermediate-save` transition must not require it; a workflow declaring it for one must be refused on loading.
 * A transition requiring it must call the application's verifier once per perform, before any write, and run only
   on its confirmation. A refusal must end it with the outcome identity not verified; an
   undecided verifier must never count as a refusal.
 * `git-forms` must never decide which proof of identity is enough.
-* Every save and release commit of a verified transition must carry evidence that a verification ran.
+* Every save and version commit of a verified transition must carry evidence that a verification ran.
 * A workflow with a transition requiring verification must not be usable without a verifier.
 * The stage operations complete and reopen (<<GDR-FORMS-5>>) may each declare that they require it; otherwise
   they must not. One requiring it must be verified like a transition.
@@ -124,10 +124,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
 [#GDR-FORMS-9]
 == GDR-FORMS-9: Running Numbers
 
-* A new document of a per-document kind must be stored under a ULID, which names its working branch, tags and data
+* A new document of a per-document kind must be stored under a ULID, which names its working branch, versions and data
   directory.
 * An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
-  save, from the collection branch's counter file changed in the same commit. It names the entry file, tags and link
+  save, from the collection branch's counter file changed in the same commit. It names the entry file, versions and link
   target.
 * Concurrently created documents must never receive the same running number.
 

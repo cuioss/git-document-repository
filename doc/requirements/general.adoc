@@ -68,8 +68,8 @@ of the aspect modules).
 
 |`OK` |success |every operation; the store reports it as saved
 |`CONFLICT` |conflict |compare-and-swap after the last attempt, notes write included; in-core merge: conflicting
-paths as data, or more than one merge base; save: concurrent change detection; release: a conflicting
-merge, or a numbered entry whose paths `main` changed since the previous release
+paths as data, or more than one merge base; save: concurrent change detection; finalize: a conflicting
+merge, or a numbered entry whose paths `main` changed since the previous version
 (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 |`REJECTED` |rejected a|
 * push refused by the remote: non-fast-forward, protected branch, hook, another permanent refusal, or an unleased
@@ -77,8 +77,8 @@ merge, or a numbered entry whose paths `main` changed since the previous release
 * reference update refused locally
 * compare-and-swap, compare-and-delete and notes write on a reference that does not exist and whose name conflicts
   with an existing one (detail `refName: name conflict`, never retried as a lost race), or that points at no commit,
-  such as an annotated tag
-* save after the last attempt; at once, a save or release whose push the remote refuses permanently
+  such as an annotated Git tag
+* save after the last attempt; at once, a save or finalize whose push the remote refuses permanently
 |`LEASE_REFUSED` |lease refused |leased push that lost a race on the remote reference, seen in the advertisement or
 reported with a recognised text, compared whole: `failed to lock` (JGit); `incorrect old value
 provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git 2.56.1); `failed to
@@ -143,9 +143,9 @@ constants:
 |Constant |Outcome |Raised by
 
 |`OK` |success |every operation; a valid proof, with the time it establishes
-|`INCOMPLETE` |incomplete |release whose tag is still missing after `main` moved, or that the remote holds at another
-commit (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]). A tag the remote refused because it already holds it at the
-release commit completes the release
+|`INCOMPLETE` |incomplete |finalize whose version is still missing on the remote after `main` moved, or that the
+remote holds at another commit (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]). A version the remote refused because it
+already holds it at the version commit completes the finalize
 |`UNAVAILABLE` |unavailable |anchor proof: the provider cannot be reached, the subject stays pending; a signing
 key source that cannot be reached
 |`REFUSED` |refused a|
@@ -172,14 +172,14 @@ entries, binding
 * a content a codec cannot decode
 * a save whose expected blob id is no full object id; the detail names the argument `expectedBlobIds`
   (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5])
-* a release that would write a gitlink; detail `entry: a gitlink path cannot be released`
+* a finalize that would write a gitlink; detail `entry: a gitlink path cannot be finalized`
   (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 * a save of a draft holding a gitlink among its changed paths (without a merge base with the base: every entry of its
   tree); detail `draft: a gitlink path cannot be saved`
   (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
 * a draft expiry whose `now`, or `now` minus `drafts.expiry`, lies outside the range of `OffsetDateTime`, such as
   `Instant.MAX`; detail `now: out of range for drafts.expiry` (xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7])
-* a save or release whose attestation is malformed or lacks a trailer `commit.required-trailers` names; detail
+* a save or finalize whose attestation is malformed or lacks a trailer `commit.required-trailers` names; detail
   `attestation: trailer <n>: <rule>` or `attestation: required trailer <n>: missing`
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 
@@ -202,8 +202,8 @@ exactly its constants:
 |`TRANSITION_REFUSED` |transition refused |workflow
 |`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the
 application's verifier returns not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
-|`SAVED_NOT_RELEASED` |saved, not released |transition on `release` whose release completed only an earlier one
-|`STAGES_OPEN` |stages open |the transition out of the first state and every release while an applicable stage is
+|`SAVED_NOT_FINALIZED` |saved, not finalized |transition on `finalize` whose finalize completed only an earlier one
+|`STAGES_OPEN` |stages open |the transition out of the first state and every finalize while an applicable stage is
 open; a `complete` whose predecessor stage is open. The detail names the open stages
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |===
@@ -282,7 +282,7 @@ the application's configuration for the call; never stored, logged, committed or
 |subject of a person, e-mail address, person name |the subject only as the subject hash of the person entry; the name
 only in the person entry; never in a document, a log or the metadata of a commit the libraries compose (author,
 committer, message), except an address under `commit.email` as stated above
-|the trailers of an attestation |written verbatim into the save and release commits; their content is the
+|the trailers of an attestation |written verbatim into the save and version commits; their content is the
 application's duty; never in a detail, exception message or log
 |===
 
@@ -335,16 +335,7 @@ owner's decision D8 of 2026-12-08 and the owner's decision of 2026-12-09.
 * The Maven release of these libraries, and releasing a lock or reservation, are not affected.
 * The libraries must not use "publish"; an application binds its own step names to the mechanism finalize.
 
-[NOTE]
-====
-Not met. PLAN-22 renames these names, which stay until then:
-
-* in `git-store`: `Release`, `DocumentRelease`, the finalizing methods of `StoreWriter` and the configuration key
-  `anchor.releases`;
-* the helpers and constants of `StoreReferences` naming a release tag, where they reach the public interface;
-* the mechanism `release` of `git-forms`, with the outcomes and configuration keys naming it;
-* text of documents above `git-core` that says release or tag for a version.
-====
+The glossary of the domain terms is in xref:../README.adoc#_glossary[the documentation index].
 
 [#GDR-GEN-7]
 == GDR-GEN-7: Repositories of an Installation

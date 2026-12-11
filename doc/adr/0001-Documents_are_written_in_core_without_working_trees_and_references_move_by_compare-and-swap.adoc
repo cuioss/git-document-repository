@@ -29,10 +29,10 @@ a commit?
   only parent is the current branch tip.
 * A missing target branch starts at the tip of `main`, or at nothing when `main` is absent too: the save then writes
   a root commit (`ExplicitSave` of `git-store`), and the push expects the remote branch to be absent.
-* Only the release merges, through `InCoreMerger` (`DocumentRelease` of `git-store`).
+* Only the finalize merges, through `InCoreMerger` (`DocumentFinalization` of `git-store`).
 * A writer that loses the race re-applies its operation onto the new tip (re-apply).
 
-NOTE: Corrected on 2026-12-04: the save was called "a squash merge in core"; it never merged, only the release calls
+NOTE: Corrected on 2026-12-04: the save was called "a squash merge in core"; it never merged, only the finalize calls
 `InCoreMerger`. The decision is unchanged.
 
 See xref:../concepts/storage-engine.adoc#_no_working_trees[Storage Engine, No Working Trees].
@@ -75,7 +75,7 @@ file X to content Y") is exact; a real conflict is still reported per path.
 
 * Any number of users and drafts coexist with no disk state per user.
 * Writers in different processes or on different servers need no shared lock: compare-and-swap and the push with
-  lease carry correctness. In-process locks of `git-store` (per draft reference, per save or release attempt, and for
+  lease carry correctness. In-process locks of `git-store` (per draft reference, per save or finalize attempt, and for
   the draft expiry) only order the writers of one clone
   (xref:../../git-store/doc/design.adoc#GDR-NFR-2[design of GDR-NFR-2]).
 

@@ -77,7 +77,7 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
   does not check the custom format `gdr-link`: the dialect collects it as an annotation unless the format-assertion
   vocabulary is in use
   (link:https://json-schema.org/draft/2020-12/json-schema-validation[JSON Schema 2020-12 Validation], 7.2). Only
-  `git-forms` resolves link targets, on every `save` and `release`, not on an intermediate save
+  `git-forms` resolves link targets, on every `save` and `finalize`, not on an intermediate save
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[design of GDR-FORMS-8]).
 * The reverse does not hold: `git-forms` accepts a subset of the schemas the dialect allows
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[design of GDR-FORMS-2]).

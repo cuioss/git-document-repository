@@ -91,7 +91,7 @@ entries:
 * *Listed by a search.* By design, `Catalogs.find(CatalogQuery)` lists a catalog's entries for picking (<<_search>>).
   It leaves out retired entries unless the query asks for them.
 
-Catalogs are no xref:schema-driven-documents.adoc[schema-driven documents]: no kind, workflow, release or document
+Catalogs are no xref:schema-driven-documents.adoc[schema-driven documents]: no kind, workflow, finalize or document
 layout of `git-forms` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and
 Serialisation]). Today `git-directory` reads them with its own bounded YAML reader and checks itself:
 
@@ -406,7 +406,7 @@ xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]):
   confirm the name and pick team and role; a missing catalog entry can be requested.
 . *Offer unbound entries.* The application lists the unbound entries holding at least one entered membership, with
   name and memberships. The user chooses *bind* to one or *create* a new entry.
-. *Save* on `main`, signed like every commit, without release; the entry is valid at once. Binding writes subject
+. *Save* on `main`, signed like every commit, without finalize; the entry is valid at once. Binding writes subject
   hash and entered data into the chosen entry, whose pseudonym the user takes over. Creating saves a new entry under
   the held pseudonym.
 
@@ -479,7 +479,7 @@ drift, not remove it; hence no right depends on it in the first iteration.
   (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1],
   xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]); <<_catalogs>> states what stays unchecked.
 . *Where a catalog change would be saved:* on `main` like a person entry, or on a working branch with review and
-  release. Catalogs are no schema-driven documents (<<_catalogs>>), so `git-forms` review and release do not apply as
+  finalize. Catalogs are no schema-driven documents (<<_catalogs>>), so `git-forms` review and finalize do not apply as
   they are.
 . *Which legal basis the directory rests on, legitimate interest or employee data protection?* Each operator settles
   this with its data protection officer, not the library.

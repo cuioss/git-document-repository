@@ -6,10 +6,10 @@
 
 `git-directory` (module `de.cuioss.git.document.directory`, optional) keeps the catalogs in Git and provides `git`,
 the default person directory of `git-store` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
-The catalogs are no schema-driven documents: they have no kind, no workflow and no release, and the module reads them
+The catalogs are no schema-driven documents: they have no kind, no workflow and no finalize, and the module reads them
 with its own bounded YAML reader. It uses `git-forms` only to validate the entries of an application catalog against
 its schema and to offer the catalogs as its `CatalogResolver`. Person entries are saved directly on `main` through the
-`StoreWriter` of `git-store`, without a release workflow.
+`StoreWriter` of `git-store`, without a finalize.
 
 * Rationale: xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs]
 * Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]
@@ -78,7 +78,7 @@ clone; a writer of another alias is refused. Whether the clone is the writer's o
 `git-store` offers an accessor for it; until then it is the caller's obligation.
 
 *Reading.* The attach reads the tip of `main` and subscribes a `CommitListener`, which reads again on every new commit
-of `main` the store delivers after a save, release or fetch
+of `main` the store delivers after a save, finalize or fetch
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]). Each read is published whole as an immutable
 value. A resolution, `CatalogResolver.resolve` included, reads only that value, never the repository, so it can run
 inside the save step of the store. Before the attach every read returns `UNAVAILABLE`.
@@ -99,7 +99,7 @@ to reuse what it parsed. The next successful read of `main`, the read after a sa
 clears the mark. A read and its mark are one operation, so a failed read never marks a newer value stale.
 
 Any other exception of the read propagates out of the listener, marks nothing stale and leaves the published value.
-`git-store` isolates no listener, so it reaches the caller of the save, release or fetch that delivered the commit
+`git-store` isolates no listener, so it reaches the caller of the save, finalize or fetch that delivered the commit
 (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]).
 
 *A save the clone does not show.* The store reports a save once the remote accepted it, even when the clone's `main`
@@ -147,7 +147,7 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]
 
 Common fields: `id` (required, immutable, without the prefix: `payments` is referenced as `team:payments`), `name`
 (required), `description`, `retired` (default `false`). On which branch a catalog change is saved, and whether it
-passes a release, is an open question of
+passes a finalize, is an open question of
 xref:../../doc/concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catalogs].
 
 The file layout is the module's own, since the data layout of `git-forms` reads a mapping at the root:
@@ -589,7 +589,7 @@ subscribed or published.
 |As for the first read.
 |A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`. Every other exception propagates out of the
 `CommitListener`, marks nothing stale and leaves the published snapshot; `git-store` isolates no listener, so it
-reaches the caller of the save, release or fetch that delivered the commit.
+reaches the caller of the save, finalize or fetch that delivered the commit.
 `shouldPropagateUncheckedExceptionOfRefresh` plants the exception in the reference read of the attached repository
 (`ThrowingClone`, a test `FileRepository` over the same clone), so a catch around the read would fail it.
 

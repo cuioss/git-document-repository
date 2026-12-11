@@ -1,4 +1,4 @@
-= ADR-0007: Releases and checkpoints are anchored through a pluggable provider
+= ADR-0007: Versions and checkpoints are anchored through a pluggable provider
 :toc: left
 :toclevels: 3
 :toc-title: Table of Contents
@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Anchoring is pluggable through the service interface AnchorProvider of git-store, with at most one active provider. The store anchors the commit of every release tag and a periodic checkpoint of all pushed references and stores the proofs as notes under refs/notes/anchors/<provider>. git-store provides an own signed timestamp (signed) on a best-effort basis; git-timestamp provides RFC 3161 (rfc3161) as the alternative with an external authority.
+// summary: Anchoring is pluggable through the service interface AnchorProvider of git-store, with at most one active provider. The store anchors the commit of every version and a periodic checkpoint of all pushed references and stores the proofs as notes under refs/notes/anchors/<provider>. git-store provides an own signed timestamp (signed) on a best-effort basis; git-timestamp provides RFC 3161 (rfc3161) as the alternative with an external authority.
 // tags: evidence, anchor, timestamp, rfc3161, notes, spi
 // affects: git-store, git-timestamp
 // supersedes:
@@ -28,7 +28,7 @@ How can the store anchor without requiring one?
   id, and verify a stored proof. At most one provider is active, named by configuration; without one the store
   anchors nothing.
 * *`git-store` decides what is anchored*, alike for every provider:
-** the commit of every release tag, right after the tag exists, unless `anchor.releases` turns this off;
+** the commit of every version, right after the version exists, unless `anchor.versions` turns this off;
 ** a *checkpoint* at most once per configured interval (default one day), and only when a pushed reference changed:
    a commit listing every pushed reference, chained to the previous checkpoint, so one proof covers all it reaches.
 * *Two providers ship with the libraries:*
@@ -45,6 +45,11 @@ xref:../requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15 – GDR-STORE-18].
 NOTE: Corrected on 2026-12-08: the log record of a `signed` proof was called "a copy" of it; it holds the proof's
 SHA-256, not the statement (`GitStoreLogMessages.INFO.PROOF_SIGNED`). The decision is unchanged.
 
+NOTE: Reworded on 2026-12-10 in the terms of
+xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]: what this
+record called a release is a version, and its configuration key is `anchor.versions`. The file name keeps the former
+title. The decision is unchanged.
+
 == Alternatives rejected
 
 === An external timestamp authority as the only anchor
@@ -57,7 +62,7 @@ where a proof by its own key suffices. It stays available as `rfc3161`.
 === An anchor for every commit of `main`
 
 *Rejected because* with an external authority it costs one call per commit and ties saving to that service's
-pace. A checkpoint proves every commit it reaches; releases, the states an auditor asks for, are still anchored
+pace. A checkpoint proves every commit it reaches; versions, the states an auditor asks for, are still anchored
 one by one.
 
 === The commit signature as the own timestamp
@@ -96,7 +101,7 @@ independent proof.
 
 * No external service is needed; `rfc3161` adds an independent proof where required.
 * Proofs are verifiable without the application.
-* A later compromise of the commit-signing key devalues only commits unreached by an earlier-anchored release or
+* A later compromise of the commit-signing key devalues only commits unreached by an earlier-anchored version or
   checkpoint.
 
 === Accepted costs
@@ -104,7 +109,7 @@ independent proof.
 * A `signed` proof depends on the operator holding the anchor key and the clock, and is no qualified electronic
   timestamp. Its value rests on separating the anchor key from Git administration, and on log records the operator
   retains outside the host; the libraries configure no such retention.
-* Between checkpoints, a non-release commit is proven only at the next checkpoint's time.
+* Between checkpoints, a commit that is no version is proven only at the next checkpoint's time.
 * With `rfc3161` the authority is a run-time dependency. The store never fails a save for it; a pending proof is
   retried by the next due check, which runs only when the application registered `anchorPeriodically` or calls
   `anchor()`.

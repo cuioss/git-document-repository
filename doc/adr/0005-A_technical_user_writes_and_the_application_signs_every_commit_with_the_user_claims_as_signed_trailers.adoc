@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: The application reaches Git only as a technical user and signs every commit with its own key in the SSH format, through an exchangeable key source; the pseudonym is the trailer Actor, followed by the attestation of the application (ADR-0009); the release commit, which the application merges itself, names the approver; by default every release calls the application's identity verifier, and the workflow declares it per transition. There is no push in the user's name, no passkey approval and no graded signature.
+// summary: The application reaches Git only as a technical user and signs every commit with its own key in the SSH format, through an exchangeable key source; the pseudonym is the trailer Actor, followed by the attestation of the application (ADR-0009); the version commit, which the application merges itself, names the approver; by default every finalize calls the application's identity verifier, and the workflow declares it per transition. There is no push in the user's name, no passkey approval and no graded signature.
 // tags: identity, signing, trailers, traceability, verification
 // affects: git-store, git-forms
 // supersedes:
@@ -32,13 +32,13 @@ store reach Git and record identity, with as few variants as possible?
 * *The application signs every commit* with its own key in the SSH signature format, from an exchangeable key source
   (service interface `SigningKeySource`). The libraries ship the key file source `file`; a KMS or HSM is a source the
   operator plugs in.
-* Every save and release commit carries the trailer `Actor` (the pseudonym), then the application's attestation:
+* Every save and version commit carries the trailer `Actor` (the pseudonym), then the application's attestation:
   trailers whose keys and values it chooses, written verbatim after a syntax check
   (xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-* *The application merges releases itself.* `main` is protected so only the technical user may push to it. The
-  release commit carries the approving user's trailers, and the application signs it.
-* *Releases require identity verification by default.* `git-forms` calls the application's identity verifier before
-  a transition on `release` is performed; the evidence trailer `Identity-Verification: performed` records that it
+* *The application merges versions itself.* `main` is protected so only the technical user may push to it. The
+  version commit carries the approving user's trailers, and the application signs it.
+* *Finalizing requires identity verification by default.* `git-forms` calls the application's identity verifier
+  before a transition on `finalize` is performed; the evidence trailer `Identity-Verification: performed` records that it
   ran. The workflow declares per transition, with `verify-identity`, which transitions require it. What proof is
   enough is the application's decision.
 * The public keys for verification come from configuration, never from the repository.
@@ -59,7 +59,7 @@ Every push uses the changing user's credentials from an OAuth login against the 
 user, and the evidence lies in the server's audit log, not the repository. As an option beside the technical user it
 doubles every path through the store.
 
-=== Releases through pull or merge requests on the Git server
+=== Versions through pull or merge requests on the Git server
 
 Reviewers approve a pull or merge request in the Git server, which merges into protected `main`.
 
@@ -114,14 +114,14 @@ external timestamp authority.
   counter proves less than the hash chain.
 * *It adds nothing against the commit-signing key's holder*, the attacker the signature cannot stop. With the same
   key, the holder can fork after `n` with another `n + 1`, renumber a rewritten history without gaps, or withhold a
-  commit and publish it later. Only a record outside the operator's control tells the series apart: the anchor
+  commit and push it later. Only a record outside the operator's control tells the series apart: the anchor
   (xref:../concepts/evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
 * *It detects no cut-off end.* A history truncated by someone with Git access keeps valid signatures and a gapless
   counter. Detection needs the last number kept outside the repository, no more than a checkpoint's reference ids.
 * *It does not fit the store.* Commits are written in parallel on working branches, collection branches and `main`:
 ** a cross-branch counter needs one allocator every save passes, beside each reference's compare-and-swap;
 ** a rejected, retried push either leaves a gap, which then proves nothing, or changes the signed number;
-** a release merge has two parents with two numbers;
+** the merge of a finalize has two parents with two numbers;
 ** a gapless counter ties the store to one writing instance.
 * *It cannot replace an external timestamp*, whose value is a witness the operator does not control; anything the
   application signs, its operator can produce again.

@@ -17,7 +17,7 @@ For hundreds to a few thousand small documents it equals that of a large store. 
 database lacks:
 
 * a complete history with diffs,
-* a release that freezes a state,
+* a version that freezes a state,
 * an approval that survives as evidence,
 * a format a person can read without the application.
 
@@ -60,7 +60,7 @@ repositories, `content` and `persons`, the latter rotated by design; more are cu
 class.
 |xref:data-protection.adoc[Data Protection]
 
-|*Evidence.* With an anchor provider configured, releases and periodic checkpoints are anchored: own signed
+|*Evidence.* With an anchor provider configured, versions and periodic checkpoints are anchored: own signed
 timestamp or RFC 3161, the proofs stored as `git notes`. Without `anchor.provider` nothing is anchored. Other
 stores are derived (the index) or already run.
 |xref:evidence-and-companion-stores.adoc[Evidence and Companion Stores]
@@ -144,7 +144,7 @@ xref:../requirements/git-core.adoc[`git-core`]:
 * *Reading*: snapshots of a reference or commit (reporting dates), history per path, diff of two states, an index the
   domain fills.
 * *Post-commit listeners*: in-process callbacks, the hook for the index.
-* *Anchoring*: releases and checkpoints anchored through a provider, proofs as notes. The own timestamp is in
+* *Anchoring*: versions and checkpoints anchored through a provider, proofs as notes. The own timestamp is in
   `git-store`, the RFC 3161 client in the optional `git-timestamp`.
 * *Results, not exceptions*, for expected outcomes: saved, conflict, rejected, unreachable, credentials expired.
 

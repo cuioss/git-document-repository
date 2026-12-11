@@ -299,11 +299,11 @@ client uses `git-core` only, so no changed outcome of `git-store` reaches it, an
 
 * `MALFORMED` instead of the passed-on `NOT_FOUND` for a save whose expected blob id is no full object id
   (xref:../../git-store/doc/design.adoc#GDR-STORE-5[the design of GDR-STORE-5]);
-* the changed outcomes of a release (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6],
+* the changed outcomes of a finalize (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6],
   xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]):
-** `OK` for a tag the remote already holds at the release commit;
-** the passed-on `CONFLICT` for a numbered entry `main` changed since the previous release;
-** `MALFORMED` for a release that would write a gitlink, but not for a gitlink that `main` and the source hold
+** `OK` for a version the remote already holds at the version commit;
+** the passed-on `CONFLICT` for a numbered entry `main` changed since the previous version;
+** `MALFORMED` for a finalize that would write a gitlink, but not for a gitlink that `main` and the source hold
    unchanged in a numbered entry;
 * `REFUSED` for a draft expiry re-entered from a callback
   (xref:../../git-store/doc/design.adoc#GDR-STORE-7[the design of GDR-STORE-7]);
