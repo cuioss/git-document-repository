@@ -43,6 +43,18 @@ implementations. Every message carries the fully qualified link PLAN-08 decided.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
+## Inbound from PLAN-08's landing (2026-12-11)
+
+Read ADR-0014 and `doc/requirements/git-messaging.adoc` as they are on `main`; where this spec says otherwise (the
+call has a recipients argument, D3; the fallback applies although deliverable 2 says "no fallback"), they win. Settle
+with the owner through the question tool, and write into the ADR and requirements, before the code:
+
+- how the SPI hands the sender's attestation to the inbox, and whether an external channel receives it;
+- the typed link: `git-messaging` depends on `git-store` only, `TypedLink` is a `git-forms` type;
+- the closed outcome list (GDR-GEN-3), and which outcomes count as success;
+- the outcome of a requested type whose fallback is dropped, and of two types on one channel;
+- which outcome `PersonDirectory` gives for an unknown pseudonym (Javadoc and git-store requirement).
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where

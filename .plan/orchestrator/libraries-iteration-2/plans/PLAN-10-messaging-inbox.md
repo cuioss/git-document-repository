@@ -39,6 +39,19 @@ document to edit, and the tasks that `git-forms` workflows produce.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
+## Inbound from PLAN-08's landing (2026-12-11)
+
+Open points of the design (landings/PLAN-08.md), to be settled with the owner through the question tool before the
+code; those marked `git-store` change that module:
+
+- two concurrent sends of one sender to one recipient share one draft ref (`git-store`);
+- `git-store` cannot discard a failed draft, which GDR-INBOX requires in effect (`git-store`);
+- the new collection kind needs a git-store requirement (`git-store`);
+- retention and erase need an actor, an attestation and something that calls retention;
+- GDR-INBOX-8 against GDR-GEN-8 (rotation): amend GDR-GEN-8 or the inbox requirement;
+- what `dueNotifications` returns for a deadline whose document has left the state, several occurrences in one window,
+  and a date set into the past.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
