@@ -77,8 +77,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("StoreWriter write signatures (GDR-STORE-19)")
 class StoreWriterSignatureTest {
 
-    /** The names of the write entry points that resolve the author. */
-    private static final Set<String> WRITES = Set.of("draft", "save", "finalizeVersion");
+    /** The names of the write entry points the API specifies; {@link #writes()} does not read this set. */
+    private static final Set<String> SPECIFIED_WRITES = Set.of("draft", "save", "finalizeVersion");
 
     @TempDir
     Path temp;
@@ -98,9 +98,14 @@ class StoreWriterSignatureTest {
         return Objects.requireNonNull(result.value(), "a success carries its value");
     }
 
+    /**
+     * The public write entry points of the writer, found by their signature, not by name: a public method that takes a
+     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called. A write
+     * added later is found, and checked by the signature tests, without this class changing.
+     */
     private static List<Method> writes() {
         return Arrays.stream(StoreWriter.class.getMethods())
-                .filter(method -> WRITES.contains(method.getName()))
+                .filter(method -> Arrays.asList(method.getParameterTypes()).contains(DocumentKey.class))
                 .toList();
     }
 
@@ -111,8 +116,10 @@ class StoreWriterSignatureTest {
         @Test
         @DisplayName("GDR-STORE-19: every write entry point is present and public")
         void everyWriteIsPresent() {
-            assertEquals(WRITES, writes().stream().map(Method::getName).collect(Collectors.toSet()),
-                    "draft, save and finalizeVersion are public methods of the writer");
+            var found = writes().stream().map(Method::getName).collect(Collectors.toSet());
+
+            assertTrue(found.containsAll(SPECIFIED_WRITES), () -> "draft, save and finalizeVersion are public "
+                    + "methods of the writer that take a document key, found: " + found);
         }
 
         @Test

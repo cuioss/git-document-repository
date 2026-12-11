@@ -22,7 +22,8 @@ a catalog of its own, or replaces `git` by another `PersonDirectory` when it kee
 |An application catalog |an entry of `directory.catalogs` with its file or directory and its schema |`Catalogs`, on
 every read of `main`; `entry` and `resolve`, from memory
 |A further `PersonDirectory` of `git-store` |a candidate of `StoreProviders.select` or a `provides` directive, selected
-by `directory.persons.provider` |the application; `git-store` reads only its `id()`
+by `directory.persons.provider` |the application; `StoreProviders` by its `id()`, and `StoreWriter` by
+`pseudonym(authority, subject)` for the author of every draft, save and finalize
 |===
 
 === An application catalog

@@ -473,8 +473,9 @@ class CommitListenerTest {
             onWorking.close();
             var onMain = writer.subscribe(StoreReferences.MAIN, throwing);
             var key = layout.key();
+            var caller = persons.caller(author);
             var finalizeFailure = assertThrows(IllegalStateException.class,
-                    () -> writer.finalizeVersion(persons.caller(author), ATTESTATION, key), "the finalize propagates");
+                    () -> writer.finalizeVersion(caller, ATTESTATION, key), "the finalize propagates");
             onMain.close();
             var nothingMoved = value(writer.fetch());
 
@@ -501,6 +502,7 @@ class CommitListenerTest {
             tree.put(word() + ".txt", content());
             var moved = commit(remote.repository(), layout.working(), tree, layout.workingTip());
             var key = layout.key();
+            var caller = persons.caller(author);
             Map<String, String> expectedBlobIds = Map.of();
             var message = word();
             SaveStep step = attempt -> {
@@ -508,7 +510,7 @@ class CommitListenerTest {
             };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(persons.caller(author), ATTESTATION, key, expectedBlobIds, message, step),
+                    () -> writer.save(caller, ATTESTATION, key, expectedBlobIds, message, step),
                     "the exception of the step reaches the caller");
             var nothingMoved = value(writer.fetch());
 
@@ -539,6 +541,7 @@ class CommitListenerTest {
             tree.put(word() + ".txt", content());
             commit(remote.repository(), layout.working(), tree, layout.workingTip());
             var key = layout.key();
+            var caller = persons.caller(author);
             Map<String, String> expectedBlobIds = Map.of();
             var message = word();
             SaveStep step = attempt -> {
@@ -546,7 +549,7 @@ class CommitListenerTest {
             };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(persons.caller(author), ATTESTATION, key, expectedBlobIds, message, step),
+                    () -> writer.save(caller, ATTESTATION, key, expectedBlobIds, message, step),
                     "an exception reaches the caller");
 
             assertAll(
@@ -572,8 +575,9 @@ class CommitListenerTest {
             source.fail();
             try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
                 var key = layout.key();
+                var caller = persons.caller(author);
                 var failure = assertThrows(IllegalStateException.class,
-                        () -> writer.finalizeVersion(persons.caller(author), ATTESTATION, key),
+                        () -> writer.finalizeVersion(caller, ATTESTATION, key),
                         "the exception of the signing key source reaches the caller");
                 var nothingMoved = value(writer.fetch());
 

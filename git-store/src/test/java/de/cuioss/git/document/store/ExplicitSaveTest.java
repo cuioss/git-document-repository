@@ -504,7 +504,7 @@ class ExplicitSaveTest {
          */
         @Test
         @DisplayName("GDR-STORE-3: a close while the pause sleeps ends the save as REJECTED, no further attempt")
-        void closeDuringPauseEndsTheSave(@Remote LocalRemote remote) throws Exception {
+        void closeDuringPauseEndsTheSave(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(word() + "b"));
@@ -550,7 +550,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-13: a save message with a line that starts with --- is MALFORMED, nothing written")
-        void dividerLineRefused(@Remote LocalRemote remote) throws Exception {
+        void dividerLineRefused(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(word() + "b"));

@@ -106,6 +106,9 @@ public final class StoreWriter implements AutoCloseable {
     /** The detail of declared collections that hold one name twice; it names the argument, never the name. */
     static final String COLLECTIONS_DECLARED_TWICE = "collections: a name is declared twice";
 
+    /** The name of the caller argument in the null check of every operation that takes one. */
+    private static final String CALLER = "caller";
+
     /** The opened clone and the parts that work on it; every operation delegates to it. */
     private final StoreClone clone;
 
@@ -193,7 +196,7 @@ public final class StoreWriter implements AutoCloseable {
      *                              unchanged
      */
     public StoreResult<String> pseudonym(Caller caller) {
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER);
         StoreResult<String> resolved = persons.pseudonym(caller.authority(), caller.subject());
         if (!resolved.isOk()) {
             return resolved;
@@ -234,7 +237,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
         Objects.requireNonNull(message, "message");
@@ -372,7 +375,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     private SaveResult saveAs(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step) {
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
@@ -516,7 +519,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     private StoreResult<Version> finalizeAs(Caller caller, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId) {
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         StoreResult<Author> author = author(caller);

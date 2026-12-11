@@ -172,7 +172,9 @@ DocumentTransitions transitions = new DocumentTransitions(writer, clone, definit
 +
 Source: `DocumentTransitionsTest.open`. The verifier may be `null` only when no transition and no stage operation of
 the workflow requires identity verification. The default workflow requires it on `approve` and `supersede`.
-. On shutdown, close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`).
+. On shutdown, close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`). Close
+  the clone only when the application opened it itself, as above: a handle from `writer.repository()` belongs to the
+  writer, which releases it on `close()`, and the application never closes it.
 
 == Tasks
 

@@ -699,8 +699,11 @@ not the fetched branch tip, with what that finalize merged (for a numbered entry
 with those of the version commit).
 
 * A caller that saved B after an incomplete finalize A, and finalizes pinned to B, gets `OK` naming A with
-  `newerSaveExists` `true`, also when the branch moved on to yet another commit meanwhile. It finalizes again pinned to
-  B; finding the version `v<n>` present, that finalize writes B's commit as `v<n+1>`.
+  `newerSaveExists` `true`, also when the branch moved on to yet another commit C meanwhile. It finalizes again pinned
+  to B; finding the version `v<n>` present, that finalize writes B's commit as `v<n+1>` only while the branch still
+  points to B. When the branch moved on to C, the repair of A still succeeded, but the second finalize is the passed-on
+  `CONFLICT` of the pin check (`<branch>: no longer points to the saved commit`), nothing written or pushed; the caller
+  decides whether the new tip is to be finalized and pins to it.
 * A pin equal to the commit A merged gets A with `newerSaveExists` `false`, whatever the branch did since: a pinned
   retry completes the earlier version without a newer save reported. `FinalizeVersionTest` covers it with a save that
   moved the branch before the pinned retry.

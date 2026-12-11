@@ -165,8 +165,11 @@ var caller = Caller.of(authority, subject);
 Source: the Javadoc of `Caller`; `StoreWriterSignatureTest` shows that every `draft`, `save` and `finalizeVersion`
 takes it first. `new Caller(authority, subject, email)` adds the address that `commit.email` writes.
 
-The store asks the person directory for the caller's pseudonym on every call and writes nothing else of the caller.
-The directory assigns no pseudonym there: a pair with neither an entry nor a first login in progress gets the
+The store asks the person directory for the caller's pseudonym on every call. Of the caller it writes the pseudonym;
+authority and subject are never written. The caller's address is written as the commit author's address only when
+`commit.email` is `true` and the caller carries one.
+
+The directory assigns no pseudonym on such a call: a pair with neither an entry nor a first login in progress gets the
 directory's non-success, passed on with nothing written. With the directory `git`, the application calls its `login`
 before the first write of a new user (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
 `writer.pseudonym(caller)` returns the pseudonym where the application needs it itself.
