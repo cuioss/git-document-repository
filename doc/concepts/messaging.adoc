@@ -191,8 +191,8 @@ no erasure on its own. An application that erases a person and forgets the inbox
 A send that resolved a recipient before the erasure can save its message afterwards. So can a send on another instance
 of the application, whose directory still answers from memory until it fetches
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-8[GDR-DIR-8]). The application therefore erases in the person
-directory first. It calls the erase operation once every instance that sends has taken up the erasure. It also waits
-until every send already running has returned (D20).
+directory first. It waits until every instance that sends has taken up the erasure and until every send already running
+has returned. Only then does it call the erase operation (D20).
 
 == Tasks from Workflows
 

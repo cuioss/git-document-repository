@@ -140,8 +140,8 @@ These rules close gaps the decisions above leave. They are not the owner's, and 
 * *D19, the start of the retention.* The retention is counted from the instant a message is marked done.
 * *D20, a send running during an erasure.* Such a send can save its message after the erase operation. So can a send
   on an instance whose directory has not taken up the erasure yet. The application erases in the person directory
-  first. It calls the inbox erase operation once every instance that sends has taken up the erasure. It also waits
-  until every send already running has returned.
+  first. It waits until every instance that sends has taken up the erasure and until every send already running has
+  returned. Only then does it call the inbox erase operation.
 * *D21, a template without an absolute link.* A template that gives no absolute link is refused at open as
   `MALFORMED`, because the owner asks for a fully qualified link.
 * *D22, one channel per type.* The mapping names at most one channel for a type of the catalog, so a type has one
