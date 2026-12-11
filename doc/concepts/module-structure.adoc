@@ -97,7 +97,7 @@ The planned messaging modules add proposed edges only
 * `git-messaging` builds on `git-store`, and `git-messaging-inbox` on `git-messaging` and `git-forms`.
 * Neither depends on `git-directory`: both reach `PersonDirectory` through `git-store`.
 * The channel SPI of `git-messaging` is a further service interface. The application maps each communication type to
-  one channel; `git-messaging-inbox` provides the channel of `INTERNAL`.
+  at most one channel; `git-messaging-inbox` provides the channel of `INTERNAL`.
 
 `git-store` defines three service interfaces that `ServiceLoader` finds (JPMS or `META-INF/services`), so no module
 calls one it does not depend on. Configuration names the provider:

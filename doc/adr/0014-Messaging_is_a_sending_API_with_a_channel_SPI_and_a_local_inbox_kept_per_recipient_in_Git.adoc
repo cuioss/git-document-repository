@@ -53,11 +53,12 @@ the new collection kind and the query records are design: no code exists.
   section records that `git-store` does not do this yet. Delivery to `INTERNAL` is a signed, attested save. An external
   channel receives the sender's pseudonym only.
 * *D5, the channel SPI (owner, 2026-12-07).* The application implements further channels, such as e-mail or a chat
-  tool, and maps each type of the catalog to one. The SPI states what an implementation may throw, by the owner's rule
+  tool, and maps each type of the catalog to at most one. The SPI states what an implementation may throw, by the owner's rule
   on broad exceptions of the same day.
 * *D6, the document link (owner, 2026-12-08).* The configuration key `messaging.link-template` gives the link, for
   example `https://app.example/{alias}/{kind}/{id}`. It is filled from the typed link `<alias>:<kind>/<id>`. A `send`
-  without a document link is `MALFORMED`, and so is a template missing at open.
+  without a document link is `MALFORMED`, and so is a template missing at open. The link is fully qualified, as the
+  owner's description above asks, so a template that gives no absolute link is `MALFORMED` at open as well.
 * *D7, the body (owner, 2026-12-08).* A body holds a subject and plain text without HTML, at most 64 KiB, plus the
   document link. Under D3 it holds nothing else. The link does not count towards the limit.
 
@@ -132,8 +133,12 @@ These rules close gaps the decisions above leave. They are not the owner's, and 
   messages for an erased person. A recipient the directory cannot answer for receives nothing either. Its outcome is
   the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
 * *D18, the notification window.* The window of `dueNotifications` excludes `since` and includes `until`, so adjacent
-  windows share no deadline.
+  windows share no deadline. The kept window prevents a second send after a completed run only: a run that stops after
+  a send and before it keeps the window end sends that window again, so a notification is delivered at least once.
 * *D19, the start of the retention.* The retention is counted from the instant a message is marked done.
+* *D20, a send running during an erasure.* Such a send can save its message after the erase operation. The application
+  erases in the person directory first and calls the inbox erase operation once every send already running has
+  returned.
 
 The documents use the domain terms: a draft is finalized into a version
 (xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).

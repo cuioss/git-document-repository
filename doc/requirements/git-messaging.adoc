@@ -50,8 +50,10 @@ D3, D4 and D17.
 * Every message must carry a link to the document it concerns.
 * The link must be filled from the configuration key `messaging.link-template` and the document's typed link
   `<alias>:<kind>/<id>`.
+* The filled link must be fully qualified, an absolute link with a scheme.
 * A send without a document link must be refused as `MALFORMED`.
-* A configuration without the template must be refused at open as `MALFORMED`.
+* A configuration without the template, or with a template that gives no absolute link, must be refused at open as
+  `MALFORMED`.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D6.
