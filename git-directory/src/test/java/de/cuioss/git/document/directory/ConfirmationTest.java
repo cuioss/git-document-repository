@@ -19,6 +19,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -447,7 +448,7 @@ class ConfirmationTest {
 
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
-            var administrator = caller(word());
+            var administrator = loggedIn(persons, AUTHORITY);
 
             var ofUnbound = persons.confirm(unbound, administrator, attestation());
             var ofMissing = persons.confirm(new Pseudonyms().next(), administrator, attestation());

@@ -26,10 +26,12 @@ import java.util.Set;
  * pseudonym of every save comes from it. The key of a person is the pair of an authority and a subject, because a
  * subject is unique only within its authority. What an authority and a subject are is the application's choice.
  * <p>
- * A pseudonym is stable for the same authority and subject as long as its entry exists. After an erasure the provider
- * no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a later
- * request with the same authority and subject receives a new pseudonym, not linked to the erased one. Outside the
- * provider's own entries, the store writes no data it obtains from the provider into a repository except pseudonyms.
+ * A pseudonym is stable for the same authority and subject as long as its entry exists. Resolving a pseudonym assigns
+ * none: a provider that assigns pseudonyms does so in its own first login, outside this interface. After an erasure the
+ * provider no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a
+ * later first login with the same authority and subject receives a new pseudonym, not linked to the erased one. Outside
+ * the provider's own entries, the store writes no data it obtains from the provider into a repository except
+ * pseudonyms.
  * <p>
  * Every operation returns a {@link StoreResult}. A provider over the operator's own source of persons returns
  * {@link StoreOutcome#NOT_SUPPORTED} for saving an entry, for unbound entries and for binding, and
@@ -53,11 +55,14 @@ public interface PersonDirectory {
     String id();
 
     /**
-     * Returns the pseudonym of an authority and a subject, assigning a new one when the pair has none yet.
+     * Returns the pseudonym of an authority and a subject: that of the pair's entry, or one the provider holds for a
+     * first login of the pair in progress. It assigns none. A pair with neither has no pseudonym: the provider answers a
+     * non-success, which the store passes on with nothing written.
      *
      * @param authority the authority the subject belongs to
      * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#OK} with the pseudonym, or a non-success
+     * @return {@link StoreOutcome#OK} with the pseudonym, or a non-success, among them that of a pair with neither an
+     * entry nor a first login in progress
      */
     StoreResult<String> pseudonym(String authority, String subject);
 

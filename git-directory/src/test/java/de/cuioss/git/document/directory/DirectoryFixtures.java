@@ -17,6 +17,7 @@ package de.cuioss.git.document.directory;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -388,6 +390,22 @@ final class DirectoryFixtures {
      */
     static Attestation attestation() {
         return value(Attestation.of(new Trailer("Login-" + word(), word())));
+    }
+
+    /**
+     * Starts the first login of a new pair without an entry, an administrator for example, so that the directory holds
+     * a pseudonym for it and a writer whose directory it is can author the pair's writes.
+     *
+     * @param persons   the attached directory
+     * @param authority the authority of the pair
+     * @return the caller of the pair, whose subject is a generated word
+     */
+    static Caller loggedIn(GitPersonDirectory persons, String authority) {
+        var caller = Caller.of(authority, word());
+        var login = persons.login(caller.authority(), caller.subject());
+        assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(),
+                () -> "the first login of a pair without an entry: " + login.detail());
+        return caller;
     }
 
     /**

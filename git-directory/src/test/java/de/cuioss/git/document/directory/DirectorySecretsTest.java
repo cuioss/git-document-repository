@@ -158,8 +158,10 @@ class DirectorySecretsTest {
             assertEquals(bound, pseudonym.value(), "the bound pair resolves");
             detail(pseudonym.detail());
             rendering(pseudonym);
-            var held = persons.pseudonym(secrets.next(), secrets.next());
-            rendering(held);
+            var unknown = persons.pseudonym(secrets.next(), secrets.next());
+            assertEquals(StoreOutcome.REFUSED, unknown.outcome(), "a pair without an entry and without a login");
+            detail(unknown.detail());
+            rendering(unknown);
             var lineFeed = persons.pseudonym(secrets.next() + "\n" + secrets.next(), secrets.next());
             assertEquals(StoreOutcome.MALFORMED, lineFeed.outcome(), "an authority with a line feed");
             detail(lineFeed.detail());
@@ -215,6 +217,10 @@ class DirectorySecretsTest {
             detail(login.detail());
             rendering(login);
 
+            var administratorLogin = persons.login(administrator.authority(), administrator.subject());
+            assertEquals(DirectoryOutcome.ENTRY_REQUIRED, administratorLogin.outcome(),
+                    "the administrator's first login holds its pseudonym");
+            detail(administratorLogin.detail());
             var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships);
             String unbound = value(prefilled);
             detail(prefilled.detail());

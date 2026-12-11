@@ -90,8 +90,10 @@ import org.jspecify.annotations.Nullable;
  * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
- * At most {@value #MAX_HELD_IN_MEMORY} pseudonyms are held in memory for pairs without a bound entry;
- * {@link #drop(String, String)} releases one.
+ * Resolving a pseudonym assigns none: only {@link #login(String, String)} holds a new pseudonym in memory for a pair
+ * without a bound entry, at most {@value #MAX_HELD_IN_MEMORY} at once, and {@link #drop(String, String)} releases one.
+ * A pair with neither a bound entry nor a held pseudonym is refused with the detail {@value #NO_LOGIN}, so a write the
+ * writer authors for it writes nothing.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The
  * writes of the interface without an attestation, {@code save}, {@code saveUnbound}, {@code bind} and {@code erase},
@@ -116,8 +118,11 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The most pseudonyms held in memory at once. */
     static final int MAX_HELD_IN_MEMORY = 10_000;
 
-    /** The detail of a pseudonym that would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
+    /** The detail of a first login whose new pseudonym would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
     static final String TOO_MANY_HELD = "pseudonym: too many held in memory";
+
+    /** The detail of a pair with neither a bound entry nor a first login in progress; it names no value. */
+    static final String NO_LOGIN = "pseudonym: no entry and no login in progress";
 
     /** The detail of an attach of the unconfigured instance. */
     static final String NOT_CONFIGURED = "directory: not configured";
@@ -226,8 +231,14 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The source of a new pseudonym held in memory. */
     private final Supplier<String> newPseudonym;
 
-    /** The pseudonyms held in memory for pairs without a bound entry, by subject hash. */
+    /** The pseudonyms a first login holds in memory for pairs without a bound entry, by subject hash. */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
+
+    /**
+     * The pseudonym of the chosen entry a bind holds for its pair while its save runs, by subject hash, so the writer
+     * resolves it as the author; it takes precedence over the pseudonym a first login holds and never replaces it.
+     */
+    private final Map<String, String> heldForBind = new ConcurrentHashMap<>();
 
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
@@ -671,20 +682,19 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else a
-     * new pseudonym held in memory only, the same one for every call with the pair until an entry holds its subject
-     * hash. An entry bound while the call runs wins: a held pseudonym is never returned, and the ceiling of those held
-     * never refuses, for a pair whose entry the index read after the held lookup holds.
+     * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else
+     * the one held in memory for the pair, by a bind while its save runs or by a {@link #login(String, String)} of the
+     * pair until an entry holds its subject hash. It assigns none: a pair with neither a bound entry nor a held
+     * pseudonym is refused. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose
+     * entry the index read after the held lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
-     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym
-     *         would be held beyond {@value #MAX_HELD_IN_MEMORY} for a pair no entry binds;
-     *         {@link StoreOutcome#UNAVAILABLE} with the detail
-     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail
-     *         {@value #STALE} after a failed read
+     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #NO_LOGIN} for a pair with neither a bound
+     *         entry nor a held pseudonym; {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -705,32 +715,48 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        String held = held(subjectHash);
-        // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
-        // bound entry always wins, the held pseudonym it replaces is dropped, and a bound pair is never refused for
-        // want of a slot it does not need
-        // a failed attach or a failed read running meanwhile: the instance then answers as an unattached or stale one
-        Published latest = state.get();
-        StoreResult<String> unavailableMeanwhile = unavailable(latest);
-        if (unavailableMeanwhile != null) {
-            return unavailableMeanwhile;
-        }
-        Optional<String> boundMeanwhile = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
-        if (boundMeanwhile.isPresent()) {
-            if (held != null) {
-                heldInMemory.remove(subjectHash, held);
-            }
-            return StoreResult.ok(boundMeanwhile.get());
+        String forBind = heldForBind.get(subjectHash);
+        String held = forBind != null ? forBind : heldInMemory.get(subjectHash);
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        if (boundMeanwhile != null) {
+            return boundMeanwhile;
         }
         if (held == null) {
-            return StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD);
+            return StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN);
         }
         return StoreResult.ok(held);
     }
 
     /**
-     * Returns the pseudonym held in memory for a subject hash, holding a new one when there is none and the ceiling
-     * allows it.
+     * Decides a resolution against the index published after the held lookup: an index published meanwhile may bind
+     * the pair, so the bound entry always wins and the pseudonym a first login held for the pair is dropped, with
+     * {@code remove(key, value)}, so only the value the lookup saw goes; a failed attach or a failed read running
+     * meanwhile makes the instance answer as an unattached or stale one.
+     *
+     * @param subjectHash the subject hash of the pair
+     * @param held        the pseudonym the lookup found held for the pair, or {@code null}
+     * @return the unavailability, or {@link StoreOutcome#OK} with the pseudonym of the entry bound meanwhile, or
+     *         {@code null} when the pair is still unbound
+     */
+    private @Nullable StoreResult<String> boundMeanwhile(String subjectHash, @Nullable String held) {
+        Published latest = state.get();
+        StoreResult<String> unavailableMeanwhile = unavailable(latest);
+        if (unavailableMeanwhile != null) {
+            return unavailableMeanwhile;
+        }
+        Optional<String> bound = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
+        if (bound.isEmpty()) {
+            return null;
+        }
+        if (held != null) {
+            heldInMemory.remove(subjectHash, held);
+        }
+        return StoreResult.ok(bound.get());
+    }
+
+    /**
+     * Returns the pseudonym a first login holds in memory for a subject hash, holding a new one when there is none and
+     * the ceiling allows it.
      *
      * @return the held pseudonym, or {@code null} when a new one would exceed {@value #MAX_HELD_IN_MEMORY}
      */
@@ -754,8 +780,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Releases the pseudonym held in memory for an authority and a subject, for example when the application ends the
-     * first login of the pair without an entry; a later {@link #pseudonym(String, String)} of the pair holds a new one.
-     * A bound entry is not touched.
+     * first login of the pair without an entry; until a later {@link #login(String, String)} of the pair holds a new
+     * one, {@link #pseudonym(String, String)} refuses the pair. A bound entry is not touched.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -925,17 +951,22 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
-     * the report that an entry is required. A user without an entry gets the pseudonym to create under from
-     * {@link #pseudonym(String, String)}, the binding candidates from {@link #unbound(Set)}, and completes the first
-     * login with {@link #create} or {@link #bind(String, String, String, String, Set, Attestation)}; the application
-     * keeps its own prefill.
+     * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
+     * the same one for every login of the pair until an entry holds its subject hash or {@link #drop(String, String)}
+     * releases it; from then on {@link #pseudonym(String, String)} returns it, so the writer can author the first
+     * login's save. The user gets the binding candidates from {@link #unbound(Set)} and completes the first login with
+     * {@link #create}, under the held pseudonym, or {@link #bind(String, String, String, String, Set, Attestation)};
+     * the application keeps its own prefill. An entry bound while the call runs wins: its pseudonym is returned and the
+     * pseudonym held for the pair is dropped.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
-     * @return {@link DirectoryOutcome#OK} with the pseudonym; {@link DirectoryOutcome#ENTRY_REQUIRED} with the detail
-     *         {@value #ENTRY_REQUIRED}; the passed-on {@link StoreOutcome#MALFORMED} as
-     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
-     *         attach or while stale
+     * @return {@link DirectoryOutcome#OK} with the pseudonym of the bound entry; {@link DirectoryOutcome#ENTRY_REQUIRED}
+     *         with the detail {@value #ENTRY_REQUIRED}, a pseudonym then held for the pair; the passed-on
+     *         {@link StoreOutcome#MALFORMED} as {@link #pseudonym(String, String)} answers it; the passed-on
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym would be held
+     *         beyond {@value #MAX_HELD_IN_MEMORY}, nothing held; the passed-on {@link StoreOutcome#UNAVAILABLE} before
+     *         the attach or while stale
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> login(String authority, String subject) {
@@ -950,16 +981,32 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!hash.isOk()) {
             return DirectoryResult.passOn(hash);
         }
-        return Objects.requireNonNull(current).index().pseudonymOf(Objects.requireNonNull(hash.value()))
-                .map(DirectoryResult::ok)
-                .orElseGet(() -> DirectoryResult.of(DirectoryOutcome.ENTRY_REQUIRED, ENTRY_REQUIRED));
+        String subjectHash = Objects.requireNonNull(hash.value());
+        Optional<String> bound = Objects.requireNonNull(current).index().pseudonymOf(subjectHash);
+        if (bound.isPresent()) {
+            return DirectoryResult.ok(bound.get());
+        }
+        String held = held(subjectHash);
+        // the hold and the check of the index published after it close the check-then-act window: a bound entry wins,
+        // and a pair bound meanwhile is never refused for want of a slot it does not need
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        if (boundMeanwhile != null) {
+            return boundMeanwhile.isOk() ? DirectoryResult.ok(Objects.requireNonNull(boundMeanwhile.value()))
+                    : DirectoryResult.passOn(boundMeanwhile);
+        }
+        if (held == null) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD));
+        }
+        return DirectoryResult.of(DirectoryOutcome.ENTRY_REQUIRED, ENTRY_REQUIRED);
     }
 
     /**
      * Completes a first login by a new bound entry (GDR-DIR-3): saves {@code persons/<pseudonym>.yaml} onto
      * {@code main} with the subject hash of the pair, the entered name and memberships, and {@code since} and
-     * {@code confirmed} today, under the pseudonym held in memory for the pair; the pair is the caller of the commit,
-     * whose author and {@code Actor} is the pseudonym the writer resolves for it through its person directory. When an entry holds the subject hash already, in the index published before the save
+     * {@code confirmed} today, under the pseudonym the {@link #login(String, String)} of the pair holds in memory; the
+     * pair is the caller of the commit, whose author and {@code Actor} is the pseudonym the writer resolves for it
+     * through its person directory. Without a login of the pair in progress nothing is written. When an entry holds the
+     * subject hash already, in the index published before the save
      * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
@@ -972,7 +1019,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
      *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #TOO_MANY_HELD}, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
+     *         {@value #NO_LOGIN} for a pair without a login in progress, or with {@value #TOO_MANY_ENTRIES_DETAIL},
+     *         nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1031,9 +1079,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
      * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can
      * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
-     * as {@value #ENTRY_NOT_EDITABLE_DETAIL}; the pair is the caller of the commit, whose author and {@code Actor} is
-     * the pseudonym the writer resolves for it through its person directory, and the pseudonym held in memory for the
-     * pair is dropped. The step checks the entry on the tip of every attempt: it must
+     * as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The pair is the caller of the commit: from before its save until the save
+     * ends the bind holds the chosen pseudonym for the pair, so the writer resolves it through its person directory as
+     * the author and {@code Actor} of the commit, also when a login of the pair holds another pseudonym, and no login
+     * of the pair is needed; after a save that binds, the pseudonym a login held for the pair is dropped. The step
+     * checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
      *
      * @param pseudonym   the pseudonym of the chosen unbound entry
@@ -1099,25 +1149,42 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String path = PersonSave.path(pseudonym);
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
-            return written("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
-                    tip -> {
-                Optional<String> bound = tip.holderOf(subjectHash);
-                if (bound.isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+            // hold the chosen pseudonym for the pair while the save runs, so the writer resolves it as the author and
+            // Actor; the write lock admits one bind at a time, putIfAbsent never replaces another call's hold and
+            // remove(key, value) drops only the hold of this call
+            boolean holding = heldForBind.putIfAbsent(subjectHash, pseudonym) == null;
+            try {
+                return written("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
+                        tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
+            } finally {
+                if (holding) {
+                    heldForBind.remove(subjectHash, pseudonym);
                 }
-                Optional<byte[]> file = tip.content(path);
-                Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                if (file.isEmpty() || onTip.isEmpty()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
-                }
-                PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
-                if (refused != null) {
-                    return new PersonSave.Refuse(refused, null);
-                }
-                return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
-                        onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
-            });
+            }
         }
+    }
+
+    /**
+     * The decision of a bind on one attempt: the entry must exist on the tip, be unbound and hold at least one of the
+     * entered memberships, and no other entry may hold the subject hash.
+     */
+    private static PersonSave.Decision boundOnTip(PersonSave.TipView tip, String subjectHash, String path,
+            String pseudonym, String name, Set<Membership> memberships, LocalDate today) {
+        Optional<String> bound = tip.holderOf(subjectHash);
+        if (bound.isPresent()) {
+            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+        }
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
+        if (refused != null) {
+            return new PersonSave.Refuse(refused, null);
+        }
+        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
+                onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
     }
 
     /**
