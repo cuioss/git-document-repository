@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
@@ -194,6 +195,41 @@ class IdentityScopeTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
                             unbound.outcome(), "without a holder the conflict is the result"),
                     () -> assertEquals(Caller.IDENTITY_CHANGED, unbound.detail(), "with its detail"));
+        }
+    }
+
+    @Test
+    // the refresh fails through an unreadable tip of main, as shouldBeStaleAfterFailedRefresh of GitPersonDirectoryTest
+    // does; the index the failed read retains still holds the subject hash
+    @DisplayName("GDR-DIR-3: an identity conflict of a first login stays the conflict while the directory is stale, as the reads of the directory are")
+    void identityConflictStaysTheConflictWhileStale(@Remote LocalRemote remote) throws Exception {
+        String holder = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(holder), "subject-hash: " + hash(subject)
+                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: team:payments\n"
+                + "    role: role:security-champion\nsince: 2026-11-17\n"));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons);
+        var conflict = StoreResult.<String>passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
+
+        try (opened) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            String bound = value(persons.pseudonym(AUTHORITY, subject));
+            commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+
+            var result = persons.failedSave(hash(subject), conflict);
+            var pseudonym = persons.pseudonym(AUTHORITY, subject);
+
+            assertAll(
+                    () -> assertEquals(holder, bound, "the index holds the subject hash before the read fails"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
+                            result.outcome(), "the conflict is the result, no holder is recovered from a stale index"),
+                    () -> assertEquals(Caller.IDENTITY_CHANGED, result.detail(), "with its detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(),
+                            "the directory answers no pseudonym for the same state"),
+                    () -> assertEquals(GitPersonDirectory.STALE, pseudonym.detail(), "because it is stale"));
         }
     }
 

@@ -1739,15 +1739,19 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Maps a failed save of a first login. A save the store ended because the directory answers another pseudonym for
      * the pair than the one the draft was written under, a binding published meanwhile, answers the pseudonym of the
      * entry that holds the subject hash now, as a refused save of a held subject hash does; without such an entry the
-     * conflict is the result. Package-private for the test of that mapping, which no timing of a test reaches.
+     * conflict is the result. A directory that is stale after the read, or detached, keeps the conflict as well: it
+     * answers no pseudonym, so the holder of a retained index is not recovered from it. Package-private for the test of
+     * that mapping, which no timing of a test reaches.
      */
     DirectoryResult<String> failedSave(String subjectHash, StoreResult<?> failed) {
         if (Caller.IDENTITY_CHANGED.equals(failed.detail())) {
             refresh();
-            PersonIndex published = index();
-            Optional<String> holder = published == null ? Optional.empty() : published.pseudonymOf(subjectHash);
-            if (holder.isPresent()) {
-                return DirectoryResult.ok(holder.get());
+            Published current = state.get();
+            if (unavailable(current) == null) {
+                Optional<String> holder = Objects.requireNonNull(current).index().pseudonymOf(subjectHash);
+                if (holder.isPresent()) {
+                    return DirectoryResult.ok(holder.get());
+                }
             }
         }
         return DirectoryResult.passOn(failed);
