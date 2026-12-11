@@ -294,10 +294,17 @@ that B was finalized: `newerSaveExists` does not show it, and `Version.commitId(
   again, pinned to B, only when they do not hold B. That call is `CONFLICT` once the branch moved past B
   (`FinalizeVersionTest.Pinned#referenceOnlyRecoveryAfterTheBranchMoved`, whose assertion on these parents is the
   check).
-* *Numbered entry.* The version commit has at most one parent and never names B. Only the entry bytes can be compared,
-  not the attestation. If B restored the bytes of A, the call returns `newerSaveExists` `false`, as a finalize of B
-  itself would, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
-  procedure for this known limit.
+* *Numbered entry.* The version commit has at most one parent, so its parents do not name B. Its trailer
+  `Source-Commit` does: read the commit message of `Version.commitId()` with plain Git on the clone from
+  `writer.repository()` and compare the trailer with the pinned commit. When it names B, B was finalized. When it
+  names another commit, the call completed an earlier finalize and B was not finalized, whatever `newerSaveExists`
+  says: the repair keeps the `Source-Commit` of A, even if B restored the bytes of A and the call returns
+  `newerSaveExists` `false`, as a finalize of B itself would. The trailer table of the design lists `Source-Commit`
+  (xref:design.adoc#GDR-STORE-13[GDR-STORE-13]); a pinned finalize writing the pin into it is
+  `FinalizeVersionTest.VersionCommits#pinnedFinalizeNamesThePinnedCommit`. A version commit written before the trailer
+  existed, or by another writer, carries no `Source-Commit`; for it only the entry bytes can be compared, not the
+  attestation, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
+  procedure for that known limit.
 
 === Expire drafts
 
