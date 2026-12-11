@@ -97,7 +97,10 @@ import org.jspecify.annotations.Nullable;
  * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
  * one with the form of a finalize subject of any document ({@link DocumentFinalization#isAnyFinalizeSubject}), is
  * {@link StoreOutcome#MALFORMED} with the detail {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes
- * a save commit for a version commit. The signing is prepared
+ * a save commit for a version commit. A message with a line that starts with {@code ---}, which
+ * {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with the detail
+ * {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read or
+ * written. The signing is prepared
  * at most once per save, by the first attempt that writes a commit, and re-used by the later attempts, so the public
  * key is fetched once and a save of an unchanged draft never asks the source; a source that refuses or cannot be
  * reached ends the save with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} before anything is
@@ -350,8 +353,9 @@ final class ExplicitSave {
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
      *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize subject as the
-     *         message (of the document, and onto {@code main} of any document) or a draft that holds a gitlink among
-     *         its changed paths (detail {@value #GITLINK}),
+     *         message (of the document, and onto {@code main} of any document), a message with a line that starts with
+     *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
+     *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         {@link StoreOutcome#REFUSED} for a refusal
      *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
@@ -380,6 +384,10 @@ final class ExplicitSave {
         var draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
             return report(target, SaveResult.NotSaved.of(draftRef));
+        }
+        var checkedMessage = IdentityTrailers.checkMessage(message);
+        if (!checkedMessage.isOk()) {
+            return report(target, SaveResult.NotSaved.of(checkedMessage));
         }
         String subject = message.isBlank() ? defaultSubject(key) : message;
         if (isReservedSubject(target, key, subject)) {

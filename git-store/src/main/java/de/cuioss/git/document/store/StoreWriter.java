@@ -53,8 +53,9 @@ import org.jspecify.annotations.Nullable;
  * {@link SigningKeySource} under the key reference {@code signing.key} (GDR-STORE-12), and carries the trailer
  * {@code Actor} with the author's pseudonym followed by the trailers of the {@link Attestation} of the call, verbatim
  * and in their order, and, for an attestation marked by {@link Attestation#verified(Attestation)}, the trailer
- * {@code Identity-Verification: performed} (GDR-STORE-13). The store reads the trailers of the attestation once per
- * save or finalize, before anything is read from or written to the clone, and never interprets them: a malformed
+ * {@code Identity-Verification: performed} (GDR-STORE-13); a version commit carries last the trailer
+ * {@code Source-Commit} with the full id of the finalized source commit. The store reads the trailers of the
+ * attestation once per save or finalize, before anything is read from or written to the clone, and never interprets them: a malformed
  * attestation, or one that lacks a key {@code commit.required-trailers} names, ends the call with
  * {@link StoreOutcome#MALFORMED} and a detail naming the position and the rule, never a key or a value, and the
  * exception an {@link Attestation#trailers()} throws propagates unchanged to the caller, nothing written in either
@@ -299,7 +300,8 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
      *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize
-     *         subject as the message or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
+     *         subject as the message, a message with a line that starts with {@code ---} (detail
+     *         {@code message: a line starts with ---}, never the message) or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
      *         kept), {@link StoreOutcome#REFUSED} for a
      *         signing key source that refuses or a key of another type than Ed25519,
@@ -388,8 +390,10 @@ public final class StoreWriter implements AutoCloseable {
      * then the version reference. For a per-document collection the version commit merges the working branch into
      * {@code main}, with both tips as its parents; for a numbered collection it takes only the entry's paths from the
      * collection branch onto {@code main}, its only parent. Its message is {@code Finalize <collection>/<id> v<n>},
-     * composed by the store, followed by the trailer {@code Actor} of the user who finalizes and the trailers of the
-     * attestation (GDR-STORE-13); its author is that user, and it is signed through the active signing key source
+     * composed by the store, followed by the trailer {@code Actor} of the user who finalizes, the trailers of the
+     * attestation, the trailer {@code Identity-Verification: performed} for an attestation marked as verified
+     * (GDR-STORE-13) and, last, the trailer {@code Source-Commit} with the full id of the finalized source commit; its
+     * author is that user, and it is signed through the active signing key source
      * (GDR-STORE-12), whose public key is fetched once, by the first attempt that writes a version commit; a finalize
      * that only pushes the missing reference of a merged version never asks the source.
      * <p>
@@ -440,7 +444,9 @@ public final class StoreWriter implements AutoCloseable {
      *         malformed attestation (detail {@code attestation: trailer <n>: <rule>}), an attestation without a
      *         required trailer (detail {@code attestation: required trailer <n>: missing}), content without versions,
      *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
-     *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} or
+     *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} with the detail
+     *         {@code version: the highest version number 999999999 is reached} when the next version would exceed
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,

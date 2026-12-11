@@ -82,7 +82,8 @@ import org.junit.jupiter.api.io.TempDir;
  * unchanged with nothing written; a workflow that requires
  * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
  * four-eyes rule; and the save and version commits of a verified transition carry the trailer
- * {@code Identity-Verification: performed}, those of an unverified one do not.
+ * {@code Identity-Verification: performed}, those of an unverified one do not, and the version commit carries
+ * {@code Source-Commit} with the finalized save last.
  * <p>
  * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
  */
@@ -92,6 +93,9 @@ class IdentityVerificationTest {
 
     /** The trailer of a verified save or version commit (GDR-STORE-13). */
     private static final String EVIDENCE = "Identity-Verification: performed";
+
+    /** The start of the trailer of a version commit naming its finalized source commit (GDR-STORE-13). */
+    private static final String SOURCE_COMMIT = "Source-Commit: ";
 
     private static final Caller AUTHOR =TestPersons.caller("p-author");
 
@@ -548,16 +552,22 @@ class IdentityVerificationTest {
             var submitted = message(remote.repository(), tip(remote.repository(), target));
 
             var finalized = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            var approvedSave = message(remote.repository(), tip(remote.repository(), target));
-            var versionMessage = message(remote.repository(), ObjectId.fromString(finalized.commitId()));
+            var approvedTip = Objects.requireNonNull(tip(remote.repository(), target), "the approve save");
+            var approvedSave = message(remote.repository(), approvedTip);
+            var versionCommit = ObjectId.fromString(finalized.commitId());
+            var versionMessage = message(remote.repository(), versionCommit);
 
             assertAll(
                     () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the attestation of the save"),
                     () -> assertFalse(submitted.contains(EVIDENCE), "an unverified save carries no evidence"),
-                    () -> assertTrue(approvedSave.contains("Auth-Method: mfa\n" + EVIDENCE),
-                            "the evidence after the attestation of the verified save"),
-                    () -> assertTrue(versionMessage.contains("Auth-Method: mfa\n" + EVIDENCE),
-                            "the evidence after the attestation of the verified finalize"));
+                    () -> assertTrue(approvedSave.endsWith("Auth-Method: mfa\n" + EVIDENCE + "\n"),
+                            "the evidence last after the attestation of the verified save"),
+                    () -> assertFalse(approvedSave.contains(SOURCE_COMMIT), "a save carries no Source-Commit"),
+                    () -> assertTrue(versionMessage.endsWith("Auth-Method: mfa\n" + EVIDENCE + "\n" + SOURCE_COMMIT
+                                    + approvedTip.name() + "\n"),
+                            "the evidence after the attestation of the verified finalize, then the finalized save"),
+                    () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
+                            "the version reference names the version commit"));
         }
     }
 }

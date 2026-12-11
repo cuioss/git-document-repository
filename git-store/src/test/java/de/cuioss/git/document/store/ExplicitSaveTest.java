@@ -95,7 +95,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * trailer {@code Actor} and the trailers of a fixed {@link Attestation}; the signature itself is checked by
  * {@link CommitSignatureTest}. The attestation of a save is read once, before anything is read or written: a malformed
  * one, one without a key of {@code commit.required-trailers} and one whose {@code trailers()} throws end the save with
- * nothing written (GDR-STORE-13). The pruning fetch of a save keeps the drafts of a clone whose stored fetch refspec
+ * nothing written (GDR-STORE-13), as does a message with a line that starts with {@code ---}. The pruning fetch of a save keeps the drafts of a clone whose stored fetch refspec
  * reaches beyond the mirrored namespaces.
  * <p>
  * Names, ids, pseudonyms, paths, contents, addresses and times are generated; the reference prefixes, the outcomes and
@@ -499,6 +499,30 @@ class ExplicitSaveTest {
     @Nested
     @DisplayName("Explicit save (GDR-STORE-3)")
     class Save {
+
+        @Test
+        @DisplayName("GDR-STORE-13: a save message with a line that starts with --- is MALFORMED, nothing written")
+        void dividerLineRefused(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word() + "b"));
+            var author = Author.of(pseudonym());
+            var message = word() + "\n\n---" + word() + "\n" + word();
+
+            try (var fixture = open(remote)) {
+                var draft = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "d"))));
+
+                var result = fixture.save(author, key, Map.of(), message);
+
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                "message: a line starts with ---"), result, "malformed, the message never named"),
+                        () -> assertTrue(fixture.operations().pushes().isEmpty(), "nothing pushed"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote target unchanged"),
+                        () -> assertEquals(draft, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
 
         @Test
         @DisplayName("GDR-STORE-3: an executable file and a symbolic link of the draft are saved with their modes")

@@ -92,7 +92,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link ScriptedRepositoryOperations} fails the push of one named reference and moves the remote between fetch and
  * push. With every log record captured down to trace, no path, content or pseudonym reaches a log record or a detail
  * (GDR-NFR-3). The version commit carries the store-composed subject {@code Finalize <collection>/<id> v<n>} followed by
- * the identity trailers (GDR-STORE-13), and a save that imitates both is never taken for a version commit whose
+ * the identity trailers (GDR-STORE-13) and, last, {@code Source-Commit} naming the finalized source commit, and a save that imitates both is never taken for a version commit whose
  * reference is missing.
  * <p>
  * Names, ids, pseudonyms, paths and contents are generated, long enough to appear nowhere by chance; the reference
@@ -177,6 +177,14 @@ class FinalizeVersionTest {
         var block = new StringBuilder("Actor: ").append(pseudonym).append('\n');
         TRAILERS.forEach(trailer -> block.append(trailer.key()).append(": ").append(trailer.value()).append('\n'));
         return block.toString();
+    }
+
+    /**
+     * The trailer block of a version commit: {@link #trailers(String)} followed, last, by {@code Source-Commit} with the
+     * full id of the finalized source commit.
+     */
+    private static String versionTrailers(String pseudonym, ObjectId source) {
+        return trailers(pseudonym) + "Source-Commit: " + source.name() + "\n";
     }
 
     private static Map<String, String> files(String... names) {
@@ -519,19 +527,19 @@ class FinalizeVersionTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: the version commit carries Actor and the attestation when every required key is set")
+        @DisplayName("GDR-STORE-13: the version commit carries Actor, the attestation and Source-Commit last")
         void finalizeCarriesActorAndAttestation(@Remote LocalRemote remote) throws Exception {
             var key = document();
-            fork(remote.repository(), key);
+            var forked = fork(remote.repository(), key);
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote, TestKeys.ed25519().source(),
                          configuration(List.of("Example-Key", "Example-Level")))) {
                 var version = value(fixture.finalizeVersion(author, key));
 
-                assertEquals(message(key, 1) + "\n\n" + trailers(author.pseudonym()),
+                assertEquals(message(key, 1) + "\n\n" + versionTrailers(author.pseudonym(), forked.working()),
                         parse(remote.repository(), ObjectId.fromString(version.commitId())).getFullMessage(),
-                        "the subject, Actor and the attestation verbatim and in order");
+                        "the subject, Actor, the attestation verbatim and in order, and the finalized source commit");
             }
         }
     }
@@ -565,9 +573,13 @@ class FinalizeVersionTest {
                                 parents(remote.repository(), firstCommit), "main tip and working tip"),
                         () -> assertEquals(forked.merged(), tree(remote.repository(), firstCommit),
                                 "the merged tree"),
-                        () -> assertEquals(message(key, 1) + "\n\n" + trailers(author.pseudonym()),
+                        () -> assertEquals(message(key, 1) + "\n\n"
+                                + versionTrailers(author.pseudonym(), forked.working()),
                                 parse(remote.repository(), firstCommit).getFullMessage(),
-                                "the store-composed subject followed by the identity trailers"),
+                                "the store-composed subject, the identity trailers and the merged working tip"),
+                        () -> assertEquals(message(key, 2) + "\n\n" + versionTrailers(author.pseudonym(), working),
+                                parse(remote.repository(), secondCommit).getFullMessage(),
+                                "v2 names the later working tip"),
                         () -> assertEquals(author.pseudonym(),
                                 parse(remote.repository(), firstCommit).getAuthorIdent().getName(),
                                 "the user who finalizes is the author"),
@@ -603,7 +615,7 @@ class FinalizeVersionTest {
             branch.putAll(entryFiles);
             branch.putAll(otherFiles);
             branch.putAll(counter);
-            commit(remote.repository(), StoreReferences.target(key), branch, mainTip);
+            var collectionTip = commit(remote.repository(), StoreReferences.target(key), branch, mainTip);
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
@@ -611,12 +623,38 @@ class FinalizeVersionTest {
 
                 var commit = ObjectId.fromString(version.commitId());
                 assertAll(
+                        () -> assertEquals(message(key, 1) + "\n\n" + versionTrailers(author.pseudonym(), collectionTip),
+                                parse(remote.repository(), commit).getFullMessage(),
+                                "Source-Commit names the collection branch tip the entry was taken from"),
                         () -> assertEquals(StoreReferences.version(key, 1), version.reference(), "v1"),
                         () -> assertEquals(List.of(mainTip), parents(remote.repository(), commit),
                                 "main is the only parent"),
                         () -> assertEquals(merged(base, entryFiles), tree(remote.repository(), commit),
                                 "only the entry's paths; no other entry, no counter file"),
                         () -> assertEquals(commit, tip(remote.repository(), version.reference()), "the reference pushed"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a pinned finalize names the pinned commit in Source-Commit; v1 stays lightweight")
+        void pinnedFinalizeNamesThePinnedCommit(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var version = value(fixture.finalizeVersion(author, key, forked.working()));
+
+                var commit = ObjectId.fromString(version.commitId());
+                Ref reference = Objects.requireNonNull(remote.repository().exactRef(version.reference()),
+                        "the version reference exists");
+                assertAll(
+                        () -> assertEquals(message(key, 1) + "\n\n"
+                                + versionTrailers(author.pseudonym(), forked.working()),
+                                parse(remote.repository(), commit).getFullMessage(), "Source-Commit last, the pin"),
+                        () -> assertEquals(commit, reference.getObjectId(), "the reference names the commit"),
+                        () -> assertNull(remote.repository().getRefDatabase().peel(reference).getPeeledObjectId(),
+                                "a lightweight reference, no annotated tag object"));
             }
         }
 

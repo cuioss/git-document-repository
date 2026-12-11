@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,13 +64,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The identity trailers of GDR-STORE-13: the exact trailer block {@link IdentityTrailers} appends, {@code Actor}
  * followed by the trailers of the {@link Attestation} verbatim and in their order and, for a marked attestation only,
- * {@code Identity-Verification: performed} after them; the reading of an attestation once per call with its required
- * keys; and, against a {@code git-testing} local remote, the trailers on save and version commits only, never on a
- * draft commit, with no address in a trailer or a commit header.
+ * {@code Identity-Verification: performed} after them and, for a version commit, {@code Source-Commit} last; the
+ * reading of an attestation once per call with its required keys; the reserved keys and the count bound tested before
+ * the list is copied; the check of a caller's message for a line that starts with {@code ---}; and, against a
+ * {@code git-testing} local remote, the trailers on save and version commits only, never on a draft commit, with no
+ * address in a trailer or a commit header.
  * <p>
  * Pseudonyms, messages and values are generated; the trailer keys of the store, the layout and the details are the
  * specified vocabulary and kept as literals, and the attestation keys are neutral examples.
@@ -105,6 +110,15 @@ class IdentityTrailersTest {
 
     private static String append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
         return value(IdentityTrailers.append(message, pseudonym, trailers, verified));
+    }
+
+    private static String append(String message, String pseudonym, List<Trailer> trailers, boolean verified,
+            String sourceCommit) {
+        return value(IdentityTrailers.append(message, pseudonym, trailers, verified, sourceCommit));
+    }
+
+    private static String objectId() {
+        return Generators.strings("0123456789abcdef", 40, 40).next();
     }
 
     private static String block(List<Trailer> trailers) {
@@ -178,6 +192,152 @@ class IdentityTrailersTest {
             var result = IdentityTrailers.append(word(), pseudonym, trailers(), false);
 
             assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"), result, "malformed");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a version commit carries Source-Commit last, after Identity-Verification")
+        void sourceCommitLast() {
+            var message = word();
+            var pseudonym = pseudonym();
+            var trailers = trailers();
+            var source = objectId();
+
+            assertAll(
+                    () -> assertEquals(message + "\n\nActor: " + pseudonym + "\n" + block(trailers)
+                            + "Identity-Verification: performed\nSource-Commit: " + source + "\n",
+                            append(message, pseudonym, trailers, true, source), "Source-Commit after the evidence"),
+                    () -> assertEquals(message + "\n\nActor: " + pseudonym + "\n" + block(trailers) + "Source-Commit: "
+                            + source + "\n", append(message, pseudonym, trailers, false, source),
+                            "Source-Commit after the attestation"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a save commit, without a source commit, carries no Source-Commit")
+        void noSourceCommitOnSave() {
+            var message = word();
+            var pseudonym = pseudonym();
+            var trailers = trailers();
+
+            var composed = value(IdentityTrailers.append(message, pseudonym, trailers, true, null));
+
+            assertAll(
+                    () -> assertFalse(composed.contains("Source-Commit"), () -> "no Source-Commit: " + composed),
+                    () -> assertEquals(append(message, pseudonym, trailers, true), composed,
+                            "the same block as without the argument"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Reserved keys and the count bound")
+    class Checking {
+
+        @ParameterizedTest(name = "key {0}")
+        @ValueSource(strings = {"Actor", "identity-verification", "Source-Commit", "source-commit", "SOURCE-COMMIT"})
+        @DisplayName("GDR-STORE-13: Actor, Identity-Verification and Source-Commit are reserved in any case")
+        void reserved(String key) {
+            var result = IdentityTrailers.check(List.of(new Trailer("Example-Key", word()), new Trailer(key, word())));
+
+            assertAll(
+                    () -> assertTrue(IdentityTrailers.isReserved(key), "reserved"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: trailer 2: key reserved"),
+                            result, "refused at its position"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a list far above 32 trailers is MALFORMED before it is copied or read")
+        void oversizedListNotCopied() {
+            int[] reads = {0};
+            List<Trailer> huge = new AbstractList<>() {
+
+                @Override
+                public Trailer get(int index) {
+                    reads[0]++;
+                    return new Trailer("Example-Key", word());
+                }
+
+                @Override
+                public int size() {
+                    return Integer.MAX_VALUE;
+                }
+
+                @Override
+                public Object[] toArray() {
+                    reads[0]++;
+                    return new Object[0];
+                }
+            };
+
+            var result = IdentityTrailers.check(huge);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: more than 32 trailers"),
+                            result, "the count bound"),
+                    () -> assertEquals(0, reads[0], "no entry read and no copy made"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a list that grows to 33 between the bound and the copy is MALFORMED")
+        void listGrowsBeforeCopy() {
+            var entries = new ArrayList<Trailer>();
+            for (int index = 1; index <= 32; index++) {
+                entries.add(new Trailer("Key-" + index, word()));
+            }
+            int[] sizes = {0};
+            List<Trailer> growing = new AbstractList<>() {
+
+                @Override
+                public Trailer get(int index) {
+                    return entries.get(index);
+                }
+
+                @Override
+                public int size() {
+                    return entries.size();
+                }
+
+                @Override
+                public Object[] toArray() {
+                    if (sizes[0]++ == 0) {
+                        entries.add(new Trailer("Key-33", word()));
+                    }
+                    return entries.toArray();
+                }
+            };
+
+            var result = IdentityTrailers.check(growing);
+
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: more than 32 trailers"), result,
+                    "the copy is bounded again");
+        }
+    }
+
+    @Nested
+    @DisplayName("Message check")
+    class MessageCheck {
+
+        @ParameterizedTest(name = "divider {0}")
+        @ValueSource(strings = {"---", "--- ", "----", "---x"})
+        @DisplayName("GDR-STORE-13: a message with a line that starts with --- is MALFORMED without naming it")
+        void dividerRefused(String divider) {
+            var first = word();
+            var last = word();
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "message: a line starts with ---"),
+                            IdentityTrailers.checkMessage(divider + last), "the first line"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "message: a line starts with ---"),
+                            IdentityTrailers.checkMessage(first + "\n" + divider + "\n" + last), "after a line feed"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "message: a line starts with ---"),
+                            IdentityTrailers.checkMessage(first + "\r\n\r\n" + divider), "after CR LF"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "message: a line starts with ---"),
+                            IdentityTrailers.checkMessage(first + "\r" + divider + last), "after a carriage return"));
+        }
+
+        @ParameterizedTest(name = "message {0}")
+        @ValueSource(strings = {"", "--", " ---", "a --- b", "x\n -- -", "-- -\n"})
+        @DisplayName("GDR-STORE-13: a message without a line that starts with --- is accepted unchanged")
+        void otherMessagesAccepted(String message) {
+            assertEquals(StoreResult.ok(message), IdentityTrailers.checkMessage(message), "accepted");
         }
     }
 
@@ -374,8 +534,9 @@ class IdentityTrailersTest {
                             () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, false),
                                     save.getFullMessage(), "the save carries Actor and the attestation"),
                             () -> assertEquals(append("Finalize " + key.collection().name() + "/" + key.id() + " v1",
-                                    author.pseudonym(), trailers, false), finalized.getFullMessage(),
-                                    "the finalize carries Actor and the attestation"),
+                                    author.pseudonym(), trailers, false, saved.commitId()),
+                                    finalized.getFullMessage(),
+                                    "the finalize carries Actor, the attestation and the saved commit it finalized"),
                             () -> {
                                 for (RevCommit commit : List.of(draft, save, finalized)) {
                                     String raw = new String(commit.getRawBuffer(), StandardCharsets.UTF_8);
@@ -421,8 +582,8 @@ class IdentityTrailersTest {
                         () -> assertEquals(append(saveMessage, author.pseudonym(), trailers, true),
                                 save.getFullMessage(), "the evidence trailer after the attestation of the save"),
                         () -> assertEquals(append("Finalize " + key.collection().name() + "/" + key.id() + " v1",
-                                author.pseudonym(), trailers, true), finalized.getFullMessage(),
-                                "the evidence trailer after the attestation of the finalize"));
+                                author.pseudonym(), trailers, true, saved.commitId()), finalized.getFullMessage(),
+                                "the evidence trailer after the attestation, Source-Commit last"));
             }
         }
     }

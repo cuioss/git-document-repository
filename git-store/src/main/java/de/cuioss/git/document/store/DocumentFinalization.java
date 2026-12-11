@@ -64,8 +64,10 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreReferences#MAX_VERSION_NUMBER} ends {@link StoreOutcome#REFUSED} with the detail
  * {@value #VERSIONS_EXHAUSTED}, after the fetch and before any merge, reference or push. The message of the version
  * commit is always {@code Finalize <collection>/<id>
- * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the finalizing user's pseudonym and the
- * checked trailers of the caller's {@link Attestation} (GDR-STORE-13).
+ * v<n>}, composed by the store, followed by the {@link IdentityTrailers} of the finalizing user's pseudonym, the
+ * checked trailers of the caller's {@link Attestation} (GDR-STORE-13) and, last, the trailer
+ * {@value IdentityTrailers#SOURCE_COMMIT} naming the full id of the finalized source commit: the pinned commit, or the
+ * tip of the working or collection branch the attempt fetched.
  * <p>
  * A commit on the first-parent chain of {@code main}, after the commit of {@code v<n-1>}, whose first paragraph (the
  * text before the first blank line) is that store-composed subject and that has the shape of a version commit of the
@@ -388,7 +390,7 @@ final class DocumentFinalization {
             return Optional.of(new StoreResult<>(edits.outcome(), null, edits.detail()));
         }
         GitResult<String> written = writer.write(repository, parents(request.key(), state),
-                metadata(request.author(), request.identity(), state.message(), signing),
+                metadata(request.author(), request.identity(), state.message(), state.source(), signing),
                 Objects.requireNonNull(edits.value()));
         if (!written.isOk()) {
             Optional<StoreResult<Version>> unsigned = committing.signatures().outcomeOf(written, signing,
@@ -516,14 +518,17 @@ final class DocumentFinalization {
 
     /**
      * The metadata of a version commit, built in this one place: author and committer of {@link CommitIdentities},
-     * the store-composed subject followed by the identity trailers, and the signing prepared for the finalize.
+     * the store-composed subject followed by the identity trailers and, last, the trailer
+     * {@value IdentityTrailers#SOURCE_COMMIT} with the full id of the finalized source commit, and the signing prepared
+     * for the finalize. The store-composed subject is not checked by {@link IdentityTrailers#checkMessage}.
      */
     private GitCommitMetadata metadata(Author author, IdentityTrailers.Checked identity, String subject,
-            CommitSignatures.Prepared signing) {
+            ObjectId source, CommitSignatures.Prepared signing) {
         var now = committing.clock().instant();
         CommitIdentities identities = committing.identities();
         String message = Objects.requireNonNull(IdentityTrailers.append(subject, author.pseudonym(),
-                identity.trailers(), identity.verified()).value(), "the pseudonym was checked before the attempts");
+                identity.trailers(), identity.verified(), source.name()).value(),
+                "the pseudonym was checked before the attempts");
         return new GitCommitMetadata(identities.author(author, now), identities.committer(now), message,
                 signing.signing());
     }

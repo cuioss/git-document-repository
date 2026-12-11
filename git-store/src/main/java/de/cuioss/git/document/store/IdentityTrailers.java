@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  * Actor: &lt;pseudonym&gt;
  * &lt;the trailers of the attestation, verbatim and in their order&gt;
  * Identity-Verification: performed     (only for an attestation marked as verified)
+ * Source-Commit: &lt;full id&gt;              (only for a version commit: the finalized source commit)
  * </pre>
  *
  * in the trailer form of {@code git interpret-trailers} ({@code <key>: <value>}, one per line, after a blank line).
@@ -42,9 +43,12 @@ import org.jspecify.annotations.Nullable;
  * save and finalize ({@link #read}): a key consists of ASCII letters, digits and {@code -}, the form of a trailer key
  * that the manual of {@code git interpret-trailers} of Git 2.56.1 states ("The key consists of ASCII alphanumeric
  * characters and hyphens"), of at most {@value #MAX_KEY_LENGTH} characters; a value is on one line, without a control
- * character, of at most {@value #MAX_VALUE_LENGTH} characters; there are at most {@value #MAX_TRAILERS} trailers; no
- * key occurs twice and none is reserved ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION}), each compared without
- * regard to case. Every detail names the position and the rule, never a key or a value (GDR-NFR-3).
+ * character, without U+2028 or U+2029 and without the bidirectional formatting characters U+202A to U+202E, of at
+ * most {@value #MAX_VALUE_LENGTH} characters; there are at most {@value #MAX_TRAILERS} trailers, a bound tested before
+ * the list is copied; no key occurs twice and none is reserved ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION},
+ * {@value #SOURCE_COMMIT}), each compared without regard to case. A caller's commit message has no line that starts
+ * with {@code ---} ({@link #checkMessage}). Every detail names the position and the rule, never a key, a value or a
+ * message (GDR-NFR-3).
  */
 final class IdentityTrailers {
 
@@ -69,11 +73,39 @@ final class IdentityTrailers {
     /** The prefix of every detail about an attestation. */
     static final String DETAIL = "attestation: ";
 
+    /**
+     * The key of the trailer of a version commit that names the full id of the finalized source commit: the commit of
+     * the working or collection branch whose state the version holds.
+     */
+    static final String SOURCE_COMMIT = "Source-Commit";
+
+    /**
+     * The detail of a caller's commit message with a line that starts with {@code ---}; it names the rule, never the
+     * message.
+     */
+    static final String MESSAGE_DIVIDER = "message: a line starts with ---";
+
+    /** The start of a line that {@code git interpret-trailers} reads as the end of the message, {@code ---}. */
+    private static final String DIVIDER = "---";
+
+    /** U+2028 LINE SEPARATOR, which ends a line for a reader that follows Unicode. */
+    private static final char LINE_SEPARATOR = ' ';
+
+    /** U+2029 PARAGRAPH SEPARATOR, which ends a line for a reader that follows Unicode. */
+    private static final char PARAGRAPH_SEPARATOR = ' ';
+
+    /** U+202A LEFT-TO-RIGHT EMBEDDING, the first of the bidirectional formatting characters refused in a value. */
+    private static final char BIDI_FIRST = '‪';
+
+    /** U+202E RIGHT-TO-LEFT OVERRIDE, the last of the bidirectional formatting characters refused in a value. */
+    private static final char BIDI_LAST = '‮';
+
     /** The form of a trailer key: ASCII letters, digits and {@code -}. */
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]+");
 
     /** The reserved keys, lower case. */
-    private static final Set<String> RESERVED = Set.of(lowerCase(ACTOR), lowerCase(IDENTITY_VERIFICATION));
+    private static final Set<String> RESERVED = Set.of(lowerCase(ACTOR), lowerCase(IDENTITY_VERIFICATION),
+            lowerCase(SOURCE_COMMIT));
 
     private IdentityTrailers() {
     }
@@ -190,6 +222,11 @@ final class IdentityTrailers {
         Objects.requireNonNull(trailers, "trailers");
         // the caller's list may change after it was read: validate a private copy and return that same copy, so no
         // entry that was not checked reaches the commit; ArrayList keeps a null entry for the rule "missing"
+        // the bound is tested before the copy, so an oversized list is never copied; the copy is tested again because
+        // the caller's list may have grown in between
+        if (trailers.size() > MAX_TRAILERS) {
+            return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "more than " + MAX_TRAILERS + " trailers");
+        }
         List<@Nullable Trailer> copy = new ArrayList<>(trailers);
         if (copy.size() > MAX_TRAILERS) {
             return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "more than " + MAX_TRAILERS + " trailers");
@@ -223,10 +260,11 @@ final class IdentityTrailers {
             return "key repeated";
         }
         String value = trailer.value();
-        if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+        if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0 || value.indexOf(LINE_SEPARATOR) >= 0
+                || value.indexOf(PARAGRAPH_SEPARATOR) >= 0) {
             return "value not on one line";
         }
-        if (value.chars().anyMatch(Character::isISOControl)) {
+        if (value.chars().anyMatch(c -> Character.isISOControl(c) || c >= BIDI_FIRST && c <= BIDI_LAST)) {
             return "value control character";
         }
         if (value.length() > MAX_VALUE_LENGTH) {
@@ -246,8 +284,8 @@ final class IdentityTrailers {
     }
 
     /**
-     * Whether a key is reserved for the store ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION}), without regard to
-     * case.
+     * Whether a key is reserved for the store ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION},
+     * {@value #SOURCE_COMMIT}), without regard to case.
      *
      * @param key the key
      * @return whether it is reserved
@@ -268,6 +306,25 @@ final class IdentityTrailers {
      * @throws NullPointerException if an argument is {@code null}
      */
     static StoreResult<String> append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
+        return append(message, pseudonym, trailers, verified, null);
+    }
+
+    /**
+     * Appends the identity trailers to a commit message and, for a version commit, the trailer
+     * {@value #SOURCE_COMMIT} last.
+     *
+     * @param message      the message of the commit
+     * @param pseudonym    the pseudonym of the author, of the form {@code [A-Za-z0-9-]+}
+     * @param trailers     the checked trailers of the attestation ({@link #read})
+     * @param verified     whether the trailer {@value #IDENTITY_VERIFICATION} follows them
+     * @param sourceCommit the full id of the finalized source commit, written as {@value #SOURCE_COMMIT} after every
+     *                     other trailer; {@code null} for a save commit, which carries none
+     * @return {@link StoreOutcome#OK} with the message and its trailers, or {@link StoreOutcome#MALFORMED} with the
+     *         detail {@code pseudonym: invalid} for a pseudonym of another form; the detail never carries it
+     * @throws NullPointerException if {@code message}, {@code pseudonym} or {@code trailers} is {@code null}
+     */
+    static StoreResult<String> append(String message, String pseudonym, List<Trailer> trailers, boolean verified,
+            @Nullable String sourceCommit) {
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(pseudonym, "pseudonym");
         Objects.requireNonNull(trailers, "trailers");
@@ -280,7 +337,30 @@ final class IdentityTrailers {
         if (verified) {
             trailer(composed, IDENTITY_VERIFICATION, PERFORMED);
         }
+        if (sourceCommit != null) {
+            trailer(composed, SOURCE_COMMIT, sourceCommit);
+        }
         return StoreResult.ok(composed.toString());
+    }
+
+    /**
+     * Checks a caller's commit message: no line of it may start with {@code ---}, which {@code git interpret-trailers}
+     * reads as the end of the message, so the trailers the store appends would not be read as trailers. The message the
+     * store composes for a version commit is not checked.
+     *
+     * @param message the caller's commit message
+     * @return {@link StoreOutcome#OK} with the message, or {@link StoreOutcome#MALFORMED} with the detail
+     *         {@value #MESSAGE_DIVIDER}; the detail never carries the message
+     * @throws NullPointerException if {@code message} is {@code null}
+     */
+    static StoreResult<String> checkMessage(String message) {
+        Objects.requireNonNull(message, "message");
+        for (String line : message.split("\r\n|\r|\n", -1)) {
+            if (line.startsWith(DIVIDER)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, MESSAGE_DIVIDER);
+            }
+        }
+        return StoreResult.ok(message);
     }
 
     /** The message without its trailing carriage returns and line feeds, in one pass from the end. */
