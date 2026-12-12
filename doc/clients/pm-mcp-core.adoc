@@ -8,7 +8,8 @@
 `pm-mcp-core` is the core repository of the product PM-MCP and a client of the foundation modules `git-core` and
 `git-testing`; it is not part of these libraries. Its module `pm-provider-git` holds the hardened JGit code the
 foundation is taken from. After the switch-over, `pm-provider-git` depends on `git-core`, its working-tree package
-included.
+included. The first step does not wait for a release: `pm-mcp-core` starts on the `0.1.0-SNAPSHOT` of `git-core` (and, in
+test scope, of `git-testing`), and moves to the first release by one version property when it exists.
 
 This document covers everything about this client:
 
@@ -97,10 +98,35 @@ Trees]).
 |`SourceRepository`, `SourceManifest`, `SourceFetch`
 |===
 
-The module logs nothing and carries no native-image metadata of its own. No module of `pm-mcp-core` depends on it;
+The module logs nothing and carries no native-image metadata of its own. (This is the state of 2026-11-12; the module has grown since, see <<_since_the_inventory>>.) No module of `pm-mcp-core` depends on it;
 its consumer is the assembly in `plan-marshall-mcp`. Everything is generic except the corpus adapter and the digest
 format. The cache repository is generic too: one commit fetched into a bare cache under a remote policy, and a file
 read at that commit.
+
+[[_since_the_inventory]]
+== Since the Inventory
+
+The module has grown by about 3,400 lines of production code since the inventory was taken (at commit `287e1a86`), and
+the switch-over is planned against its state of 2026-12-12, not against the table above. What is new and not in the
+inventory:
+
+* *The commit of an explicit path set* with its refusals: `git-core` commits the whole working tree
+  (`WorktreeOperations.commit` takes no path set), so this stays in `pm-provider-git`, opening its repository through
+  `git-core` so that it still runs on `RefusingFS`.
+* *The status with ignored paths*: `worktreeStatus` of `git-core` does not report ignored files, so the status and the
+  worktree digest keep their own reader for the ignored listing.
+* *The merge base, the tree at a revision and the blame at a revision*: `git-core` has no merge-base read and no
+  blame; its `RepositoryReader.snapshot` lists the whole tree of a revision, not a path of it.
+* *A trial merge, the hunks between two revisions, a log of the commits not on a base limited to path prefixes, and a
+  snapshot commit of a working tree with its capture reference*: in work in `pm-mcp-core`. `git-core` has related
+  pieces (`InCoreMerger`, `RepositoryReader.changes` and `history`, `InCoreWriter`, `ReferenceUpdater`), and
+  `pm-mcp-core` decides per operation whether to adopt the library's piece, keep its own, or contribute the operation
+  here, adopting one only where its own tests for the operation stay green on the library's code.
+* *The commit primitives* (`primitive/`): domain code of PM-MCP, stays.
+
+A gap that a second client would want filled is a request to this repository, not a patch in the client: a merge-base
+read, a blame, a status with ignored paths and a commit of an explicit path set are the candidates. The facade
+`GitOperations` keeps its interface for the assembly throughout.
 
 == What Moves Where
 
@@ -272,7 +298,12 @@ The work package that switches `pm-provider-git` over consists of these items:
 . *The Module Structure Specification* of PM-MCP: `pm-provider-git` may depend on `git-core`.
 . *The enforcer rules of the root POM* name the new artifacts, and `BuildGuardsIT` proves the changed rule. JGit stays
   a dependency of `pm-provider-git` through `git-core`; `pm-core` and `pm-workflow` stay without JGit.
-. *The registry.* Artifacts under `de.cuioss` from Maven Central need no change of the group filter in `.mvn/rrf`.
+. *The registry.* A release of `git-core` comes from Maven Central and needs no change of the group filter in
+  `.mvn/rrf`. The `SNAPSHOT` does not: it is served by the Central snapshot repository, which the parent POM of
+  `pm-mcp-core` switches off for every module. `pm-mcp-core` adds a settings profile of its own (not the profile of the
+  organisation registry, which a developer's own `settings.xml` may replace) with that repository under the id the
+  parent switches off, and the group id filter limits it to `de.cuioss`. This was verified by a resolve in a clean local
+  repository on 2026-12-12. The profile goes when the first release exists.
 . *The documentation*: `pm-provider-git/README.adoc`, its developer documentation, ADR 012 of PM-MCP for the generator
   that moves out of `pm-provider-git:tests`, and an ADR for the extraction.
 . *The assembly* `plan-marshall-mcp` keeps its interface through the facade. The native build of `pm-mcpd` against the
@@ -290,7 +321,7 @@ The switch-over takes two steps:
   The classes and their tests go into `git-core`, the worktree part into its package
   `de.cuioss.git.document.core.worktrees`, and the generator into `git-testing`. Each is a copy without history whose
   commit names the source (owner's decision, 2026-11-17). `git-core` and `git-testing` are filled; the first release
-  follows.
+  follows. The work package in `pm-mcp-core` does not wait for it and starts on the `SNAPSHOT`.
 . Work package in `pm-mcp-core`: switch `pm-provider-git` onto `git-core` and reduce it to facade, adapter and
   digest, with the changes listed above.
 
