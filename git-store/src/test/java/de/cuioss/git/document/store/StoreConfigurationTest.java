@@ -65,7 +65,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The typed configuration of the store (Configuration of {@code git-store}): a full tree, a minimal tree with every
  * documented default, every missing required key, every malformed typed key, unknown keys, the refusal of an anchor
  * key equal to the commit-signing key (GDR-STORE-18), the list {@code commit.required-trailers} with its malformed and
- * reserved entries (GDR-STORE-13), and GDR-NFR-3: no refused value appears in a result detail or a
+ * reserved entries ({@code Actor}, {@code Identity-Verification}, {@code Source-Commit}, in any case; GDR-STORE-13),
+ * and GDR-NFR-3: no refused value appears in a result detail or a
  * log record, and every refusal is logged once as {@code GIT_STORE-100}.
  * <p>
  * Values are generated; the configuration keys, the ISO 8601 texts of the documented defaults and the HTTPS origin
@@ -559,6 +560,11 @@ class StoreConfigurationTest {
                         "commit.required-trailers[0]"),
                 Arguments.of("commit.required-trailers", List.of("Example-Key", "IDENTITY-VERIFICATION"),
                         "commit.required-trailers[1]"),
+                Arguments.of("commit.required-trailers", List.of("Source-Commit"), "commit.required-trailers[0]"),
+                Arguments.of("commit.required-trailers", List.of("Example-Key", "source-commit"),
+                        "commit.required-trailers[1]"),
+                Arguments.of("commit.required-trailers", List.of("Example-Key", "Other-Key", "SOURCE-COMMIT"),
+                        "commit.required-trailers[2]"),
                 Arguments.of("commit.required-trailers", List.of(7), "commit.required-trailers[0]"),
                 Arguments.of("commit.required-trailers", List.of(" "), "commit.required-trailers[0]"),
                 Arguments.of("commit.required-trailers", List.of(""), "commit.required-trailers[0]"),

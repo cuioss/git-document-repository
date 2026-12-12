@@ -19,6 +19,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -49,7 +50,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -112,9 +113,12 @@ class ErasureTest {
                 + "  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
     }
 
-    /** An administrator whose pseudonym names no entry. */
-    private static Author administrator() {
-        return Author.of(new Pseudonyms().next());
+    /**
+     * An administrator whose pair no entry holds; its login makes the directory hold a pseudonym for it, which names no
+     * entry, so the writer can author the administrator's writes.
+     */
+    private static Caller administrator(GitPersonDirectory persons) {
+        return loggedIn(persons, AUTHORITY);
     }
 
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
@@ -168,12 +172,14 @@ class ErasureTest {
         files.put(PersonIndex.ERASURES, EARLIER_ITEMS);
         ObjectId before = commitOnMain(remote.repository(), files);
         var alias = word();
-        var administrator = administrator();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
         try {
             var persons = attached(remote, alias, opened);
+            var administrator = administrator(persons);
             ObjectId entryBlob = blobOf(remote.repository(), mainCommit(remote.repository()), path(erased));
+            String administratorPseudonym = value(persons.pseudonym(administrator.authority(),
+                    administrator.subject()));
 
             var result = persons.erase(erased, administrator, attestation());
             RevCommit commit = mainCommit(remote.repository());
@@ -196,9 +202,9 @@ class ErasureTest {
                             "the history is not rewritten"),
                     () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), entry,
                             "the former member with the recorded memberships"),
-                    () -> assertEquals(administrator.pseudonym(), commit.getAuthorIdent().getName(),
+                    () -> assertEquals(administratorPseudonym, commit.getAuthorIdent().getName(),
                             "the administrator authors the erasure"),
-                    () -> assertEquals(List.of(administrator.pseudonym()), commit.getFooterLines("Actor"),
+                    () -> assertEquals(List.of(administratorPseudonym), commit.getFooterLines("Actor"),
                             "the administrator is the Actor"),
                     () -> assertTrue(commit.getFullMessage().contains(erased), "the message names the pseudonym"),
                     () -> texts.forEach(text -> assertAll(
@@ -211,7 +217,7 @@ class ErasureTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-6: after the erasure the same authority and subject log in again under a new, unlinked pseudonym")
+    @DisplayName("GDR-DIR-6: after the erasure the same authority and subject get a new, unlinked pseudonym only through a login")
     void shouldGiveNewPseudonymAfterErasure(@Remote LocalRemote remote) throws Exception {
         String erased = new Pseudonyms().next();
         String subject = word();
@@ -223,12 +229,16 @@ class ErasureTest {
             var persons = attached(remote, alias, opened);
             var loginBefore = persons.login(AUTHORITY, subject);
 
-            value(persons.erase(erased, administrator(), attestation()));
+            value(persons.erase(erased, administrator(persons), attestation()));
+            var beforeLogin = persons.pseudonym(AUTHORITY, subject);
             var loginAfter = persons.login(AUTHORITY, subject);
             String next = value(persons.pseudonym(AUTHORITY, subject));
 
             assertAll(
                     () -> assertEquals(erased, value(loginBefore), "bound before"),
+                    () -> assertEquals(StoreOutcome.REFUSED, beforeLogin.outcome(),
+                            "no pseudonym after the erasure until a login"),
+                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beforeLogin.detail(), "the fixed detail"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, loginAfter.outcome(),
                             "an entry is required again"),
                     () -> assertNotEquals(erased, next, "a new pseudonym"),
@@ -264,7 +274,7 @@ class ErasureTest {
             AtomicReference<DirectoryResult<String>> firstResult = new AtomicReference<>();
             AtomicReference<ObjectId> firstCommit = new AtomicReference<>();
             beforeSign.set(() -> {
-                firstResult.set(one.erase(first, administrator(), attestation()));
+                firstResult.set(one.erase(first, administrator(one), attestation()));
                 try {
                     firstCommit.set(mainCommit(remote.repository()).getId());
                 } catch (IOException e) {
@@ -272,7 +282,7 @@ class ErasureTest {
                 }
             });
 
-            var secondResult = two.erase(second, administrator(), attestation());
+            var secondResult = two.erase(second, administrator(two), attestation());
             RevCommit secondCommit = mainCommit(remote.repository());
             String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
             value(opened.getFirst().writer().fetch());
@@ -314,7 +324,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var erasing = persons.erase(second, administrator(), attestation());
+            var erasing = persons.erase(second, administrator(persons), attestation());
             RevCommit commit = mainCommit(remote.repository());
             String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
             var loginAfter = persons.login(AUTHORITY, subject);
@@ -364,7 +374,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var full = persons.erase(entry, administrator(), attestation());
+            var full = persons.erase(entry, administrator(persons), attestation());
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), full.outcome(),
@@ -397,7 +407,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var erasing = persons.erase(erased, administrator(), attestation());
+            var erasing = persons.erase(erased, administrator(persons), attestation());
             RevCommit commit = mainCommit(remote.repository());
             List<String> texts = new ArrayList<>(logTexts());
             texts.add(String.valueOf(erasing.detail()));
@@ -434,8 +444,8 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var flow = persons.erase(entry, administrator(), attestation());
-            var missing = persons.erase(new Pseudonyms().next(), administrator(), attestation());
+            var flow = persons.erase(entry, administrator(persons), attestation());
+            var missing = persons.erase(new Pseudonyms().next(), administrator(persons), attestation());
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), flow.outcome(),
@@ -470,7 +480,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var refused = persons.erase(entry, administrator(), attestation());
+            var refused = persons.erase(entry, administrator(persons), attestation());
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
@@ -510,7 +520,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
 
-            var full = persons.erase(entry, administrator(), attestation());
+            var full = persons.erase(entry, administrator(persons), attestation());
             List<String> texts = new ArrayList<>(logTexts());
             texts.add(String.valueOf(full.detail()));
 

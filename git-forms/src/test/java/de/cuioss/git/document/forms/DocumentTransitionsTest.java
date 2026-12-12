@@ -45,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -56,7 +57,7 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.RepositoryRegistry;
@@ -64,6 +65,7 @@ import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreProviders;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
@@ -274,9 +276,9 @@ class DocumentTransitionsTest {
     record Fixture(StoreWriter writer, Repository bareClone, DocumentTransitions transitions, StoreIndex<Boolean> index)
             implements AutoCloseable {
 
-        DocumentTransitions.Result perform(Author author, Attestation attestation, DocumentKey key, String transition,
+        DocumentTransitions.Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition,
                 List<GitTreeEdit> edits) {
-            return transitions.perform(author, attestation, key, transition, DocumentTransitions.Change.of(edits,
+            return transitions.perform(caller, attestation, key, transition, DocumentTransitions.Change.of(edits,
                     "Transition " + transition));
         }
 
@@ -358,7 +360,8 @@ class DocumentTransitionsTest {
         var gitDir = temp.resolve("clone.git");
         var writer = value(StoreWriter.open(new StoreRepository("register", remote.uri().toString(), "internal", null),
                 gitDir, new TechnicalUser("store", null, new UsernamePasswordCredentialsProvider("store", "secret")),
-                configuration, List.of(), signing, operations, Clock.fixed(NOW, ZoneOffset.UTC)));
+                configuration, List.of(), new StoreProviders(signing, TestPersons.DIRECTORY, null), operations,
+                Clock.fixed(NOW, ZoneOffset.UTC)));
         try {
             Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
             StoreIndex<Boolean> index = value(StoreIndex.open(writer,
@@ -409,7 +412,7 @@ class DocumentTransitionsTest {
         DocumentTransitions.Result.@Nullable Performed last = null;
         for (String transition : transitions) {
             List<GitTreeEdit> edits = "edit".equals(transition) ? complete(key, "First") : List.of();
-            last = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, transition, edits));
+            last = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, transition, edits));
         }
         return Objects.requireNonNull(last, "at least one transition");
     }
@@ -513,7 +516,7 @@ class DocumentTransitionsTest {
     void transitionRefused(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             var notAllowed = fixture.perform(author, ATTESTATION, key, "approve", complete(key, "First"));
             var unknown = fixture.perform(author, ATTESTATION, key, "publish", complete(key, "First"));
@@ -532,11 +535,47 @@ class DocumentTransitionsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a failed resolution of the caller's pseudonym is passed on by a transition, nothing written and the verifier not called")
+    void failedPseudonymResolutionIsPassedOn(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var working = commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+        var verifierCalls = new AtomicInteger();
+        IdentityVerifier counting = request -> {
+            verifierCalls.incrementAndGet();
+            return VerificationResult.VERIFIED;
+        };
+        // the test directory resolves only its one authority, so this caller has no pseudonym
+        var unknown = Caller.of("unknown-authority", TestPersons.SUBJECT_PREFIX + "p-author");
+        try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                     new TestSigning(Integer.MAX_VALUE), counting)) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(unknown, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result, "not performed"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), result.outcome(),
+                            "the directory's outcome passed on"),
+                    () -> assertEquals(Optional.of("the test directory knows one authority"), result.detail(),
+                            "the directory's detail"),
+                    () -> assertEquals(0, verifierCalls.get(), "the verifier is not called"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-2: leaving the initial state checks required and names the JSON Pointers")
     void requiredOnLeavingInitialState(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             var edits = List.<GitTreeEdit>of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                     data("First", null, null)));
@@ -563,7 +602,7 @@ class DocumentTransitionsTest {
                 Map.of(directory(inReview) + DocumentLayout.DOCUMENT_FILE, data("First", null, "review")), main);
         commit(remote.repository(), StoreReferences.target(approved),
                 Map.of(directory(approved) + DocumentLayout.DOCUMENT_FILE, data("Second", null, "approved")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
@@ -588,7 +627,7 @@ class DocumentTransitionsTest {
     void invalidRefused(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             var result = fixture.perform(author, ATTESTATION, key, "submit", complete(key, "x".repeat(41)));
 
@@ -615,7 +654,7 @@ class DocumentTransitionsTest {
         var summary = directory(key) + "narrative/summary.adoc";
         var first = commit(remote.repository(), target,
                 Map.of(document, data("First", "owner", "draft"), summary, bytes("The first summary.\n")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
@@ -648,7 +687,7 @@ class DocumentTransitionsTest {
         var key = new DocumentKey(collection, "R-001");
         var entry = COLLECTION + "/R-001.yaml";
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
             performed(fixture.perform(author, ATTESTATION, key, "submit",
                     List.of(new GitTreeEdit.Put(entry, data("First", "owner", null)))));
@@ -671,7 +710,7 @@ class DocumentTransitionsTest {
         var target = StoreReferences.target(key);
         var working = commit(remote.repository(), target,
                 Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
 
@@ -700,7 +739,7 @@ class DocumentTransitionsTest {
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         var signing = new TestSigning(1);
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()), signing)) {
             value(fixture.writer().fetch());
@@ -735,8 +774,8 @@ class DocumentTransitionsTest {
             perform(fixture, key, TO_FIRST_VERSION);
             var finalized = tip(remote.repository(), StoreReferences.MAIN);
 
-            var again = fixture.perform(Author.of("p-author"), ATTESTATION, key, "approve", List.of());
-            var submit = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", List.of());
+            var again = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve", List.of());
+            var submit = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
@@ -757,7 +796,7 @@ class DocumentTransitionsTest {
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         var signing = new TestSigning(1);
         AtomicBoolean moved = new AtomicBoolean();
         try (var fixture = open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()), signing)) {
@@ -798,7 +837,7 @@ class DocumentTransitionsTest {
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", fragment));
         try (var fixture = open(remote)) {
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
+            var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", edits);
 
             var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
                     () -> "not performed: " + result.outcome() + " " + result.detail());
@@ -829,7 +868,7 @@ class DocumentTransitionsTest {
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
         try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits);
+            var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", edits);
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
@@ -849,7 +888,7 @@ class DocumentTransitionsTest {
         List<GitTreeEdit> edits = new ArrayList<>(complete(key, "First"));
         edits.add(new GitTreeEdit.Put(output, bytes("foreign content\n")));
         try (var fixture = open(remote)) {
-            performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", edits));
+            performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", edits));
 
             var committed = Objects.requireNonNull(files(remote.repository(), StoreReferences.target(key)).get(output));
             assertAll(
@@ -909,7 +948,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of());
+            var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "the validation of the saved commit"),
@@ -930,7 +969,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of());
+            var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of());
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.Refused(
@@ -950,7 +989,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var saved = tip(remote.repository(), target);
 
-            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
 
             var versionCommit = ObjectId.fromString(republished.commitId());
             assertAll(
@@ -974,7 +1013,7 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var republished = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
 
             var rewritten = tip(remote.repository(), target);
             assertAll(
@@ -997,7 +1036,7 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var before = tip(remote.repository(), target);
 
-            var saved = performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "resave",
+            var saved = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "resave",
                     List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner",
                             null)))));
 
@@ -1023,7 +1062,7 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             commit(remote.repository(), target, Map.of(document, data("Changed", "owner", "review")), first);
 
-            performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "rework", List.of()));
+            performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "rework", List.of()));
 
             assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "draft"),
                     decoded(remote, target, key), "the concurrent title and the new state");
@@ -1038,7 +1077,7 @@ class DocumentTransitionsTest {
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var first = commit(remote.repository(), target, Map.of(document, data("First", "owner", "draft")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
@@ -1060,7 +1099,7 @@ class DocumentTransitionsTest {
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var first = commit(remote.repository(), target, Map.of(document, data("First", "owner", "draft")), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
@@ -1086,7 +1125,7 @@ class DocumentTransitionsTest {
         withNote.put("note", "remove me");
         withNote.put("state", "draft");
         var first = commit(remote.repository(), target, Map.of(document, fields(withNote)), main);
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(author, ATTESTATION, key, "edit",
@@ -1140,7 +1179,7 @@ class DocumentTransitionsTest {
                                  saved[0]);
                      }
                  })) {
-                var result = fixture.perform(Author.of("p-author"), ATTESTATION, key, "approve", List.of());
+                var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve", List.of());
 
                 var notPerformed = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result);
                 assertAll(
@@ -1186,8 +1225,8 @@ class DocumentTransitionsTest {
 
     /** Edits an item with a link and submits it, the save that checks the link. */
     private static DocumentTransitions.Result submitLinking(Fixture fixture, DocumentKey key, String related) {
-        performed(fixture.perform(Author.of("p-author"), ATTESTATION, key, "edit", linking(key, related)));
-        return fixture.perform(Author.of("p-author"), ATTESTATION, key, "submit", List.of());
+        performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "edit", linking(key, related)));
+        return fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", List.of());
     }
 
     @Test

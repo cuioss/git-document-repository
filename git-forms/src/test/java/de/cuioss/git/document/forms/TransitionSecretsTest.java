@@ -34,7 +34,6 @@ import java.util.logging.LogRecord;
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Trailer;
@@ -97,7 +96,7 @@ class TransitionSecretsTest {
         var key = DocumentTransitionsTest.document();
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var pseudonym = "p" + WORDS.next();
-        var author = Author.of(pseudonym);
+        var author = TestPersons.caller(pseudonym);
         var title = WORDS.next();
         var owner = WORDS.next();
         var tooLong = WORDS.next() + "x".repeat(40);
@@ -170,7 +169,7 @@ class TransitionSecretsTest {
     void refusalLoggedByOutcome(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         DocumentKey key = DocumentTransitionsTest.document();
-        var author = Author.of("p" + WORDS.next());
+        var author = TestPersons.caller("p" + WORDS.next());
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {

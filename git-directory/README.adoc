@@ -13,7 +13,8 @@ The module reads two kinds of data from the tip of `main` of a store repository:
   `<catalog>:<id>` to its entry for `git-forms`.
 * `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
   and resolves an authority and a subject to a pseudonym and a pseudonym to its entry. Its writes go onto `main` of the
-  persons' repository, each a save with the application's author and attestation.
+  persons' repository, each a save with the application's attestation, authored by the pseudonym the store resolves
+  through this directory. Only its first login `login` creates a pseudonym; `pseudonym` only looks one up.
 
 Both read the tip when attached and again on every new commit of `main` the store delivers, and answer from memory.
 Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception.
@@ -38,7 +39,7 @@ The module is not:
 *Personal data.* A repository holds no authority and no subject, only the subject hash. No detail, log message or
 commit message of the module names a person's name, a subject or a subject hash. The module has no e-mail field and
 writes no address of its own. A commit's e-mail fields carry an address only when `commit.email` of the store is
-`true` (default `false`) and the application supplied one, in the `Author` or in the writer's `TechnicalUser`, the
+`true` (default `false`) and the application supplied one, in the `Caller` or in the writer's `TechnicalUser`, the
 committer. The name of the `TechnicalUser` is not gated by that setting (`CommitIdentities`).
 
 What the application enters is saved as given: the name of a person entry, and the trailers of an attestation, which

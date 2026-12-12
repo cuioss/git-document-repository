@@ -27,7 +27,7 @@ import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -83,18 +83,27 @@ final class TransitionRunner {
     }
 
     /**
-     * Performs a transition of the workflow on a document or entry, see {@link DocumentTransitions#perform}.
+     * Performs a transition of the workflow on a document or entry, see {@link DocumentTransitions#perform}. The
+     * pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
+     * check and before anything is read or written; a non-success is the transition's result, passed on.
      *
-     * @param author      the author
-     * @param attestation what the caller attests about the author
+     * @param caller      the caller
+     * @param attestation what the caller attests about themselves
      * @param key         the document or entry
      * @param transition  the name of the transition
      * @param change      the edits, the expected blob ids and the message of the call
      * @return the result of the transition, logged
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    Result perform(Author author, Attestation attestation, DocumentKey key, String transition, Change change) {
+    Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change) {
         context.requireCollection(key);
+        StoreResult<String> resolved = writer.pseudonym(caller);
+        if (!resolved.isOk()) {
+            return report(NO_MECHANISM, TransitionOutcomes.passOn(resolved));
+        }
+        String pseudonym = Objects.requireNonNull(resolved.value());
+        // every write of the transition expects the pseudonym resolved here, so a binding published meanwhile ends it
+        var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation, key);
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
         try {
@@ -108,10 +117,10 @@ final class TransitionRunner {
         String state = Objects.requireNonNull(current.value());
         FormsResult<Transition> found = context.transition(transition, state);
         Resolution resolution = found.isOk() ? new Allowed(Objects.requireNonNull(found.value()), null, false)
-                : resume(new Caller(author, attestation, key), documentPath, transition, state, found);
+                : resume(invocation, documentPath, transition, state, found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
-            case Allowed allowed -> run(author, attestation, key, change, documentPath, allowed);
+            case Allowed allowed -> run(invocation, change, documentPath, allowed);
         };
     }
 
@@ -120,19 +129,26 @@ final class TransitionRunner {
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
      * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the one call of the verifier when the stage declares
      * {@code verify-identity} for the operation, before anything is written, then the save of the self-loop of the
-     * current state on {@code save} named after the operation, whose step writes the part of the stage. Logged with
-     * the mechanism {@code save}.
+     * current state on {@code save} named after the operation, whose step writes the part of the stage. The pseudonym
+     * of the caller is resolved once, as for {@link #perform}. Logged with the mechanism {@code save}.
      *
-     * @param caller    the author, the attestation and the key of the call
-     * @param stageName the name of the stage
-     * @param change    the edits of other files, the expected blob ids and the message of the call
-     * @param operation {@code complete} or {@code reopen}
+     * @param caller      the caller
+     * @param attestation what the caller attests about themselves
+     * @param key         the document
+     * @param stageName   the name of the stage
+     * @param change      the edits of other files, the expected blob ids and the message of the call
+     * @param operation   {@code complete} or {@code reopen}
      * @return the result of the operation, logged
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    Result operate(Caller caller, String stageName, Change change, TransitionCall.Operation operation) {
-        DocumentKey key = caller.key();
+    Result operate(Caller caller, Attestation attestation, DocumentKey key, String stageName, Change change,
+            TransitionCall.Operation operation) {
         context.requireCollection(key);
+        StoreResult<String> resolved = writer.pseudonym(caller);
+        if (!resolved.isOk()) {
+            return report(NO_MECHANISM, TransitionOutcomes.passOn(resolved));
+        }
+        String pseudonym = Objects.requireNonNull(resolved.value());
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
         try {
@@ -153,13 +169,13 @@ final class TransitionRunner {
         var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify);
         String mechanism = Mechanism.SAVE.fileName();
         if (verify) {
-            @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(),
-                    caller.author().pseudonym(), key, selfLoop, stage.name()));
+            @Nullable Result refusal = verify(new VerificationRequest(attestation, pseudonym, key, selfLoop,
+                    stage.name()));
             if (refusal != null) {
                 return report(mechanism, refusal);
             }
         }
-        var call = new TransitionCall(caller.author(), caller.attestation(), verify, key, selfLoop, change,
+        var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, attestation, verify, key, selfLoop, change,
                 documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
         return report(mechanism, save.perform(call));
     }
@@ -167,11 +183,12 @@ final class TransitionRunner {
     /**
      * Who performs a transition on what, before the transition is known.
      *
-     * @param author      the author
-     * @param attestation what the caller attests about the author
+     * @param caller      the caller
+     * @param pseudonym   the pseudonym of the caller, resolved once through {@link StoreWriter#pseudonym(Caller)}
+     * @param attestation what the caller attests about themselves
      * @param key         the document or entry
      */
-    record Caller(Author author, Attestation attestation, DocumentKey key) {
+    private record Invocation(Caller caller, String pseudonym, Attestation attestation, DocumentKey key) {
     }
 
     /** How the lookup of a transition in the current state ended: a transition to run, or a result that ends it. */
@@ -211,7 +228,7 @@ final class TransitionRunner {
      * before the fetch and before anything is written, then a fetch of the writer, so the clone mirrors the remote's
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
-     * @param caller       the author, the attestation and the key of the call, without a transition yet
+     * @param caller       the caller, its pseudonym, the attestation and the key of the call, without a transition yet
      * @param documentPath the path of its document file
      * @param transition   the name of the transition
      * @param state        the current state
@@ -223,7 +240,7 @@ final class TransitionRunner {
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
      *         the state, or the read failure of the clone
      */
-    private Resolution resume(Caller caller, String documentPath, String transition, String state,
+    private Resolution resume(Invocation caller, String documentPath, String transition, String state,
             FormsResult<Transition> found) {
         Optional<Transition> resumable = context.resumable(transition, state);
         if (resumable.isEmpty()) {
@@ -232,8 +249,8 @@ final class TransitionRunner {
         Transition finalizing = resumable.get();
         boolean verified = false;
         if (finalizing.verifyIdentity()) {
-            @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(),
-                    caller.author().pseudonym(), caller.key(), finalizing, null));
+            @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(), caller.pseudonym(),
+                    caller.key(), finalizing, null));
             if (refusal != null) {
                 return new Ended(finalizing.mechanism().fileName(), refusal);
             }
@@ -269,29 +286,28 @@ final class TransitionRunner {
      * then the mechanism, or the resumption of the finalize of the tip without a version, whose data are checked as a
      * finalize checks them before anything is written ({@link TransitionSave#resumeFinalize}).
      *
-     * @param author       the author
-     * @param attestation  what the caller attests about the author
-     * @param key          the document or entry
+     * @param invocation   the caller, its pseudonym, the attestation and the key of the call
      * @param change       the edits, the expected blob ids and the message of the call
      * @param documentPath the path of its document file
      * @param resolution   the allowed transition and, for a resumed finalize, the tip without a version
      * @return the result, logged with the mechanism of the transition
      */
-    private Result run(Author author, Attestation attestation, DocumentKey key, Change change, String documentPath,
-            Allowed resolution) {
+    private Result run(Invocation invocation, Change change, String documentPath, Allowed resolution) {
         Transition allowed = resolution.transition();
         @Nullable String unfinalized = resolution.unfinalized();
         String mechanism = allowed.mechanism().fileName();
         boolean verified = resolution.verified();
+        DocumentKey key = invocation.key();
         if (allowed.verifyIdentity() && !verified) {
-            @Nullable Result refusal = verify(new VerificationRequest(attestation, author.pseudonym(), key, allowed,
-                    null));
+            @Nullable Result refusal = verify(new VerificationRequest(invocation.attestation(),
+                    invocation.pseudonym(), key, allowed, null));
             if (refusal != null) {
                 return report(mechanism, refusal);
             }
             verified = true;
         }
-        var call = new TransitionCall(author, attestation, verified, key, allowed, change, documentPath);
+        var call = new TransitionCall(invocation.caller(), invocation.pseudonym(), invocation.attestation(), verified,
+                key, allowed, change, documentPath);
         return report(mechanism, unfinalized == null ? save.perform(call) : save.resumeFinalize(call, unfinalized));
     }
 

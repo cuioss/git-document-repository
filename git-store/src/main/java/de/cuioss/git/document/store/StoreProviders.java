@@ -90,8 +90,10 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
      * {@value SignedAnchorProvider#PROVIDER_ID} (GDR-STORE-15): a start that anchors nothing, or that anchors with the
      * built-in provider, never instantiates one, so a broken anchor provider on the class path cannot stop it. A
      * {@link ServiceConfigurationError} while loading a provider, the error {@link ServiceLoader} documents for a
-     * provider that cannot be found, loaded or instantiated, is {@link StoreOutcome#MALFORMED} naming the service
-     * interface and is logged as {@code GIT_STORE-100}; every other exception propagates. Otherwise the selection is
+     * provider that cannot be found, loaded or instantiated, and a {@link LinkageError} of a provider class that
+     * reaches the iterator unwrapped, are {@link StoreOutcome#MALFORMED} with the detail
+     * {@code <Interface>: a provider cannot be loaded}, naming the service interface and never the class of the
+     * provider, and are logged as {@code GIT_STORE-100}; every other exception propagates. Otherwise the selection is
      * that of {@link #select(StoreConfiguration, Iterable, Iterable, Iterable)}.
      *
      * @param configuration the configuration of the store
@@ -302,7 +304,10 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
      * @param <S>     the service type
      * @return {@link StoreOutcome#OK} with the providers, possibly empty, or {@link StoreOutcome#MALFORMED} naming the
      * service interface when a provider cannot be loaded: the {@link ServiceConfigurationError} that the iterator of
-     * {@link ServiceLoader} documents for a provider that cannot be found, loaded or instantiated
+     * {@link ServiceLoader} documents for a provider that cannot be found, loaded or instantiated, or a
+     * {@link LinkageError} that reaches the iterator unwrapped, such as a {@link NoClassDefFoundError} of a class the
+     * provider needs or an {@link ExceptionInInitializerError} of its static initializer; the detail names the service,
+     * never the class of the provider
      */
     private static <S> StoreResult<List<S>> loadAll(Class<S> service) {
         List<S> providers = new ArrayList<>();
@@ -310,8 +315,9 @@ public record StoreProviders(SigningKeySource signing, PersonDirectory persons, 
             for (S provider : ServiceLoader.load(service)) {
                 providers.add(provider);
             }
-        } catch (ServiceConfigurationError e) {
-            // neither the error nor its message is logged: a failing provider may name a credential in either
+        } catch (ServiceConfigurationError | LinkageError e) {
+            // neither the error nor its message is logged: a failing provider may name a credential in either; the
+            // class of the provider is not named either, only the service
             LOGGER.debug("Loading a provider of %s failed with %s", service.getName(), e.getClass().getName());
             return StoreResult.of(StoreOutcome.MALFORMED, service.getSimpleName() + ": a provider cannot be loaded");
         }

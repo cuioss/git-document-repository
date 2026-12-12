@@ -41,7 +41,7 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AnchorVerification;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreConfiguration;
@@ -210,8 +210,10 @@ class Rfc3161AnchoringTest {
         return key;
     }
 
-    private static Author author() {
-        return Author.of(Generators.strings("abcdefghijklmnopqrstuvwxyz0123456789", 16, 24).next());
+    /** A caller of the test authority, whose pseudonym the test person directory resolves to its subject. */
+    private static Caller author() {
+        return Caller.of(TestStoreProviders.AUTHORITY,
+                Generators.strings("abcdefghijklmnopqrstuvwxyz0123456789", 16, 24).next());
     }
 
     @Test

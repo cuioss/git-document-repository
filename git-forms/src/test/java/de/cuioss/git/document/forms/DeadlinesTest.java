@@ -52,7 +52,6 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
-import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
@@ -332,7 +331,7 @@ class DeadlinesTest {
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
                  StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
                          Map.of(collection, deadlines.contributor())))) {
-                var author = Author.of("p-author");
+                var author = TestPersons.caller("p-author");
                 var edits = List.<GitTreeEdit>of(
                         new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                                 DocumentTransitionsTest.data("First", "owner", null)),

@@ -15,6 +15,10 @@
  */
 package de.cuioss.git.document.store;
 
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -75,7 +79,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code GIT_STORE-100}, a success logged as {@code GIT_STORE-1}, {@link StoreProviders#load(StoreConfiguration)}
  * finding the test providers registered under {@code META-INF/services} and, beside them, the shipped signing key
  * source {@code file} through the class-path provider-configuration file of {@code git-store}, and GDR-NFR-3: neither
- * a configured id nor the message of a failing provider reaches a detail or a log record. A candidate whose id is
+ * a configured id nor the message of a failing provider reaches a detail or a log record; a provider class that fails
+ * to link is refused like one that cannot be loaded. A candidate whose id is
  * {@code null} ends the selection as {@link StoreOutcome#MALFORMED} naming the interface (GDR-GEN-3), one whose
  * {@code id()} throws propagates that exception unchanged, and
  * {@link StoreProviders#load(StoreConfiguration)} instantiates the anchor providers only for an {@code anchor.provider}
@@ -131,6 +136,23 @@ class StoreProvidersTest {
                         .filter(logRecord -> level.equals(logRecord.getLevel()))
                         .noneMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(text)),
                 () -> "no log record at " + level + " carries " + text);
+    }
+
+    /**
+     * Asserts that a DEBUG record carries the prefix followed by one of the accepted class names. The prefix alone, or
+     * followed by any other class name, is not enough; the failure message lists the DEBUG records that carry the
+     * prefix.
+     */
+    private static void assertDebugLoggedWithOneOf(String prefix, List<String> acceptedClassNames) {
+        var records = TestLoggerFactory.getTestHandler().getRecords().stream()
+                .filter(logRecord -> Level.FINE.equals(logRecord.getLevel()))
+                .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                .filter(message -> message.contains(prefix))
+                .toList();
+        assertTrue(records.stream().anyMatch(message -> acceptedClassNames.stream()
+                        .anyMatch(className -> message.contains(prefix + className))),
+                () -> "a DEBUG record carries " + prefix + " followed by one of " + acceptedClassNames
+                        + ", the records carrying the prefix are " + records);
     }
 
     @Nested
@@ -280,7 +302,7 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
             var thrown = new IllegalStateException("password=" + secret);
-            var failing = new ThrowingIdSigningKeySource(thrown);
+            var failing = throwingIdSigningKeySource(thrown);
             var configuration = configuration(signingId, personsId, null);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId), failing);
             List<AnchorProvider> anchors = List.of();
@@ -291,6 +313,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
             assertSecretAbsentFromLog(secret);
         }
 
@@ -300,7 +323,7 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
             var thrown = new NoClassDefFoundError(secret());
-            var failing = new ThrowingIdPersonDirectory(thrown);
+            var failing = throwingIdPersonDirectory(thrown);
             var configuration = configuration(signingId, personsId, null);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
             List<AnchorProvider> anchors = List.of();
@@ -311,6 +334,7 @@ class StoreProvidersTest {
                     "the error of id() is not caught");
 
             assertSame(thrown, failure, "the same error");
+            verify(failing);
         }
 
         @Test
@@ -320,7 +344,7 @@ class StoreProvidersTest {
             var personsId = id();
             var anchorId = id();
             var thrown = new IllegalArgumentException(secret());
-            var failing = new ThrowingIdAnchorProvider(thrown);
+            var failing = throwingIdAnchorProvider(thrown);
             var configuration = configuration(signingId, personsId, anchorId);
             List<SigningKeySource> signing = List.of(new TestSigningKeySource(signingId));
             List<AnchorProvider> anchors = List.of(new TestAnchorProvider(anchorId), failing);
@@ -331,6 +355,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
         }
 
         @Test
@@ -339,11 +364,14 @@ class StoreProvidersTest {
             var signingId = id();
             var personsId = id();
 
+            var nullId = nullIdSigningKeySource();
+
             var result = StoreProviders.select(configuration(signingId, personsId, null),
-                    List.of(new NullIdSigningKeySource(), new TestSigningKeySource(signingId)), List.of(),
+                    List.of(nullId, new TestSigningKeySource(signingId)), List.of(),
                     List.of(new TestPersonDirectory(personsId)));
 
             assertRefused("SigningKeySource: a provider id cannot be read", result);
+            verify(nullId);
         }
 
         @Test
@@ -471,7 +499,8 @@ class StoreProvidersTest {
             List<SigningKeySource> signing = List.of(
                     new KeyedSource(COMMIT_SOURCE, TestKeys.ed25519(), commitReference),
                     new KeyedSource(ANCHOR_SOURCE, TestKeys.ed25519(), anchorReference));
-            List<AnchorProvider> anchors = List.of(new ThrowingIdAnchorProvider(thrown));
+            var failing = throwingIdAnchorProvider(thrown);
+            List<AnchorProvider> anchors = List.of(failing);
             List<PersonDirectory> persons = List.of(new TestPersonDirectory());
 
             var failure = assertThrows(IllegalStateException.class,
@@ -479,6 +508,7 @@ class StoreProvidersTest {
                     "the exception of id() is not caught");
 
             assertSame(thrown, failure, "the same exception");
+            verify(failing);
         }
 
         @Test
@@ -674,72 +704,42 @@ class StoreProvidersTest {
         }
     }
 
-    /** Throws an unchecked throwable, a {@link RuntimeException} or an {@link Error}. */
-    private static String fail(Throwable failure) {
-        if (failure instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        throw (Error) failure;
+    /*
+     * The doubles whose only behaviour is their id() are EasyMock mocks: each expects exactly one call of id() and
+     * fails any other call with an AssertionError, so a selection that asked a candidate twice or used it beyond its id
+     * would fail the test. An unchecked throwable, a RuntimeException or an Error, needs no throws clause in andThrow.
+     */
+
+    /** A signing key source whose {@code id()} throws the failure, asked once. */
+    private static SigningKeySource throwingIdSigningKeySource(Throwable failure) {
+        SigningKeySource source = mock(SigningKeySource.class);
+        expect(source.id()).andThrow(failure);
+        replay(source);
+        return source;
     }
 
-    /** A signing key source whose {@code id()} throws. */
-    private static final class ThrowingIdSigningKeySource extends TestSigningKeySource {
-
-        private final Throwable failure;
-
-        ThrowingIdSigningKeySource(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
+    /** A signing key source whose {@code id()} returns {@code null} against its contract, asked once. */
+    private static SigningKeySource nullIdSigningKeySource() {
+        SigningKeySource source = mock(SigningKeySource.class);
+        expect(source.id()).andReturn(null);
+        replay(source);
+        return source;
     }
 
-    /** A signing key source whose {@code id()} returns {@code null}, against its contract. */
-    private static final class NullIdSigningKeySource extends TestSigningKeySource {
-
-        @Override
-        public String id() {
-            return nullValue();
-        }
+    /** A person directory whose {@code id()} throws the failure, asked once. */
+    private static PersonDirectory throwingIdPersonDirectory(Throwable failure) {
+        PersonDirectory directory = mock(PersonDirectory.class);
+        expect(directory.id()).andThrow(failure);
+        replay(directory);
+        return directory;
     }
 
-    /** A person directory whose {@code id()} throws. */
-    private static final class ThrowingIdPersonDirectory extends TestPersonDirectory {
-
-        private final Throwable failure;
-
-        ThrowingIdPersonDirectory(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
-    }
-
-    /** An anchor provider whose {@code id()} throws. */
-    private static final class ThrowingIdAnchorProvider extends TestAnchorProvider {
-
-        private final Throwable failure;
-
-        ThrowingIdAnchorProvider(Throwable failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public String id() {
-            return fail(failure);
-        }
-    }
-
-    /** Returns {@code null} where the signature forbids it, for a provider that breaks its contract. */
-    @SuppressWarnings("unchecked")
-    private static <T> T nullValue() {
-        return (T) null;
+    /** An anchor provider whose {@code id()} throws the failure, asked once. */
+    private static AnchorProvider throwingIdAnchorProvider(Throwable failure) {
+        AnchorProvider provider = mock(AnchorProvider.class);
+        expect(provider.id()).andThrow(failure);
+        replay(provider);
+        return provider;
     }
 
     /** A signing key source that cannot be reached, with a secret in its detail. */
@@ -849,6 +849,42 @@ class StoreProvidersTest {
         }
 
         /**
+         * A registered provider class that fails to link: the class loader answers its name with a
+         * {@link NoClassDefFoundError}, as for a class whose superclass or a class it needs is missing. The
+         * {@code ServiceLoader} iterator of the running JDK decides whether that error arrives unwrapped (JDK 21 wraps
+         * only a {@code ClassNotFoundException} of {@code Class.forName}) or wrapped in a
+         * {@link ServiceConfigurationError} (observed on the Java 27 CI job). The DEBUG record names whichever of the
+         * two classes arrived; either way the start is MALFORMED with the same detail, which names the service, never
+         * the class, and the message of the error is not logged.
+         */
+        @Test
+        @DisplayName("GDR-NFR-3: a provider whose class fails to link is MALFORMED naming the service, never the class")
+        void loadRefusesProviderThatFailsToLink(@TempDir Path services) throws Exception {
+            var secret = secret();
+            var providerClass = StoreProvidersTest.class.getPackageName() + ".Unlinkable" + Generators
+                    .letterStrings(8, 12).next();
+            var resource = "META-INF/services/" + SigningKeySource.class.getName();
+            var file = Files.writeString(services.resolve("services"), providerClass + "\n");
+            var configuration = configuration(TestSigningKeySource.ID, TestPersonDirectory.ID, null);
+            var thread = Thread.currentThread();
+            var original = thread.getContextClassLoader();
+            thread.setContextClassLoader(new LinkFailing(new ServicesOverride(original, resource,
+                    file.toUri().toURL()), providerClass, "password=" + secret));
+            StoreResult<StoreProviders> result;
+            try {
+                result = StoreProviders.load(configuration);
+            } finally {
+                thread.setContextClassLoader(original);
+            }
+
+            assertRefused("SigningKeySource: a provider cannot be loaded", result);
+            assertDebugLoggedWithOneOf(SigningKeySource.class.getName() + " failed with ",
+                    List.of(NoClassDefFoundError.class.getName(), ServiceConfigurationError.class.getName()));
+            assertSecretAbsent(secret, result);
+            assertFalse(String.valueOf(result.detail()).contains(providerClass), "the detail names no class");
+        }
+
+        /**
          * Loads the providers with the anchor provider registration replaced by a class that does not exist, so
          * {@code ServiceLoader} fails as soon as it instantiates an anchor provider.
          */
@@ -928,6 +964,30 @@ class StoreProvidersTest {
             }
         }
         return false;
+    }
+
+    /**
+     * A class loader whose loading of one class name fails to link with a {@link NoClassDefFoundError} carrying a
+     * message; it delegates everything else.
+     */
+    private static final class LinkFailing extends ClassLoader {
+
+        private final String failing;
+        private final String message;
+
+        LinkFailing(ClassLoader parent, String failing, String message) {
+            super(parent);
+            this.failing = failing;
+            this.message = message;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (failing.equals(name)) {
+                throw new NoClassDefFoundError(message);
+            }
+            return super.loadClass(name, resolve);
+        }
     }
 
     /** A class loader that answers one services resource with a file of the test and delegates everything else. */

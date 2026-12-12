@@ -101,6 +101,9 @@ class WritePathSecretsTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
     }
@@ -285,37 +288,38 @@ class WritePathSecretsTest {
         var attestation = attestation();
 
         try (var writer = value(StoreWriter.open(storeRepository, gitDir, user,
-                     configuration(email, secrets.keyReference()), List.of(), signing,
+                     configuration(email, secrets.keyReference()), List.of(),
+                     new StoreProviders(signing, persons, null),
                      new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC)))) {
-            var draft = writer.draft(author, key, put(path, secrets.personName() + " " + word()), word());
+            var draft = writer.draft(persons.caller(author), key, put(path, secrets.personName() + " " + word()), word());
             rendered.add(draft);
             written.add(ObjectId.fromString(value(draft)));
             authorAddresses.put(written.getLast(), secrets.authorAddress());
             authorNames.put(written.getLast(), author.pseudonym());
             rendered.add(writer.drafts(author.pseudonym()));
-            var saved = writer.save(author, attestation, key, Map.of(path, blob(loaded)), word());
+            var saved = writer.save(persons.caller(author), attestation, key, Map.of(path, blob(loaded)), word());
             rendered.add(saved);
             written.add(ObjectId.fromString(assertInstanceOf(SaveResult.Saved.class, saved).commitId()));
             authorAddresses.put(written.getLast(), secrets.authorAddress());
             authorNames.put(written.getLast(), author.pseudonym());
 
-            var otherDraft = writer.draft(other, key, put(path, word() + " " + secrets.personName()), word());
+            var otherDraft = writer.draft(persons.caller(other), key, put(path, word() + " " + secrets.personName()), word());
             rendered.add(otherDraft);
             written.add(ObjectId.fromString(value(otherDraft)));
             authorAddresses.put(written.getLast(), secrets.otherAddress());
             authorNames.put(written.getLast(), other.pseudonym());
-            var conflict = writer.save(other, attestation, key, Map.of(path, blob(loaded)), word());
+            var conflict = writer.save(persons.caller(other), attestation, key, Map.of(path, blob(loaded)), word());
             rendered.add(assertInstanceOf(SaveResult.Conflicting.class, conflict));
             rendered.add(conflict.toResult());
 
-            var missing = writer.save(new Author(pseudonym(), address()), attestation, key, Map.of(), word());
+            var missing = writer.save(persons.caller(pseudonym(), address()), attestation, key, Map.of(), word());
             assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), missing.outcome(), "a missing draft");
             rendered.add(missing);
-            var malformed = writer.draft(new Author(word() + "/" + word(), secrets.authorAddress()), key,
+            var malformed = writer.draft(persons.caller(word() + "/" + word(), secrets.authorAddress()), key,
                     put(path, secrets.personName()), word());
             assertEquals(StoreOutcome.MALFORMED, malformed.outcome(), "an invalid pseudonym");
             rendered.add(malformed);
-            rendered.add(writer.save(new Author(word() + "/" + word(), secrets.authorAddress()), attestation, key,
+            rendered.add(writer.save(persons.caller(word() + "/" + word(), secrets.authorAddress()), attestation, key,
                     Map.of(), word()));
             rendered.add(attestation);
 
@@ -488,13 +492,13 @@ class WritePathSecretsTest {
         for (SigningKeySource source : sources) {
             var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
             try (var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
-                         configuration(null, keyReference), List.of(), source,
+                         configuration(null, keyReference), List.of(), new StoreProviders(source, persons, null),
                          new JGitRepositoryOperations(RemotePolicy.localOnly()),
                          Clock.fixed(now, ZoneOffset.UTC)))) {
                 var author = new Author(pseudonym(), authorAddress);
-                value(writer.draft(author, key, put(word() + "x", word()), word()));
-                var saved = writer.save(author, attestation(), key, Map.of(), word());
-                var finalized = writer.finalizeVersion(author, attestation(), key);
+                value(writer.draft(persons.caller(author), key, put(word() + "x", word()), word()));
+                var saved = writer.save(persons.caller(author), attestation(), key, Map.of(), word());
+                var finalized = writer.finalizeVersion(persons.caller(author), attestation(), key);
                 assertAll(
                         () -> assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is not saved"),
                         () -> assertTrue(saved.outcome() == StoreOutcome.REFUSED
@@ -564,26 +568,28 @@ class WritePathSecretsTest {
 
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"), user, configuration(null, keyPath()), List.of(),
-                     TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                     new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                     new JGitRepositoryOperations(RemotePolicy.localOnly()),
                      Clock.fixed(now, ZoneOffset.UTC)))) {
-            value(writer.draft(author, key, put(word() + "x", word()), word()));
+            value(writer.draft(persons.caller(author), key, put(word() + "x", word()), word()));
             for (Attestation refused : List.of(reserved, controlled)) {
-                refusedSaves.add(writer.save(author, refused, key, Map.of(), word()));
-                refusedFinalizes.add(writer.finalizeVersion(author, refused, key));
+                refusedSaves.add(writer.save(persons.caller(author), refused, key, Map.of(), word()));
+                refusedFinalizes.add(writer.finalizeVersion(persons.caller(author), refused, key));
             }
             tipBeforeThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
                     .getObjectId();
             Map<String, String> expectedBlobIds = Map.of();
             var message = word();
+            var caller = persons.caller(author);
             propagated.add(assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, throwing, key, expectedBlobIds, message), "the save propagates"));
+                    () -> writer.save(caller, throwing, key, expectedBlobIds, message), "the save propagates"));
             propagated.add(assertThrows(IllegalStateException.class,
-                    () -> writer.finalizeVersion(author, throwing, key), "the finalize propagates"));
+                    () -> writer.finalizeVersion(caller, throwing, key), "the finalize propagates"));
             tipAfterThrowing = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.target(key)))
                     .getObjectId();
             rendered.add(assertInstanceOf(SaveResult.Saved.class,
-                    writer.save(author, attestation, key, Map.of(), word()), "the attested save"));
-            rendered.add(value(writer.finalizeVersion(author, attestation, key)));
+                    writer.save(persons.caller(author), attestation, key, Map.of(), word()), "the attested save"));
+            rendered.add(value(writer.finalizeVersion(persons.caller(author), attestation, key)));
         }
         rendered.addAll(refusedSaves);
         rendered.addAll(refusedFinalizes);
@@ -711,12 +717,12 @@ class WritePathSecretsTest {
 
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"), user, configuration, List.of(),
-                     new StoreProviders(signing, new TestPersonDirectory(), provider), operations,
+                     new StoreProviders(signing, persons, provider), operations,
                      Clock.fixed(now, ZoneOffset.UTC)))) {
             var author = new Author(pseudonym(), authorAddress);
-            value(writer.draft(author, key, put(path + "x", personName + " " + word()), word()));
-            assertInstanceOf(SaveResult.Saved.class, writer.save(author, attestation(), key, Map.of(), word()), "saved");
-            versionReference = value(writer.finalizeVersion(author, attestation(), key)).reference();
+            value(writer.draft(persons.caller(author), key, put(path + "x", personName + " " + word()), word()));
+            assertInstanceOf(SaveResult.Saved.class, writer.save(persons.caller(author), attestation(), key, Map.of(), word()), "saved");
+            versionReference = value(writer.finalizeVersion(persons.caller(author), attestation(), key)).reference();
             firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
 
             results.add(writer.anchor());

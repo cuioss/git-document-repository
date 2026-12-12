@@ -51,7 +51,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -98,8 +97,9 @@ import org.junit.jupiter.api.io.TempDir;
  * The expiry of drafts of GDR-STORE-7 with fixed clocks: a draft whose tip is at or before {@code now} minus
  * {@code drafts.expiry} is deleted, a younger one kept, and a draft changed between the read and the delete kept; after
  * the run the objects reachable only from deleted drafts are gone from the object database, while every object
- * reachable from {@code main}, the working branches and the kept drafts is still there. A stale draft whose update is
- * paused between its existence check and its compare-and-swap is not deleted beneath it. A garbage collection JGit
+ * reachable from {@code main}, the working branches and the kept drafts is still there. An expiry while a draft update
+ * holds the maintenance lock does not wait: it is a {@link GitOutcome#CONFLICT} at once with nothing deleted, and the
+ * retry on the free lock expires. A garbage collection JGit
  * skips because another process holds {@code gc.pid}, whether taken before the expiry or while it runs, is a
  * {@link GitOutcome#CONFLICT}, and a failed one is passed on as {@link GitOutcome#FAILED} naming the exception class
  * only.
@@ -120,6 +120,9 @@ class DraftExpiryTest {
 
     @TempDir
     Path temp;
+
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
 
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
@@ -230,11 +233,15 @@ class DraftExpiryTest {
         return gitDir;
     }
 
-    private static StoreWriter open(StoreRepository storeRepository, Path gitDir, StoreConfiguration configuration,
+    private StoreWriter open(StoreRepository storeRepository, Path gitDir, StoreConfiguration configuration,
             Instant now) {
-        return value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(),
-                TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                Clock.fixed(now, ZoneOffset.UTC)));
+        return value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(), providers(),
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC)));
+    }
+
+    /** The providers of every writer: the test key and the person directory of the test. */
+    private StoreProviders providers() {
+        return new StoreProviders(TestKeys.ed25519().source(), persons, null);
     }
 
     /**
@@ -326,11 +333,11 @@ class DraftExpiryTest {
 
             String staleCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
-                staleCommitId = value(staleWriter.draft(staleAuthor, staleKey,
+                staleCommitId = value(staleWriter.draft(persons.caller(staleAuthor), staleKey,
                         List.of(new GitTreeEdit.Put(word(), staleContent)), word()));
             }
             try (var writer = open(storeRepository, gitDir, configuration, now)) {
-                var freshCommitId = value(writer.draft(freshAuthor, freshKey,
+                var freshCommitId = value(writer.draft(persons.caller(freshAuthor), freshKey,
                         List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 ObjectId staleCommit = ObjectId.fromString(staleCommitId);
@@ -392,7 +399,7 @@ class DraftExpiryTest {
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var deleted = value(writer.expireDrafts(now));
 
@@ -426,7 +433,7 @@ class DraftExpiryTest {
             try (var writer = open(storeRepository, gitDir,
                          configuration(Period.parse(StoreConfigurationTest.LARGEST_EXPIRY)), now)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
                 var result = assertDoesNotThrow(() -> writer.expireDrafts(now), "the expiry throws nothing");
 
@@ -461,7 +468,7 @@ class DraftExpiryTest {
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), draftAt)) {
                 var commitId = value(
-                        writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+                        writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
                 var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
 
                 var beyond = assertDoesNotThrow(() -> writer.expireDrafts(Instant.MAX), "Instant.MAX throws nothing");
@@ -551,9 +558,15 @@ class DraftExpiryTest {
     @DisplayName("Races and failures")
     class RacesAndFailures {
 
+        /**
+         * An expiry while a draft update holds the shared side of the maintenance lock, paused between its existence
+         * check and its compare-and-swap: the expiry does not wait for the lock, it ends at once as a {@code CONFLICT}
+         * naming the rule, with the paused draft and an unrelated stale draft both kept. Once the update ended, the lock
+         * is free and the retried expiry deletes the stale draft and keeps the updated one.
+         */
         @Test
-        @DisplayName("GDR-STORE-7: a stale draft is not deleted between an update's existence check and its swap")
-        void keepsDraftUpdatedDuringExpiry(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-7: an expiry while an update holds the lock is a CONFLICT at once; the retry expires")
+        void busyExpiryIsConflictThenRetryExpires(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN, content(), time());
             var expiry = expiry();
             var configuration = configuration(expiry);
@@ -564,41 +577,61 @@ class DraftExpiryTest {
             var author = Author.of(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
             var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+            var otherAuthor = Author.of(pseudonym());
+            var otherKey = key(Kind.NUMBERED);
+            var otherRef = value(StoreReferences.draft(otherAuthor.pseudonym(), otherKey));
             String staleCommitId;
+            String otherCommitId;
             try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
-                staleCommitId = value(staleWriter.draft(author, key, List.of(new GitTreeEdit.Put(word(), content())),
-                        word()));
+                staleCommitId = value(staleWriter.draft(persons.caller(author), key,
+                        List.of(new GitTreeEdit.Put(word(), content())), word()));
+                otherCommitId = value(staleWriter.draft(persons.caller(otherAuthor), otherKey,
+                        List.of(new GitTreeEdit.Put(word(), content())), word()));
             }
             var clock = new PausingClock(now);
-            AtomicReference<StoreResult<List<String>>> expired = new AtomicReference<>();
 
             String updated;
+            StoreResult<List<String>> busy;
+            ObjectId otherDuringBusy;
+            StoreResult<List<String>> retried;
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(),
-                         TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
+                         providers(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
                  ExecutorService executor = Executors.newSingleThreadExecutor()) {
-                Future<StoreResult<String>> update = executor.submit(() -> writer.draft(author, key,
+                Future<StoreResult<String>> update = executor.submit(() -> writer.draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(word(), content())), word()));
-                assertTrue(clock.awaitPaused(), "the update pauses before its compare-and-swap");
-                var expiryRun = new Thread(() -> expired.set(writer.expireDrafts(now)));
-                expiryRun.start();
-                ThreadStates.awaitParkedOrEnded(expiryRun, TIMEOUT_SECONDS);
-                clock.release();
+                try {
+                    assertTrue(clock.awaitPaused(), "the update pauses before its compare-and-swap");
+
+                    // the update still holds the shared side: the expiry answers without waiting for it
+                    busy = writer.expireDrafts(now);
+                    try (Repository clone = openRepository(gitDir)) {
+                        otherDuringBusy = Objects.requireNonNull(clone.exactRef(otherRef),
+                                "the stale draft is kept by the busy expiry").getObjectId();
+                    }
+                } finally {
+                    clock.release();
+                }
                 updated = value(update.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-                expiryRun.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
-                assertFalse(expiryRun.isAlive(), "the expiry ends");
+
+                retried = writer.expireDrafts(now);
             }
 
             try (Repository clone = openRepository(gitDir); RevWalk walk = new RevWalk(clone)) {
                 RevCommit commit = walk.parseCommit(ObjectId.fromString(updated));
                 Ref draft = clone.exactRef(draftRef);
+                var conflict = new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null,
+                        RepositoryGuard.BUSY);
                 assertAll(
+                        () -> assertEquals(conflict, busy, "the busy expiry is a conflict naming the rule"),
+                        () -> assertEquals(otherCommitId, otherDuringBusy.name(),
+                                "the busy expiry deleted nothing"),
                         () -> assertEquals(List.of(ObjectId.fromString(staleCommitId)), List.of(commit.getParents()),
                                 "the update stacks on the draft it found, not on nothing"),
-                        () -> assertNotNull(draft, "the draft is kept"),
-                        () -> assertEquals(updated, Objects.requireNonNull(draft).getObjectId().name(),
-                                "the draft points at the update"),
-                        () -> assertEquals(List.of(), value(Objects.requireNonNull(expired.get())),
-                                "the updated draft is not deleted"));
+                        () -> assertEquals(updated, Objects.requireNonNull(draft, "the updated draft is kept")
+                                .getObjectId().name(), "the draft points at the update"),
+                        () -> assertEquals(StoreResult.ok(List.of(otherRef)), retried,
+                                "the retry on the free lock deletes the stale draft only"),
+                        () -> assertNull(clone.exactRef(otherRef), "the stale draft is gone after the retry"));
             }
         }
 

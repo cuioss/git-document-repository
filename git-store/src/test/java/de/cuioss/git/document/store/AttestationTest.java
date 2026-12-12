@@ -37,9 +37,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The syntax of an {@link Attestation} (GDR-STORE-13), one test per rule: the key form, the value on one line, no
- * control character, the count bound, the key and the value size bounds, no repeated key and no reserved key
- * ({@code Actor}, {@code Identity-Verification}); {@link Attestation#of(Trailer...)} returning {@code MALFORMED}
+ * The syntax of an {@link Attestation} (GDR-STORE-13), one test per rule: the key form, the value on one line (also
+ * without U+2028 and U+2029), no control character (also none of the bidirectional formatting characters U+202A to
+ * U+202E), the count bound, the key and the value size bounds, no repeated key and no reserved key ({@code Actor},
+ * {@code Identity-Verification}, {@code Source-Commit}); {@link Attestation#of(Trailer...)} returning {@code MALFORMED}
  * without the key or the value, {@link Attestation#empty()}, {@link Attestation#verified(Attestation)}, and an
  * attestation of the application's own type checked by the same rules when the store reads it.
  * <p>
@@ -176,6 +177,43 @@ class AttestationTest {
             var reserved = new Trailer(key, "performed");
 
             assertMalformed("attestation: trailer 1: key reserved", of(reserved));
+        }
+
+        @ParameterizedTest(name = "key {0}")
+        @ValueSource(strings = {"Source-Commit", "source-commit", "SOURCE-COMMIT"})
+        @DisplayName("GDR-STORE-13: the key Source-Commit, in any case, is reserved")
+        void reservedSourceCommit(String key) {
+            var other = valid(1);
+            var reserved = new Trailer(key, repeat('a', 40));
+
+            assertMalformed("attestation: trailer 2: key reserved", of(other, reserved), other);
+        }
+
+        @ParameterizedTest(name = "value with U+{0}")
+        @ValueSource(strings = {"2028", "2029"})
+        @DisplayName("GDR-STORE-13: a value with U+2028 or U+2029, a line end for a Unicode reader, is MALFORMED")
+        void valueUnicodeLineSeparator(String codePoint) {
+            var trailer = new Trailer(key(), value() + Character.toString(Integer.parseInt(codePoint, 16)) + value());
+
+            assertMalformed("attestation: trailer 1: value not on one line", of(trailer), trailer);
+        }
+
+        @ParameterizedTest(name = "value with U+{0}")
+        @ValueSource(strings = {"202A", "202B", "202C", "202D", "202E"})
+        @DisplayName("GDR-STORE-13: a value with a bidirectional formatting character U+202A to U+202E is MALFORMED")
+        void valueBidirectionalFormatting(String codePoint) {
+            var trailer = new Trailer(key(), value() + Character.toString(Integer.parseInt(codePoint, 16)) + value());
+
+            assertMalformed("attestation: trailer 1: value control character", of(trailer), trailer);
+        }
+
+        @ParameterizedTest(name = "value with U+{0}")
+        @ValueSource(strings = {"2027", "202F", "200E"})
+        @DisplayName("GDR-STORE-13: a value with a neighbour of the refused code points is accepted")
+        void valueNeighbourAccepted(String codePoint) {
+            var trailer = new Trailer(key(), value() + Character.toString(Integer.parseInt(codePoint, 16)) + value());
+
+            assertTrue(of(trailer).isOk(), "accepted");
         }
     }
 

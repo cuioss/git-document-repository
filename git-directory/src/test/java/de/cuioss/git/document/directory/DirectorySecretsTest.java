@@ -37,7 +37,7 @@ import java.util.TreeMap;
 import java.util.logging.LogRecord;
 
 
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -158,8 +158,10 @@ class DirectorySecretsTest {
             assertEquals(bound, pseudonym.value(), "the bound pair resolves");
             detail(pseudonym.detail());
             rendering(pseudonym);
-            var held = persons.pseudonym(secrets.next(), secrets.next());
-            rendering(held);
+            var unknown = persons.pseudonym(secrets.next(), secrets.next());
+            assertEquals(StoreOutcome.REFUSED, unknown.outcome(), "a pair without an entry and without a login");
+            detail(unknown.detail());
+            rendering(unknown);
             var lineFeed = persons.pseudonym(secrets.next() + "\n" + secrets.next(), secrets.next());
             assertEquals(StoreOutcome.MALFORMED, lineFeed.outcome(), "an authority with a line feed");
             detail(lineFeed.detail());
@@ -197,7 +199,7 @@ class DirectorySecretsTest {
         String bindingSubject = secrets.next();
         List<String> subjectHashes = List.of(value(SubjectHash.of(authority, subject)),
                 value(SubjectHash.of(bindingAuthority, bindingSubject)));
-        var administrator = Author.of(new Pseudonyms().next());
+        var administrator = Caller.of(secrets.next(), secrets.next());
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      persons)) {
@@ -215,6 +217,10 @@ class DirectorySecretsTest {
             detail(login.detail());
             rendering(login);
 
+            var administratorLogin = persons.login(administrator.authority(), administrator.subject());
+            assertEquals(DirectoryOutcome.ENTRY_REQUIRED, administratorLogin.outcome(),
+                    "the administrator's first login holds its pseudonym");
+            detail(administratorLogin.detail());
             var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships);
             String unbound = value(prefilled);
             detail(prefilled.detail());
@@ -228,7 +234,7 @@ class DirectorySecretsTest {
             assertEquals(unbound, value(binding), "the prefilled entry is bound");
             detail(binding.detail());
             rendering(binding);
-            var confirmed = persons.confirm(bound, Author.of(bound), attestation());
+            var confirmed = persons.confirm(bound, Caller.of(authority, subject), attestation());
             value(confirmed);
             detail(confirmed.detail());
             rendering(confirmed);

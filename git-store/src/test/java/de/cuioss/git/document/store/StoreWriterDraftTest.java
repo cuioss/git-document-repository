@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,6 +112,9 @@ class StoreWriterDraftTest {
 
     @TempDir
     Path temp;
+
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
 
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
@@ -351,7 +355,7 @@ class StoreWriterDraftTest {
         var gitDir = temp.resolve(word() + ".git");
         var now = time();
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(),
-                TestKeys.ed25519().source(), new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), new JGitRepositoryOperations(RemotePolicy.localOnly()),
                 Clock.fixed(now, ZoneOffset.UTC)));
         return new Fixture(writer, gitDir, user, now);
     }
@@ -388,7 +392,7 @@ class StoreWriterDraftTest {
             var message = word();
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path, content)),
+                var commitId = value(fixture.writer().draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(path, content)),
                         message));
 
                 var commit = fixture.parse(commitId);
@@ -418,7 +422,7 @@ class StoreWriterDraftTest {
             var key = key(Kind.NUMBERED);
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(Author.of(pseudonym()), key, put(word()), word()));
+                var commitId = value(fixture.writer().draft(persons.caller(pseudonym()), key, put(word()), word()));
 
                 assertEquals(List.of(main), List.of(fixture.parse(commitId).getParents()),
                         "the parent is the tip of main");
@@ -429,7 +433,7 @@ class StoreWriterDraftTest {
         @DisplayName("GDR-STORE-2: in an empty repository the first draft commit is a root commit")
         void draftInEmptyRepository(@Remote LocalRemote remote) throws Exception {
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(Author.of(pseudonym()), key(Kind.MAIN), put(word()),
+                var commitId = value(fixture.writer().draft(persons.caller(pseudonym()), key(Kind.MAIN), put(word()),
                         word()));
 
                 assertEquals(0, fixture.parse(commitId).getParentCount(), "no parent");
@@ -448,9 +452,9 @@ class StoreWriterDraftTest {
             var secondContent = content();
 
             try (var fixture = open(remote)) {
-                var first = value(fixture.writer().draft(author, key,
+                var first = value(fixture.writer().draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(firstPath, firstContent)), word()));
-                var second = value(fixture.writer().draft(author, key,
+                var second = value(fixture.writer().draft(persons.caller(author), key,
                         List.of(new GitTreeEdit.Put(secondPath, secondContent)), word()));
 
                 assertAll(
@@ -471,7 +475,7 @@ class StoreWriterDraftTest {
             try (var fixture = open(remote)) {
                 assertAll(
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"),
-                                fixture.writer().draft(Author.of(invalid), key(Kind.MAIN), put(word()), word()),
+                                fixture.writer().draft(persons.caller(invalid), key(Kind.MAIN), put(word()), word()),
                                 "the draft is refused"),
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"),
                                 fixture.writer().drafts(invalid), "the listing is refused"));
@@ -483,11 +487,11 @@ class StoreWriterDraftTest {
         void refusesNull(@Remote LocalRemote remote) {
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 var key = key(Kind.MAIN);
                 var edits = put(word());
                 var message = word();
-                Author nullAuthor = nullValue();
+                Caller nullAuthor = nullValue();
                 DocumentKey nullKey = nullValue();
                 List<GitTreeEdit> nullEdits = nullValue();
                 String nullText = nullValue();
@@ -679,12 +683,12 @@ class StoreWriterDraftTest {
             var configuration = configuration(null);
             var user = user(null);
             var mine = registered(remote);
-            var signing = TestKeys.ed25519().source();
-            value(StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), signing, operations,
+            var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
+            value(StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), providers, operations,
                     clock)).close();
 
-            var refused = StoreWriter.open(mine, gitDir, user, configuration, List.of(), signing, operations, clock);
-            var reused = StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), signing,
+            var refused = StoreWriter.open(mine, gitDir, user, configuration, List.of(), providers, operations, clock);
+            var reused = StoreWriter.open(registered(other), gitDir, user, configuration, List.of(), providers,
                     operations, clock);
 
             try {
@@ -706,7 +710,34 @@ class StoreWriterDraftTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-7: two writers of one clone share its guard, so an expiry waits for the other's save")
+        @DisplayName("GDR-STORE-2: repository() returns the bare clone the writer opened, which holds its drafts")
+        void repositoryIsTheOpenedClone(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            var key = key(Kind.PER_DOCUMENT);
+
+            try (var fixture = open(remote)) {
+                var commitId = value(fixture.writer().draft(caller, key, put(word()), word()));
+
+                var repository = fixture.writer().repository();
+
+                var draftRef = repository.exactRef(value(StoreReferences.draft(pseudonym, key)));
+                assertAll(
+                        () -> assertSame(fixture.writer().storeClone().repository(), repository,
+                                "the accessor returns the repository of the opened clone"),
+                        () -> assertSame(repository, fixture.writer().repository(), "every call returns that one"),
+                        () -> assertTrue(repository.isBare(), "the clone is bare"),
+                        () -> assertEquals(fixture.gitDir().toRealPath(), repository.getDirectory().toPath().toRealPath(),
+                                "the git directory the writer was opened on"),
+                        () -> assertNotNull(draftRef, "the draft the writer wrote is read through it"),
+                        () -> assertEquals(commitId, Objects.requireNonNull(draftRef).getObjectId().name(),
+                                "the draft reference points at the draft commit"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-7: two writers of one clone share its guard: an expiry during the other's save is busy")
         void writersOfOneCloneShareTheGuard(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN, word());
             var storeRepository = registered(remote);
@@ -716,16 +747,16 @@ class StoreWriterDraftTest {
             var configuration = configuration(null);
             var user = user(null);
             var scripted = new ScriptedRepositoryOperations();
-            var author = Author.of(pseudonym());
+            var author = persons.caller(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
             AtomicReference<StoreResult<List<String>>> expired = new AtomicReference<>();
             AtomicReference<Thread> expiryRun = new AtomicReference<>();
 
-            var signing = TestKeys.ed25519().source();
+            var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
 
-            try (var saving = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), signing,
+            try (var saving = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                          scripted, clock));
-                 var expiring = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), signing,
+                 var expiring = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                          new JGitRepositoryOperations(RemotePolicy.localOnly()), clock))) {
                 value(saving.draft(author, key, put(word()), word()));
                 scripted.beforeNextPush(() -> {
@@ -751,8 +782,11 @@ class StoreWriterDraftTest {
                         () -> assertNotNull(target, "the remote has the target"),
                         () -> assertEquals(saved.commitId(), Objects.requireNonNull(target).getObjectId().name(),
                                 "the remote holds the save"),
-                        () -> assertEquals(List.of(), value(Objects.requireNonNull(expired.get())),
-                                "no draft is stale"));
+                        () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                                        null, RepositoryGuard.BUSY), expired.get(),
+                                "the expiry of the other writer meets the save's lock and does not wait for it"),
+                        () -> assertEquals(StoreResult.ok(List.<String>of()), expiring.expireDrafts(now),
+                                "after the save the lock is free and the expiry runs"));
             }
         }
     }
@@ -772,9 +806,9 @@ class StoreWriterDraftTest {
             try (var fixture = open(remote)) {
                 List<String> commitIds = new ArrayList<>();
                 for (DocumentKey key : keys) {
-                    commitIds.add(value(fixture.writer().draft(user, key, put(word()), word())));
+                    commitIds.add(value(fixture.writer().draft(persons.caller(user), key, put(word()), word())));
                 }
-                value(fixture.writer().draft(other, keys.getFirst(), put(word()), word()));
+                value(fixture.writer().draft(persons.caller(other), keys.getFirst(), put(word()), word()));
 
                 List<Draft> expected = new ArrayList<>();
                 for (int index = 0; index < keys.size(); index++) {
@@ -802,7 +836,7 @@ class StoreWriterDraftTest {
             var foreign = value(StoreReferences.draft(user.pseudonym(), key(Kind.NUMBERED)));
 
             try (var fixture = open(remote)) {
-                var commitId = value(fixture.writer().draft(user, key, put(word()), word()));
+                var commitId = value(fixture.writer().draft(persons.caller(user), key, put(word()), word()));
                 try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
                     var blob = inserter.insert(Constants.OBJ_BLOB, content());
                     inserter.flush();
@@ -830,7 +864,7 @@ class StoreWriterDraftTest {
             var branch = "refs/heads/" + word();
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(Author.of(pseudonym()), key(Kind.PER_DOCUMENT), put(word()), word()));
+                value(fixture.writer().draft(persons.caller(pseudonym()), key(Kind.PER_DOCUMENT), put(word()), word()));
                 Iterable<PushResult> results;
                 try (Repository clone = fixture.openClone(); Git git = Git.wrap(clone)) {
                     commit(clone, branch, word(), main);
@@ -863,7 +897,7 @@ class StoreWriterDraftTest {
             var user = user(address());
 
             try (var fixture = open(remote, configuration(null), user)) {
-                var commit = fixture.parse(value(fixture.writer().draft(author, key(Kind.MAIN), put(word()), word())));
+                var commit = fixture.parse(value(fixture.writer().draft(persons.caller(author), key(Kind.MAIN), put(word()), word())));
 
                 assertAll(
                         () -> assertEquals(author.pseudonym(), commit.getAuthorIdent().getName(), "author name"),
@@ -882,12 +916,116 @@ class StoreWriterDraftTest {
             var user = user(address());
 
             try (var fixture = open(remote, configuration(true), user)) {
-                var commit = fixture.parse(value(fixture.writer().draft(author, key(Kind.MAIN), put(word()), word())));
+                var commit = fixture.parse(value(fixture.writer().draft(persons.caller(author), key(Kind.MAIN), put(word()), word())));
 
                 assertAll(
                         () -> assertEquals(author.email(), commit.getAuthorIdent().getEmailAddress(), "author address"),
                         () -> assertEquals(user.email(), commit.getCommitterIdent().getEmailAddress(),
                                 "committer address"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("One identity for the writes of an operation (GDR-STORE-19)")
+    class ExpectedPseudonym {
+
+        private static final String CHANGED = Caller.IDENTITY_CHANGED;
+
+        private void assertChanged(StoreResult<?> result, String message) {
+            assertAll(message,
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome()),
+                    () -> assertEquals(CHANGED, result.detail()));
+        }
+
+        @Test
+        @DisplayName("a caller that expects the pseudonym the directory answers writes as any caller")
+        void matchingExpectationWrites(@Remote LocalRemote remote) throws IOException {
+            var key = key(Kind.PER_DOCUMENT);
+            var author = pseudonym();
+            var caller = persons.caller(author).expecting(author);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                assertEquals(author, value(fixture.writer().pseudonym(caller)), "resolved");
+                value(fixture.writer().draft(caller, key, put(word()), word()));
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a draft as a conflict, nothing written")
+        void draftRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var after = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                value(fixture.writer().draft(expecting, key, put(word()), word()));
+                persons.register(caller.authority(), caller.subject(), after);
+
+                var drafted = fixture.writer().draft(expecting, key, put(word()), word());
+
+                assertChanged(drafted, "the second draft of the operation is refused");
+                try (Repository clone = fixture.openClone()) {
+                    assertNull(clone.exactRef(value(StoreReferences.draft(after, key))),
+                            "no draft is written under the pseudonym the directory answers now");
+                }
+                assertTrue(value(fixture.writer().drafts(after)).isEmpty(), "the other pseudonym holds no draft");
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a save as a conflict, nothing read or written")
+        void saveRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            persons.register(caller.authority(), caller.subject(), pseudonym());
+
+            try (var fixture = open(remote)) {
+                var saved = fixture.writer().save(expecting, ATTESTATION, key, Map.of(), word());
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved);
+                assertChanged(notSaved.toResult(), "the save is refused");
+            }
+        }
+
+        @Test
+        @DisplayName("a directory that answers another pseudonym ends a finalize as a conflict, nothing written")
+        void finalizeRefusedWhenTheDirectoryAnswersAnother(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var caller = persons.caller(before);
+            var expecting = caller.expecting(before);
+            persons.register(caller.authority(), caller.subject(), pseudonym());
+
+            try (var fixture = open(remote)) {
+                assertChanged(fixture.writer().finalizeVersion(expecting, ATTESTATION, key), "the finalize is refused");
+                assertChanged(fixture.writer().finalizeVersion(expecting, ATTESTATION, key, "0".repeat(40)),
+                        "the pinned finalize is refused");
+            }
+        }
+
+        @Test
+        @DisplayName("the expectation is a check: it never names the author, and a caller without one follows the directory")
+        void callerWithoutExpectationFollowsTheDirectory(@Remote LocalRemote remote) throws IOException {
+            var key = key(Kind.PER_DOCUMENT);
+            var before = pseudonym();
+            var after = pseudonym();
+            var caller = persons.caller(before);
+            commit(remote.repository(), StoreReferences.MAIN, word());
+
+            try (var fixture = open(remote)) {
+                persons.register(caller.authority(), caller.subject(), after);
+
+                value(fixture.writer().draft(caller, key, put(word()), word()));
+
+                assertEquals(1, value(fixture.writer().drafts(after)).size(), "the directory's answer names the draft");
+                assertTrue(value(fixture.writer().drafts(before)).isEmpty(), "the stale pseudonym names none");
             }
         }
     }

@@ -38,6 +38,7 @@ import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
@@ -79,7 +80,8 @@ import org.jspecify.annotations.Nullable;
  * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
  * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
  * a stream for its parents and its commit time only, so the commits behind it are still verified and the verification
- * goes on.
+ * goes on. A larger annotated tag the reference names is {@link Reason#MALFORMED} under its own id, read for its type
+ * only; nothing behind it is reached.
  * <p>
  * The one reader of the walk, through which every commit and every annotated tag of the walk is read, carries a stream
  * threshold just above {@link ExplicitSave#BLOB_LIMIT} ({@link ObjectReader#setStreamFileThreshold}, for this reader
@@ -265,9 +267,9 @@ public final class SignatureVerification {
     /**
      * The commit the walk starts at: the target of the reference, annotated tags followed to the object they name. The
      * size of every object is asked before it is parsed, so an object larger than {@link ExplicitSave#BLOB_LIMIT} is
-     * not loaded: it is returned as it is and read as a commit header, so a larger commit is one finding, also behind
-     * tags, and a larger tag fails as no commit. {@code RevWalk.peel} would parse the commit behind a tag before its
-     * size is known.
+     * not loaded: it is returned as it is, so a larger commit is one finding, also behind tags, and so is a larger
+     * annotated tag, whose target is then never reached. {@code RevWalk.peel} would parse the commit behind a tag
+     * before its size is known.
      */
     private static ObjectId start(ObjectReader reader, RevWalk walk, ObjectId target) throws IOException {
         ObjectId current = target;
@@ -282,7 +284,8 @@ public final class SignatureVerification {
     /**
      * Reads and checks one commit. Its size is asked first; a commit within {@link ExplicitSave#BLOB_LIMIT} is read
      * bounded, parsed, checked and its body released, a larger one is {@link Reason#MALFORMED}, and only its header is
-     * read, as a stream, for its parents and its commit time.
+     * read, as a stream, for its parents and its commit time. A larger object of another type, an annotated tag the
+     * reference names, is {@link Reason#MALFORMED} as well, with no parents; only its type is read.
      * <p>
      * The stream threshold of the walk's reader keeps a larger commit stored as a loose object, or as a whole object of
      * a pack, from being loaded. It does not cover the delta-base case: a larger commit that a pack stores as a delta,
@@ -296,7 +299,12 @@ public final class SignatureVerification {
     private static Walked read(ObjectReader reader, RevWalk walk, ObjectId id, AllowedSigners allowedSigners,
             long sequence) throws IOException {
         if (reader.getObjectSize(id, Constants.OBJ_COMMIT) > ExplicitSave.BLOB_LIMIT) {
-            try (InputStream in = new BufferedInputStream(reader.open(id, Constants.OBJ_COMMIT).openStream())) {
+            ObjectLoader large = reader.open(id, ObjectReader.OBJ_ANY);
+            if (large.getType() != Constants.OBJ_COMMIT) {
+                // an annotated tag or another object above the bound is not parsed, so nothing behind it is reached
+                return new Walked(id, 0, List.of(), Reason.MALFORMED, sequence);
+            }
+            try (InputStream in = new BufferedInputStream(large.openStream())) {
                 CommitHeader header = CommitHeader.read(id, in);
                 return new Walked(id, header.time(), header.parents(), Reason.MALFORMED, sequence);
             }

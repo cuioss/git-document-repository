@@ -37,7 +37,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -57,19 +57,20 @@ import org.jspecify.annotations.Nullable;
  * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4),
  * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)}, {@link #unbound(Set)},
  * {@link #create} and {@link #bind(String, String, String, String, Set, Attestation)}, and the prefilled entries
- * (GDR-DIR-7): {@link #saveUnbound(Author, Attestation, String, Set)} and
- * {@link #save(Author, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5): {@link #unconfirmed()}
- * and {@link #confirm(String, Author, Attestation)}, and the erasure (GDR-DIR-6):
- * {@link #erase(String, Author, Attestation)}. Every write is an attested method of this class that saves
- * onto {@code main} of the persons' repository through the attached writer, authored by the pseudonym of the entry
- * without an address for a first login and by the administrator for a prefilled entry, one write of the instance at a
- * time; after a save the published index is read again, so the next resolution returns the entry.
+ * (GDR-DIR-7): {@link #saveUnbound(Caller, Attestation, String, Set)} and
+ * {@link #save(Caller, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5): {@link #unconfirmed()}
+ * and {@link #confirm(String, Caller, Attestation)}, and the erasure (GDR-DIR-6):
+ * {@link #erase(String, Caller, Attestation)}. Every write is an attested method of this class that saves
+ * onto {@code main} of the persons' repository through the attached writer, which takes the {@link Caller} and resolves
+ * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
+ * first login, and the administrator for a prefilled entry, one write of the instance at a time; after a save the
+ * published index is read again, so the next resolution returns the entry.
  * <p>
  * An application builds the provider with {@link #from(Map)} from the section {@code directory} of the shared
  * configuration map, passes it to {@code StoreProviders.select} as a candidate, where
  * {@code directory.persons.provider = git} selects it, and attaches it with {@link #attach(StoreWriter, Repository)}
  * to the writer of the persons' repository ({@code directory.persons.repository}, default {@code directory.repository})
- * and the JGit repository of its bare clone. The provider reads the entries {@code persons/<pseudonym>.yaml} and
+ * and the JGit repository of its bare clone, {@link StoreWriter#repository()}. The provider reads the entries {@code persons/<pseudonym>.yaml} and
  * {@code erasures.yaml} of the tip of {@code main} at the attach and again whenever the store delivers a new commit of
  * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index and reuses what the
  * previous index parsed of every unchanged file. A read that fails, a tip with more than
@@ -89,8 +90,10 @@ import org.jspecify.annotations.Nullable;
  * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
- * At most {@value #MAX_HELD_IN_MEMORY} pseudonyms are held in memory for pairs without a bound entry;
- * {@link #drop(String, String)} releases one.
+ * Resolving a pseudonym assigns none: only {@link #login(String, String)} holds a new pseudonym in memory for a pair
+ * without a bound entry, at most {@value #MAX_HELD_IN_MEMORY} at once, and {@link #drop(String, String)} releases one.
+ * A pair with neither a bound entry nor a held pseudonym is refused with the detail {@value #NO_LOGIN}, so a write the
+ * writer authors for it writes nothing.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The
  * writes of the interface without an attestation, {@code save}, {@code saveUnbound}, {@code bind} and {@code erase},
@@ -115,8 +118,11 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The most pseudonyms held in memory at once. */
     static final int MAX_HELD_IN_MEMORY = 10_000;
 
-    /** The detail of a pseudonym that would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
+    /** The detail of a first login whose new pseudonym would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
     static final String TOO_MANY_HELD = "pseudonym: too many held in memory";
+
+    /** The detail of a pair with neither a bound entry nor a first login in progress; it names no value. */
+    static final String NO_LOGIN = "pseudonym: no entry and no login in progress";
 
     /** The detail of an attach of the unconfigured instance. */
     static final String NOT_CONFIGURED = "directory: not configured";
@@ -225,8 +231,16 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The source of a new pseudonym held in memory. */
     private final Supplier<String> newPseudonym;
 
-    /** The pseudonyms held in memory for pairs without a bound entry, by subject hash. */
+    /** The pseudonyms a first login holds in memory for pairs without a bound entry, by subject hash. */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
+
+    /**
+     * The pseudonym of the chosen entry a bind holds for its pair while its save runs, by subject hash, together with
+     * the thread that runs the bind. Only a resolution on that thread, the one the writer resolves the author of the
+     * bind's save on, answers it, taking precedence over the pseudonym a first login holds without replacing it; a
+     * resolution on any other thread does not see it.
+     */
+    private final Map<String, BindHold> heldForBind = new ConcurrentHashMap<>();
 
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
@@ -380,11 +394,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * <p>
      * Closing the returned subscription ends the reads, removes the published entries, so that every read is
      * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. The
-     * provider does not check that {@code clone} is the writer's own clone: {@code git-store} offers no accessor for it,
-     * so passing the writer's clone is the caller's obligation.
+     * provider does not check that {@code clone} is the writer's own clone: the caller passes the repository
+     * {@link StoreWriter#repository()} returns for {@code writer}.
      *
      * @param writer the writer of the repository {@code directory.persons.repository} names
-     * @param clone  the JGit repository of the writer's bare clone
+     * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #NOT_CONFIGURED} for the unconfigured instance; the
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail
@@ -670,20 +684,21 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else a
-     * new pseudonym held in memory only, the same one for every call with the pair until an entry holds its subject
-     * hash. An entry bound while the call runs wins: a held pseudonym is never returned, and the ceiling of those held
-     * never refuses, for a pair whose entry the index read after the held lookup holds.
+     * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else
+     * the one held in memory for the pair: on the thread that runs a bind of the pair, while its save runs, the chosen
+     * pseudonym, so the writer authors the bind's own save under it; otherwise the one a {@link #login(String, String)}
+     * of the pair holds until an entry holds its subject hash. A call on any other thread while a bind runs answers as
+     * if no bind ran, so no other write of the pair is authored under the chosen pseudonym before its binding commit.
+     * It assigns none: a pair with neither a bound entry nor a held pseudonym is refused. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose
+     * entry the index read after the held lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
      * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
-     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym
-     *         would be held beyond {@value #MAX_HELD_IN_MEMORY} for a pair no entry binds;
-     *         {@link StoreOutcome#UNAVAILABLE} with the detail
-     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail
-     *         {@value #STALE} after a failed read
+     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #NO_LOGIN} for a pair with neither a bound
+     *         entry nor a held pseudonym; {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -704,32 +719,59 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        String held = held(subjectHash);
-        // an index published meanwhile may bind the pair: decide against the index read after the held lookup, so the
-        // bound entry always wins, the held pseudonym it replaces is dropped, and a bound pair is never refused for
-        // want of a slot it does not need
-        // a failed attach or a failed read running meanwhile: the instance then answers as an unattached or stale one
-        Published latest = state.get();
-        StoreResult<String> unavailableMeanwhile = unavailable(latest);
-        if (unavailableMeanwhile != null) {
-            return unavailableMeanwhile;
-        }
-        Optional<String> boundMeanwhile = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
-        if (boundMeanwhile.isPresent()) {
-            if (held != null) {
-                heldInMemory.remove(subjectHash, held);
-            }
-            return StoreResult.ok(boundMeanwhile.get());
+        String forBind = heldForThisBind(subjectHash);
+        String held = forBind != null ? forBind : heldInMemory.get(subjectHash);
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        if (boundMeanwhile != null) {
+            return boundMeanwhile;
         }
         if (held == null) {
-            return StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD);
+            return StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN);
         }
         return StoreResult.ok(held);
     }
 
     /**
-     * Returns the pseudonym held in memory for a subject hash, holding a new one when there is none and the ceiling
-     * allows it.
+     * Returns the pseudonym a bind holds for a subject hash when the bind runs on the calling thread, so that only the
+     * resolution of the author of the bind's own save answers it.
+     *
+     * @return the chosen pseudonym, or {@code null} when no bind of the pair runs on the calling thread
+     */
+    private @Nullable String heldForThisBind(String subjectHash) {
+        BindHold hold = heldForBind.get(subjectHash);
+        return hold != null && hold.thread() == Thread.currentThread() ? hold.pseudonym() : null;
+    }
+
+    /**
+     * Decides a resolution against the index published after the held lookup: an index published meanwhile may bind
+     * the pair, so the bound entry always wins and the pseudonym a first login held for the pair is dropped, with
+     * {@code remove(key, value)}, so only the value the lookup saw goes; a failed attach or a failed read running
+     * meanwhile makes the instance answer as an unattached or stale one.
+     *
+     * @param subjectHash the subject hash of the pair
+     * @param held        the pseudonym the lookup found held for the pair, or {@code null}
+     * @return the unavailability, or {@link StoreOutcome#OK} with the pseudonym of the entry bound meanwhile, or
+     *         {@code null} when the pair is still unbound
+     */
+    private @Nullable StoreResult<String> boundMeanwhile(String subjectHash, @Nullable String held) {
+        Published latest = state.get();
+        StoreResult<String> unavailableMeanwhile = unavailable(latest);
+        if (unavailableMeanwhile != null) {
+            return unavailableMeanwhile;
+        }
+        Optional<String> bound = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
+        if (bound.isEmpty()) {
+            return null;
+        }
+        if (held != null) {
+            heldInMemory.remove(subjectHash, held);
+        }
+        return StoreResult.ok(bound.get());
+    }
+
+    /**
+     * Returns the pseudonym a first login holds in memory for a subject hash, holding a new one when there is none and
+     * the ceiling allows it.
      *
      * @return the held pseudonym, or {@code null} when a new one would exceed {@value #MAX_HELD_IN_MEMORY}
      */
@@ -753,8 +795,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Releases the pseudonym held in memory for an authority and a subject, for example when the application ends the
-     * first login of the pair without an entry; a later {@link #pseudonym(String, String)} of the pair holds a new one.
-     * A bound entry is not touched.
+     * first login of the pair without an entry; until a later {@link #login(String, String)} of the pair holds a new
+     * one, {@link #pseudonym(String, String)} refuses the pair. A bound entry is not touched.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -829,7 +871,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Refuses to save an entry without an author and an attestation; use
-     * {@link #save(Author, Attestation, PersonEntry.Member)}.
+     * {@link #save(Caller, Attestation, PersonEntry.Member)}.
      *
      * @param entry the entry
      * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
@@ -844,7 +886,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Refuses to save an unbound entry without an author and an attestation; use
-     * {@link #saveUnbound(Author, Attestation, String, Set)}.
+     * {@link #saveUnbound(Caller, Attestation, String, Set)}.
      *
      * @param name        the name of the person
      * @param memberships the memberships
@@ -905,7 +947,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Refuses to erase a person without an author and an attestation; use
-     * {@link #erase(String, Author, Attestation)}.
+     * {@link #erase(String, Caller, Attestation)}.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
@@ -924,17 +966,22 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
-     * the report that an entry is required. A user without an entry gets the pseudonym to create under from
-     * {@link #pseudonym(String, String)}, the binding candidates from {@link #unbound(Set)}, and completes the first
-     * login with {@link #create} or {@link #bind(String, String, String, String, Set, Attestation)}; the application
-     * keeps its own prefill.
+     * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
+     * the same one for every login of the pair until an entry holds its subject hash or {@link #drop(String, String)}
+     * releases it; from then on {@link #pseudonym(String, String)} returns it, so the writer can author the first
+     * login's save. The user gets the binding candidates from {@link #unbound(Set)} and completes the first login with
+     * {@link #create}, under the held pseudonym, or {@link #bind(String, String, String, String, Set, Attestation)};
+     * the application keeps its own prefill. An entry bound while the call runs wins: its pseudonym is returned and the
+     * pseudonym held for the pair is dropped.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
-     * @return {@link DirectoryOutcome#OK} with the pseudonym; {@link DirectoryOutcome#ENTRY_REQUIRED} with the detail
-     *         {@value #ENTRY_REQUIRED}; the passed-on {@link StoreOutcome#MALFORMED} as
-     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
-     *         attach or while stale
+     * @return {@link DirectoryOutcome#OK} with the pseudonym of the bound entry; {@link DirectoryOutcome#ENTRY_REQUIRED}
+     *         with the detail {@value #ENTRY_REQUIRED}, a pseudonym then held for the pair; the passed-on
+     *         {@link StoreOutcome#MALFORMED} as {@link #pseudonym(String, String)} answers it; the passed-on
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym would be held
+     *         beyond {@value #MAX_HELD_IN_MEMORY}, nothing held; the passed-on {@link StoreOutcome#UNAVAILABLE} before
+     *         the attach or while stale
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> login(String authority, String subject) {
@@ -949,16 +996,32 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!hash.isOk()) {
             return DirectoryResult.passOn(hash);
         }
-        return Objects.requireNonNull(current).index().pseudonymOf(Objects.requireNonNull(hash.value()))
-                .map(DirectoryResult::ok)
-                .orElseGet(() -> DirectoryResult.of(DirectoryOutcome.ENTRY_REQUIRED, ENTRY_REQUIRED));
+        String subjectHash = Objects.requireNonNull(hash.value());
+        Optional<String> bound = Objects.requireNonNull(current).index().pseudonymOf(subjectHash);
+        if (bound.isPresent()) {
+            return DirectoryResult.ok(bound.get());
+        }
+        String held = held(subjectHash);
+        // the hold and the check of the index published after it close the check-then-act window: a bound entry wins,
+        // and a pair bound meanwhile is never refused for want of a slot it does not need
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        if (boundMeanwhile != null) {
+            return boundMeanwhile.isOk() ? DirectoryResult.ok(Objects.requireNonNull(boundMeanwhile.value()))
+                    : DirectoryResult.passOn(boundMeanwhile);
+        }
+        if (held == null) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD));
+        }
+        return DirectoryResult.of(DirectoryOutcome.ENTRY_REQUIRED, ENTRY_REQUIRED);
     }
 
     /**
      * Completes a first login by a new bound entry (GDR-DIR-3): saves {@code persons/<pseudonym>.yaml} onto
      * {@code main} with the subject hash of the pair, the entered name and memberships, and {@code since} and
-     * {@code confirmed} today, under the pseudonym held in memory for the pair, which is the author and the
-     * {@code Actor} of the commit. When an entry holds the subject hash already, in the index published before the save
+     * {@code confirmed} today, under the pseudonym the {@link #login(String, String)} of the pair holds in memory; the
+     * pair is the caller of the commit, whose author and {@code Actor} is the pseudonym the writer resolves for it
+     * through its person directory. Without a login of the pair in progress nothing is written. When an entry holds the
+     * subject hash already, in the index published before the save
      * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
@@ -971,7 +1034,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
      *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #TOO_MANY_HELD}, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
+     *         {@value #NO_LOGIN} for a pair without a login in progress, or with {@value #TOO_MANY_ENTRIES_DETAIL},
+     *         nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1010,16 +1074,17 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return entryTooLarge();
             }
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content));
-            return written("create", subjectHash, pseudonym, edits, attestation, tip -> {
-                Optional<String> bound = tip.holderOf(subjectHash);
-                if (bound.isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
-                }
-                if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
-                }
-                return newEntryAdmitted(tip);
-            });
+            return writtenUnderHold("create", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
+                    tip -> {
+                        Optional<String> bound = tip.holderOf(subjectHash);
+                        if (bound.isPresent()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+                        }
+                        if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
+                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+                        }
+                        return newEntryAdmitted(tip);
+                    });
         }
     }
 
@@ -1029,9 +1094,13 @@ public final class GitPersonDirectory implements PersonDirectory {
      * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
      * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can
      * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
-     * as {@value #ENTRY_NOT_EDITABLE_DETAIL}; the entry's
-     * pseudonym is the author and the {@code Actor} of the commit, and the pseudonym held in memory for the pair is
-     * dropped. The step checks the entry on the tip of every attempt: it must
+     * as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The pair is the caller of the commit: from before its save until the save
+     * ends the bind holds the chosen pseudonym for the pair on its own thread, the one the writer resolves the author of
+     * the save on, so the writer resolves it through its person directory as the author and {@code Actor} of the
+     * commit, also when a login of the pair holds another pseudonym, and no login of the pair is needed; a resolution
+     * of the pair on another thread meanwhile does not get the chosen pseudonym. After a save that binds, the pseudonym
+     * a login held for the pair is dropped. The step
+     * checks the entry on the tip of every attempt: it must
      * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
      *
      * @param pseudonym   the pseudonym of the chosen unbound entry
@@ -1097,24 +1166,54 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String path = PersonSave.path(pseudonym);
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
-            return written("bind", subjectHash, pseudonym, edits, attestation, tip -> {
-                Optional<String> bound = tip.holderOf(subjectHash);
-                if (bound.isPresent()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
-                }
-                Optional<byte[]> file = tip.content(path);
-                Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                if (file.isEmpty() || onTip.isEmpty()) {
-                    return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
-                }
-                PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
-                if (refused != null) {
-                    return new PersonSave.Refuse(refused, null);
-                }
-                return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
-                        onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
-            });
+            return writtenUnderHold("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
+                    tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
         }
+    }
+
+    /**
+     * Saves the edits of a first login like {@link #written}, holding the chosen pseudonym for the pair from before the
+     * save until it ends, so the writer, which resolves the author of every draft and save on the thread that calls it
+     * ({@code StoreWriter}), resolves it as the author and {@code Actor} of the commit, whatever a concurrent
+     * {@link #drop(String, String)} and {@link #login(String, String)} of the pair hold meanwhile. Only this thread sees
+     * the hold, so no concurrent write of the pair is authored under a pseudonym not bound yet (GDR-DIR-7); the write
+     * lock admits one bind or create at a time, {@code putIfAbsent} never replaces another call's hold and
+     * {@code remove(key, value)} drops only the hold of this call.
+     */
+    private DirectoryResult<String> writtenUnderHold(String operation, Caller caller, String subjectHash,
+            String pseudonym, List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
+        var hold = new BindHold(pseudonym, Thread.currentThread());
+        boolean holding = heldForBind.putIfAbsent(subjectHash, hold) == null;
+        try {
+            return written(operation, caller, subjectHash, pseudonym, edits, attestation, check);
+        } finally {
+            if (holding) {
+                heldForBind.remove(subjectHash, hold);
+            }
+        }
+    }
+
+    /**
+     * The decision of a bind on one attempt: the entry must exist on the tip, be unbound and hold at least one of the
+     * entered memberships, and no other entry may hold the subject hash.
+     */
+    private static PersonSave.Decision boundOnTip(PersonSave.TipView tip, String subjectHash, String path,
+            String pseudonym, String name, Set<Membership> memberships, LocalDate today) {
+        Optional<String> bound = tip.holderOf(subjectHash);
+        if (bound.isPresent()) {
+            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+        }
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
+        if (refused != null) {
+            return new PersonSave.Refuse(refused, null);
+        }
+        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
+                onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
     }
 
     /**
@@ -1197,12 +1296,14 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The new entry file is refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files
      * already, since every read of the directory would fail with one more; it may take the last of them.
      *
-     * @param administrator the administrator who saves the entry; a pseudonym that names an unbound entry is refused,
-     *                      since that pseudonym authors no save before its binding
+     * @param administrator the administrator who saves the entry, whose pseudonym the writer resolves through its
+     *                      person directory; a pseudonym that names an unbound entry is refused, since that pseudonym
+     *                      authors no save before its binding
      * @param attestation   what the application attests about the administrator
      * @param name          the name of the person, non-blank
      * @param memberships   the memberships, at least one
-     * @return {@link DirectoryOutcome#OK} with the new pseudonym; the passed-on {@link StoreOutcome#MALFORMED} with the
+     * @return {@link DirectoryOutcome#OK} with the new pseudonym; the passed-on non-success of the resolution of the
+     *         administrator's pseudonym, nothing written; the passed-on {@link StoreOutcome#MALFORMED} with the
      *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or
      *         {@value #ENTRY_TOO_LARGE}; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_UNBOUND_DETAIL}, or with
@@ -1211,7 +1312,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
-    public DirectoryResult<String> saveUnbound(Author administrator, Attestation attestation, String name,
+    public DirectoryResult<String> saveUnbound(Caller administrator, Attestation attestation, String name,
             Set<Membership> memberships) {
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
@@ -1227,7 +1328,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (refusal != null) {
                 return DirectoryResult.passOn(refusal);
             }
-            if (namesUnbound(Objects.requireNonNull(current).index(), administrator)) {
+            StoreResult<String> resolved = authorPseudonym(administrator);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String author = Objects.requireNonNull(resolved.value());
+            if (namesUnbound(Objects.requireNonNull(current).index(), author)) {
                 return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
             }
             String pseudonym = newPseudonym.get();
@@ -1238,7 +1344,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             PersonSave.Result result = saved("saveUnbound", administrator, pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, administrator)) {
+                        if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
                         if (tip.content(path).isPresent()) {
@@ -1263,10 +1369,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      * the tip of every attempt:
      * it must exist and be unbound; the edit of a bound entry is not offered.
      *
-     * @param administrator the administrator who changes the entry; a pseudonym that names an unbound entry is refused
+     * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
+     *                      person directory; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
      * @param entry         the entry with its pseudonym, the new name, non-blank, and the new memberships, at least one
-     * @return {@link DirectoryOutcome#OK} with the saved entry; the passed-on {@link StoreOutcome#REFUSED} with the
+     * @return {@link DirectoryOutcome#OK} with the saved entry; the passed-on non-success of the resolution of the
+     *         administrator's pseudonym, nothing written; the passed-on {@link StoreOutcome#REFUSED} with the
      *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, with
      *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written and the
      *         entry kept as it is; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
@@ -1276,7 +1384,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
-    public DirectoryResult<PersonEntry.Member> save(Author administrator, Attestation attestation,
+    public DirectoryResult<PersonEntry.Member> save(Caller administrator, Attestation attestation,
             PersonEntry.Member entry) {
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
@@ -1295,8 +1403,13 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (refusal != null) {
                 return DirectoryResult.passOn(refusal);
             }
+            StoreResult<String> resolved = authorPseudonym(administrator);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String author = Objects.requireNonNull(resolved.value());
             PersonIndex published = Objects.requireNonNull(current).index();
-            if (namesUnbound(published, administrator)) {
+            if (namesUnbound(published, author)) {
                 return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
             }
             Optional<PersonIndex.Entry> before = published.member(pseudonym);
@@ -1313,7 +1426,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             PersonSave.Result result = saved("save", administrator, pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, administrator)) {
+                        if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
                         Optional<byte[]> file = tip.content(path);
@@ -1345,15 +1458,32 @@ public final class GitPersonDirectory implements PersonDirectory {
         return refusal;
     }
 
+    /**
+     * Resolves the pseudonym of the caller of an administrative write through the attached writer, as the store
+     * resolves the author of the commit.
+     *
+     * @return {@link StoreOutcome#OK} with the pseudonym; the non-success of the resolution; or
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before the attach
+     */
+    private StoreResult<String> authorPseudonym(Caller caller) {
+        StoreWriter target;
+        synchronized (this) {
+            target = writer;
+        }
+        if (target == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        return target.pseudonym(caller);
+    }
+
     /** Tells whether the pseudonym of an author names an unbound entry of the published index. */
-    private static boolean namesUnbound(PersonIndex index, Author author) {
-        return index.member(author.pseudonym()).map(found -> !found.bound()).orElse(false);
+    private static boolean namesUnbound(PersonIndex index, String author) {
+        return index.member(author).map(found -> !found.bound()).orElse(false);
     }
 
     /** Tells whether the pseudonym of an author names an unbound entry on the tip of an attempt. */
-    private static boolean namesUnbound(PersonSave.TipView tip, Author author) {
-        return Pseudonyms.isValid(author.pseudonym())
-                && tip.entry(author.pseudonym()).map(found -> !found.bound()).orElse(false);
+    private static boolean namesUnbound(PersonSave.TipView tip, String author) {
+        return Pseudonyms.isValid(author) && tip.entry(author).map(found -> !found.bound()).orElse(false);
     }
 
     /** Maps the reason an administrative write, a prefilled entry, a confirmation or an erasure, is refused. */
@@ -1415,9 +1545,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * key or a comment is refused rather than rewritten.
      *
      * @param pseudonym   the pseudonym of the bound entry
-     * @param author      the author of the commit, the person who confirms or an administrator
+     * @param author      the caller of the commit, the person who confirms or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
      * @param attestation what the application attests about the author
-     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
+     *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_UNBOUND_DETAIL}, or
      *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
@@ -1427,12 +1559,17 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
-    public DirectoryResult<String> confirm(String pseudonym, Author author, Attestation attestation) {
+    public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         synchronized (writeLock) {
-            StoreResult<PersonIndex.Entry> found = administered(pseudonym, author);
+            StoreResult<String> resolved = authorPseudonym(author);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String authorPseudonym = Objects.requireNonNull(resolved.value());
+            StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
             if (!found.isOk()) {
                 return DirectoryResult.passOn(found);
             }
@@ -1446,7 +1583,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     before.member().memberships(), before.since());
             PersonSave.Result result = saved("confirm", author, pseudonym, List.of(new GitTreeEdit.Put(path, content)),
                     attestation, tip -> {
-                        if (namesUnbound(tip, author)) {
+                        if (namesUnbound(tip, authorPseudonym)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
                         Optional<byte[]> file = tip.content(path);
@@ -1482,9 +1619,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * before its content is read.
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
-     * @param administrator the administrator who erases; a pseudonym that names an unbound entry is refused
+     * @param administrator the administrator who erases, whose pseudonym the writer resolves through its person
+     *                      directory; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
      * @return {@link DirectoryOutcome#OK} with the given pseudonym, also when further entries were erased with it; the
+     *         passed-on non-success of the resolution of the administrator's pseudonym, nothing written; the
      *         passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for an entry that is missing, before the save or deleted meanwhile; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #ERASURES_DETAIL} or
@@ -1495,12 +1634,17 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
-    public DirectoryResult<String> erase(String pseudonym, Author administrator, Attestation attestation) {
+    public DirectoryResult<String> erase(String pseudonym, Caller administrator, Attestation attestation) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         synchronized (writeLock) {
-            StoreResult<PersonIndex.Entry> found = administered(pseudonym, administrator);
+            StoreResult<String> resolved = authorPseudonym(administrator);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String author = Objects.requireNonNull(resolved.value());
+            StoreResult<PersonIndex.Entry> found = administered(pseudonym, author);
             if (!found.isOk()) {
                 return DirectoryResult.passOn(found);
             }
@@ -1508,7 +1652,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             String path = PersonSave.path(pseudonym);
             PersonSave.Result result = saved("erase", administrator, pseudonym, List.of(new GitTreeEdit.Delete(path)),
                     attestation, tip -> {
-                        if (namesUnbound(tip, administrator)) {
+                        if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
                         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
@@ -1557,7 +1701,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *
      * @return {@link StoreOutcome#OK} with the entry, or the refusal
      */
-    private StoreResult<PersonIndex.Entry> administered(String pseudonym, Author author) {
+    private StoreResult<PersonIndex.Entry> administered(String pseudonym, String author) {
         Published current = state.get();
         StoreResult<PersonIndex.Entry> unavailable = unavailable(current);
         if (unavailable != null) {
@@ -1578,24 +1722,46 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Saves the edits of a first login through the attached writer and maps the result: the pseudonym held for the
      * subject hash is dropped after a save.
      */
-    private DirectoryResult<String> written(String operation, String subjectHash, String pseudonym,
+    private DirectoryResult<String> written(String operation, Caller caller, String subjectHash, String pseudonym,
             List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
-        PersonSave.Result result = saved(operation, Author.of(pseudonym), pseudonym, edits, attestation, check);
+        PersonSave.Result result = saved(operation, caller, pseudonym, edits, attestation, check);
         return switch (result) {
             case PersonSave.Saved saved -> {
                 heldInMemory.remove(subjectHash);
                 yield DirectoryResult.ok(pseudonym);
             }
             case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
-            case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            case PersonSave.Failed(StoreResult<?> failed) -> failedSave(subjectHash, failed);
         };
+    }
+
+    /**
+     * Maps a failed save of a first login. A save the store ended because the directory answers another pseudonym for
+     * the pair than the one the draft was written under, a binding published meanwhile, answers the pseudonym of the
+     * entry that holds the subject hash now, as a refused save of a held subject hash does; without such an entry the
+     * conflict is the result. A directory that is stale after the read, or detached, keeps the conflict as well: it
+     * answers no pseudonym, so the holder of a retained index is not recovered from it. Package-private for the test of
+     * that mapping, which no timing of a test reaches.
+     */
+    DirectoryResult<String> failedSave(String subjectHash, StoreResult<?> failed) {
+        if (Caller.IDENTITY_CHANGED.equals(failed.detail())) {
+            refresh();
+            Published current = state.get();
+            if (unavailable(current) == null) {
+                Optional<String> holder = Objects.requireNonNull(current).index().pseudonymOf(subjectHash);
+                if (holder.isPresent()) {
+                    return DirectoryResult.ok(holder.get());
+                }
+            }
+        }
+        return DirectoryResult.passOn(failed);
     }
 
     /**
      * Saves the edits of an entry through the attached writer: after a save the published index is read again, so the
      * next resolution returns the entry, and a save that wrote a commit is logged; edits that changed nothing are not.
      */
-    private PersonSave.Result saved(String operation, Author author, String pseudonym, List<GitTreeEdit> edits,
+    private PersonSave.Result saved(String operation, Caller caller, String pseudonym, List<GitTreeEdit> edits,
             Attestation attestation, PersonSave.Check check) {
         StoreWriter target;
         Repository repository;
@@ -1606,7 +1772,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (target == null || repository == null) {
             return new PersonSave.Failed(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
         }
-        PersonSave.Result result = PersonSave.save(target, repository, author, pseudonym, attestation, edits,
+        PersonSave.Result result = PersonSave.save(target, repository, caller, pseudonym, attestation, edits,
                 operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
         if (result instanceof PersonSave.Saved(String commitId, boolean written)) {
             refresh();
@@ -1656,6 +1822,10 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** A published index and whether the last read failed since. */
     private record Published(PersonIndex index, boolean stale) {
+    }
+
+    /** The chosen pseudonym a bind holds for its pair and the thread that runs the bind. */
+    private record BindHold(String pseudonym, Thread thread) {
     }
 
     /** The subscription of one attachment: closing it closes the store's subscription and detaches the provider. */

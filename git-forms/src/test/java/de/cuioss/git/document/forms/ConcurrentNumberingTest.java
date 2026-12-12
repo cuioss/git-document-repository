@@ -46,7 +46,6 @@ import java.util.stream.IntStream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -110,7 +109,7 @@ class ConcurrentNumberingTest {
         start.await(1, TimeUnit.MINUTES);
         List<DocumentKey> entries = new ArrayList<>();
         List<DocumentKey> documents = new ArrayList<>();
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         for (int entry = 0; entry < ENTRIES_PER_THREAD; entry++) {
             documents.add(RunningNumbers.newKey(perDocument()));
             DocumentKey draft = RunningNumbers.newKey(numbered());
@@ -198,7 +197,7 @@ class ConcurrentNumberingTest {
         DocumentTransitionsTest.seedMain(remote);
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var branch = StoreReferences.target(new DocumentKey(DocumentTransitionsTest.collection(numbered()), "R-001"));
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         var operations = new ScriptedOperations();
         try (var rival = DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("rival")), remote,
                      definition, new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));

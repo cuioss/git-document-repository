@@ -251,9 +251,9 @@ and domain terms, repositories of an installation, rotation of `persons`
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: one open defect. No `git-forms` code checks a person field
 for a known pseudonym.
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
-* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core` and `git-testing` follow it; `git-store`, `git-forms`,
-`git-timestamp` and `git-directory` declare no EasyMock and write doubles of simple functional contracts, such as
-`SigningKeySource`, by hand.
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core`, `git-testing`, `git-store` and
+`git-timestamp` declare EasyMock; `git-forms` and `git-directory` declare none and write doubles of simple functional
+contracts by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, finalize, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
@@ -283,8 +283,6 @@ index with contributors and snapshots, post-commit listeners, codecs, signature,
 timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search
 a|* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
 xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-19.
-* xref:requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]: one open defect. The store does not take a save's author pseudonym from the
-active person directory; the caller passes it.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 7.8.1.202611041320-r loads an object whole when a pack stores it
 as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs
 (2026-12-03).

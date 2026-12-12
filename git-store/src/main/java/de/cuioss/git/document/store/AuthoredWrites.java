@@ -1,0 +1,173 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.store;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The writes of one {@link StoreWriter} that name an author: a draft, a save and a finalize (GDR-STORE-19). It checks
+ * the arguments, resolves the author of the call through the active {@link PersonDirectory}, the pseudonym of the
+ * caller with the caller's address, and hands the call to the {@link CloneWrites} of the opened clone. The directory is
+ * asked on every call and nothing is cached; a non-success of the directory is the result of the call, passed on, with
+ * nothing read, written or pushed. The class holds no state of its own beyond the two collaborators, so the one place
+ * that resolves an author is not the public facade, which only delegates.
+ */
+final class AuthoredWrites {
+
+    /** The name of the caller argument in the null check of every operation that takes one. */
+    private static final String CALLER = "caller";
+
+    private final CloneWrites writes;
+
+    private final PersonDirectory persons;
+
+    private AuthoredWrites(CloneWrites writes, PersonDirectory persons) {
+        this.writes = writes;
+        this.persons = persons;
+    }
+
+    /**
+     * Builds the author-resolving writes over an opened clone.
+     *
+     * @param clone     the opened clone
+     * @param providers the selected providers, whose person directory resolves every author
+     * @return the writes
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    static AuthoredWrites over(StoreClone clone, StoreProviders providers) {
+        return new AuthoredWrites(Objects.requireNonNull(clone, "clone").writes(),
+                Objects.requireNonNull(providers, "providers").persons());
+    }
+
+    /**
+     * Resolves the pseudonym of a caller through the active {@link PersonDirectory}; see
+     * {@link StoreWriter#pseudonym(Caller)}.
+     *
+     * @param caller the caller
+     * @return {@link StoreOutcome#OK} with the pseudonym, or the non-success of the directory
+     * @throws NullPointerException if {@code caller} is {@code null}; an exception of the directory propagates
+     *                              unchanged
+     */
+    StoreResult<String> pseudonym(Caller caller) {
+        Objects.requireNonNull(caller, CALLER);
+        StoreResult<String> resolved = persons.pseudonym(caller.authority(), caller.subject());
+        if (!resolved.isOk()) {
+            return resolved;
+        }
+        String pseudonym = Objects.requireNonNull(resolved.value(), "pseudonym");
+        String expected = caller.expectedPseudonym();
+        if (expected != null && !expected.equals(pseudonym)) {
+            return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
+        }
+        return StoreResult.ok(pseudonym);
+    }
+
+    /**
+     * Resolves the author of a write: the pseudonym of the caller through the active directory, with the caller's
+     * address.
+     *
+     * @param caller the caller
+     * @return {@link StoreOutcome#OK} with the author, or the non-success of {@link #pseudonym(Caller)}
+     */
+    private StoreResult<Author> author(Caller caller) {
+        StoreResult<String> resolved = pseudonym(caller);
+        if (!resolved.isOk()) {
+            return new StoreResult<>(resolved.outcome(), null, resolved.detail());
+        }
+        return StoreResult.ok(new Author(Objects.requireNonNull(resolved.value()), caller.email()));
+    }
+
+    /**
+     * Writes a draft; see {@link StoreWriter#draft(Caller, DocumentKey, List, String)}.
+     *
+     * @param caller  the caller
+     * @param key     the document or entry
+     * @param edits   the edits
+     * @param message the commit message
+     * @return the result of the draft, or the non-success of the directory
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(edits, "edits");
+        Objects.requireNonNull(message, "message");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return writes.draft(Objects.requireNonNull(author.value()), key, edits, message);
+    }
+
+    /**
+     * Saves after the arguments were checked and the author was resolved through the directory; a non-success of the
+     * directory is the save's {@link SaveResult.NotSaved}, nothing read or written.
+     *
+     * @param caller          the caller
+     * @param attestation     what the application attests about the caller
+     * @param key             the document or entry
+     * @param expectedBlobIds the blob ids the caller loaded per path
+     * @param message         the commit message
+     * @param step            the per-attempt step, or {@code null} for none
+     * @return the result of the save
+     * @throws NullPointerException if an argument other than {@code step} is {@code null}; an exception of the
+     *                              directory propagates unchanged
+     */
+    SaveResult save(Caller caller, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
+            String message, @Nullable SaveStep step) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
+        Objects.requireNonNull(message, "message");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return SaveResult.NotSaved.of(author);
+        }
+        return writes.save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message, step);
+    }
+
+    /**
+     * Finalizes after the arguments were checked and the author was resolved through the directory; a non-success of
+     * the directory is the finalize's result, nothing fetched, written or pushed.
+     *
+     * @param caller           the caller
+     * @param attestation      what the application attests about the caller
+     * @param key              the document or numbered entry
+     * @param expectedCommitId the commit to finalize, or {@code null} for the tip of the branch
+     * @return the result of the finalize
+     * @throws NullPointerException if an argument other than {@code expectedCommitId} is {@code null}; an exception of
+     *                              the directory propagates unchanged
+     */
+    StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
+            @Nullable String expectedCommitId) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(key, "key");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return writes.finalizeVersion(Objects.requireNonNull(author.value()), attestation, key, expectedCommitId);
+    }
+}

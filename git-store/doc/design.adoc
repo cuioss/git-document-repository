@@ -27,10 +27,8 @@ Implemented are:
 * *Anchoring* (<<anchoring-implementation>>): provider interface and due check (<<GDR-STORE-15>>), subjects and
   checkpoints (<<GDR-STORE-16>>), proofs as notes with verification (<<GDR-STORE-17>>), the provider `signed`
   (<<GDR-STORE-18>>).
-* *Person directory:* the interface with provider selection (<<GDR-STORE-19>>).
-
-One statement of <<GDR-STORE-19>> is not met, recorded as an open defect in the requirement: the author pseudonym of a
-save comes from the caller as `Author`, not from the active person directory.
+* *Person directory:* the interface with provider selection; the author pseudonym of every draft, save and finalize
+  resolved through it (<<GDR-STORE-19>>).
 
 JGit citations name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the version the root POM manages. Every cited source was
 compared between the 7.8.0 and 7.8.1 source jars on 2026-12-04 and again on 2026-12-09. Four changed; no change
@@ -136,8 +134,10 @@ finds each interface's candidates with `ServiceLoader.load` and hands them to
 |a candidate's `id()` returns `null` |`MALFORMED`, detail `<interface>: a provider id cannot be read`; only the
 candidate's class is logged (DEBUG)
 |a `ServiceConfigurationError` while loading (Java SE 21 Javadoc: a provider cannot be located, loaded or
-instantiated) |`MALFORMED` naming the interface; only the interface and the error's class name are logged (DEBUG),
-never the message of the error or its cause, which a failing provider may fill with a credential
+instantiated), or a `LinkageError` such as a `NoClassDefFoundError` of a provider class that fails to link, which JDK
+21 `ServiceLoader` does not wrap |`MALFORMED`, detail `<interface>: a provider cannot be loaded`; only the interface and
+the error's class name are logged (DEBUG), never the provider class or the message of the error or its cause, which a
+failing provider may fill with a credential
 |a candidate's `id()` throws |propagates unchanged to the caller of `select` or `load` (<<failure-analysis>>)
 |===
 
@@ -286,9 +286,11 @@ xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]. A path belo
 A path whose segment after the collection starts with a dot, such as the counter file `<collection>/.counter`, belongs
 to no document. The finalize of a numbered entry takes exactly its paths (<<GDR-STORE-6>>).
 
-`StoreWriter.open(repository, gitDir, user, configuration, collections, signing, operations, clock)` creates the bare
-clone if none exists, with `PUSH_REF_SPECS` and the technical user's credentials. `collections` are the repository's
-declared collections, `signing` the active `SigningKeySource` (<<GDR-STORE-12>>). Before cloning it refuses as
+`StoreWriter.open(repository, gitDir, user, configuration, collections, providers, operations, clock)` creates the
+bare clone if none exists, with `PUSH_REF_SPECS` and the technical user's credentials. `collections` are the
+repository's declared collections, `providers` the `StoreProviders` selected at start: the signing key source
+(<<GDR-STORE-12>>), the person directory (<<GDR-STORE-19>>) and the anchor provider, if any (<<GDR-STORE-15>>). It is
+the only `open`. Before cloning it refuses as
 `MALFORMED` a name declared twice (checked by `StoreReferences.collections`, detail
 `collections: a name is declared twice`, naming no collection) and a configuration without `signing.key` (detail
 `signing.key is missing`).
@@ -298,7 +300,8 @@ none is set) equals the registered remote, read through JGit 7.8.1 `RemoteConfig
 `pushInsteadOf`. Otherwise the result is the passed-on `NOT_A_REPOSITORY`, detail
 `<alias>: clone: remote does not match the registry`, naming no URL, credential or path.
 
-`draft(author, key, edits, message)` writes the next draft commit, its edits applied onto the draft's tree, by
+`draft(caller, key, edits, message)` resolves the caller's pseudonym through the person directory (<<GDR-STORE-19>>)
+and writes the next draft commit, its edits applied onto the draft's tree, by
 compare-and-swap (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]):
 
 * The first commit's parent is the local target branch's tip, else `main`'s: the state the user started from. Only
@@ -341,11 +344,27 @@ person entries and erasure record of `git-directory`, is saved the same way onto
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).
 
-`StoreWriter.save(author, attestation, key, expectedBlobIds, message)` returns the sealed `SaveResult` for a
+`StoreWriter.save(caller, attestation, key, expectedBlobIds, message)` returns the sealed `SaveResult` for a
 pattern-matching `switch`: `Saved` with the commit the target points at, `Conflicting` with the conflicting paths
 (<<GDR-STORE-4>>), or `NotSaved` with any other outcome and its detail. `toResult()` gives the `StoreResult` shape.
 The save commit is signed (<<GDR-STORE-12>>); its message is the caller's, then the trailer `Actor` with the author's
-pseudonym and the trailers of `attestation` (<<GDR-STORE-13>>).
+pseudonym and the trailers of `attestation` (<<GDR-STORE-13>>). The pseudonym is resolved first through the person
+directory (<<GDR-STORE-19>>); a non-success of the directory is the save's `NotSaved`, nothing read or written.
+
+*One identity for an operation of several writes.* The directory is asked on every draft, save and finalize, so its
+answer for a caller may change between two writes of one operation, a binding another instance published and a fetch
+delivered for example. A caller that `expecting(pseudonym)` a pseudonym, the `Caller` an operation of several writes
+builds from the pseudonym it resolved once, makes the store compare every answer with it: another answer ends the write
+as the passed-on `CONFLICT`, detail `Caller.IDENTITY_CHANGED` (`identity: the pseudonym of the caller changed during the
+operation`), nothing read, written or pushed, and the same for `StoreWriter.pseudonym(caller)`. The expectation is a
+check against the directory's answer: it never names the author, so no draft, save or finalize signature takes a
+pseudonym, and the directory stays the one source of it (`StoreWriterDraftTest`, nested class `ExpectedPseudonym`). A
+caller without an expectation follows the directory on every write, as before.
+
+*Message.* `git interpret-trailers` reads a line that starts with `---` as the end of the message, so the trailers
+after it would not be read as trailers. A caller's message with such a line is `NotSaved`, `MALFORMED`, detail
+`message: a line starts with ---`, naming the rule, never the message, before anything is read or written. The message
+the store composes for a version commit is not checked (<<GDR-STORE-13>>).
 
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
 is kept for the next save, not applied with this save's expected blob ids and message.
@@ -388,6 +407,10 @@ lock stay held.
 * So a stale or permanent `.lock` on the remote, reported by `git-core` as a lost lease, is not retried back to back.
 * An interrupted pause sets the interrupt flag again and ends the save as `NotSaved`, passed-on `REJECTED`, detail
   `<target>: lease refused, retry interrupted`; nothing pushed, draft kept.
+* After the pause the save reads the clone's closed flag, which `close` sets before it releases the repository. A writer
+  closed while the pause slept ends the save as `NotSaved`, passed-on `REJECTED`, detail
+  `<target>: lease refused, writer closed during the retry pause`; the next attempt does not run, so nothing touches
+  the released repository (<<store-close>>).
 
 *Lost race or rejection.* `git-core` reports a leased push that lost a race on the remote reference as
 `LEASE_REFUSED` (xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]). That includes a lease that held in
@@ -407,14 +430,19 @@ the save at once as the passed-on `UNREACHABLE` or `CREDENTIALS_INVALID`, nothin
 
 |push accepted |`Saved` |one
 |a changed path conflicts (<<GDR-STORE-4>>) |`Conflicting`, passed-on `CONFLICT` |one
+|the person directory does not resolve the caller (<<GDR-STORE-19>>) |the directory's non-success, such as `REFUSED`
+|none
+|the directory answers another pseudonym than the caller expects (<<GDR-STORE-19>>) |`NotSaved`, passed-on `CONFLICT`,
+detail `identity: the pseudonym of the caller changed during the operation` |none
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
-that is no full object id, finalize subject as message |`MALFORMED` |none
+that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
 |step or signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
 |step, or the view it reads, throws `UncheckedIOException` |passed-on `FAILED` |one
 |lease refused on every attempt |passed-on `REJECTED` |`save.max-attempts`
+|pause after a lost lease interrupted, or the writer closed during it |passed-on `REJECTED` |up to the pause
 |push refused permanently |passed-on `REJECTED` |one
 |remote unreachable, credentials invalid |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |one
 |fetch or push refused by policy, such as a redirect outside the remote policy |passed-on `REFUSED_BY_POLICY` |one
@@ -446,7 +474,7 @@ Every Git outcome is passed on as `StoreResult.PassedOn`. A save is logged as `G
 commit for a reason other than a conflict as `GIT_STORE-101`, naming the outcome, never a credential
 (`git-store/doc/LogMessages.adoc`).
 
-*Per-attempt step.* `StoreWriter.save(author, attestation, key, expectedBlobIds, message, step)` adds a `SaveStep`, a
+*Per-attempt step.* `StoreWriter.save(caller, attestation, key, expectedBlobIds, message, step)` adds a `SaveStep`, a
 functional interface of the caller; the five-argument `save` has none. The step's edits go into the one signed save
 commit. `ExplicitSave` calls the step on every attempt, after the conflict check and before writing the commit, so a
 step deriving its edits from the tip, such as a counter, sees the tip the commit is written on.
@@ -560,10 +588,12 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] requires; a 
 rejected. The version commit carries the finalizing user's identity trailers (<<GDR-STORE-13>>), so it names the
 approver.
 
-`StoreWriter.finalizeVersion(author, attestation, key)` and the pinned
-`finalizeVersion(author, attestation, key, expectedCommitId)` return a `StoreResult<Version>`: the full name of the
+`StoreWriter.finalizeVersion(caller, attestation, key)` and the pinned
+`finalizeVersion(caller, attestation, key, expectedCommitId)` return a `StoreResult<Version>`: the full name of the
 version's reference, the full version commit id, the number `n`, and `newerSaveExists`, which only a repair reports
-(below). A key of a `MAIN` collection is `MALFORMED`, detail `key: content without versions`.
+(below). The finalizing user's pseudonym is resolved first through the person directory (<<GDR-STORE-19>>); a
+non-success of the directory is the result, nothing fetched, written or pushed. A key of a `MAIN` collection is
+`MALFORMED`, detail `key: content without versions`.
 
 A finalize holds the shared maintenance side and no draft lock. Each attempt holds the transport lock
 (<<GDR-STORE-3>>) from its fetch to the push of its version. It fetches with `MIRROR_FETCH_REF_SPECS` and the
@@ -574,7 +604,13 @@ once. A missing branch is the passed-on `NOT_FOUND`, detail `<branch>: not found
 
 * *Number and message.* A version is stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. `n` is one more than
   the highest `v<k>` below `refs/tags/<collection>/<id>/` (`k` without leading zero, at most 999999999), so the first
-  is `v1`. The message is always `Finalize <collection>/<id> v<n>` and the identity trailers; the caller passes none.
+  is `v1`. The message is always `Finalize <collection>/<id> v<n>` and the identity trailers, the last of them
+  `Source-Commit` with the full id of the finalized source commit (<<GDR-STORE-13>>); the caller passes none.
+* *Version bound.* `StoreReferences.MAX_VERSION_NUMBER` is 999999999, the highest number a version reference carries.
+  A finalize whose `n` would exceed it is `REFUSED`, detail `version: the highest version number 999999999 is reached`,
+  naming the rule, never the key; it is decided after the fetch, before any merge, reference or push.
+  `StoreReferences.version(key, n)` rejects a larger `n` with an `IllegalArgumentException`. `FinalizeVersionTest`
+  covers a remote holding `v999999999`.
 * *Per-document.* `InCoreMerger` of `git-core` merges the working branch into `main` at path level
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6]). The parents are both tips; the edits lead from
   `main`'s tree to the merged tree. A conflicting merge is the passed-on `CONFLICT`, detail
@@ -614,10 +650,13 @@ error, or a reference no longer at the version commit) is logged at DEBUG only a
 does not move; garbage collection takes the unreferenced version commit (<<GDR-STORE-7>>).
 
 *Lost lease of `main`.* A lease refusal starts the next attempt from the fetch, up to `save.max-attempts`; then the
-finalize is the passed-on `REJECTED`, detail `refs/heads/main: lease refused on every attempt (<n>)`, with no reference
-of that version in the clone. Between attempts it pauses as a save does (<<GDR-STORE-3>>), holding the shared maintenance side.
+finalize is the passed-on `REJECTED`, detail `refs/heads/main: lease refused on every attempt (<n>)`. The clone then
+holds no reference of that version, as far as the best-effort delete of *Failed push of `main`* succeeded; a reference
+whose delete failed stays until the next pruning fetch. Between attempts it pauses as a save does (<<GDR-STORE-3>>), holding the shared maintenance side.
 An interrupted pause sets the interrupt flag again and ends it as the passed-on `REJECTED`, detail
-`refs/heads/main: lease refused, retry interrupted`. A remote rejection of `main`, such as a protected branch, is the
+`refs/heads/main: lease refused, retry interrupted`. A writer closed while the pause slept ends it the same way, detail
+`refs/heads/main: lease refused, writer closed during the retry pause`, before the next attempt touches the released
+repository (<<store-close>>). A remote rejection of `main`, such as a protected branch, is the
 passed-on `REJECTED` at once; every other Git outcome, such as `UNREACHABLE`, is passed on.
 
 *Refused version.* When the remote refuses the push of the version (`LEASE_REFUSED` or `REJECTED`), the attempt, still
@@ -667,13 +706,23 @@ revision back to an earlier state completing after an approval save, for example
 
 The pin guards only the writing of a new version commit. When `main` already holds this version's commit without its
 reference (an earlier `INCOMPLETE`), a pinned finalize pushes only that reference, whatever the pin, since that pushes
-nothing new. The result is `OK` naming the earlier commit and `v<n>`; `newerSaveExists` compares the fetched branch
-tip with what that finalize merged.
+nothing new. The result is `OK` naming the earlier commit and `v<n>`; `newerSaveExists` compares the pinned commit,
+not the fetched branch tip, with what that finalize merged (for a numbered entry, the entry's paths of the pinned commit
+with those of the version commit).
 
 * A caller that saved B after an incomplete finalize A, and finalizes pinned to B, gets `OK` naming A with
-  `newerSaveExists` `true`. It finalizes again pinned to B; finding the version `v<n>` present, that finalize writes
-  B's commit as `v<n+1>`.
-* A pin equal to the commit A merged, branch unmoved, gets A with `newerSaveExists` `false`.
+  `newerSaveExists` `true`, also when the branch moved on to yet another commit C meanwhile. It finalizes again pinned
+  to B; finding the version `v<n>` present, that finalize writes B's commit as `v<n+1>` only while the branch still
+  points to B. When the branch moved on to C, the repair of A still succeeded, but the second finalize is the passed-on
+  `CONFLICT` of the pin check (`<branch>: no longer points to the saved commit`), nothing written or pushed; the caller
+  decides whether the new tip is to be finalized and pins to it.
+* A pin equal to the commit A merged gets A with `newerSaveExists` `false`, whatever the branch did since: a pinned
+  retry completes the earlier version without a newer save reported. `FinalizeVersionTest` covers it with a save that
+  moved the branch before the pinned retry.
+* A pin the clone does not hold as a commit (an id it never fetched, or one that names a tree or a blob) cannot be the
+  commit A merged: the repair of A still succeeds, with `newerSaveExists` `true` in a per-document and in a numbered
+  collection alike, and the retry finds that the branch does not point to the pin, a passed-on `CONFLICT`.
+  `FinalizeVersionTest` covers a numbered entry with a missing and with a tree id as the pin.
 
 Refusing the completion (a passed-on `CONFLICT`) was not chosen: nothing else completes A's version, so every retry
 would find the same missing `v<n>` and be refused. A caller that always pins, as `git-forms` does
@@ -690,13 +739,15 @@ reference or field, never a path, content or pseudonym, and an exception by clas
 
 |`main` and version accepted, or version refused but held by the remote at the version commit |`OK`
 |`main` accepted, version not pushed or held by the remote at another commit |`INCOMPLETE`
+|the person directory does not resolve the caller (<<GDR-STORE-19>>) |the directory's non-success, such as `REFUSED`
+|the next version would exceed 999999999 |`REFUSED`
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), content without versions, invalid
 pseudonym, a gitlink among the paths |`MALFORMED`
 |signing key source refuses or is unreachable |`REFUSED`, `UNAVAILABLE`
 |missing working or collection branch |passed-on `NOT_FOUND`
 |conflicting merge, or entry paths `main` changed since the previous version |passed-on `CONFLICT`
-|lease of `main` refused on every attempt, pause after a lost lease interrupted, or `main` refused permanently
-|passed-on `REJECTED`
+|lease of `main` refused on every attempt, pause after a lost lease interrupted, writer closed during that pause, or
+`main` refused permanently |passed-on `REJECTED`
 |any other failure of a fetch or of the push of `main` |the passed-on outcome
 |===
 
@@ -722,6 +773,10 @@ draft is gone is deleted the same way, so it keeps no draft commit from the garb
 |from a thread holding the shared side of the maintenance lock, such as a `SaveStep` or another callback re-entering
 the writer |`REFUSED`, detail `maintenance: re-entered from a callback that holds the shared lock`, nothing deleted
 (<<GDR-STORE-3>>). The cutoff is computed inside the exclusive section, which a refused call never reaches.
+|while another thread holds either side of the maintenance lock: a draft write, a save or a finalize on the shared
+side, or another expiry on the exclusive side |passed-on `CONFLICT`, detail
+`maintenance: the lock is held by another operation, retry later`, at once; nothing deleted and no garbage collected.
+The caller retries later.
 |`now`, or its cutoff, outside the range of `OffsetDateTime` (such as `Instant.MAX`, or an instant close to
 `Instant.MIN`) |`MALFORMED`, detail `now: out of range for drafts.expiry`, naming the argument, never its value; nothing
 deleted or collected. The conversion's `DateTimeException` or `ArithmeticException` does not escape
@@ -730,6 +785,11 @@ deleted or collected. The conversion's `DateTimeException` or `ArithmeticExcepti
 
 The deletes hold the exclusive maintenance side (<<GDR-STORE-3>>), so no draft write or save of the process runs
 meanwhile: a draft write that found its draft present cannot lose it before its compare-and-swap.
+
+The expiry never queues for that side. After the re-entry refusal, which reads only the calling thread's hold count,
+`RepositoryGuard.exclusive` takes the exclusive side by one atomic `tryLock`; there is no window between the test and the
+acquisition. A busy lock is the `CONFLICT` above. `DraftExpiryTest` and `RepositoryGuardTest` hold the shared side from
+another thread and show the expiry returning at once, and a free lock still expiring.
 
 *Garbage collection.* Still under the exclusive side, so no in-process write holds unreferenced objects, the expiry
 runs `Git.wrap(repository).gc()`, JGit's `GarbageCollectCommand`, with `gc.pruneExpire` and `gc.prunePackExpire` set
@@ -775,13 +835,17 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-8[GDR-STORE-8]
 
 The caller passes two records; no operation of `StoreWriter` takes another credential:
 
-* `Author`: pseudonym and an optional address. Its `toString()` renders the pseudonym only.
+* `Caller`: authority, subject and an optional address, the user who calls a draft, save or finalize. Its
+  `toString()` renders no component. The store never writes authority or subject: it asks the person directory for the
+  pseudonym of the pair on every call (<<GDR-STORE-19>>).
 * `TechnicalUser`: committer name, an optional address, and the `CredentialsProvider` of every fetch and push of the
   repository. Its `toString()` renders the name only.
 
-Neither renders an address or credentials (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Creating
-a record refuses an address that is blank or holds `<`, `>`, a carriage return, a line feed or NUL, naming the
-component, never its value. Author and committer of every commit written, drafts included, follow `commit.email`
+From the resolved pseudonym and the caller's address the store builds its package-private `Author`, whose
+`toString()` renders the pseudonym only; no public signature takes or returns one. No record renders an address or
+credentials (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Creating `Caller` or `TechnicalUser`
+refuses an address that is blank or holds `<`, `>`, a carriage return, a line feed or NUL, naming the component, never
+its value; so the author field receives the address the application supplied. Author and committer of every commit written, drafts included, follow `commit.email`
 (<<GDR-STORE-20>>); the time comes from the writer's clock. A save pushes only the save commit.
 
 [#GDR-STORE-9]
@@ -1054,16 +1118,17 @@ it is not logged as `GIT_STORE-110`.
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13].
 
 Every save and version commit ends with a trailer block: the actor, the application's attestation and, when marked,
-the evidence of an identity verification.
+the evidence of an identity verification; a version commit also names its finalized source commit.
 
 [cols="1,2,2"]
 |===
 |Trailer |Value |Source
 
-|`Actor` |pseudonym (`p-…`) |the `Author` of the call; not the active `PersonDirectory`, an open defect of
-<<GDR-STORE-19>>
+|`Actor` |pseudonym (`p-…`) |the active `PersonDirectory`, asked for the `Caller` of the call (<<GDR-STORE-19>>)
 |the trailers of the attestation |what the application attests, verbatim |the `Attestation` of the call
 |`Identity-Verification` |`performed` |an attestation marked by `Attestation.verified`
+|`Source-Commit` |the full id of the finalized source commit |a version commit only: the commit of the working or
+collection branch whose state the version holds (<<GDR-STORE-6>>)
 |===
 
 * *Attestation.* The two `save` and two `finalizeVersion` methods of `StoreWriter` take an `Attestation`, an ordered list of
@@ -1085,9 +1150,12 @@ the evidence of an identity verification.
      key consists of ASCII alphanumeric characters and hyphens",
      link:https://git-scm.com/docs/git-interpret-trailers[git-interpret-trailers(1)], checked against its manual of Git
      2.56.1).
-  ** A value is one line of at most 1024 characters, without line feed, carriage return or other control character.
-  ** At most 32 trailers, no key twice, neither reserved key `Actor` nor `Identity-Verification`; keys compare
-     ignoring case, as in Git.
+  ** A value is one line of at most 1024 characters, without line feed, carriage return or other control character,
+     without U+2028 LINE SEPARATOR or U+2029 PARAGRAPH SEPARATOR, which end a line for a reader that follows Unicode,
+     and without the bidirectional formatting characters U+202A to U+202E.
+  ** At most 32 trailers, a bound tested before the list is copied, so an oversized list is never copied; no key
+     twice, none of the reserved keys `Actor`, `Identity-Verification` and `Source-Commit`; keys compare ignoring case,
+     as in Git.
 * *Required trailers.* `commit.required-trailers` (<<GDR-STORE-20>>) names the keys every save and version commit
   must carry. Lacking one is `MALFORMED` before anything is written (`attestation: required trailer <n>: missing`,
   `<n>` the list position).
@@ -1110,7 +1178,16 @@ one per line), after the message with its trailing line breaks stripped and one 
 Actor: <pseudonym>
 <the trailers of the attestation, verbatim and in their order>
 Identity-Verification: performed     (only for an attestation marked as verified)
+Source-Commit: <full id>             (only for a version commit: the finalized source commit)
 ----
+
+`FinalizeVersionTest` and `IdentityVerificationTest` of `git-forms` assert the complete block of a version commit.
+Version tags stay lightweight; the source commit is named in the version commit, not in a tag object.
+
+*Message.* A caller's save message with a line that starts with `---` is `MALFORMED`, detail
+`message: a line starts with ---`, before anything is written (<<GDR-STORE-3>>): `git interpret-trailers` reads such a
+line as the end of the message, so the block after it would not be read as trailers. The finalize message is composed
+by the store and not checked.
 
 A save with a blank message gets the subject `Save <collection>/<id>`. The trailer block is therefore never the first
 paragraph, which Git would read as the subject, not as trailers. The finalize recovery of <<GDR-STORE-6>> compares only
@@ -1193,8 +1270,13 @@ reference, whose name may carry a document id.
 The verification walks the history itself, so that no commit above the blob bound of <<GDR-STORE-21>> is parsed:
 
 * It follows annotated tags from the reference's target, asking each object's size before parsing it; `RevWalk.peel`
-  would load the commit behind a tag first (JGit 7.8.1 `RevWalk.peel`, `RevCommit.parseHeaders`). A tag above the
-  bound ends the verification as the passed-on `FAILED`.
+  would load the commit behind a tag first (JGit 7.8.1 `RevWalk.peel`, `RevCommit.parseHeaders`). Of a non-commit
+  above the bound, such as an annotated tag, only the type is read, never the object; it is one `MALFORMED` finding and
+  ends the walk of that reference (`SignatureVerificationOversizedTest`). Of a commit above the bound the header is
+  streamed for its parents and commit time, as the item on a larger commit below states.
+* A commit whose tree or parent header names an object of another type, the `ClassCastException` of JGit that
+  `CommitParsing` turns into a `CorruptObjectException`, is the passed-on `FAILED`, never an escaping exception
+  (`SignatureVerificationTest`).
 * It visits the newest commit time first, as `RevWalk` does, reading each commit once after asking its size
   (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.1). A commit within the bound is read bounded,
   parsed (`RevCommit.parse`), checked, and its pooled body released (`RevCommit.disposeBody`).
@@ -1205,13 +1287,10 @@ The verification walks the history itself, so that no commit above the blob boun
 
 *Cross-checks.* The tests cross-check the format against stock `ssh-keygen` and `git` where these are on the `PATH`.
 One that cannot run logs `GIT_STORE_TEST-1` and is skipped, or fails when `GIT_STORE_REQUIRE_CROSS_CHECKS` is `true`.
-No file here sets it: `.github/workflows/maven.yml` calls `reusable-maven-build.yml` of `cuioss/cuioss-organization`
-(pinned to `62f33838540c8f837a66de6c3d0dd644c0f3d5da`, `v0.47.0`) and passes only secrets.
-
-A caller's environment does not reach a called reusable workflow
+No file of this repository sets it. The CI build runs the shared reusable workflow named in
+`.github/workflows/maven.yml`, and a caller's environment does not reach a called reusable workflow
 (link:https://docs.github.com/en/actions/sharing-automations/reusing-workflows#limitations[GitHub Docs, Reusing
-workflows, Limitations]). Whether that workflow declares an input or environment for the variable is open (not
-readable on 2026-11-30), so a green CI build does not yet prove the cross-checks ran.
+workflows, Limitations]). So a green CI build does not prove the cross-checks ran.
 
 *Limit: validity at the committer time.* Like `git verify-commit`, the verification checks a key's validity at the
 committer time the signer states, so a key past its `valid-before` can still sign a commit dated earlier. The
@@ -1280,7 +1359,7 @@ requested. A due check runs on `anchor()`, every `anchor.retry-interval`, and, w
 `anchorPeriodically` and an active provider, after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a
 successful fetch (<<anchoring-implementation>>).
 
-*Closing the writer.* `StoreWriter.close()` sets the closed flag and releases the clone under the anchoring lock,
+[[store-close]]*Closing the writer.* `StoreWriter.close()` sets the closed flag and releases the clone under the anchoring lock,
 which every due check holds while it runs. A running due check ends before the release; a later one does nothing.
 
 A close from a callback whose thread holds a lock of the clone is refused: from a `SaveStep` (under the shared
@@ -1295,8 +1374,13 @@ caller closes again after the callback. The index refresh and the listeners run 
 (<<GDR-STORE-10>>), so a close from them succeeds. `StoreWriter.anchor()` follows the same rule
 (<<anchoring-implementation>>).
 
-`close()` waits only for a due check on another thread. It takes no maintenance, draft or transport lock, so a save,
-finalize, draft write or draft expiry on another thread may meet the released repository. Nor does it wait for the
+`close()` waits only for a due check on another thread. It takes no maintenance, draft or transport lock and waits
+for no save, finalize, draft write or draft expiry, so one running on another thread may meet the released
+repository. One case is closed: a save or finalize that sleeps in the pause between two attempts after a lost lease
+(<<GDR-STORE-3>>) reads the closed flag when the pause ends and ends as the passed-on `REJECTED`, detail
+`<reference>: lease refused, writer closed during the retry pause`, without touching the released clone
+(`ExplicitSaveTest`). A close between that read and the next attempt is the window this paragraph states. Nor does it
+wait for the
 delivery of events after an operation (<<GDR-STORE-10>>), whose reads may then fail. Their `IOException` is caught by
 type and logged at DEBUG: the index keeps its entries and is marked stale, the dispatch delivers nothing. Any other
 exception propagates (<<failure-analysis>>). Holding the repository open until delivery ended was rejected, since a
@@ -1324,7 +1408,11 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   reference as of the last fetch. A subject with a local note the remote lacks needs only the push of that note.
 * *`previous`:* the store passes the provider its latest proof, the note on the newest anchored checkpoint or version.
 * *Verification:* `AnchorVerification.verifyAnchors(repository, provider)` walks the checkpoint chain and the
-  versions; the main class `VerifyAnchors` runs it from CI without the application (<<anchoring-implementation>>).
+  versions; the main class `VerifyAnchors` runs it from CI without the application (<<anchoring-implementation>>). It
+  verifies each stored proof as it reads it, holding only the current proof and its predecessor, never every proof at
+  once; the order of the findings is unchanged (`AnchorVerificationTest`).
+* *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
+  flat one (`AnchorNotesTest`).
 
 [#GDR-STORE-18]
 == GDR-STORE-18: Own Timestamp
@@ -1508,11 +1596,22 @@ and managed by source for an erasure, because the operator erases there. Rationa
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
 
 `StoreProviders` selects exactly one `PersonDirectory`, the one with the id `directory.persons.provider`; a start
-without it is refused. Beyond `id()` the store calls none of its methods: every save and finalize writes the pseudonym
-of the caller's `Author` as the trailer `Actor` (<<GDR-STORE-13>>). The requirement that it come from the active
-provider is therefore not met, an open defect recorded in the requirement for a follow-up plan. Until then the caller
-obtains the pseudonym from the provider, for example through `pseudonym(authority, subject)`, and passes
-`Author.of(pseudonym)`.
+without it is refused. `StoreWriter.open` takes it with the other providers (<<GDR-STORE-2>>).
+
+*Author resolution.* `draft`, both `save` forms and both `finalizeVersion` forms take a `Caller`: authority, subject
+and an optional address (<<GDR-STORE-8>>). Each first asks the active directory for `pseudonym(authority, subject)`,
+on every call; nothing is cached. The pseudonym names the draft reference, the commit's author and the trailer `Actor`
+(<<GDR-STORE-13>>). A non-success of the directory is the operation's result, passed on with its detail, nothing read,
+written or pushed and the attestation not read. The public `StoreWriter.pseudonym(caller)` resolves the same way; a
+module above the store uses it where it needs the pseudonym itself, such as `git-forms` for a verification request.
+No public signature of `draft`, `save` or `finalizeVersion` takes a pseudonym or an `Author`
+(`StoreWriterSignatureTest`, which also shows a directory's non-success passed on with no reference moved and nothing
+pushed). An exception of the directory propagates unchanged.
+
+*Contract of `pseudonym`.* It returns the pseudonym of the pair's entry, or one the provider holds for a first login of
+the pair in progress, and assigns none. A pair with neither has no pseudonym: the provider answers a non-success, which
+the store passes on. A provider that assigns pseudonyms does so in its own first login, outside the interface; for the
+provider `git` that is `login` (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
 
 [#GDR-STORE-20]
 == GDR-STORE-20: Configuration
@@ -1533,7 +1632,8 @@ range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at con
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
 |`commit.required-trailers` |list of trailer keys, default none: the keys every save and version commit must carry,
-at most 32 distinct ones (<<GDR-STORE-13>>)
+at most 32 distinct ones, none of the reserved `Actor`, `Identity-Verification` and `Source-Commit`, ignoring case
+(<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods
@@ -1610,7 +1710,8 @@ the requirement is met in part; the owner accepted the limit on 2026-12-03.
 answers the size of the result, while opening loads the whole delta chain whatever the threshold (JGit
 7.8.1.202611041320-r `Pack.getObjectSize`, `Pack.load`, read in the sources, not reproduced in a run). A blob within
 the bound stored as a delta against a larger object still loads that object. Here too the requirement is met in part;
-the owner chose on 2026-12-03 to record the limit. No test covers it.
+the owner chose on 2026-12-03 to record the limit. `ExplicitSaveBlobBoundTest` pins it: a blob within the bound, packed
+as a delta against a base above it, is read and its base loaded, so a change of that JGit behaviour shows.
 
 [#failure-analysis]
 == Failure analysis
@@ -1674,8 +1775,16 @@ remote target unchanged, locks released by their `finally` paths.
 
 | `StoreProviders.loadAll`, `ServiceLoader`
 | A provider cannot be located, loaded or instantiated: `ServiceConfigurationError`, as the `ServiceLoader` Javadoc of
-Java SE 21 documents for its iterator.
-| Caught by type as `MALFORMED` naming the interface (DEBUG log of the interface and the error class only).
+Java SE 21 documents for its iterator. A provider class fails to link: a `LinkageError` such as `NoClassDefFoundError`,
+which JDK 21 `ServiceLoader` does not wrap, since it wraps only the `ClassNotFoundException` of `Class.forName`.
+| Both caught by their specific types as `MALFORMED`, detail `<interface>: a provider cannot be loaded`, naming the
+interface, never the class (DEBUG log of the interface and the error class only;
+`StoreProvidersTest.loadRefusesProviderThatFailsToLink`).
+
+| `StoreWriter.pseudonym`, the call of `PersonDirectory.pseudonym` before every draft, save and finalize
+| The directory answers a non-success, or throws.
+| A non-success is the operation's result, passed on, nothing written (<<GDR-STORE-19>>). An exception is not caught and
+propagates to the caller of the draft, save or finalize before anything is read or written.
 
 | `StoreProviders.readId`, a candidate's `id()`
 | The candidate returns `null`, or throws.
@@ -1795,11 +1904,15 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
 * *Every module:* `org.jspecify:jspecify`
   (xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of All Modules]).
 * *Main:* `cui-java-tools` for `CuiLogger`; Lombok (scope `provided`).
-* *Test:* `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, JOL, and ArchUnit for the domain-term
-  check.
+* *Test:* `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, JOL, ArchUnit for the domain-term
+  check, and EasyMock (`org.easymock:easymock`, version from `cui-java-parent`) for doubles of simple functional
+  contracts, such as the `id()` doubles of `StoreProvidersTest`.
 
-The owner approved `org.openjdk.jol:jol-core` (test scope of `git-store` only, for <<GDR-NFR-1>>) on 2026-11-21 and
-ArchUnit on 2026-12-04, and decided on 2026-11-23 that signatures add no dependency (<<GDR-STORE-12>>).
+The owner approved `org.openjdk.jol:jol-core` (test scope of `git-store` only, for <<GDR-NFR-1>>) on 2026-11-21,
+ArchUnit on 2026-12-04 and EasyMock on 2026-12-07 and in the request of PLAN-03, and decided on 2026-11-23 that
+signatures add no dependency (<<GDR-STORE-12>>). Doubles with scripted state stay hand-written:
+`ScriptedRepositoryOperations`, `TestPersonDirectory`, `RecordingLeasePause`, and `FailingSigningKeySource`, which
+`ServiceLoader` instantiates from its class name.
 
 [#GDR-NFR-1]
 == GDR-NFR-1: Index Footprint

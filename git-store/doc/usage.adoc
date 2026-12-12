@@ -56,7 +56,7 @@ declares it with `provides` (xref:extending.adoc[Extending `git-store`]).
 |Lombok |`provided`, `requires static`
 |===
 
-The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit and JOL
+The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit, EasyMock and JOL
 (`org.openjdk.jol:jol-core`, for the index footprint test only). A consumer receives none of them.
 
 === Configuration
@@ -130,21 +130,55 @@ var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration
         new JGitRepositoryOperations(policy), Clock.systemUTC()));
 ----
 +
-Source: `SaveStepTest.open`, which passes a transport double, a fixed clock and a `SigningKeySource` instead of
-`StoreProviders`; only the `StoreProviders` overload enables the anchoring. `collections` are the repository's
-declared collections.
+Source: `SaveStepTest.open`, which passes a transport double, a fixed clock and
+`new StoreProviders(signing, persons, null)`. This is the only `open`: the writer always holds the person directory,
+which resolves the author of every draft, save and finalize, and an active anchor provider enables the anchoring.
+`collections` are the repository's declared collections.
+. Obtain the bare clone the writer opened when a component attached to the writer reads it, such as the person
+  directory `git` of `git-directory`:
++
+[source,java]
+----
+Repository repository = writer.repository();
+----
++
+Source: `StoreWriterDraftTest`, which asserts that the accessor returns the clone the writer opened. Writes go through
+the writer only; `close()` releases the repository.
 . Open the indexes over the writer (<<_build_and_read_the_index>>) and subscribe the listeners
   (<<_listen_to_new_commits>>).
 . Schedule the periodic work on an executor of the application: `writer.fetchPeriodically(executor)` and, with an
   anchor provider, `writer.anchorPeriodically(executor)`. The writer starts no thread of its own.
 . At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the application's own operations, close
-  the indexes and close the writer. `close()` does not wait for a save, finalize or draft write running on another
-  thread.
+  the indexes and close the writer. `close()` does not wait for a save, finalize, draft write or draft expiry running on
+  another thread; a save or finalize sleeping in its retry pause ends `REJECTED` without touching the released clone.
 
 == Tasks
 
-The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudonym)`), a `key` and an `attestation`
-(<<_attest_a_save_or_finalize>>).
+The tasks use the `writer` of the wiring order, a `caller`, a `key` and an `attestation`
+(<<_attest_a_save_or_finalize>>). The caller is the user the application authenticated:
+
+[source,java]
+----
+var caller = Caller.of(authority, subject);
+----
+
+Source: the Javadoc of `Caller`; `StoreWriterSignatureTest` shows that every `draft`, `save` and `finalizeVersion`
+takes it first. `new Caller(authority, subject, email)` adds the address that `commit.email` writes.
+
+The store asks the person directory for the caller's pseudonym on every call. Of the caller it writes the pseudonym;
+authority and subject are never written. The caller's address is written as the commit author's address only when
+`commit.email` is `true` and the caller carries one.
+
+The directory assigns no pseudonym on such a call: a pair with neither an entry nor a first login in progress gets the
+directory's non-success, passed on with nothing written. With the directory `git`, the application calls its `login`
+before the first write of a new user (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
+`writer.pseudonym(caller)` returns the pseudonym where the application needs it itself.
+
+An operation of several writes, such as a draft followed by a save, keeps one identity by building its `Caller` with
+`caller.expecting(pseudonym)` from the pseudonym it resolved once: when the directory answers another pseudonym for the
+pair before a later write, for example after a binding another instance published, that write ends as the passed-on
+`CONFLICT` with the detail `Caller.IDENTITY_CHANGED`, nothing written, and the application repeats the operation. The
+expectation only checks the directory's answer, it never names the author.
 
 === Write a draft
 
@@ -152,7 +186,7 @@ The tasks use the `writer` of the wiring order, an `author` (`Author.of(pseudony
 ----
 var collection = value(DocumentCollection.of(collectionName, DocumentCollection.Kind.PER_DOCUMENT));
 var key = value(DocumentKey.of(collection, Ulid.next()));
-var commitId = value(writer.draft(author, key, List.of(new GitTreeEdit.Put(path, content)), message));
+var commitId = value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(path, content)), message));
 ----
 
 Source: `StoreWriterDraftTest.key` and `StoreWriterDraftTest.IntermediateSaves#draftOnTargetBranch`. An entry of a
@@ -165,11 +199,12 @@ trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one 
 
 [source,java]
 ----
-SaveResult result = writer.save(author, attestation, key, Map.of(), message);
+SaveResult result = writer.save(caller, attestation, key, Map.of(), message);
 ----
 
 Source: `CommitListenerTest.save`. The map holds the expected blob id per path the caller loaded: the zero id expects
-the path absent, an empty map checks nothing. A lost lease is retried up to `save.max-attempts`.
+the path absent, an empty map checks nothing. A lost lease is retried up to `save.max-attempts`. A message with a line
+that starts with `---` is `MALFORMED`, nothing written.
 
 The `SaveResult` is branched on with a `switch`:
 
@@ -183,7 +218,7 @@ The `SaveResult` is branched on with a `switch`:
 
 [source,java]
 ----
-SaveResult result = writer.save(author, attestation, key, Map.of(), message,
+SaveResult result = writer.save(caller, attestation, key, Map.of(), message,
         attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content))));
 ----
 
@@ -212,20 +247,22 @@ good, so what an attestation holds is the application's duty.
 
 [source,java]
 ----
-Version version = value(writer.finalizeVersion(author, attestation, key));
+Version version = value(writer.finalizeVersion(caller, attestation, key));
 ----
 
 Source: `CommitListenerTest.calledAfterSaveAndFinalize`. The finalize merges the working branch into `main`; for a
 numbered collection it copies the entry's paths. The version commit carries the subject
-`Finalize <collection>/<id> v<n>` and is stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. The returned
-`Version` holds the reference, the commit id, the number and `newerSaveExists`.
+`Finalize <collection>/<id> v<n>`, ends with the trailer `Source-Commit` naming the finalized source commit, and is
+stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. The returned `Version` holds the reference, the commit id,
+the number and `newerSaveExists`. A document has at most 999999999 versions; the finalize after `v999999999` is
+`REFUSED`, nothing written (`FinalizeVersionTest`).
 
 The pinned form finalizes the commit a `Saved` returned, with one exception (see
 <<_a_pinned_finalize_can_complete_an_earlier_finalize>>):
 
 [source,java]
 ----
-StoreResult<Version> pinned = writer.finalizeVersion(author, attestation, key, saved.commitId());
+StoreResult<Version> pinned = writer.finalizeVersion(caller, attestation, key, saved.commitId());
 ----
 
 Source: `FinalizeVersionTest.Pinned#pinnedTipIsFinalized`, through its helper `Fixture.finalizeVersion`; `saved` is
@@ -257,16 +294,26 @@ that B was finalized: `newerSaveExists` does not show it, and `Version.commitId(
   again, pinned to B, only when they do not hold B. That call is `CONFLICT` once the branch moved past B
   (`FinalizeVersionTest.Pinned#referenceOnlyRecoveryAfterTheBranchMoved`, whose assertion on these parents is the
   check).
-* *Numbered entry.* The version commit has at most one parent and never names B. Only the entry bytes can be compared,
-  not the attestation. If B restored the bytes of A, the call returns `newerSaveExists` `false`, as a finalize of B
-  itself would, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
-  procedure for this known limit.
+* *Numbered entry.* The version commit has at most one parent, so its parents do not name B. Its trailer
+  `Source-Commit` does: read the commit message of `Version.commitId()` with plain Git on the clone from
+  `writer.repository()` and compare the trailer with the pinned commit. When it names B, B was finalized. When it
+  names another commit, the call completed an earlier finalize and B was not finalized, whatever `newerSaveExists`
+  says: the repair keeps the `Source-Commit` of A, even if B restored the bytes of A and the call returns
+  `newerSaveExists` `false`, as a finalize of B itself would. The trailer table of the design lists `Source-Commit`
+  (xref:design.adoc#GDR-STORE-13[GDR-STORE-13]); a pinned finalize writing the pin into it is
+  `FinalizeVersionTest.VersionCommits#pinnedFinalizeNamesThePinnedCommit`. A version commit written before the trailer
+  existed, or by another writer, carries no `Source-Commit`; for it only the entry bytes can be compared, not the
+  attestation, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
+  procedure for that known limit.
 
 === Expire drafts
 
 `writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and collects the garbage of the clone.
 The application calls it, for example from its own schedule. A call from inside a callback that holds the shared
-lock, such as a `SaveStep`, is `REFUSED`. Tests: `DraftExpiryTest` and `DraftExpiryReentryTest`.
+lock, such as a `SaveStep`, is `REFUSED`. The expiry does not wait for another operation on the repository: while one
+runs, it returns the passed-on `CONFLICT` with the detail `maintenance: the lock is held by another operation, retry
+later`, deleting nothing, and the application calls it again later. Tests: `DraftExpiryTest` and
+`DraftExpiryReentryTest`.
 
 [#_build_and_read_the_index]
 === Build and read the index
@@ -368,8 +415,8 @@ name the draft reference, which holds the pseudonym of its user.
 |`OK` |Use the value.
 |`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail.
 Not retryable with the same input.
-|`REFUSED` |A step, key source or provider refused, or the call came from a callback holding a lock of the clone; call
-again after the callback returned.
+|`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
+callback holding a lock of the clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
 the next due check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
@@ -382,9 +429,10 @@ the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note t
 entries or a binding (`NOT_SUPPORTED`), and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the
 change, an erasure included, in that source.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
-draft write that lost every attempt, or a skipped garbage collection: read again, resolve and retry.
-|`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, or the remote refused the push
-permanently (a protected branch, a hook); the draft is kept.
+draft write that lost every attempt, a draft expiry while another operation holds the repository, or a skipped garbage
+collection: read again, resolve and retry.
+|`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, the writer was closed during
+the pause, or the remote refused the push permanently (a protected branch, a hook); the draft is kept.
 |`PassedOn(UNREACHABLE)`, `PassedOn(CREDENTIALS_INVALID)` |Transport failures; retry later or renew the credentials.
 |`PassedOn(NOT_FOUND)`, `PassedOn(FAILED)`, other passed-on outcomes |As defined by `git-core`; a detail of `FAILED`
 names the class of the failure, or a reference with what was reported for it.
@@ -449,16 +497,12 @@ configuration report the finding again; the stored proof is the operator's to ex
   a version of its own (see <<_a_pinned_finalize_can_complete_an_earlier_finalize>>).
 * *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or finalize
   as `REJECTED` without a retry.
-* *Close does not wait.* `close()` waits for a running due check only, not for a save, finalize, draft write or event
-  delivery on another thread.
+* *Close does not wait.* `close()` waits for a running due check only, not for a save, finalize, draft write, draft
+  expiry or event delivery on another thread.
 * *`anchor.versions` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per version of
   a repository anchored without its versions.
 
 == Known gaps
 
-* The author pseudonym of a save does not come from the active `PersonDirectory`. The caller passes the `Author`, and
-  the store calls no method of the selected person directory beyond its `id()`. This is the open defect of
-  xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]. Until it is fixed, the caller takes the
-  pseudonym from the provider (`pseudonym(authority, subject)`) and passes `Author.of(pseudonym)`.
 * The cross-checks of the signature format against stock `ssh-keygen` and `git` are skipped where those tools are not
   on the `PATH`; whether they run in CI is open (xref:design.adoc#GDR-STORE-14[GDR-STORE-14]).

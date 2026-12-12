@@ -16,22 +16,57 @@
 package de.cuioss.git.document.store;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+
+import de.cuioss.test.generator.Generators;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A test person directory: {@link java.util.ServiceLoader} finds it under the id {@value #ID} through
  * {@code META-INF/services}, and a test creates it under any id. It behaves as a provider over the operator's own
- * source that knows nobody: lookups are empty, writes are not supported and an erasure is managed by the source.
+ * source: {@link #pseudonym(String, String)} answers from a scripted map of authority and subject to pseudonym, filled
+ * by {@link #register(String, String, String)} or {@link #caller(String)}, and {@link StoreOutcome#UNAVAILABLE} for a
+ * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty,
+ * writes are not supported and an erasure is managed by the source.
+ * <p>
+ * The map and the scripted non-success are safe for concurrent writers.
  */
 public class TestPersonDirectory implements PersonDirectory {
 
     /** The id of the instance {@link java.util.ServiceLoader} creates. */
     public static final String ID = "test-directory";
 
+    /** The detail of a pair the scripted map does not hold. */
+    public static final String UNKNOWN_PAIR = "the test directory assigns no pseudonym";
+
     private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
 
     private final String id;
+
+    /** The scripted pseudonyms, keyed by authority and subject. */
+    private final Map<Pair, String> pseudonyms = new ConcurrentHashMap<>();
+
+    /** The scripted non-success of every lookup, or {@code null} when the map answers. */
+    private final AtomicReference<@Nullable StoreResult<String>> failure = new AtomicReference<>();
+
+    /** The number of calls of {@link #pseudonym(String, String)}. */
+    private final AtomicInteger lookups = new AtomicInteger();
+
+    /** The callers created for expected authors, so equal authors write as one caller. */
+    private final Map<Author, Caller> callers = new ConcurrentHashMap<>();
+
+    /** Distinguishes the generated pairs of one directory. */
+    private final AtomicInteger generated = new AtomicInteger();
+
+    /** An authority and a subject. */
+    private record Pair(String authority, String subject) {
+    }
 
     /** Creates the directory under the id {@value #ID}, as {@link java.util.ServiceLoader} does. */
     public TestPersonDirectory() {
@@ -52,9 +87,88 @@ public class TestPersonDirectory implements PersonDirectory {
         return id;
     }
 
+    /**
+     * Scripts the pseudonym of a pair.
+     *
+     * @param authority the authority
+     * @param subject   the subject
+     * @param pseudonym the pseudonym {@link #pseudonym(String, String)} answers for the pair
+     */
+    public void register(String authority, String subject, String pseudonym) {
+        pseudonyms.put(new Pair(authority, subject), Objects.requireNonNull(pseudonym, "pseudonym"));
+    }
+
+    /**
+     * Creates a caller with a generated authority and subject, without address, and scripts the pseudonym of its pair.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @return the caller
+     */
+    public Caller caller(String pseudonym) {
+        return caller(pseudonym, null);
+    }
+
+    /**
+     * Creates a caller with a generated authority and subject and the address, and scripts the pseudonym of its pair.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @param email     the address, or {@code null}
+     * @return the caller
+     */
+    public Caller caller(String pseudonym, @Nullable String email) {
+        int number = generated.incrementAndGet();
+        var caller = new Caller(Generators.letterStrings(4, 12).next() + number,
+                Generators.letterStrings(4, 12).next() + number, email);
+        register(caller.authority(), caller.subject(), pseudonym);
+        return caller;
+    }
+
+    /**
+     * The caller of a resolved author: the same caller for equal authors, whose pair this directory resolves to the
+     * author's pseudonym, with the author's address. A test of the package that asserts the pseudonym or the address
+     * of a commit keeps the expected {@link Author} and writes as its caller.
+     *
+     * @param author the expected author
+     * @return the caller
+     */
+    public Caller caller(Author author) {
+        return callers.computeIfAbsent(author, expected -> caller(expected.pseudonym(), expected.email()));
+    }
+
+    /**
+     * Scripts a non-success that every later {@link #pseudonym(String, String)} returns, whatever the pair.
+     *
+     * @param result the non-success
+     * @throws IllegalArgumentException if {@code result} is a success
+     */
+    public void failWith(StoreResult<String> result) {
+        if (result.isOk()) {
+            throw new IllegalArgumentException("a scripted failure is no success");
+        }
+        failure.set(result);
+    }
+
+    /**
+     * The number of calls of {@link #pseudonym(String, String)} so far.
+     *
+     * @return the count
+     */
+    public int lookups() {
+        return lookups.get();
+    }
+
     @Override
     public StoreResult<String> pseudonym(String authority, String subject) {
-        return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
+        lookups.incrementAndGet();
+        var scripted = failure.get();
+        if (scripted != null) {
+            return scripted;
+        }
+        var pseudonym = pseudonyms.get(new Pair(authority, subject));
+        if (pseudonym == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNKNOWN_PAIR);
+        }
+        return StoreResult.ok(pseudonym);
     }
 
     @Override

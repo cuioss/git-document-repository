@@ -18,7 +18,7 @@ The module provides:
 * the signature and the identity trailers of every save and version commit, with their verification;
 * the in-memory index the consumer fills, and post-commit listeners;
 * the anchoring, with `signed`, the store's own timestamp provider;
-* the person directory interface.
+* the person directory interface, through which the store resolves the author pseudonym of every write.
 
 Every expected outcome is returned as a `StoreResult`, or a `SaveResult` for a save, never as an exception.
 
@@ -48,11 +48,13 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 |`PersonDirectory` |Service interface of the person directory
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
-|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners
+|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners, and
+`repository()`, the bare clone it opened
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
 |`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
-|`Author` |The author of a draft or save, named by pseudonym
+|`Caller` |The user who calls a draft, save or finalize: authority, subject and optional address; the store resolves
+the author pseudonym through the person directory
 |`TechnicalUser` |The committer of every commit and holder of the transport credentials
 |`Attestation` |The trailers an application attests for a save or finalize
 |`Trailer` |One key and value of an attestation

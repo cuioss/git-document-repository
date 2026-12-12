@@ -151,7 +151,7 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: an unknown pair gets a new valid pseudonym, held in memory and stable across calls")
+    @DisplayName("GDR-DIR-2: an unknown pair is REFUSED until its login holds a new valid pseudonym in memory, stable across calls")
     void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
@@ -160,12 +160,18 @@ class GitPersonDirectoryTest {
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository()));
             String subject = word();
+            String otherSubject = word();
 
+            var beforeLogin = persons.pseudonym(AUTHORITY, subject);
+            persons.login(AUTHORITY, subject);
+            persons.login(AUTHORITY, otherSubject);
             String first = value(persons.pseudonym(AUTHORITY, subject));
             String second = value(persons.pseudonym(AUTHORITY, subject));
-            String other = value(persons.pseudonym(AUTHORITY, word()));
+            String other = value(persons.pseudonym(AUTHORITY, otherSubject));
 
             assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, beforeLogin.outcome(), "no pseudonym before the login"),
+                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beforeLogin.detail(), "the fixed detail"),
                     () -> assertTrue(Pseudonyms.isValid(first), "a valid pseudonym"),
                     () -> assertEquals(first, second, "stable across calls"),
                     () -> assertNotEquals(first, other, "another pair, another pseudonym"),
@@ -187,14 +193,18 @@ class GitPersonDirectoryTest {
 
             var surrogateSubject = persons.pseudonym(AUTHORITY, subject + "\uD800");
             var surrogateAuthority = persons.pseudonym(AUTHORITY + "\uDC00", subject);
-            var lookAlike = persons.pseudonym(AUTHORITY, subject + "?");
+            var surrogateLogin = persons.login(AUTHORITY, subject + "\uD800");
+            var lookAlike = persons.login(AUTHORITY, subject + "?");
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, surrogateSubject.outcome(), "the subject"),
                     () -> assertEquals(SubjectHash.SUBJECT_WITH_UNPAIRED_SURROGATE, surrogateSubject.detail(),
                             "the detail of the subject"),
                     () -> assertEquals(StoreOutcome.MALFORMED, surrogateAuthority.outcome(), "the authority"),
-                    () -> assertEquals(StoreOutcome.OK, lookAlike.outcome(), "the look-alike is a person of its own"));
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), surrogateLogin.outcome(),
+                            "the login of the subject"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, lookAlike.outcome(),
+                            "the look-alike is a person of its own"));
         }
     }
 
@@ -208,6 +218,7 @@ class GitPersonDirectoryTest {
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository()));
+            persons.login(AUTHORITY, subject);
             String held = value(persons.pseudonym(AUTHORITY, subject));
             String bound = new Pseudonyms().next();
             commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
@@ -227,14 +238,14 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: an entry bound while pseudonym() runs wins over the pseudonym held meanwhile")
-    void shouldPreferEntryBoundDuringPseudonym(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-DIR-3: an entry bound while login() runs wins over the pseudonym held meanwhile")
+    void shouldPreferEntryBoundDuringLogin(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         String subject = word();
         String bound = new Pseudonyms().next();
         String created = new Pseudonyms().next();
-        // runs inside pseudonym(), after the first read of the index and before the held lookup is decided
+        // runs inside login(), after the first read of the index and before the held lookup is decided
         AtomicReference<Runnable> bindMeanwhile = new AtomicReference<>(() -> {
         });
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
@@ -254,15 +265,17 @@ class GitPersonDirectoryTest {
                 value(opened.writer().fetch());
             });
 
-            String answered = value(persons.pseudonym(AUTHORITY, subject));
+            String answered = value(persons.login(AUTHORITY, subject));
             String again = value(persons.pseudonym(AUTHORITY, subject));
+            boolean dropped = value(persons.drop(AUTHORITY, subject));
 
             assertAll(
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)),
                             "the entry was bound during the call"),
                     () -> assertEquals(bound, answered, "the bound entry wins, not the held pseudonym"),
                     () -> assertNotEquals(created, answered, "the pseudonym created meanwhile is not returned"),
-                    () -> assertEquals(bound, again, "and stays the answer"));
+                    () -> assertEquals(bound, again, "and stays the answer"),
+                    () -> assertFalse(dropped, "the pseudonym held meanwhile is no longer held"));
         }
     }
 
@@ -840,7 +853,7 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: a pseudonym beyond the ceiling of those held in memory is REFUSED, drop frees one")
+    @DisplayName("GDR-DIR-3: a login beyond the ceiling of the pseudonyms held in memory is REFUSED, drop frees one")
     void shouldBoundPseudonymsHeldInMemory(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
@@ -850,21 +863,28 @@ class GitPersonDirectoryTest {
             value(persons.attach(opened.writer(), opened.repository()));
             String first = "subject-0";
             for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY; index++) {
-                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+                assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, "subject-" + index).outcome(),
+                        "a login below the ceiling holds a pseudonym");
             }
+            String beyondSubject = word();
 
-            var beyond = persons.pseudonym(AUTHORITY, word());
-            var heldAgain = persons.pseudonym(AUTHORITY, first);
+            var beyond = persons.login(AUTHORITY, beyondSubject);
+            var beyondPseudonym = persons.pseudonym(AUTHORITY, beyondSubject);
+            var heldAgain = persons.login(AUTHORITY, first);
             var dropped = persons.drop(AUTHORITY, first);
-            var afterDrop = persons.pseudonym(AUTHORITY, word());
+            var afterDrop = persons.login(AUTHORITY, word());
             var droppedAgain = persons.drop(AUTHORITY, first);
 
             assertAll(
-                    () -> assertEquals(StoreOutcome.REFUSED, beyond.outcome(), "one more is refused"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), beyond.outcome(),
+                            "one more is refused"),
                     () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, beyond.detail(), "the detail"),
-                    () -> assertTrue(heldAgain.isOk(), "a pseudonym held already is still answered"),
+                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beyondPseudonym.detail(), "nothing is held"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, heldAgain.outcome(),
+                            "a login whose pseudonym is held already still succeeds"),
                     () -> assertTrue(value(dropped), "drop releases the held pseudonym"),
-                    () -> assertTrue(afterDrop.isOk(), () -> "a new one is held after the drop: " + afterDrop.detail()),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, afterDrop.outcome(),
+                            () -> "a new one is held after the drop: " + afterDrop.detail()),
                     () -> assertFalse(value(droppedAgain), "nothing is held for the pair any more"));
         }
     }
@@ -873,7 +893,7 @@ class GitPersonDirectoryTest {
     // the call of the pair runs on another thread and reaches the ceiling check while the test thread fills the last
     // slot inside the source of new pseudonyms, the package-private seam from(tree, newPseudonym); that source binds the
     // pair before the slot is taken, so the call sees the ceiling reached and the pair bound only after its first read
-    @DisplayName("GDR-DIR-2: at the ceiling a pair bound while pseudonym() runs gets its pseudonym, an unbound pair stays REFUSED")
+    @DisplayName("GDR-DIR-3: at the ceiling a pair bound while login() runs gets its pseudonym, an unbound pair stays REFUSED")
     void shouldAnswerPairBoundWhileCeilingReached(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
@@ -897,11 +917,12 @@ class GitPersonDirectoryTest {
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository()));
             for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY - 1; index++) {
-                value(persons.pseudonym(AUTHORITY, "subject-" + index));
+                assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, "subject-" + index).outcome(),
+                        "a login below the ceiling holds a pseudonym");
             }
-            AtomicReference<Future<StoreResult<String>>> asked = new AtomicReference<>();
+            AtomicReference<Future<DirectoryResult<String>>> asked = new AtomicReference<>();
             fillingLastSlot.set(() -> {
-                asked.set(executor.submit(() -> persons.pseudonym(AUTHORITY, subject)));
+                asked.set(executor.submit(() -> persons.login(AUTHORITY, subject)));
                 awaitBlockedOnHeldPseudonyms(asking, asked.get());
                 try {
                     commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
@@ -911,13 +932,15 @@ class GitPersonDirectoryTest {
                 value(opened.writer().fetch());
             });
 
-            value(persons.pseudonym(AUTHORITY, "subject-last"));
+            var last = persons.login(AUTHORITY, "subject-last");
             var answered = asked.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            var unboundPair = persons.pseudonym(AUTHORITY, word());
+            var unboundPair = persons.login(AUTHORITY, word());
 
             assertAll(
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, last.outcome(), "the last slot is taken"),
                     () -> assertEquals(bound, value(answered), "the bound pair is answered with its pseudonym"),
-                    () -> assertEquals(StoreOutcome.REFUSED, unboundPair.outcome(), "an unbound pair is refused"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), unboundPair.outcome(),
+                            "an unbound pair is refused"),
                     () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, unboundPair.detail(), "the detail"));
         } finally {
             executor.shutdownNow();

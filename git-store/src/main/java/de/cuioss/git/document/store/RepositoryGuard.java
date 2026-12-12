@@ -25,12 +25,16 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 
+
+import de.cuioss.git.document.core.GitOutcome;
+
 /**
  * The in-process coordination of one bare clone: one guard per clone and JVM ({@link #of(Path)}), shared by every
  * {@link StoreWriter} that opens the clone.
  * <p>
  * Draft writes, saves and finalizes take the shared side of the maintenance lock, the expiry of drafts, its deletes and
- * its garbage collection, the exclusive side, so no write runs while the expiry deletes references and objects. One
+ * its garbage collection, the exclusive side, so no write runs while the expiry deletes references and objects; the
+ * expiry never waits for that side, it ends with a conflict while another operation holds the lock. One
  * lock per draft reference serialises the saves of that draft, from the read of the draft and its applied-draft
  * reference to the settlement, so a save reads both only after every earlier save of the draft has settled; the lock
  * exists only while a save holds or waits for it. One
@@ -72,6 +76,12 @@ final class RepositoryGuard {
      * that re-entered the writer.
      */
     static final String REENTERED = "maintenance: re-entered from a callback that holds the shared lock";
+
+    /**
+     * The detail of an exclusive request while another thread holds the maintenance lock: a draft write, a save or a
+     * finalize on the shared side, or another expiry on the exclusive side; the caller retries later.
+     */
+    static final String BUSY = "maintenance: the lock is held by another operation, retry later";
 
     /**
      * The detail of a close from a thread that holds a lock of the guard: a callback that closed the writer inside the
@@ -138,26 +148,41 @@ final class RepositoryGuard {
     }
 
     /**
-     * Runs an action under the exclusive side of the maintenance lock: the deletes and the garbage collection of the
-     * draft expiry.
+     * Runs an action under the exclusive side of the maintenance lock, without waiting for it: the deletes and the
+     * garbage collection of the draft expiry.
      * <p>
      * The shared side cannot be upgraded: a thread that holds it and asked for the exclusive side would wait for itself
      * forever. A request from such a thread, a {@link SaveStep} or an {@link IndexContributor} that calls back into the
-     * writer under the locks of the operation that called it, is refused before the lock is requested: it reads the
+     * writer under the locks of the operation that called it, is refused first, before the lock is tried: it reads the
      * calling thread's own hold count of the shared side, a fact of that thread alone, so no other thread can change it
-     * between the check and the request.
+     * between the check and the attempt.
+     * <p>
+     * The exclusive side is then taken by one atomic {@link java.util.concurrent.locks.Lock#tryLock()}, which never
+     * queues: while a draft write, a save or a finalize holds the shared side, or another expiry holds the exclusive
+     * side, the action does not run and the caller may retry later. No window lies between the test and the acquisition.
      *
      * @param action the action
      * @param <V>    the value type of the result
      * @return the result of the action; {@link StoreOutcome#REFUSED} with the detail {@value #REENTERED} when the
-     *         calling thread holds the shared side of the maintenance lock
+     *         calling thread holds the shared side of the maintenance lock; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail {@value #BUSY} when another
+     *         thread holds either side, the action not run
+     * @throws NullPointerException if {@code action} is {@code null}
      */
     <V> StoreResult<V> exclusive(Supplier<StoreResult<V>> action) {
         Objects.requireNonNull(action, ACTION);
         if (maintenance.getReadHoldCount() > 0) {
             return StoreResult.of(StoreOutcome.REFUSED, REENTERED);
         }
-        return locked(maintenance.writeLock(), action);
+        Lock exclusive = maintenance.writeLock();
+        if (!exclusive.tryLock()) {
+            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, BUSY);
+        }
+        try {
+            return action.get();
+        } finally {
+            exclusive.unlock();
+        }
     }
 
     /**

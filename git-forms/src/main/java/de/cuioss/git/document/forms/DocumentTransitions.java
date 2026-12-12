@@ -26,7 +26,7 @@ import java.util.TreeSet;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -59,7 +59,7 @@ import org.jspecify.annotations.Nullable;
  * because such a transition never changes it.</li>
  * <li>{@code save} writes the caller's edits together with the file of the document or entry carrying the transition's
  * {@code to} as {@value TransitionStep#STATE} as a draft, so the save always has a change, and saves that draft through
- * {@link StoreWriter#save(Author, Attestation, DocumentKey, Map, String, de.cuioss.git.document.store.SaveStep)}
+ * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, de.cuioss.git.document.store.SaveStep)}
  * with a {@link TransitionStep}. On every attempt the step checks the state on the remote tip, writes the file of the
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
  * it started from, and the state), validates the data, checks that the target of every link field exists through the
@@ -70,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  * and is the draft's file of the merge; a caller who needs a concurrent change of it detected passes
  * {@link Change#expectedBlobIds()} (GDR-STORE-4).</li>
  * <li>{@code finalize} is the same single save, whose commit carries the state and the regenerated output, followed by
- * {@link StoreWriter#finalizeVersion(Author, Attestation, DocumentKey, String)}, pinned to the commit the transition
+ * {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
  * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds an
  * older state, and reports {@link Version#newerSaveExists()}: the transition is then
@@ -201,8 +201,18 @@ public final class DocumentTransitions {
      * with the passed-on {@link GitOutcome#FAILED}, as the store ends a save whose step throws one, and every other
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
      *
-     * @param author      the author: the owner of the draft and the author of the commits
-     * @param attestation what the caller attests about the author: passed to the {@link IdentityVerifier} of a
+     * The pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
+     * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}. Every
+     * write of the store asks the person directory again for the owner of the draft and the author of its commits, and
+     * expects that pseudonym ({@link Caller#expecting(String)}), so the pseudonym of the request, the owner of the
+     * draft and the author of the commits are one. When the directory's answer for the caller changes during the call,
+     * the next write ends the transition with the passed-on {@link GitOutcome#CONFLICT} and the detail
+     * {@value Caller#IDENTITY_CHANGED}, nothing written under the other pseudonym. A non-success of that
+     * resolution ends the transition with the passed-on outcome of the directory, nothing written and the verifier not
+     * called.
+     *
+     * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commits
+     * @param attestation what the caller attests about themselves: passed to the {@link IdentityVerifier} of a
      *                    transition that requires verification, and written as the trailers of every save and version
      *                    commit, marked as verified when the transition was verified
      * @param key         the document or entry, of the collection of the kind
@@ -219,6 +229,7 @@ public final class DocumentTransitions {
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
      *         finalize that only completed an earlier finalize of an older state, the saved state staying on the branch until the
      *         transition is performed again, or the passed-on outcome of the store or of Git, for example
+     *         the non-success of the person directory that resolves the pseudonym of the caller,
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
      *         {@link GitOutcome#FAILED} when it returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
@@ -229,19 +240,19 @@ public final class DocumentTransitions {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    public Result perform(Author author, Attestation attestation, DocumentKey key, String transition, Change change) {
-        Objects.requireNonNull(author, "author");
+    public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change) {
+        Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(transition, "transition");
         Objects.requireNonNull(change, "change");
-        return runner.perform(author, attestation, key, transition, change);
+        return runner.perform(caller, attestation, key, transition, change);
     }
 
     /**
      * Completes a stage of a document (GDR-FORMS-5): a save that keeps the state and writes
      * {@code completion: {at, by}} into the part of the stage, {@code at} the instant of the call in UTC, ISO 8601 to
-     * the second, and {@code by} the pseudonym of the author.
+     * the second, and {@code by} the pseudonym of the caller, resolved once as for {@link #perform}.
      * <p>
      * The current state is read as {@link #perform} reads it. A stage the workflow does not have is
      * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
@@ -266,9 +277,9 @@ public final class DocumentTransitions {
      * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
      * a draft write that lands between them is not detected.
      *
-     * @param author      the author: the owner of the draft, the author of the commit and, by its pseudonym, the
+     * @param caller      the caller: by its pseudonym the owner of the draft, the author of the commit and the
      *                    {@code by} of the completion
-     * @param attestation what the caller attests about the author, as for {@link #perform}
+     * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
      * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
@@ -281,8 +292,8 @@ public final class DocumentTransitions {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    public Result complete(Author author, Attestation attestation, DocumentKey key, String stage, Change change) {
-        return operate(author, attestation, key, stage, change, TransitionCall.Operation.COMPLETE);
+    public Result complete(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change) {
+        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.COMPLETE);
     }
 
     /**
@@ -301,8 +312,9 @@ public final class DocumentTransitions {
      * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
      * (see {@link #complete}).
      *
-     * @param author      the author: the owner of the draft and the author of the commit
-     * @param attestation what the caller attests about the author, as for {@link #perform}
+     * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commit, resolved
+     *                    once as for {@link #perform}
+     * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
      * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
@@ -315,18 +327,18 @@ public final class DocumentTransitions {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    public Result reopen(Author author, Attestation attestation, DocumentKey key, String stage, Change change) {
-        return operate(author, attestation, key, stage, change, TransitionCall.Operation.REOPEN);
+    public Result reopen(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change) {
+        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.REOPEN);
     }
 
-    private Result operate(Author author, Attestation attestation, DocumentKey key, String stage, Change change,
+    private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(change, "change");
-        return runner.operate(new TransitionRunner.Caller(author, attestation, key), stage, change, operation);
+        return runner.operate(caller, attestation, key, stage, change, operation);
     }
 
     /**
