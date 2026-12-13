@@ -65,8 +65,15 @@ import org.jspecify.annotations.Nullable;
  * check adds changes nothing, which the store would otherwise save as a signed commit that changes no file.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
- * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
- * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. The clone is the
+ * save maps it to {@link Result.Refused}.
+ * <p>
+ * A save that ends before {@code StoreWriter.draft} writes the draft leaves none: a failed read of the local tip, an
+ * end decided for unchanged edits on the fetched tip (a failed fetch or read, a refusal, or a save with nothing to
+ * write), a failed resolution of the author, or a draft write that fails itself. A save the step refused, or the store
+ * ended otherwise, after the draft was written leaves that draft unchanged in the clone, never pushed: the store
+ * schedules no expiry, so it stays until the application calls {@link StoreWriter#expireDrafts} and the draft is
+ * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym adds
+ * onto it and, once saved, deletes it. A successful save deletes its draft. The clone is the
  * writer's own, {@link StoreWriter#repository()}, which the public {@code attach} of {@link GitPersonDirectory}
  * checks.
  */

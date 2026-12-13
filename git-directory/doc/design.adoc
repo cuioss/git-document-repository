@@ -415,7 +415,8 @@ which the bound entry's precedence over the hold lets the save resolve, ends the
 and never as `NOT_FOUND` of a draft looked up under another pseudonym
 (`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`). `create` and `bind` then answer the pseudonym of
 the entry that holds the pair now, as they do for a held subject hash found on the tip, and the conflict itself when
-there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays for its expiry.
+there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays in the clone, as
+_Drafts_ below describes.
 
 *Kept lines.* An edit replaces only the keys the operation owns. The comment at the end of a single-line owned key
 (`confirmed: 2020-01-01 # verified`) stays after the new value. An owned key written over several lines that holds a
@@ -484,11 +485,14 @@ After a save the index is read again, so the next resolution returns the entry. 
 pseudonym (`GIT_DIRECTORY-3`); the commit message names only these, never a name, a subject or a subject hash.
 
 *Drafts.* A refused or failed save writes nothing to `main`, a bind refused at the check of the commit included. One
-that ends before its draft is written leaves no draft: a refusal by the checks before the save, or an end at the
-fetch, the tip read, the check on the fetched tip or as already saved. Any later refusal or failure leaves the draft
-reference in the local bare clone, never pushed. It stays until the application calls `StoreWriter.expireDrafts` and
-the draft is unchanged for `drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]);
-the module never calls it.
+that ends before its draft is written leaves no draft: a refusal by the checks before the save, an end at the read of
+the local tip, or, for edits that change nothing there, at the fetch, the read of the fetched tip, the check on it or
+as already saved; a failed resolution of the author; or a draft write that fails itself (`PersonSave.save`,
+`onFetchedTip`, `saveDraft`). A refusal of the step or another end of the store's save after the draft was written
+leaves that draft unchanged in the local bare clone, never pushed (`StoreWriter.save`). The store schedules no expiry:
+the draft stays until the application calls `StoreWriter.expireDrafts` and the draft is unchanged for
+`drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]), which the module never calls,
+or until a later save of the same entry by the same pseudonym adds onto it and, once saved, deletes it.
 
 `FirstLoginTest` covers the first login.
 

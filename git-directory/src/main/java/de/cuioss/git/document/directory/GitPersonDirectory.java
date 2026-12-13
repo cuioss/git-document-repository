@@ -96,8 +96,11 @@ import org.jspecify.annotations.Nullable;
  * writer authors for it writes nothing.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. A
- * refused or failed save leaves the draft reference of the attempt in the clone until the draft expiry of the store
- * removes it (GDR-STORE-7). No detail, log or
+ * write refused or failed before its draft is written, by the checks before the save, a failed read of the tip, an
+ * end on the fetched tip or a failed resolution of the author, leaves no draft. One refused or failed after the draft
+ * was written leaves that draft in the writer's clone, never pushed; the store schedules no expiry, so it stays until
+ * the application calls {@code StoreWriter.expireDrafts} and the draft is unchanged for {@code drafts.expiry}
+ * (GDR-STORE-7), or until a later save of the same entry by the same pseudonym is saved. No detail, log or
  * rendering names a name, an authority, a subject or a subject hash (GDR-NFR-3).
  *
  * @since 0.1
