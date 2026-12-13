@@ -698,10 +698,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else
      * the one held in memory for the pair: on the thread that runs a bind of the pair, while its save runs, the chosen
      * pseudonym, so the writer authors the bind's own save under it; otherwise the one a {@link #login(String, String)}
-     * of the pair holds until an entry holds its subject hash. A call on any other thread while a bind runs answers as
-     * if no bind ran, so no other write of the pair is authored under the chosen pseudonym before its binding commit.
-     * It assigns none: a pair with neither a bound entry nor a held pseudonym is refused. An entry bound while the call runs wins: a held pseudonym is never returned for a pair whose
-     * entry the index read after the held lookup holds.
+     * of the pair holds until an entry holds its subject hash, {@link #drop(String, String)} releases it or a
+     * {@link #create} is refused because {@code erasures.yaml} records it. A call on any other thread while a bind runs
+     * answers as if no bind ran, so no other write of the pair is authored under the chosen pseudonym before its
+     * binding commit. It assigns none: a pair with neither a bound entry nor a held pseudonym is refused. An entry bound
+     * while the call runs wins: a held pseudonym is never returned for a pair whose entry the index read after the held
+     * lookup holds.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -907,9 +909,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
      * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
-     * the same one for every login of the pair until an entry holds its subject hash or {@link #drop(String, String)}
-     * releases it; from then on {@link #pseudonym(String, String)} returns it, so the writer can author the first
-     * login's save. The user gets the binding candidates from {@link #unbound(Set)} and completes the first login with
+     * the same one for every login of the pair until an entry holds its subject hash, {@link #drop(String, String)}
+     * releases it or a {@link #create} is refused because {@code erasures.yaml} records it. Once it is held,
+     * {@link #pseudonym(String, String)} returns it, so the writer can author the first login's save. The user gets the binding candidates from {@link #unbound(Set)} and completes the first login with
      * {@link #create}, under the held pseudonym, or {@link #bind(String, String, String, String, Set, Attestation)};
      * the application keeps its own prefill. An entry bound while the call runs wins: its pseudonym is returned and the
      * pseudonym held for the pair is dropped.

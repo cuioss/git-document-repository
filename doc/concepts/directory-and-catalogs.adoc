@@ -242,7 +242,8 @@ directory:
 * *One window is accepted* (owner, 2026-12-08): a write checks the catalogs as last read, not atomically with its push.
   A tag retired in between may still be set once.
 * *Checked before a commit.* A tag is a catalog entry, so the catalog check `Catalogs.saveStep()` (<<_catalogs>>)
-  refuses a catalog save that deletes a tag. A commit made outside the libraries is not checked.
+  refuses a catalog save that deletes a tag, when the application passes it to the save. A save without the step, and a
+  commit made outside the libraries, are not checked.
 
 A tag entry carries the display attributes like any catalog entry:
 

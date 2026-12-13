@@ -353,8 +353,8 @@ repository cost nothing. A clone without `main` reads as an empty tip, and a fai
 [#pseudonyms]
 === Pseudonyms
 
-A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it
-or the application drops it. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
+A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it,
+the application drops it or a `create` is refused because the pseudonym is erased. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
@@ -375,8 +375,8 @@ repository.
 . *Drawn.* For a pair without a bound entry, `login(authority, subject)` draws one and holds it by subject hash; it is
   the only place a pseudonym for a pair is drawn. `pseudonym(authority, subject)` only looks up: the bound entry's
   pseudonym, else the held one, else `REFUSED` with `pseudonym: no entry and no login in progress`
-  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until an entry
-  holds the subject hash. So the store, which asks `pseudonym` for the author of every write
+  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until it is
+  written or released (below). So the store, which asks `pseudonym` for the author of every write
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]), never creates a pseudonym by writing.
 . *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
   passed-on `REFUSED` with `pseudonym: too many held in memory`.

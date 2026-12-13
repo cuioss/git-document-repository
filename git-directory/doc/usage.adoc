@@ -156,8 +156,9 @@ when the read would leave out an entry (an `id` or `name` that YAML reads as no 
 missing: retire an entry with `retired: true`, never delete it. The check refuses whatever the draft changes, so a
 save on a tip whose catalogs are already broken passes only when it repairs them. The detail is the store's fixed text
 naming the target; every refusal is logged once, naming the refused file and the rule (`GIT_DIRECTORY-100`,
-`GIT_DIRECTORY-101`), also when the broken catalog is one the draft did not change. A missing entry is logged as
-`GIT_DIRECTORY-101` with the list file or the directory of its catalog, never the id. A valid change, a new entry or a
+`GIT_DIRECTORY-101`), also when the broken catalog is one the draft did not change. When every catalog of the save
+reads whole, a missing entry is logged as `GIT_DIRECTORY-101` with the list file or the directory of its catalog, never
+the id. A valid change, a new entry or a
 retired flag set, is saved. Write every catalog file as a regular file: the read of `main` skips a symbolic link, so a
 catalog file put as a link serves no entry, and the check judges it so, refusing the save when the link would drop
 entries the tip serves.
