@@ -21,6 +21,10 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,40 +32,45 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The person fields of GDR-FORMS-13 at the requirement level, checked by a save through {@link DocumentTransitions}
- * over a {@code git-testing} local remote against the scripted entries of {@link TestPersons}: a newly entered current
- * member saves; a newly entered pseudonym without entry and a newly entered former member are refused {@code INVALID} at
- * the pointer of the field, with nothing saved and the value absent from the detail; a former member the document
- * already holds stays saveable; a directory that is stale ends the save with the passed-on {@code UNAVAILABLE}; and the
- * save of a finalize checks a newly entered value as well, so nothing is finalized.
+ * over a {@code git-testing} local remote against an EasyMock {@link PersonDirectory} that answers each case: a newly
+ * entered current member saves; a newly entered pseudonym without entry and a newly entered former member are refused
+ * {@code INVALID} at the pointer of the field, with nothing saved and the value absent from the detail; a former member
+ * the document already holds stays saveable without the directory being asked; a directory that is stale ends the save
+ * with the passed-on {@code UNAVAILABLE}; and the save of a finalize checks a newly entered value as well, so nothing
+ * is finalized. Each double expects the lookups of its case and is verified, so a lookup too many or too few fails.
  * <p>
- * The schema and the message are literals, being the contract; the pseudonyms are generated ULIDs, unique per test, so
- * the directory shared by the tests of the package answers each test alone and no pseudonym appears in a text by
- * chance.
+ * The schema and the message are literals, being the contract; the pseudonyms are generated ULIDs, so no pseudonym
+ * appears in a text by chance.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("Person fields checked on save (GDR-FORMS-13)")
@@ -78,33 +87,58 @@ class PersonFieldCheckTest {
     /** The caller of every transition. */
     private static final Caller AUTHOR = TestPersons.caller("p-author");
 
-    /** The pseudonyms a test scripted, forgotten after it. */
-    private final List<String> scripted = new ArrayList<>();
-
     @TempDir
     Path temp;
 
-    @AfterEach
-    void forgetEntries() {
-        scripted.forEach(TestPersons::forgetEntry);
+    private static String pseudonym() {
+        return "p-" + Ulid.next();
     }
 
-    private String pseudonym() {
-        String pseudonym = "p-" + Ulid.next();
-        scripted.add(pseudonym);
-        return pseudonym;
+    private static StoreResult<PersonEntry> member(String pseudonym) {
+        return StoreResult.ok(new PersonEntry.Member(pseudonym, "Name of " + pseudonym, Set.of()));
+    }
+
+    private static StoreResult<PersonEntry> formerMember(String pseudonym) {
+        return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
+    }
+
+    /** The answer of a directory for a pseudonym it holds no entry for. */
+    private static StoreResult<PersonEntry> noEntry() {
+        return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, "no such entry"));
     }
 
     private static FormSchema schema() {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
     }
 
-    private DocumentTransitionsTest.Fixture open(LocalRemote remote) {
+    /**
+     * The fixture of {@link DocumentTransitionsTest} and transitions over it whose person fields the given directory
+     * decides; the writer resolves the author through {@link TestPersons} as everywhere in the package.
+     */
+    private record Checking(DocumentTransitionsTest.Fixture fixture, DocumentTransitions transitions)
+            implements AutoCloseable {
+
+        DocumentTransitions.Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition,
+                List<GitTreeEdit> edits) {
+            return transitions.perform(caller, attestation, key, transition, DocumentTransitions.Change.of(edits,
+                    "Transition " + transition));
+        }
+
+        @Override
+        public void close() {
+            fixture.close();
+        }
+    }
+
+    private Checking open(LocalRemote remote, PersonDirectory persons) {
         DocumentTransitionsTest.seedMain(remote);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
-        return DocumentTransitionsTest.open(temp, remote, definition,
+        var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+        var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
+        return new Checking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
+                persons, DocumentTransitionsTest.VERIFY_EVERY));
     }
 
     /** The edits of a complete item, with {@code reviewer} when it is not {@code null}. */
@@ -143,14 +177,17 @@ class PersonFieldCheckTest {
     void currentMember(@Remote LocalRemote remote) {
         var key = document();
         var reviewer = pseudonym();
-        TestPersons.member(reviewer);
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(reviewer)).andReturn(member(reviewer));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer));
 
             assertAll(
                     () -> performed(result),
-                    () -> assertEquals("review", saved(remote, key), "the document is saved"));
+                    () -> assertEquals("review", saved(remote, key), "the document is saved"),
+                    () -> verify(persons));
         }
     }
 
@@ -159,7 +196,10 @@ class PersonFieldCheckTest {
     void unknownPseudonym(@Remote LocalRemote remote) {
         var key = document();
         var reviewer = pseudonym();
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(reviewer)).andReturn(noEntry());
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer));
 
@@ -168,7 +208,8 @@ class PersonFieldCheckTest {
                     () -> assertEquals(FormsOutcome.INVALID, refusal.outcome(), "invalid"),
                     () -> assertEquals(NOT_A_MEMBER, refusal.findings(), "the pointer of the field"),
                     () -> assertFalse(refusal.detail().orElseThrow().contains(reviewer), "the value is not named"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(persons));
         }
     }
 
@@ -177,8 +218,10 @@ class PersonFieldCheckTest {
     void newFormerMember(@Remote LocalRemote remote) {
         var key = document();
         var reviewer = pseudonym();
-        TestPersons.formerMember(reviewer);
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(reviewer)).andReturn(formerMember(reviewer));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer));
 
@@ -186,25 +229,30 @@ class PersonFieldCheckTest {
             assertAll(
                     () -> assertEquals(NOT_A_MEMBER, refusal.findings(), "the pointer of the field"),
                     () -> assertFalse(refusal.detail().orElseThrow().contains(reviewer), "the value is not named"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(persons));
         }
     }
 
     @Test
-    @DisplayName("GDR-FORMS-13: a former member the document already holds stays saveable")
+    @DisplayName("GDR-FORMS-13: a former member the document already holds stays saveable, the directory not asked")
     void heldFormerMember(@Remote LocalRemote remote) {
         var key = document();
         var reviewer = pseudonym();
-        TestPersons.member(reviewer);
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        // a current member when entered and asked once only: the held value of the rework passes unchecked, so the
+        // directory answering a former member by then cannot refuse it, and a second lookup fails the test
+        expect(persons.entry(reviewer)).andReturn(member(reviewer));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer)));
-            TestPersons.formerMember(reviewer);
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "rework", item(key, reviewer));
 
             assertAll(
                     () -> performed(result),
-                    () -> assertEquals("draft", saved(remote, key), "saved with the held value"));
+                    () -> assertEquals("draft", saved(remote, key), "saved with the held value"),
+                    () -> verify(persons));
         }
     }
 
@@ -213,8 +261,10 @@ class PersonFieldCheckTest {
     void staleDirectory(@Remote LocalRemote remote) {
         var key = document();
         var reviewer = pseudonym();
-        TestPersons.unavailable(reviewer);
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(reviewer)).andReturn(StoreResult.of(StoreOutcome.UNAVAILABLE, "the directory is stale"));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer));
 
@@ -224,7 +274,8 @@ class PersonFieldCheckTest {
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), notPerformed.outcome(),
                             "the outcome of the directory passed on"),
                     () -> assertFalse(notPerformed.detail().orElseThrow().contains(reviewer), "the value is not named"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(persons));
         }
     }
 
@@ -234,8 +285,11 @@ class PersonFieldCheckTest {
         var key = document();
         var unknown = pseudonym();
         var member = pseudonym();
-        TestPersons.member(member);
-        try (var fixture = open(remote)) {
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(unknown)).andReturn(noEntry());
+        expect(persons.entry(member)).andReturn(member(member));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, null)));
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
@@ -247,7 +301,9 @@ class PersonFieldCheckTest {
                     () -> assertEquals(NOT_A_MEMBER, refused(refusedApproval).findings(), "the pointer of the field"),
                     () -> assertEquals(mainBefore, mainAfterRefusal, "nothing finalized"),
                     () -> performed(approved),
-                    () -> assertEquals("approved", saved(remote, key), "a current member finalizes"));
+                    () -> assertEquals("approved", saved(remote, key), "a current member finalizes"),
+                    () -> verify(persons));
         }
     }
 }
+

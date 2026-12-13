@@ -27,6 +27,11 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.easymock.EasyMock.anyObject;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -89,6 +94,10 @@ import org.junit.jupiter.api.io.TempDir;
  * a resumed finalize included, those of an unverified one do not, and the version commit carries
  * {@code Source-Commit} with the finalized save last.
  * <p>
+ * A verifier that gives one fixed answer, or throws one fixed exception, is an EasyMock double that expects the number
+ * of calls of its case and is verified; {@link Recording} stays where the test observes the clone and the remote at
+ * the call, and a verifier that decides on the request or changes its answer stays a lambda.
+ * <p>
  * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
@@ -136,6 +145,21 @@ class IdentityVerificationTest {
             }
             return decision;
         }
+    }
+
+    /** A verifier that answers {@code decision} on exactly {@code calls} calls, at least one; verify it at the end. */
+    private static IdentityVerifier answering(VerificationResult decision, int calls) {
+        IdentityVerifier verifier = mock(IdentityVerifier.class);
+        expect(verifier.verifyIdentity(anyObject(VerificationRequest.class))).andReturn(decision).times(calls);
+        replay(verifier);
+        return verifier;
+    }
+
+    /** A verifier that expects no call: a call fails the transition with the double's error; verify it at the end. */
+    private static IdentityVerifier neverCalled() {
+        IdentityVerifier verifier = mock(IdentityVerifier.class);
+        replay(verifier);
+        return verifier;
     }
 
     private Fixture open(LocalRemote remote, @Nullable IdentityVerifier verifier) {
@@ -310,7 +334,7 @@ class IdentityVerificationTest {
     void notCalledWithoutRequirement(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        var verifier = neverCalled();
         try (var fixture = open(remote, verifier)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
                     new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
@@ -318,7 +342,7 @@ class IdentityVerificationTest {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "rework", List.of()));
 
-            assertEquals(List.of(), verifier.requests, "edit, submit and rework require no verification");
+            verify(verifier);
         }
     }
 
@@ -327,7 +351,8 @@ class IdentityVerificationTest {
     void unavailableIsNotNotVerified(@Remote LocalRemote remote) {
         var key = document();
         var working = inReview(remote, key);
-        try (var fixture = open(remote, new Recording(VerificationResult.UNAVAILABLE))) {
+        var verifier = answering(VerificationResult.UNAVAILABLE, 1);
+        try (var fixture = open(remote, verifier)) {
             value(fixture.writer().fetch());
 
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -338,7 +363,8 @@ class IdentityVerificationTest {
                             "identity: the verifier could not decide"), result, "passed on"),
                     () -> assertNotEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, result.outcome(), "not a refusal"),
                     () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
-                            "the working branch unchanged"));
+                            "the working branch unchanged"),
+                    () -> verify(verifier));
         }
     }
 
@@ -355,12 +381,11 @@ class IdentityVerificationTest {
         var secret = "verifier-message-" + key.id();
         var runtimeFailure = new IllegalStateException(secret);
         var errorFailure = new AssertionError(secret);
-        IdentityVerifier runtime = request -> {
-            throw runtimeFailure;
-        };
-        IdentityVerifier error = request -> {
-            throw errorFailure;
-        };
+        IdentityVerifier runtime = mock(IdentityVerifier.class);
+        expect(runtime.verifyIdentity(anyObject(VerificationRequest.class))).andThrow(runtimeFailure);
+        IdentityVerifier error = mock(IdentityVerifier.class);
+        expect(error.verifyIdentity(anyObject(VerificationRequest.class))).andThrow(errorFailure);
+        replay(runtime, error);
         IllegalStateException changed;
         AssertionError unchanged;
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
@@ -389,7 +414,8 @@ class IdentityVerificationTest {
                 () -> assertEquals(selfLoopTip, tip(remote.repository(), StoreReferences.target(selfLoop)),
                         "the unchanged save wrote nothing"),
                 () -> assertNull(tip(remote.repository(), StoreReferences.version(selfLoop, 1)),
-                        "nothing finalized"));
+                        "nothing finalized"),
+                () -> verify(runtime, error));
     }
 
     @Test
@@ -397,10 +423,12 @@ class IdentityVerificationTest {
     void noResultAndVirtualMachineError(@Remote LocalRemote remote) throws Exception {
         var key = document();
         var working = inReview(remote, key);
-        IdentityVerifier nothing = request -> nullValue();
-        IdentityVerifier exhausted = request -> {
-            throw new OutOfMemoryError("verifier");
-        };
+        IdentityVerifier nothing = mock(IdentityVerifier.class);
+        expect(nothing.verifyIdentity(anyObject(VerificationRequest.class))).andReturn(nullValue());
+        IdentityVerifier exhausted = mock(IdentityVerifier.class);
+        expect(exhausted.verifyIdentity(anyObject(VerificationRequest.class)))
+                .andThrow(new OutOfMemoryError("verifier"));
+        replay(nothing, exhausted);
         DocumentTransitions.Result noResult;
         try (var fixture = open(remote, nothing)) {
             value(fixture.writer().fetch());
@@ -419,7 +447,8 @@ class IdentityVerificationTest {
                 () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
                         "identity: verifier: no result"), noResult, "no result"),
-                () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                () -> verify(nothing, exhausted));
     }
 
     @Test
@@ -520,7 +549,7 @@ class IdentityVerificationTest {
     void stageOperationWithoutDeclaration(@Remote LocalRemote remote) {
         var key = document();
         StageOperationsTest.seed(remote, key, StageOperationsTest.completed(Map.of("relevant", true)), null, null);
-        var verifier = new Recording(VerificationResult.NOT_VERIFIED);
+        var verifier = neverCalled();
         var definition = StageOperationsTest.definition(true);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      verifier)) {
@@ -536,7 +565,7 @@ class IdentityVerificationTest {
 
             assertAll(
                     () -> performed(reopened),
-                    () -> assertEquals(List.of(), verifier.requests, "reopen of triage requires no verification"),
+                    () -> verify(verifier),
                     () -> assertEquals("verifier: the stage triage requires identity verification and no verifier "
                             + "was passed", refused.getMessage(), "the stage is named"));
         }
@@ -548,7 +577,8 @@ class IdentityVerificationTest {
         seedMain(remote);
         var key = document();
         var target = StoreReferences.target(key);
-        try (var fixture = open(remote, new Recording(VerificationResult.VERIFIED))) {
+        var verifier = answering(VerificationResult.VERIFIED, 1);
+        try (var fixture = open(remote, verifier)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
                     new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                     new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
@@ -571,7 +601,8 @@ class IdentityVerificationTest {
                                     + approvedTip.name() + "\n"),
                             "the evidence after the attestation of the verified finalize, then the finalized save"),
                     () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
-                            "the version reference names the version commit"));
+                            "the version reference names the version commit"),
+                    () -> verify(verifier));
         }
     }
 
@@ -580,7 +611,7 @@ class IdentityVerificationTest {
     void stageOperationVerifiedCarriesEvidence(@Remote LocalRemote remote) {
         var key = document();
         var working = StageOperationsTest.seed(remote, key, Map.of("relevant", true), null, null);
-        var verifier = new Recording(VerificationResult.VERIFIED);
+        var verifier = answering(VerificationResult.VERIFIED, 1);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, StageOperationsTest.definition(true),
                      new TestSigning(Integer.MAX_VALUE), verifier)) {
             value(fixture.writer().fetch());
@@ -591,7 +622,7 @@ class IdentityVerificationTest {
             var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)), "the save");
             var savedMessage = message(remote.repository(), saved);
             assertAll(
-                    () -> assertEquals(1, verifier.requests.size(), "verified once"),
+                    () -> verify(verifier),
                     () -> assertNotEquals(working, saved, "the operation saved"),
                     () -> assertEquals(saved.name(), completed.commitId(), "the save commit is the result"),
                     () -> assertTrue(savedMessage.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
@@ -609,7 +640,7 @@ class IdentityVerificationTest {
                 directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
                 directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
                 directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
-        var verifier = new Recording(VerificationResult.VERIFIED);
+        var verifier = answering(VerificationResult.VERIFIED, 1);
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
                      verifier)) {
@@ -621,7 +652,7 @@ class IdentityVerificationTest {
             var rewriteMessage = message(remote.repository(), rewritten);
             var versionMessage = message(remote.repository(), ObjectId.fromString(republished.commitId()));
             assertAll(
-                    () -> assertEquals(1, verifier.requests.size(), "verified once"),
+                    () -> verify(verifier),
                     () -> assertNotEquals(stale, rewritten, "the stale output rewritten by a second save"),
                     () -> assertTrue(rewriteMessage.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
                             "the rewrite save carries the evidence after the attestation"),
@@ -636,7 +667,7 @@ class IdentityVerificationTest {
         var key = document();
         inReview(remote, key);
         var signing = new TestSigning(1);
-        var verifier = new Recording(VerificationResult.VERIFIED);
+        var verifier = answering(VerificationResult.VERIFIED, 2);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
                      signing, verifier)) {
             value(fixture.writer().fetch());
@@ -649,7 +680,7 @@ class IdentityVerificationTest {
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), first.outcome(),
                             "the first finalize refused by the signing key source after its save"),
-                    () -> assertEquals(2, verifier.requests.size(), "verified on each perform"),
+                    () -> verify(verifier),
                     () -> assertEquals(1, Objects.requireNonNull(resumed.version()).number(), "the resumption is v1"),
                     () -> assertTrue(versionMessage.contains(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
                             "the resumed version commit carries the evidence after the attestation"));
@@ -661,7 +692,7 @@ class IdentityVerificationTest {
     void preMarkedAttestationCarriesNoEvidence(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var verifier = new Recording(VerificationResult.VERIFIED);
+        var verifier = neverCalled();
         try (var fixture = open(remote, verifier)) {
             var marked = Attestation.verified(ATTESTATION);
             performed(fixture.perform(AUTHOR, marked, key, "edit", List.of(
@@ -672,7 +703,7 @@ class IdentityVerificationTest {
 
             var submitted = message(remote.repository(), tip(remote.repository(), StoreReferences.target(key)));
             assertAll(
-                    () -> assertEquals(List.of(), verifier.requests, "submit requires no verification"),
+                    () -> verify(verifier),
                     () -> assertTrue(submitted.contains(ATTESTATION_LINE), "the trailers of the attestation"),
                     () -> assertFalse(submitted.contains(EVIDENCE),
                             "no evidence: only a verification of the transition marks the commits"));
@@ -684,7 +715,7 @@ class IdentityVerificationTest {
     void malformedAttestationRefusedBeforeVerifier(@Remote LocalRemote remote) {
         var key = document();
         var working = inReview(remote, key);
-        var verifier = new Recording(VerificationResult.VERIFIED);
+        var verifier = neverCalled();
         List<Trailer> trailers = new ArrayList<>(ATTESTATION.trailers());
         trailers.add(nullValue());
         Attestation malformed = () -> trailers;
@@ -699,7 +730,7 @@ class IdentityVerificationTest {
                     () -> assertEquals(Optional.of("attestation: trailer " + trailers.size() + ": missing"),
                             result.detail(),
                             "the position and the rule, no value"),
-                    () -> assertEquals(List.of(), verifier.requests, "the verifier is not called"),
+                    () -> verify(verifier),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
                             "no draft written"),
                     () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),

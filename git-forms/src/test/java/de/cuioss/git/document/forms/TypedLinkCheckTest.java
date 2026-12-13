@@ -21,6 +21,10 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -75,6 +79,9 @@ import org.junit.jupiter.api.io.TempDir;
  * changed save, an unchanged one and a resumed finalize, propagates unchanged with nothing saved, while an
  * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed finalize ends the transition as the
  * passed-on {@code FAILED} naming the class only; and no link text appears in a detail of a result or in a log record.
+ * <p>
+ * A resolver that throws one fixed exception is an EasyMock double expecting the one lookup of {@code team:payments}
+ * and verified; the catalogs over {@link #TEAMS} and the resolver that starts throwing during a test stay fixtures.
  * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
  * ULIDs, unique enough to appear in no text by chance.
@@ -147,6 +154,14 @@ class TypedLinkCheckTest {
 
     private static FormSchema schema() {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
+    }
+
+    /** A resolver that throws {@code failure} on its one expected lookup, {@code team:payments}; verify it at the end. */
+    private static CatalogResolver throwingOnPayments(RuntimeException failure) {
+        CatalogResolver resolver = mock(CatalogResolver.class);
+        expect(resolver.resolve("team", "payments")).andThrow(failure);
+        replay(resolver);
+        return resolver;
     }
 
     private static DocumentTransitions.Definition definition() {
@@ -524,9 +539,7 @@ class TypedLinkCheckTest {
                 Map.of(path, codec.encode(linkingData("review"))), main);
         var approved = DocumentTransitionsTest.commit(remote.repository(), target,
                 Map.of(path, codec.encode(linkingData("approved"))), inReview);
-        CatalogResolver resolver = (catalog, id) -> {
-            throw failure;
-        };
+        var resolver = throwingOnPayments(failure);
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -536,6 +549,7 @@ class TypedLinkCheckTest {
             check.run(approved, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve",
                     DocumentTransitions.Change.of(List.of(), "Approve")));
         }
+        verify(resolver);
     }
 
     /** The data of a complete item in {@code state} whose field {@code related} links the catalog entry {@code payments}. */
@@ -602,9 +616,7 @@ class TypedLinkCheckTest {
         var key = document();
         var secret = "resolver-" + Ulid.next();
         var thrown = new IllegalStateException(secret);
-        CatalogResolver resolver = (catalog, id) -> {
-            throw thrown;
-        };
+        var resolver = throwingOnPayments(thrown);
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -620,7 +632,8 @@ class TypedLinkCheckTest {
                     () -> assertSame(thrown, propagated, "the exception the resolver threw, not a wrapper"),
                     () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                             "no log record carries the message of the exception"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(resolver));
         }
     }
 
