@@ -1100,14 +1100,14 @@ final class ExplicitSave {
         @Override
         public Map<String, String> tipBlobIds(String directory) {
             Objects.requireNonNull(directory, "directory");
-            return Collections.unmodifiableMap(baseBlobIds(directory, false));
+            return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::blobId));
         }
 
         @Override
         public Map<String, String> blobIds(String directory) {
             Objects.requireNonNull(directory, "directory");
             String prefix = directory.isEmpty() ? "" : directory + "/";
-            Map<String, String> ids = baseBlobIds(directory, true);
+            Map<String, String> ids = baseFiles(directory, true, AttemptView::blobId);
             // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
             try (var formatter = new ObjectInserter.Formatter()) {
                 for (GitTreeEdit edit : edits.values()) {
@@ -1146,15 +1146,6 @@ final class ExplicitSave {
         /** The blob id of the file the walk stands on. */
         private static String blobId(TreeWalk walk) {
             return walk.getObjectId(0).name();
-        }
-
-        /**
-         * The blob ids of the files of the base below a directory, by path in path order, read from the trees by one
-         * walk and without a blob; a gitlink is not listed. With {@code overlaid}, a path the draft edits, or that a
-         * put of the draft replaced or turned into a directory, is left out as well.
-         */
-        private Map<String, String> baseBlobIds(String directory, boolean overlaid) {
-            return baseFiles(directory, overlaid, AttemptView::blobId);
         }
 
         /**

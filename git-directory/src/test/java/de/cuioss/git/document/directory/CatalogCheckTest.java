@@ -48,7 +48,6 @@ import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
 import de.cuioss.git.document.store.PersonDirectory;
-import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreConfiguration;
@@ -324,18 +323,13 @@ class CatalogCheckTest {
 
     /**
      * A person directory over the operator's own source, with the id {@value #DIRECTORY_ID}, that answers every pair
-     * with one pseudonym: an EasyMock mock in replay state whose scripted answers are that pseudonym, a former member
-     * without memberships for any pseudonym, and no holders of any role.
+     * with one pseudonym: an EasyMock mock in replay state whose scripted answers are the id and that pseudonym.
      */
     private static PersonDirectory onePseudonym(String pseudonym) {
         PersonDirectory directory = EasyMock.mock(PersonDirectory.class);
         EasyMock.expect(directory.id()).andStubReturn(DIRECTORY_ID);
         EasyMock.expect(directory.pseudonym(EasyMock.anyString(), EasyMock.anyString()))
                 .andStubReturn(StoreResult.ok(pseudonym));
-        EasyMock.expect(directory.entry(EasyMock.anyString())).andStubAnswer(
-                () -> StoreResult.ok(new PersonEntry.FormerMember((String) EasyMock.getCurrentArgument(0), Set.of())));
-        EasyMock.expect(directory.holders(EasyMock.anyString(), EasyMock.anyString()))
-                .andStubReturn(StoreResult.ok(List.of()));
         EasyMock.replay(directory);
         return directory;
     }
