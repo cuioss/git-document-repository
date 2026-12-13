@@ -53,9 +53,10 @@ import org.jspecify.annotations.Nullable;
  * the save ends with that result and never with a failure of the step.
  * <p>
  * After the link fields the step checks every person field of the valid data (GDR-FORMS-13), a value at a location a
- * schema declares {@code "format": "gdr-person"}, through the {@link PersonDirectory}. A value equal to the value at the
- * same pointer in the data of the attempt's tip is held, not newly entered, and is not checked, so a person who left or
- * was erased does not block the next save of a document that names them. A newly entered value passes when the
+ * schema declares {@code "format": "gdr-person"}, through the {@link PersonDirectory}. A value the data of the attempt's
+ * tip holds in the same field, as {@link LinkFields#entered} counts it (the list indices of a field left open, and no
+ * more often than the tip holds it), is held, not newly entered, and is not checked, so a person who left or was erased
+ * does not block the next save of a document that names them. A newly entered value passes when the
  * directory answers {@link StoreOutcome#OK} with a {@link PersonEntry.Member}; a {@link PersonEntry.FormerMember}, a
  * {@link StoreOutcome#MALFORMED} pseudonym and the passed-on {@link GitOutcome#NOT_FOUND} of a pseudonym without entry
  * refuse the attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the pointer of the field and the

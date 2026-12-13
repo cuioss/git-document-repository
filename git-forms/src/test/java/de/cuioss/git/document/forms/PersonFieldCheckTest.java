@@ -370,6 +370,32 @@ class PersonFieldCheckTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-13: a former member added to a further entry of a list is INVALID at the added entry")
+    void formerMemberAddedToList(@Remote LocalRemote remote) {
+        var key = document();
+        var leaving = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(leaving)).andReturn(member(leaving)).andReturn(formerMember(leaving));
+        replay(persons);
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(LIST_SCHEMA)).value());
+        try (var fixture = open(remote, persons, schema)) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
+                    listItem(key, schema, List.of(leaving))));
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "rework",
+                    listItem(key, schema, List.of(leaving, leaving)));
+
+            var refusal = refused(result);
+            assertAll(
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(
+                            new Violation("/reviewers/1", TransitionStep.NOT_A_CURRENT_MEMBER))), refusal.findings(),
+                            "the pointer of the added entry"),
+                    () -> assertEquals("review", saved(remote, key), "the saved document is unchanged"),
+                    () -> verify(persons));
+        }
+    }
+
     private static List<GitTreeEdit> listItem(DocumentKey key, FormSchema schema, List<String> reviewers) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Reviewed");
