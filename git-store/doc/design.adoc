@@ -835,9 +835,10 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-8[GDR-STORE-8]
 
 The caller passes two records; no operation of `StoreWriter` takes another credential:
 
-* `Caller`: authority, subject and an optional address, the user who calls a draft, save or finalize. Its
-  `toString()` renders no component. The store never writes authority or subject: it asks the person directory for the
-  pseudonym of the pair on every call (<<GDR-STORE-19>>).
+* `Caller`: authority, subject, an optional address and an optional expected pseudonym (`expecting`), the user who
+  calls a draft, save or finalize. Its `toString()` renders no component. The store never writes authority or subject:
+  it asks the person directory for the pseudonym of the pair on every call (<<GDR-STORE-19>>). When the answer differs
+  from the expected pseudonym, the call is `CONFLICT` with the detail `Caller.IDENTITY_CHANGED`.
 * `TechnicalUser`: committer name, an optional address, and the `CredentialsProvider` of every fetch and push of the
   repository. Its `toString()` renders the name only.
 
@@ -1610,8 +1611,8 @@ pushed). An exception of the directory propagates unchanged.
 
 *Contract of `pseudonym`.* It returns the pseudonym of the pair's entry, or one the provider holds for a first login of
 the pair in progress, and assigns none. A pair with neither has no pseudonym: the provider answers a non-success, which
-the store passes on. A provider that assigns pseudonyms does so in its own first login, outside the interface; for the
-provider `git` that is `login` (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
+the store passes on. A provider that assigns pseudonyms assigns one to a pair in its own first login, outside the
+interface; for the provider `git` that is `login` (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
 
 [#GDR-STORE-20]
 == GDR-STORE-20: Configuration

@@ -27,7 +27,8 @@ import java.util.Set;
  * subject is unique only within its authority. What an authority and a subject are is the application's choice.
  * <p>
  * A pseudonym is stable for the same authority and subject as long as its entry exists. Resolving a pseudonym assigns
- * none: a provider that assigns pseudonyms does so in its own first login, outside this interface. After an erasure the
+ * none: a provider that assigns pseudonyms assigns one to an authority and a subject in its own first login, outside
+ * this interface. After an erasure the
  * provider no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a
  * later first login with the same authority and subject receives a new pseudonym, not linked to the erased one. Outside
  * the provider's own entries, the store writes no data it obtains from the provider into a repository except

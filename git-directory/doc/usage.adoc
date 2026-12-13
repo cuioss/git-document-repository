@@ -152,7 +152,7 @@ The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids mat
 === First login
 
 . Call `login(authority, subject)`. It answers `OK` with the pseudonym for a bound pair and `ENTRY_REQUIRED`
-  otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created.
+  otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created for a pair.
 . On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among `unbound(memberships)`. A create:
 +
 [source,java]

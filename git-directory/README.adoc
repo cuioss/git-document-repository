@@ -14,7 +14,8 @@ The module reads two kinds of data from the tip of `main` of a store repository:
 * `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
   and resolves an authority and a subject to a pseudonym and a pseudonym to its entry. Its writes go onto `main` of the
   persons' repository, each a save with the application's attestation, authored by the pseudonym the store resolves
-  through this directory. Only its first login `login` creates a pseudonym; `pseudonym` only looks one up.
+  through this directory. A pseudonym for an authority and a subject is created only by its first login `login`, and
+  `saveUnbound` creates one for a prefilled entry, which has neither yet; `pseudonym` only looks one up.
 
 Both read the tip when attached and again on every new commit of `main` the store delivers, and answer from memory.
 Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception.
