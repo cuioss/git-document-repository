@@ -98,18 +98,11 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
          *
          * @param directories the bound of every directory, by its path
          * @param files       the paths of the single files
-         * @throws NullPointerException     if an argument or one of its elements is {@code null}
-         * @throws IllegalArgumentException if the scope holds no path or a bound is negative
+         * @throws NullPointerException if an argument or one of its elements is {@code null}
          */
         Scope {
             directories = Map.copyOf(directories);
             files = Set.copyOf(files);
-            if (directories.isEmpty() && files.isEmpty()) {
-                throw new IllegalArgumentException("a scope holds at least one path");
-            }
-            if (directories.values().stream().anyMatch(bound -> bound < 0)) {
-                throw new IllegalArgumentException("a bound is not negative");
-            }
         }
 
         /** Every path of the scope, the paths of the filter of the walk. */

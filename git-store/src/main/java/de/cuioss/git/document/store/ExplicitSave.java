@@ -187,7 +187,7 @@ final class ExplicitSave {
     static final String GITLINK = "draft: a gitlink path cannot be saved";
 
     /** The detail of a save whose per-attempt step refused, after the target. */
-    static final String STEP_REFUSED = ": step: refused";
+    private static final String STEP_REFUSED = ": step: refused";
 
     /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
     private static final String STEP_FAILED = ": step: ";

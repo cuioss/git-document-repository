@@ -18,7 +18,6 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -728,14 +727,13 @@ final class PersonSave {
     /**
      * The tip blob ids of one attempt: those of the entry files from one call of
      * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made on the first ask; that of a
-     * file outside it, asked once, from the objects of the clone.
+     * file outside it from the objects of the clone.
      */
     private static final class AttemptBlobIds {
 
         private final SaveStep.Attempt attempt;
         private final TipObjects objects;
         private @Nullable Map<String, String> entries;
-        private final Map<String, Optional<String>> others = new HashMap<>();
 
         AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
             this.attempt = attempt;
@@ -753,12 +751,8 @@ final class PersonSave {
                 }
                 return listed.get(path);
             }
-            return others.computeIfAbsent(path, this::lookUp).orElse(null);
-        }
-
-        private Optional<String> lookUp(String path) {
             String tip = attempt.tip();
-            return tip == null ? Optional.empty() : Optional.ofNullable(objects.blobId(tip, path));
+            return tip == null ? null : objects.blobId(tip, path);
         }
     }
 }

@@ -777,7 +777,6 @@ final class CatalogSnapshot {
         /** Marks a catalog unreadable and logs the refused file, unless the read is quiet. */
         private void refuse(String catalog, String path, @Nullable String rule) {
             readable.remove(catalog);
-            leftOutCatalogs.remove(catalog);
             unreadableCatalogs.add(catalog);
             if (log == Log.LOGGED) {
                 LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, path, rule);
