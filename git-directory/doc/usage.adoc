@@ -203,6 +203,13 @@ When another instance saved an entry for the same subject hash meanwhile, `creat
 pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
 `REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again.
 
+While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
+application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that
+pseudonym its entry. If the person binds another, prefilled entry instead, or `create` and `bind` answer the pseudonym
+of an entry another instance saved meanwhile, those writes stay under the held pseudonym: they are orphaned, linked to
+no entry. The module keeps this behaviour (owner's decision of 2026-12-08); an application that needs every write
+linked to an entry makes no write for a person before the first login has ended with an entry.
+
 === Prefilled entries
 
 An administrator prepares entries for a first login to bind:
