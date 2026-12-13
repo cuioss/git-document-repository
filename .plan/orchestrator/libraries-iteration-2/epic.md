@@ -287,6 +287,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
   ones consolidated into `2026-12-11-15-001` to `-003`, 16 concern `plan-marshall`. ADR-0014 holds D17 to D24 that the
   owner did not decide. Nothing emitted: every staged plan waits on PLAN-03 (running) or later.
 
+- 2026-12-13 — **PLAN-03 shipped** (`plan-03-store-leftovers-044`, PR #150, `fa93308`; landings/PLAN-03.md). No
+  blocker; the author cannot be chosen through draft, save or finalize. One owner question (first-login pseudonym held in
+  memory, routed to PLAN-06), one owner confirmation (the new requirement lines), minors in the record. Inbox 44 drained;
+  the project lessons consolidated into `2026-12-13-13-001` and `-002`; 32 candidates concern `plan-marshall`.
+  **PLAN-04 and PLAN-06 emitted** (operator: analyze, land and emit); both admitted: PLAN-03 shipped, nothing in flight,
+  one shared file (`AGENTS.md`). PLAN-23 waits: it overlaps PLAN-06 on `PersonDirectory.java`, and the scope is 2. Not
+  recorded as launched until the operator says so.
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -311,6 +319,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
   2026-12-11): `architecture resolve --command quality-gate` gives `verify`, `CLAUDE.md` names `verify -Ppre-commit`. A
   plan can pass its gate without license headers and OpenRewrite having run. The operator decides which is right.
+  **Recurred with PLAN-03** (candidate 042: its tasks and its gate ran plain `verify`, and `verify -Ppre-commit`
+  rewrote files late). Two plans in a row.
   [keep: open_item — project configuration, no plan]
 
 ## Watches
@@ -319,6 +329,23 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
   during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
   staying failed. Requirements on `main` cite them. Retire when the owner has confirmed or changed them.
+  [keep: open_item — owner confirmation outstanding]
+- **Six change requests for `git-core` from the client plan PLAN-PV-10** (`plan-marshall/pm-mcp-core`, sender
+  `rb-pv-10-git-core-snapshot-migration`, messages 001 to 006, filed 2026-12-13 on the ledger branch and drained
+  2026-12-13). Each names a gap and what it unblocks; the `git-core` side of every claim was read at `fa93308` and
+  holds (evidence in the client repository is a lead): (1) a merge-base read (`CONFLICT` for unrelated histories,
+  criss-cross tie-break stated); (2) a blame read on `RepositoryReader` with `BINARY_FILE` and `RANGE_REFUSED`;
+  (3) `WorktreeStatus` with `conflicting` as its own set and `ignored` on request; (4) a commit of an explicit path
+  set with its refusals; (5) `snapshot` with `SYMLINK` and `GITLINK` kinds and a path prefix; (6) `readFile` on any git
+  directory, bare or not, and the outcomes `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`,
+  `UNAVAILABLE`. `doc/clients/pm-mcp-core.adoc` names such gaps as requests to this repository. They are features, not
+  defects, so the `consolidating` profile does not make them deliverables. Recommendation: one new plan, `git-core`
+  only, six deliverables, no dependency on another staged plan; breaking changes are allowed until 1.0. The operator
+  decides.
+  [keep: open_item — operator decides whether to stage a plan]
+- **PLAN-03's requirement lines need the owner's word** (landings/PLAN-03.md M2): GDR-STORE-5 and 6 (version ceiling),
+  GDR-STORE-7 (expiry answers a conflict at once), GDR-STORE-13 and 20 (`Source-Commit`, reserved keys). The ceiling and
+  the expiry are decided; the trailer is traceable only to PLAN-29 L3-3.
   [keep: open_item — owner confirmation outstanding]
 - **Remote branch left by PLAN-22:** `feature/plan-22-domain-terms` (`874add8`, closed #143). Delete on the operator's
   word.

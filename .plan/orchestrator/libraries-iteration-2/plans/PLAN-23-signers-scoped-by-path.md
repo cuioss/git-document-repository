@@ -47,6 +47,13 @@ commit. Breaking changes are allowed before 1.0, without migration (owner, 2026-
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
+## Inbound from PLAN-03's landing (2026-12-13)
+
+PLAN-03 changed `SignatureVerification`: a reference naming an annotated tag above 16 MiB is one `MALFORMED` finding,
+and the oversized-tag test runs on an in-memory repository only (a lead: a file-backed reader was not shown to behave
+the same). `Source-Commit` is now a reserved trailer key. Re-read `SignatureVerification`, `AllowedSigners` and
+`IdentityTrailers` at `main`; it overlaps PLAN-06 on `PersonDirectory.java` and on `AGENTS.md`.
+
 ## Standing Constraints
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or

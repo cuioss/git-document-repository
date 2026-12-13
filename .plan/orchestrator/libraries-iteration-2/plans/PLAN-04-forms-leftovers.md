@@ -33,6 +33,14 @@ plan implements them, each with a test that fails without the fix, and updates t
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
    - Persona: implementer
 
+## Inbound from PLAN-03's landing (2026-12-13)
+
+PLAN-03 changed what `git-forms` calls (landings/PLAN-03.md): every draft, save and finalize takes a `Caller`; a
+transition resolves it once and expects that pseudonym on every write (`Caller.expecting`, `IDENTITY_CHANGED` as
+`CONFLICT`); a restoration meeting a changed identity is skipped. Re-read `DocumentTransitions`, `TransitionSave` and
+`DraftStaging` at `main` before the items about them; the `IllegalArgumentException` of the stage definition is still at
+`DocumentTransitions.java:183, 189`, and the `NOTE:` under GDR-GEN-3 is still there.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where

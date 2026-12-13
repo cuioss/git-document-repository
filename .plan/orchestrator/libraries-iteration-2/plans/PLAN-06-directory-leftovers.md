@@ -30,6 +30,21 @@ plan implements them, each with a test that fails without the fix, and updates t
    - Skills: pm-dev-java:javadoc
    - Persona: implementer
 
+## Inbound from PLAN-03's landing (2026-12-13)
+
+PLAN-03 landed `StoreWriter.repository()`: use it for the clone check in `attach` (deliverable 3). It changed
+`PersonDirectory` and `GitPersonDirectory` (a `Caller` resolves the pseudonym; an unknown person is refused; `bind`
+holds the chosen pseudonym on its own thread; `saveUnbound`, `save`, `confirm` and `erase` expect the pseudonym they
+checked). The interface still declares `save`, `saveUnbound`, `unbound`, `bind` and `erase` (deliverable 1); re-read it
+and `GitPersonDirectory` at `main`. The class Javadoc of deliverable 5 is still at `GitPersonDirectory.java:101` and
+`PersonSave.java:67-68`. Open points, to the owner through the question tool before the code:
+
+- `pseudonym()` answers the pseudonym a first `login()` holds in memory to every thread (decided 2026-12-08, Q2), so
+  writes of that person are authored under a pseudonym with no entry; if the person later binds to another one they are
+  orphaned. Keep, or refuse writes until an entry exists?
+- A lead, not a finding: no direct test of the "bound meanwhile" race on the writer's path (`IdentityScopeTest` covers
+  it at store level).
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
