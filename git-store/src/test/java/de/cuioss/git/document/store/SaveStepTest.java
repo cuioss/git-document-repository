@@ -594,8 +594,8 @@ class SaveStepTest {
     }
 
     /** The entries of a map whose path lies below a directory. */
-    private static Map<String, String> below(Map<String, String> ids, String directory) {
-        Map<String, String> found = new TreeMap<>();
+    private static <V> Map<String, V> below(Map<String, V> ids, String directory) {
+        Map<String, V> found = new TreeMap<>();
         ids.forEach((path, id) -> {
             if (path.startsWith(directory + "/")) {
                 found.put(path, id);
@@ -939,6 +939,133 @@ class SaveStepTest {
                     () -> assertEquals(FileMode.SYMLINK, modes.get(link), "saved as a link"),
                     () -> assertEquals(script, files.get(executable), "the script content"),
                     () -> assertEquals(linkTarget, files.get(link), "the link target"));
+        }
+    }
+
+    /** The modes of the files of a commit as the view names them, path to mode, without a gitlink. */
+    private static Map<String, GitTreeEdit.Mode> viewModes(Repository repository, ObjectId id) throws IOException {
+        Map<String, GitTreeEdit.Mode> modes = new TreeMap<>();
+        modes(repository, id).forEach((path, mode) -> {
+            if (FileMode.SYMLINK.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.SYMLINK);
+            } else if (FileMode.EXECUTABLE_FILE.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.EXECUTABLE_FILE);
+            } else if (!FileMode.GITLINK.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.REGULAR_FILE);
+            }
+        });
+        return modes;
+    }
+
+    /** Writes a commit of the files, each with its mode, as the new branch {@code target} of a repository. */
+    private static ObjectId commitWithModes(Repository repository, String target, Map<String, FileMode> files)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            for (Map.Entry<String, FileMode> file : new TreeMap<>(files).entrySet()) {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(file.getValue());
+                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, bytes(content())));
+                builder.add(entry);
+            }
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(pseudonym(), "");
+            commit.setTreeId(index.writeTree(inserter));
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(target);
+            update.setNewObjectId(id);
+            assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture branch is written");
+            return id;
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the view gives the modes of the tip and those the pushed save commit then holds")
+    void modesOfTipAndProducedTree(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word() + "d";
+        var regular = directory + "/" + word() + "a";
+        var link = directory + "/" + word() + "b";
+        var executable = directory + "/" + word() + "c";
+        var added = directory + "/" + word() + "e";
+        var outside = word() + "f";
+        var tipId = commitWithModes(remote.repository(), target, Map.of(regular, FileMode.REGULAR_FILE, link,
+                FileMode.SYMLINK, executable, FileMode.EXECUTABLE_FILE, outside, FileMode.SYMLINK));
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Put(link, bytes(content())),
+                    new GitTreeEdit.Put(added, bytes(word()), GitTreeEdit.Mode.SYMLINK),
+                    new GitTreeEdit.Delete(executable)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipModes(""));
+                seen.put("tip directory", attempt.tipModes(directory));
+                seen.put("produced", attempt.modes(""));
+                seen.put("produced directory", attempt.modes(directory));
+                seen.put("produced ids", attempt.blobIds(""));
+                seen.put("link", attempt.mode(link));
+                return new SaveStep.Edits(List.of());
+            });
+
+            var saved = assertInstanceOf(SaveResult.Saved.class, result, () -> "saved: " + result);
+            var tipModes = viewModes(remote.repository(), tipId);
+            var savedModes = viewModes(remote.repository(), ObjectId.fromString(saved.commitId()));
+            @SuppressWarnings("unchecked")
+            var produced = (Map<String, GitTreeEdit.Mode>) seen.get("produced");
+            @SuppressWarnings("unchecked")
+            var producedIds = (Map<String, String>) seen.get("produced ids");
+            assertAll(
+                    () -> assertEquals(tipModes, seen.get("tip"), "the modes of the fetched tip's tree"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, tipModes.get(link), "the tip holds the link"),
+                    () -> assertEquals(below(tipModes, directory), seen.get("tip directory"),
+                            "the tip's modes below the directory"),
+                    () -> assertEquals(savedModes, produced, "the modes the pushed save commit's tree holds"),
+                    () -> assertEquals(GitTreeEdit.Mode.REGULAR_FILE, produced.get(link),
+                            "a regular put replaces the link"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, produced.get(added), "a put link is a link"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, produced.get(outside),
+                            "a link the draft left keeps its mode"),
+                    () -> assertFalse(produced.containsKey(executable), "a deleted path is absent"),
+                    () -> assertEquals(Optional.of(produced.get(link)), seen.get("link"),
+                            "the mode equals that of mode(String)"),
+                    () -> assertEquals(producedIds.keySet(), produced.keySet(), "the keys are those of the blob ids"),
+                    () -> assertEquals(below(savedModes, directory), seen.get("produced directory"),
+                            "the produced modes below the directory"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: without a tip the tip's modes are empty")
+    void modesWithoutTip(@Remote LocalRemote remote) {
+        var key = key();
+        var put = word() + "p";
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Put(put, bytes(content()),
+                    GitTreeEdit.Mode.EXECUTABLE_FILE)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipModes(""));
+                seen.put("produced", attempt.modes(""));
+                return new SaveStep.Refusal();
+            });
+
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
+                    () -> assertEquals(Map.of(), seen.get("tip"), "no mode without a tip"),
+                    () -> assertEquals(Map.of(put, GitTreeEdit.Mode.EXECUTABLE_FILE), seen.get("produced"),
+                            "only the draft's put, with its mode"));
         }
     }
 

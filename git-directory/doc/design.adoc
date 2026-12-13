@@ -243,15 +243,24 @@ changes, so a save on a tip whose catalogs are already unreadable passes only wh
 
 *One reader.* The reader of `CatalogSnapshot` takes a source of files: the content and the blob id of a path, and the
 files below a directory. `MainTip` is the source for the read of `main`; the check makes one source of the attempt's
-tip (`tipContent`, `tipBlobIds`) and one of the produced tree (`content`, `blobIds`). So the rules live once and the
-read of `main` is unchanged. A snapshot also records whether a readable catalog left out an entry, which the check
-refuses.
+tip (`tipContent`, `tipBlobIds`, `tipModes`) and one of the produced tree (`content`, `blobIds`, `modes`). So the rules
+live once and the read of `main` is unchanged. A snapshot also records whether a readable catalog left out an entry,
+which the check refuses.
+
+*The files the read of `main` sees.* `MainTip` takes only regular and executable files; a symbolic link is skipped, so
+a catalog file stored as a link serves no entry on `main`. The view of the attempt lists a link among its blob ids, so
+each source of the check keeps a listed file only when `tipModes` or `modes` gives it as a regular or executable file.
+A draft that puts a catalog file as a link, valid content or not, therefore removes that file as the read of `main`
+sees it: its entries are missing from the produced tree and the save is refused, unless the tip served none. A link
+already on the tip serves no entry either, so a save that replaces it with a regular file is judged on the produced
+tree alone. The modes come from one walk per directory and side, never from `mode(path)` per file, which walks the
+tree from its root for every path.
 
 *Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, and the read
 of the produced tree reuses that of the tip, each for every catalog whose files have the same blob ids at the same
-paths. An attempt therefore parses only the catalogs the draft or a new tip changed. The source lists the blob ids of
-each directory once per attempt, from the trees without reading a blob. The check needs only the configuration, so it
-also works unattached, then without a published snapshot to reuse.
+paths. An attempt therefore parses only the catalogs the draft or a new tip changed. The source lists the blob ids and
+the modes of each directory once per attempt, from the trees without reading a blob. The check needs only the
+configuration, so it also works unattached, then without a published snapshot to reuse.
 
 *Log.* The read of the produced tree logs what the read of `main` logs, `GIT_DIRECTORY-100` for an entry left out and
 `GIT_DIRECTORY-101` for a refused file, with the path and the rule only
@@ -266,8 +275,11 @@ every other exception of the reader.
 
 *Tests.* `CatalogCheckTest` saves through a real `StoreWriter.save` on a `git-testing` remote with the step and shows
 each refusal as `MALFORMED` with nothing pushed and the draft kept: a deleted entry, an unknown team `parent`, a cycle
-of two teams, a duplicate id and an entry left out for an `id` that is no string. A valid change, a new entry and a
-retired flag set, is saved. Each refusal test fails without the check.
+of two teams, a duplicate id, an entry left out for an `id` that is no string, and `catalog/roles.yaml` put as a
+symbolic link with otherwise valid content (`shouldRefuseCatalogFileAsSymbolicLink`). A valid change, a new entry and a
+retired flag set, is saved, and so is a regular `catalog/roles.yaml` with fewer entries in place of a link on the tip,
+which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal test fails without the check; the two
+tests of symbolic links failed while the check took every listed file.
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git

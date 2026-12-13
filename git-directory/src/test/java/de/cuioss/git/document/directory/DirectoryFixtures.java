@@ -180,19 +180,41 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Writes a commit holding exactly the files, given as bytes, onto {@code main} of a repository.
+     * Writes a commit holding exactly the files, given as bytes and all regular files, onto {@code main} of a
+     * repository.
      *
      * @param repository the repository
      * @param files      the content of every file by its repository-relative path
      * @return the id of the commit
      */
     static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files) throws IOException {
+        return commitBytesOnMain(repository, files, Set.of());
+    }
+
+    /**
+     * Writes a commit holding exactly the files onto {@code main} of a repository, those at the given paths as symbolic
+     * links whose target is their content, every other one as a regular file.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @param symlinks   the paths among {@code files} written as symbolic links
+     * @return the id of the commit
+     */
+    static ObjectId commitOnMain(Repository repository, Map<String, String> files, Set<String> symlinks)
+            throws IOException {
+        Map<String, byte[]> content = new TreeMap<>();
+        files.forEach((path, text) -> content.put(path, text.getBytes(UTF_8)));
+        return commitBytesOnMain(repository, content, symlinks);
+    }
+
+    private static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setFileMode(symlinks.contains(file.getKey()) ? FileMode.SYMLINK : FileMode.REGULAR_FILE);
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }

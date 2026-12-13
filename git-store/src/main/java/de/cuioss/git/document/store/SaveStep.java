@@ -156,6 +156,32 @@ public interface SaveStep {
          * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
          */
         Map<String, String> blobIds(String directory);
+
+        /**
+         * The mode of every file below a directory of the tip, at any depth, by one walk of its trees: the files of
+         * {@link #tipBlobIds(String)} for the same directory with the modes the tip holds them in, so a step that reads
+         * only regular or executable files, as a reader of a tree that skips symbolic links does, can leave out a
+         * symbolic link without asking {@link #mode(String)} for every path. A gitlink is not listed. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the mode by repository-relative path, in path order, possibly none; empty when the tip is absent
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, GitTreeEdit.Mode> tipModes(String directory);
+
+        /**
+         * The mode of every file below a directory of the tree the draft's changes produce on the tip, at any depth:
+         * the mode the tip holds a file in that the draft left as it is, and the mode of the draft's put for every
+         * other, each as {@link #mode(String)} answers it. The keys are those of {@link #blobIds(String)} for the same
+         * directory. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the mode by repository-relative path, in path order, possibly none
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, GitTreeEdit.Mode> modes(String directory);
     }
 
     /**

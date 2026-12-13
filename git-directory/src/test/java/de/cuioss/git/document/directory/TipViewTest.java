@@ -262,6 +262,18 @@ class TipViewTest {
             return tipBlobIds(directory);
         }
 
+        @Override
+        public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
+            Map<String, GitTreeEdit.Mode> modes = new TreeMap<>();
+            tipBlobIds(directory).keySet().forEach(path -> modes.put(path, GitTreeEdit.Mode.REGULAR_FILE));
+            return modes;
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> modes(String directory) {
+            return tipModes(directory);
+        }
+
         List<String> reads() {
             return List.copyOf(reads);
         }

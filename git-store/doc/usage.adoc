@@ -226,7 +226,9 @@ Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each a
 on it (`SaveStep.Attempt`). Its edits land in the one save commit. A step that parses the files of a directory on
 every attempt reads their blob ids first, `attempt.tipBlobIds(directory)` on the tip and `attempt.blobIds(directory)` in
 the produced tree, and parses again only the files whose id it has not seen: the ids come from the trees, so a
-re-application onto a new tip reads only what changed.
+re-application onto a new tip reads only what changed. `attempt.tipModes(directory)` and `attempt.modes(directory)` give
+the modes of the same files, so a step that reads only regular and executable files, as `git-directory` reads its
+catalogs, leaves out a symbolic link.
 
 * A `SaveStep.Refusal` ends the save with the outcome it carries and the fixed detail `<target>: step: refused`,
   nothing pushed and the draft kept: `new SaveStep.Refusal()` as `REFUSED`, and for example

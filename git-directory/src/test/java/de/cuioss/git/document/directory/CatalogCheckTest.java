@@ -156,6 +156,17 @@ class CatalogCheckTest {
      */
     private Outcome save(LocalRemote remote, Map<String, String> change, boolean attached) throws IOException {
         commitOnMain(remote.repository(), files());
+        List<GitTreeEdit> edits = change.entrySet().stream()
+                .<GitTreeEdit>map(file -> new GitTreeEdit.Put(file.getKey(), file.getValue().getBytes(UTF_8)))
+                .toList();
+        return saveOnMain(remote, edits, attached);
+    }
+
+    /**
+     * Drafts the edits onto the tip {@code main} of the remote holds and saves the draft with the catalog check, the
+     * catalogs attached to the writer when {@code attached}.
+     */
+    private Outcome saveOnMain(LocalRemote remote, List<GitTreeEdit> edits, boolean attached) throws IOException {
         var alias = word();
         var pseudonym = word();
         var persons = new OnePseudonym(pseudonym);
@@ -173,9 +184,6 @@ class CatalogCheckTest {
             var key = new DocumentKey(CHANGES, "catalogs");
             Map<String, String> leases = Map.of();
             var message = word();
-            List<GitTreeEdit> edits = change.entrySet().stream()
-                    .<GitTreeEdit>map(file -> new GitTreeEdit.Put(file.getKey(), file.getValue().getBytes(UTF_8)))
-                    .toList();
             value(writer.draft(caller, key, edits, message));
 
             SaveStep check = catalogs.saveStep();
@@ -280,6 +288,36 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
                 () -> assertEquals(Optional.of(teams), fileOnMain(remote.repository(), CatalogSnapshot.TEAMS),
+                        "main holds the change"));
+    }
+
+    @Test
+    @DisplayName("a change that puts a catalog file as a symbolic link, which the read of main does not see, is refused")
+    void shouldRefuseCatalogFileAsSymbolicLink(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var roles = ROLES + "- id: reviewer\n  name: Reviewer\n";
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.ROLES, roles.getBytes(UTF_8),
+                GitTreeEdit.Mode.SYMLINK)), false);
+
+        assertRefused(outcome);
+    }
+
+    @Test
+    @DisplayName("a catalog file on the tip that is a symbolic link serves no entry, so its replacement keeps none")
+    void shouldSaveReplacementOfSymbolicLinkOnTip(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files(), Set.of(CatalogSnapshot.ROLES));
+        var roles = """
+                - id: security-champion
+                  name: Security champion
+                """;
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.ROLES, roles.getBytes(UTF_8))),
+                true);
+
+        assertAll(
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
+                () -> assertEquals(Optional.of(roles), fileOnMain(remote.repository(), CatalogSnapshot.ROLES),
                         "main holds the change"));
     }
 

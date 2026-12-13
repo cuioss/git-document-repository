@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,6 +27,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import org.jspecify.annotations.Nullable;
@@ -38,9 +40,13 @@ import org.jspecify.annotations.Nullable;
  * On every attempt it reads the catalogs twice with the reader of {@link CatalogSnapshot}, so the rules live once: the
  * tip of the attempt ({@link SaveStep.Attempt#tipContent(String)}, {@link SaveStep.Attempt#tipBlobIds(String)}) and the
  * tree the draft's changes produce on it ({@link SaveStep.Attempt#content(String)},
- * {@link SaveStep.Attempt#blobIds(String)}). The read of the tip reuses the snapshot {@link Catalogs} published, and the
- * read of the produced tree reuses that of the tip, each for every catalog whose files have the same blob ids at the
- * same paths, so an attempt parses only the catalogs the draft or a new tip changed. It answers
+ * {@link SaveStep.Attempt#blobIds(String)}). Each side holds the files the read of {@code main} takes, the regular and
+ * executable files: a symbolic link, which {@link SaveStep.Attempt#tipModes(String)} and
+ * {@link SaveStep.Attempt#modes(String)} name, is no file of a catalog on either side, so a draft that puts a catalog
+ * file as a link removes that file as the read of {@code main} sees it, and a link on the tip serves no entry. The read
+ * of the tip reuses the snapshot {@link Catalogs} published, and the read of the produced tree reuses that of the tip,
+ * each for every catalog whose files have the same blob ids at the same paths, so an attempt parses only the catalogs
+ * the draft or a new tip changed. It answers
  * {@code new Refusal(StoreOutcome.MALFORMED)} when the produced tree holds a catalog the reader makes unreadable, when
  * the reader leaves out an entry of it, or when an entry the tip serves, by catalog and id, is missing from it; an entry
  * is retired, never deleted. Otherwise it answers {@code new Edits(List.of())}: the check adds nothing to the save.
@@ -85,10 +91,10 @@ final class CatalogCheck implements SaveStep {
     @Override
     public Outcome apply(Attempt attempt) {
         Objects.requireNonNull(attempt, "attempt");
-        CatalogSnapshot tip = read(new AttemptSource(attempt.tip(), attempt::tipBlobIds, attempt::tipContent),
-                published.get(), CatalogSnapshot.Log.QUIET);
-        CatalogSnapshot produced = read(new AttemptSource(null, attempt::blobIds, attempt::content), tip,
-                CatalogSnapshot.Log.LOGGED);
+        CatalogSnapshot tip = read(new AttemptSource(attempt.tip(), attempt::tipBlobIds, attempt::tipModes,
+                attempt::tipContent), published.get(), CatalogSnapshot.Log.QUIET);
+        CatalogSnapshot produced = read(new AttemptSource(null, attempt::blobIds, attempt::modes, attempt::content),
+                tip, CatalogSnapshot.Log.LOGGED);
         if (produced.whole() && produced.keepsEveryEntryOf(tip)) {
             return new Edits(List.of());
         }
@@ -107,20 +113,24 @@ final class CatalogCheck implements SaveStep {
     }
 
     /**
-     * One side of an attempt as the source of the reader: the tip or the produced tree. The blob ids are listed per
-     * directory and kept for the attempt, so each directory is walked once.
+     * One side of an attempt as the source of the reader: the tip or the produced tree. Its files are those the read of
+     * {@code main} takes, {@link MainTip}: the regular and executable files, never a symbolic link, whose content is
+     * the target of the link and not a file of the catalogs. The blob ids and the modes are listed per directory and
+     * kept for the attempt, so each directory is walked once for each.
      */
     private static final class AttemptSource implements CatalogSnapshot.Source {
 
         private final @Nullable String commitId;
         private final Function<String, Map<String, String>> listing;
+        private final Function<String, Map<String, GitTreeEdit.Mode>> modes;
         private final Function<String, Optional<byte[]>> content;
         private final Map<String, Map<String, String>> listed = new HashMap<>();
 
         AttemptSource(@Nullable String commitId, Function<String, Map<String, String>> listing,
-                Function<String, Optional<byte[]>> content) {
+                Function<String, Map<String, GitTreeEdit.Mode>> modes, Function<String, Optional<byte[]>> content) {
             this.commitId = commitId;
             this.listing = listing;
+            this.modes = modes;
             this.content = content;
         }
 
@@ -137,7 +147,20 @@ final class CatalogCheck implements SaveStep {
 
         @Override
         public Map<String, String> blobIds(String directory) {
-            return listed.computeIfAbsent(directory, listing);
+            return listed.computeIfAbsent(directory, this::files);
+        }
+
+        /** The blob ids of the regular and executable files below a directory, by path in path order. */
+        private Map<String, String> files(String directory) {
+            Map<String, GitTreeEdit.Mode> held = modes.apply(directory);
+            Map<String, String> files = new LinkedHashMap<>();
+            listing.apply(directory).forEach((path, blobId) -> {
+                GitTreeEdit.Mode mode = held.get(path);
+                if (mode == GitTreeEdit.Mode.REGULAR_FILE || mode == GitTreeEdit.Mode.EXECUTABLE_FILE) {
+                    files.put(path, blobId);
+                }
+            });
+            return files;
         }
 
         /**

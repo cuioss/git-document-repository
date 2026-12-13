@@ -486,7 +486,8 @@ The step receives a read-only `SaveStep.Attempt`, the tip's tree overlaid with t
 * the content of a path on the tip;
 * the content and mode (`GitTreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
 * the paths of the files below a directory of that produced tree;
-* the blob ids of the files below a directory, on the tip (`tipBlobIds`) and in the produced tree (`blobIds`).
+* the blob ids of the files below a directory, on the tip (`tipBlobIds`) and in the produced tree (`blobIds`);
+* the modes of the same files, on the tip (`tipModes`) and in the produced tree (`modes`).
 
 *Blob ids.* `tipBlobIds(directory)` and `blobIds(directory)` return the full lowercase hexadecimal blob id by
 repository-relative path, in path order; the empty string is the whole tree. A regular file, an executable file and a
@@ -500,6 +501,12 @@ sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r). No blob is read. So a s
 directory on every attempt can reuse what it parsed for every id it has seen and read only the files the new tip or
 the draft changed. An unreadable tree is an
 `UncheckedIOException`, which ends the save as the step failures below.
+
+*Modes.* `tipModes(directory)` and `modes(directory)` return the `GitTreeEdit.Mode` of the files of `tipBlobIds` and
+`blobIds` for the same directory, with the same keys, by the same kind of walk: the mode of the tip's entry, and in
+`modes` that of a draft's put for a path the draft puts, each as `mode(path)` answers it. A reader that takes only
+regular and executable files, as `git-directory` reads its catalogs from `main`, leaves out a symbolic link through
+them without calling `mode` path by path, which walks the tree from its root for each path. No blob is read.
 
 Every put of the draft keeps its mode (an executable stays `100755`, a symbolic link `120000`), and the view reports
 it. The view knows only the modes of `GitTreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no

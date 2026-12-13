@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -259,9 +260,10 @@ final class CloneReader {
 
     /**
      * A saved commit read as the attempt of a save: its tip and its produced tree are both the commit, so the checks of
-     * a step apply to what the commit holds, and {@link SaveStep.Attempt#tipBlobIds(String)} and
-     * {@link SaveStep.Attempt#blobIds(String)} both give the blob ids of the commit. Its methods throw
-     * {@link ReadFailure} for an I/O failure.
+     * a step apply to what the commit holds, {@link SaveStep.Attempt#tipBlobIds(String)} and
+     * {@link SaveStep.Attempt#blobIds(String)} both give the blob ids of the commit, and
+     * {@link SaveStep.Attempt#tipModes(String)} and {@link SaveStep.Attempt#modes(String)} both its modes. Its methods
+     * throw {@link ReadFailure} for an I/O failure.
      *
      * @param commitId the full id of the commit
      * @return the attempt over the commit
@@ -397,9 +399,33 @@ final class CloneReader {
 
         @Override
         public Map<String, String> tipBlobIds(String directory) {
+            return files(directory, tree -> tree.getObjectId(0).name());
+        }
+
+        @Override
+        public Map<String, String> blobIds(String directory) {
+            return tipBlobIds(directory);
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
+            // every entry the walk lists is a file, neither a directory nor a gitlink, so it has a mode
+            return files(directory, tree -> modeOf(tree.getRawMode(0)).orElseThrow());
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> modes(String directory) {
+            return tipModes(directory);
+        }
+
+        /**
+         * What one walk of the commit's trees reads of every file below a directory, by path in path order; a gitlink
+         * is not listed.
+         */
+        private <V> Map<String, V> files(String directory, Function<TreeWalk, V> read) {
             Objects.requireNonNull(directory, "directory");
             String prefix = directory.isEmpty() ? "" : directory + "/";
-            Map<String, String> ids = new TreeMap<>();
+            Map<String, V> files = new TreeMap<>();
             try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
                 tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
                 tree.setRecursive(true);
@@ -411,18 +437,13 @@ final class CloneReader {
                     String path = tree.getPathString();
                     // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
                     if (path.startsWith(prefix) && !FileMode.GITLINK.equals(tree.getRawMode(0))) {
-                        ids.put(path, tree.getObjectId(0).name());
+                        files.put(path, read.apply(tree));
                     }
                 }
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }
-            return Collections.unmodifiableMap(ids);
-        }
-
-        @Override
-        public Map<String, String> blobIds(String directory) {
-            return tipBlobIds(directory);
+            return Collections.unmodifiableMap(files);
         }
     }
 

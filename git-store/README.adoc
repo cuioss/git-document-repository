@@ -62,7 +62,7 @@ the author pseudonym through the person directory
 |`Draft` |One draft of a user, as listed
 |`SaveStep` |The optional per-attempt step of a save: adds edits or refuses with an outcome, `REFUSED` by default; its
 view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, by `tipBlobIds` and `blobIds`, the blob
-ids of a directory on the tip and in the produced tree
+ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
 |`Version` |A version created by a finalize: reference, commit id, number, `newerSaveExists`
 |`FetchSchedule` |The periodic fetch on the caller's executor

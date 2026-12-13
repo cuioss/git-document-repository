@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -999,9 +1000,9 @@ final class ExplicitSave {
     /**
      * The read-only view of one attempt given to the per-attempt step: the base tree overlaid with the draft's edits,
      * read on demand, writing no object. The blob ids of a directory come from one walk of the base tree, overlaid
-     * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object; no
-     * blob is read for them. A read failure surfaces as an {@link UncheckedIOException}, which ends the save with the
-     * passed-on {@link GitOutcome#FAILED}.
+     * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object, and its
+     * modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure surfaces as
+     * an {@link UncheckedIOException}, which ends the save with the passed-on {@link GitOutcome#FAILED}.
      */
     private static final class AttemptView implements SaveStep.Attempt {
 
@@ -1118,16 +1119,54 @@ final class ExplicitSave {
             return Collections.unmodifiableMap(ids);
         }
 
+        @Override
+        public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::fileMode));
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> modes(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, GitTreeEdit.Mode> modes = baseFiles(directory, true, AttemptView::fileMode);
+            for (GitTreeEdit edit : edits.values()) {
+                if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
+                    modes.put(put.path(), put.mode());
+                }
+            }
+            return Collections.unmodifiableMap(modes);
+        }
+
+        /** The mode of the file the walk stands on, which is no directory and no gitlink. */
+        private static GitTreeEdit.Mode fileMode(TreeWalk walk) {
+            return DocumentFinalization.mode(walk.getRawMode(0));
+        }
+
+        /** The blob id of the file the walk stands on. */
+        private static String blobId(TreeWalk walk) {
+            return walk.getObjectId(0).name();
+        }
+
         /**
          * The blob ids of the files of the base below a directory, by path in path order, read from the trees by one
          * walk and without a blob; a gitlink is not listed. With {@code overlaid}, a path the draft edits, or that a
          * put of the draft replaced or turned into a directory, is left out as well.
          */
         private Map<String, String> baseBlobIds(String directory, boolean overlaid) {
+            return baseFiles(directory, overlaid, AttemptView::blobId);
+        }
+
+        /**
+         * What one walk of the trees of the base reads of every file below a directory, by path in path order, without
+         * a blob; a gitlink is not listed. With {@code overlaid}, a path the draft edits, or that a put of the draft
+         * replaced or turned into a directory, is left out as well.
+         */
+        private <V> Map<String, V> baseFiles(String directory, boolean overlaid, Function<TreeWalk, V> read) {
             String prefix = directory.isEmpty() ? "" : directory + "/";
-            Map<String, String> ids = new TreeMap<>();
+            Map<String, V> files = new TreeMap<>();
             if (base == null) {
-                return ids;
+                return files;
             }
             try (TreeWalk walk = new TreeWalk(repository)) {
                 walk.addTree(base.getTree());
@@ -1142,13 +1181,13 @@ final class ExplicitSave {
                     boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
                     boolean kept = !overlaid || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);
                     if (file && kept && path.startsWith(prefix)) {
-                        ids.put(path, walk.getObjectId(0).name());
+                        files.put(path, read.apply(walk));
                     }
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            return ids;
+            return files;
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */

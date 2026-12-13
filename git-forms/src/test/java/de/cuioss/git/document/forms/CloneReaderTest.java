@@ -176,6 +176,33 @@ class CloneReaderTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-3: a saved commit gives the modes of its files as tip and produced tree, no gitlink")
+    void modesOfASavedCommit(@InMemory Repository repository) throws Exception {
+        var directory = word();
+        var regular = directory + "/" + word();
+        var link = directory + "/" + word();
+        var executable = word();
+        var gitlink = directory + "/" + word();
+        var commit = commit(repository, List.of(
+                new Entry(regular, FileMode.REGULAR_FILE, blob(repository, word())),
+                new Entry(link, FileMode.SYMLINK, blob(repository, word())),
+                new Entry(executable, FileMode.EXECUTABLE_FILE, blob(repository, word())),
+                new Entry(gitlink, FileMode.GITLINK, commit(repository, List.of()))));
+
+        var attempt = new CloneReader(repository).savedCommit(commit.name());
+
+        var whole = new TreeMap<>(Map.of(regular, GitTreeEdit.Mode.REGULAR_FILE, link, GitTreeEdit.Mode.SYMLINK,
+                executable, GitTreeEdit.Mode.EXECUTABLE_FILE));
+        var below = new TreeMap<>(Map.of(regular, GitTreeEdit.Mode.REGULAR_FILE, link, GitTreeEdit.Mode.SYMLINK));
+        assertAll(
+                () -> assertEquals(whole, attempt.tipModes(""), "every file of the commit, the gitlink excepted"),
+                () -> assertEquals(whole, attempt.modes(""), "the produced tree is the commit"),
+                () -> assertEquals(below, attempt.tipModes(directory), "the files below the directory"),
+                () -> assertEquals(below, attempt.modes(directory), "the same in the produced tree"),
+                () -> assertEquals(Map.of(), attempt.tipModes(word()), "an absent directory has none"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: the tip of a reference and the version references of a key, other tags ignored")
     void tipAndVersionTargets(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.PER_DOCUMENT), Ulid.next());
