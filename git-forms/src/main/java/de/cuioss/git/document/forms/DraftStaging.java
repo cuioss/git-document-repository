@@ -141,7 +141,7 @@ final class DraftStaging {
             return new Drafted(null, new Restoring(draftRef, commitId, restoring(commitId, edits)));
         } catch (ReadFailure e) {
             // the draft is written; what it held before cannot be told, so a restore reports FAILED and writes nothing
-            return new Drafted(null, Restoring.uncaptured(draftRef, commitId));
+            return new Drafted(null, new Restoring(draftRef, commitId, null));
         }
     }
 
@@ -410,11 +410,6 @@ final class DraftStaging {
          */
         Restoring {
             paths = paths == null ? null : List.copyOf(paths);
-        }
-
-        /** What restores a draft whose earlier files could not be read after the call's draft commit. */
-        static Restoring uncaptured(String draftRef, String commitId) {
-            return new Restoring(draftRef, commitId, null);
         }
     }
 

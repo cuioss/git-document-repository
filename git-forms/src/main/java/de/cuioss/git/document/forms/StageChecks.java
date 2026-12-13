@@ -302,6 +302,16 @@ final class StageChecks {
     YamlDocumentCodec codec, OutputCheck output) {
     }
 
+    /**
+     * The files of the tip of an attempt, for a read of its data.
+     *
+     * @param attempt the attempt
+     * @return the files of its tip, which list no directory
+     */
+    static OutputCheck.DocumentFiles tipFiles(SaveStep.Attempt attempt) {
+        return new TipFiles(attempt);
+    }
+
     /** The files of the tip of an attempt, read for its data; the data path lists no directory. */
     private static final class TipFiles implements OutputCheck.DocumentFiles {
 

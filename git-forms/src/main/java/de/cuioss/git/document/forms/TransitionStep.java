@@ -507,7 +507,7 @@ final class TransitionStep implements SaveStep {
         }
         FormsResult<Map<String, @Nullable Object>> tip = attempt.tipContent(path).isEmpty()
                 ? FormsResult.ok(Map.of())
-                : output.data(new TipFiles(attempt), name);
+                : output.data(StageChecks.tipFiles(attempt), name);
         if (!tip.isOk()) {
             return Optional.of(refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null));
         }
@@ -612,26 +612,6 @@ final class TransitionStep implements SaveStep {
      * @param attempt the attempt
      */
     private record StagePass(StageChecks checks, Map<String, @Nullable Object> tipData, Attempt attempt) {
-    }
-
-    /** The files of the tip of an attempt, read for the data that count as held; the data path lists no directory. */
-    private static final class TipFiles implements OutputCheck.DocumentFiles {
-
-        private final Attempt attempt;
-
-        TipFiles(Attempt attempt) {
-            this.attempt = attempt;
-        }
-
-        @Override
-        public Optional<byte[]> content(String path) {
-            return attempt.tipContent(path);
-        }
-
-        @Override
-        public List<String> paths(String directory) {
-            return List.of();
-        }
     }
 
     /**

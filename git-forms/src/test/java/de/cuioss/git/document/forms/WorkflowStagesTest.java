@@ -101,9 +101,7 @@ class WorkflowStagesTest {
     }
 
     static DocumentTransitions.Definition definition(Workflow workflow) {
-        var defined = define(workflow);
-        assertTrue(defined.isOk(), () -> "the definition is created: " + defined.detail());
-        return Objects.requireNonNull(defined.value());
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
     }
 
     private static FormsResult<DocumentTransitions.Definition> malformed(String detail) {
