@@ -30,5 +30,11 @@ Use `.plan/temp/` for ALL temporary and generated files (covered by `Edit(.plan/
 - Quality gate: `python3 .plan/execute-script.py plan-marshall:build-maven:maven run --command-args "verify -Ppre-commit"`
 - Full verify: `python3 .plan/execute-script.py plan-marshall:build-maven:maven run --command-args "verify"`
 - Coverage: `python3 .plan/execute-script.py plan-marshall:build-maven:maven run --command-args "verify -Pcoverage"`
+- The quality gate is `verify -Ppre-commit` (owner's decision of 2026-12-13): it stamps license headers and runs the
+  OpenRewrite recipes, which rewrite sources. plan-marshall's canonical `quality-gate` (the step
+  `default:verify:quality-gate`) resolves to plain `verify` and omits the profile, although
+  `build.maven.profiles.map.canonical` and `build.maven.profiles.mutating` are set: the profile is declared in
+  `cui-java-parent` only, and the resolver does not ask for the enrichment that finds it. Until that is fixed, run the
+  quality-gate command above explicitly as the last task of every plan, commit what it rewrites and record the run.
 - Use a Bash timeout of 600000ms for builds.
 - Analyze each build's TOON result: `status`, `errors[N]{file,line,message,category}`, `log_file`.

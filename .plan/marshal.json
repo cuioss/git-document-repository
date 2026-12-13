@@ -1,4 +1,8 @@
 {
+  "extension_defaults": {
+    "build.maven.profiles.map.canonical": "pre-commit:quality-gate",
+    "build.maven.profiles.mutating": "pre-commit"
+  },
   "plan": {
     "effort": "level-3",
     "open_in_ide": true,
