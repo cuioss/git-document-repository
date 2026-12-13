@@ -199,6 +199,43 @@ class WorkflowStagesTest {
                 "the first stage of the file on the cycle, not one of the stages before it");
     }
 
+    /** A short stage name for a chain index, a letter and the index in base 36, so it is never read as a number. */
+    private static String chainName(int index) {
+        return "s" + Integer.toString(index, 36);
+    }
+
+    /**
+     * A chain of stages that all lie after a cycle and come before it in the file: Kahn's pass settles none of them, so
+     * a search per remaining stage for a path back to itself walks the whole rest of the chain down to the cycle each
+     * time, about 2.9 * 10^8 steps for the 24,000 stages of this file within {@link Workflow#MAX_FILE_BYTES}. Measured
+     * on 2026-12-13 through JUnit under Maven Surefire on Linux x64: a check with a search per remaining stage took
+     * about 13 seconds, one linear pass and one linear search over what remains about 0.6 seconds, the reading of the
+     * file and the start of the test class included. The bound of 3 seconds lies between the two with a margin of more
+     * than four either way. The chain of {@link #longChainWithCycleAtItsEnd()}, its stages in the order of {@code after},
+     * is settled by one pass even of a check that searches per remaining stage, so it cannot tell the two apart.
+     */
+    @Test
+    @DisplayName("GDR-FORMS-5: a long chain after a cycle, the cycle last in the file, is refused in linear time")
+    void longChainAfterCycleLastInFile() {
+        int count = 24_000;
+        var stages = new StringBuilder("stages:\n- {name: ").append(chainName(0)).append(", part: ")
+                .append(chainName(0)).append(", after: [x-0]}\n");
+        for (int index = 1; index < count; index++) {
+            stages.append("- {name: ").append(chainName(index)).append(", part: ").append(chainName(index))
+                    .append(", after: [").append(chainName(index - 1)).append("]}\n");
+        }
+        stages.append("- {name: x-0, part: x-0, after: [x-1]}\n");
+        stages.append("- {name: x-1, part: x-1, after: [x-0]}\n");
+        assertTrue((HEAD + stages).length() <= Workflow.MAX_FILE_BYTES, "the file is within the size limit");
+
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> parse(stages.toString()),
+                "one linear pass and one linear search, no search per stage");
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                PATH + ": stages[" + count + "].after: a cycle of after")), result,
+                "the first stage of the file on the cycle, none of the stages after it");
+    }
+
     @Test
     @DisplayName("GDR-FORMS-5: a stage that does not match the kind, the schema or the template is MALFORMED")
     void crossFileRules() {
