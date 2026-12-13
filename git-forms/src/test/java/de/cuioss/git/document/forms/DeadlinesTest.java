@@ -529,6 +529,26 @@ class DeadlinesTest {
                             "entered at the entering commit, not at the earliest commit time of the run"));
         }
 
+        @Test
+        @DisplayName("GDR-FORMS-6: a state held over more commits than the first pages of the walk is entered at its first")
+        void enteringInstantBeyondFirstPages(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            List<Version> versions = new ArrayList<>(List.of(new Version("draft", "a", T.minus(Duration.ofDays(1)))));
+            // more than twice the first page, so the walk doubles its limit twice before it reaches the draft commit
+            for (int save = 0; save <= 2 * Deadlines.FIRST_PAGE; save++) {
+                versions.add(new Version("review", "r" + save, T.plus(Duration.ofMinutes(save))));
+            }
+            history(remote, main, key, versions);
+            var due = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, due.minusMillis(1), due);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(FormsResult.ok(List.of(review(key, due))), results.getLast(),
+                            "entered at the first review commit, not at a commit where a page of the walk ends"));
+        }
     }
 
     @Nested

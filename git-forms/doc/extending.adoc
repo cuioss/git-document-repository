@@ -134,15 +134,15 @@ Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalo
   outcome passed on.
 
 A value the document already holds at the field, on the tip the save commits on, is not looked up. The call runs in the
-per-attempt step of a save, under the store's save locks, and, like a `CatalogResolver`, outside every save for the
-checks of an unchanged save and of a resumed finalize. It must answer from memory, within milliseconds, without a
-remote call and without a store operation.
+per-attempt step of a save, under the store's save locks. The checks of an unchanged save and of a resumed finalize
+look up nothing, because the tip they check holds every value. It must answer from memory, within milliseconds, without
+a remote call and without a store operation.
 
 *How to implement.* Usually none: pass the directory the writer already uses, by default `GitPersonDirectory` of
 `git-directory` attached to that writer, which answers `entry` from the index of its last read
 (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]). `git-forms` reads it through the `git-store` interface
-only and does not depend on `git-directory`. The tests pass their own directory, which answers `entry` per pseudonym
-(`TestPersons` in the tests of `git-forms`).
+only and does not depend on `git-directory`. A test that answers `entry` per pseudonym is `PersonFieldCheckTest` in the
+tests of `git-forms`.
 
 *Registration.* The fifth argument of
 `new DocumentTransitions(writer, clone, definition, links, persons, verifier)`; `null` is refused with a

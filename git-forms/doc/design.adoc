@@ -1177,9 +1177,9 @@ the stage statuses from the tip's data joined with its parts, and:
   (`stage: does not apply`, `stage: already completed`). It refuses with `STAGES_OPEN` a stage with an open predecessor,
   naming those predecessors (`stages: open: triage`). It refuses with `MANDATORY_FIELDS_MISSING` a stage whose part, as
   written, lacks a mandatory field; every JSON Pointer then starts with the part (`/assessment/...`). Otherwise it
-  writes the part with `completion` added: `at` the instant of the call, `by` the author's pseudonym, in that order.
-  `StageChecks` keeps the completion as an insertion-ordered unmodifiable copy, so the YAML key order of the written
-  completion is deterministic (<<GDR-FORMS-3>>);
+  writes the part with `completion` added: `at` the instant of the call and `by` the author's pseudonym. The YAML key
+  order of the written completion is that of every document: the keys the schema declares in declaration order, then the
+  others sorted (<<GDR-FORMS-3>>);
 * for `reopen`, refuses with `TRANSITION_REFUSED` a stage whose part on the tip holds no `completion`
   (`stage: not completed`); otherwise it writes the part without `completion`.
 
@@ -1791,8 +1791,8 @@ written (<<GDR-FORMS-7>>).
 
 | `TransitionSave.checkResumed`, the finalize-time checks on the tip of a resumed finalize
 | The clone cannot be read (`CloneReader.ReadFailure`, the specific wrapper of an `IOException`); a callback of the
-checks, a `CatalogResolver` or the `PersonDirectory`, fails on its I/O (`UncheckedIOException`); a callback throws
-otherwise.
+checks, a `CatalogResolver`, fails on its I/O (`UncheckedIOException`); a callback throws otherwise. The
+`PersonDirectory` is not called here: every person value of the saved tip is already held (<<GDR-FORMS-13>>).
 | A `ReadFailure` ends the call with the passed-on `FAILED` (`read: <simple class name of the cause>`); an
 `UncheckedIOException`
 with the passed-on `FAILED` and the detail `<target>: step: java.io.UncheckedIOException`, the result the store gives a

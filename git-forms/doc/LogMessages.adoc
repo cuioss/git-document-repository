@@ -49,7 +49,8 @@ verification refused it; never the name of the transition, a state, a pseudonym,
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]) put nothing back, `FAILED`, because the clone
 could not be read or the draft write failed, or put back only the paths no later draft write changed,
 `PARTLY_RESTORED`: the mechanism it maps onto, `save`, and the name of what the restore did; never a path, a
-pseudonym, a state or a value. The result of the operation is the same either way.
+pseudonym, a state or a value. The result of the operation is the same either way. The restore after a step or a save
+that threw logs nothing: the exception reaches the caller.
 |===
 
 == ERROR Level (200-299)

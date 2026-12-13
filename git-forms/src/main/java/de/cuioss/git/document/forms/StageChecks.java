@@ -88,7 +88,7 @@ final class StageChecks {
         this.kit = kit;
         this.unit = unit;
         this.operation = operation;
-        // insertion-ordered, so the keys of the completion written keep the order the caller gave (GDR-FORMS-3)
+        // a defensive copy; the order of the written keys is the codec's: schema declaration, then the rest sorted
         this.completion = Collections.unmodifiableMap(new LinkedHashMap<>(completion));
     }
 

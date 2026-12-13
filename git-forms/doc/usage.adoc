@@ -570,6 +570,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 == Known gaps
 
 * The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
-  that lands between its check and its write is overwritten. An incomplete restore is logged as WARN `GIT_FORMS-100`.
+  that lands between its check and its write is overwritten. An incomplete restore after a save that saved nothing is
+  logged as WARN `GIT_FORMS-100`; one after a step or a save that threw is not logged.
 * `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.
