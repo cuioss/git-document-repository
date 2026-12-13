@@ -431,12 +431,13 @@ class ErasureTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-6: an erasures.yaml that is no block sequence refuses the erasure, a missing entry is NOT_FOUND")
+    @DisplayName("GDR-DIR-6: an erasures.yaml that is a non-empty flow sequence refuses the erasure, a missing entry is NOT_FOUND")
     void shouldRefuseErasure(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
+        String flowItems = "[{pseudonym: \"" + new Pseudonyms().next() + "\", date: \"2026-01-01\", memberships: []}]\n";
         Map<String, String> files = new TreeMap<>();
         files.put(path(entry), bound(word(), word()));
-        files.put(PersonIndex.ERASURES, "[]\n");
+        files.put(PersonIndex.ERASURES, flowItems);
         ObjectId tip = commitOnMain(remote.repository(), files);
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
@@ -454,9 +455,69 @@ class ErasureTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
                             missing.outcome(), "a missing entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertEquals("[]\n", new String(remote.repository().open(blobOf(remote.repository(),
+                    () -> assertEquals(flowItems, new String(remote.repository().open(blobOf(remote.repository(),
                                     mainCommit(remote.repository()), PersonIndex.ERASURES)).getBytes(), UTF_8),
                             "erasures.yaml unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: an erasures.yaml holding the empty flow sequence [] is appended to as an empty sequence")
+    void shouldAppendToEmptyFlowSequence(@Remote LocalRemote remote) throws Exception {
+        String erased = new Pseudonyms().next();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(erased), bound(word(), word()));
+        files.put(PersonIndex.ERASURES, "# erased persons\n[] # none yet\n");
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+
+            var result = persons.erase(erased, administrator(persons), attestation());
+            String erasures = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
+
+            assertAll(
+                    () -> assertEquals(erased, value(result), () -> "the erasure lands: " + result.detail()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getParent(0).getId(),
+                            "one commit on the former tip"),
+                    () -> assertTrue(erasures.startsWith("# erased persons\n# none yet\n- pseudonym: \"" + erased
+                            + "\"\n"), () -> "the [] line gives way to the item, the comments kept: " + erasures),
+                    () -> assertFalse(erasures.contains("[]\n"), () -> "no flow sequence left: " + erasures),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "write and read agree: the pseudonym resolves to the former member"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: erasing an already erased entry is NOT_FOUND and writes nothing")
+    void shouldRefuseErasureOfErasedEntry(@Remote LocalRemote remote) throws Exception {
+        String erased = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(path(erased), bound(word(), word())));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var administrator = administrator(persons);
+            value(persons.erase(erased, administrator, attestation()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            String erasuresAfterFirst = fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse("");
+
+            var again = persons.erase(erased, administrator, attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            again.outcome(), () -> "an erased entry is missing: " + again.detail()),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(erasuresAfterFirst,
+                            fileOnMain(remote.repository(), PersonIndex.ERASURES).orElse(""),
+                            "no second item is appended"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

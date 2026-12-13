@@ -173,6 +173,34 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: a same-day re-confirmation of an entry an operator extended is OK and writes no commit")
+    void shouldWriteNoCommitForSameDayReconfirmation(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(due), bound(subject, TODAY.minusYears(2))));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+            value(persons.confirm(due, caller(subject), attestation()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            String fileAfterFirst = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            var again = persons.confirm(due, caller(subject), attestation());
+
+            assertAll(
+                    () -> assertEquals(due, value(again), () -> "the re-confirmation is OK: " + again.detail()),
+                    () -> assertTrue(fileAfterFirst.contains("note: kept"), "the operator's key is kept"),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no further commit"),
+                    () -> assertEquals(fileAfterFirst, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the file is unchanged"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirming an entry whose quoted memberships hold a # succeeds, in place and through the canonical form")
     void shouldConfirmEntryWithHashInQuotedMembership(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();

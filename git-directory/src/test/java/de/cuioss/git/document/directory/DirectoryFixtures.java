@@ -77,7 +77,6 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -299,7 +298,8 @@ final class DirectoryFixtures {
     }
 
     /**
-     * The opened writer of a repository and the JGit repository of its bare clone.
+     * The opened writer of a repository and the JGit repository of its bare clone, the very instance
+     * {@link StoreWriter#repository()} returns, which the writer owns and closes.
      *
      * @param writer     the writer
      * @param repository the repository of the writer's bare clone
@@ -308,7 +308,6 @@ final class DirectoryFixtures {
 
         @Override
         public void close() {
-            repository.close();
             writer.close();
         }
     }
@@ -334,8 +333,7 @@ final class DirectoryFixtures {
         Path gitDir = temp.resolve(alias + "-" + word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
-        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-        return new Opened(writer, clone);
+        return new Opened(writer, writer.repository());
     }
 
     /**
@@ -378,8 +376,7 @@ final class DirectoryFixtures {
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
                 List.of(PersonSave.PERSONS), providers, new JGitRepositoryOperations(RemotePolicy.localOnly()),
                 Clock.systemUTC()));
-        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-        return new Opened(writer, clone);
+        return new Opened(writer, writer.repository());
     }
 
     /**

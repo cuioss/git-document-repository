@@ -167,6 +167,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of a new pseudonym under which the tip holds an entry already. */
     static final String ENTRY_EXISTS_DETAIL = "pseudonym: entry exists";
 
+    /** The detail of a new entry whose pseudonym {@code erasures.yaml} on the tip records; it names no value. */
+    static final String ERASED_DETAIL = "pseudonym: erased";
+
     /** The detail of a confirmation of an unbound entry. */
     static final String NOT_BOUND_DETAIL = "entry: not bound";
 
@@ -387,13 +390,15 @@ public final class GitPersonDirectory implements PersonDirectory {
      * deletion, does not refresh, so the published entries stay until the next commit of {@code main}.
      * <p>
      * Closing the returned subscription ends the reads, removes the published entries, so that every read is
-     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. The
-     * provider does not check that {@code clone} is the writer's own clone: the caller passes the repository
-     * {@link StoreWriter#repository()} returns for {@code writer}.
+     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. A
+     * {@code clone} that is not the very repository {@link StoreWriter#repository()} returns for {@code writer} is
+     * refused before anything is reserved or subscribed.
      *
      * @param writer the writer of the repository {@code directory.persons.repository} names
      * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value Catalogs#FOREIGN_CLONE} for a {@code clone} that
+     *         is not the writer's own; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #NOT_CONFIGURED} for the unconfigured instance; the
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail
      *         {@code directory.persons.repository: another repository} for a writer of another alias; the passed-on
@@ -410,6 +415,10 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
+        Objects.requireNonNull(clone, "clone");
+        if (clone != writer.repository()) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, Catalogs.FOREIGN_CLONE));
+        }
         return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
     }
 
@@ -605,6 +614,8 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (tipId.equals(commitId)) {
             return true;
         }
+        // JGit 7.8.1 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
+        // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here
         try (var walk = new RevWalk(repository)) {
             return walk.isMergedInto(walk.parseCommit(ObjectId.fromString(commitId)),
                     walk.parseCommit(ObjectId.fromString(tipId)));
@@ -945,7 +956,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * pair is the caller of the commit, whose author and {@code Actor} is the pseudonym the writer resolves for it
      * through its person directory. Without a login of the pair in progress nothing is written. When an entry holds the
      * subject hash already, in the index published before the save
-     * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. A new entry file is
+     * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. When
+     * {@code erasures.yaml} on the tip of an attempt records the pseudonym, an erasure published meanwhile, nothing is
+     * written either, so an erased pseudonym never gets an entry again. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
      *
@@ -957,8 +970,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
      *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #NO_LOGIN} for a pair without a login in progress, or with {@value #TOO_MANY_ENTRIES_DETAIL},
-     *         nothing written; the passed-on
+     *         {@value #NO_LOGIN} for a pair without a login in progress, with {@value #ERASED_DETAIL} for an erased
+     *         pseudonym, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1005,6 +1018,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                         }
                         if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+                        }
+                        if (tip.erased(pseudonym)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
                         }
                         return newEntryAdmitted(tip);
                     });
@@ -1418,6 +1434,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             case AUTHOR_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     AUTHOR_UNBOUND_DETAIL));
             case ENTRY_EXISTS -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_EXISTS_DETAIL));
+            case PSEUDONYM_ERASED -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ERASED_DETAIL));
             case ENTRY_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_BOUND_DETAIL));
             case ENTRY_TOO_LARGE -> entryTooLarge();
             case ENTRY_NOT_EDITABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
@@ -1724,8 +1741,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING, ENTRY_EXISTS, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE, ENTRY_NOT_EDITABLE,
-                TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
+            case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
+                ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
                 prefillRefused(reason);
         };
     }

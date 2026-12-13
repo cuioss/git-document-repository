@@ -151,6 +151,31 @@ class GitPersonDirectoryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-8: a clone that is not the writer's own is MALFORMED and subscribes nothing; the writer's own attaches")
+    void shouldRefuseForeignClone(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons);
+             var foreign = new ThrowingClone(opened.repository())) {
+            var refused = persons.attach(opened.writer(), foreign);
+            var whileRefused = persons.pseudonym(AUTHORITY, subject);
+            var attached = persons.attach(opened.writer(), opened.writer().repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a second repository over the same clone is refused"),
+                    () -> assertEquals(Catalogs.FOREIGN_CLONE, refused.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, whileRefused.outcome(), "nothing is attached"),
+                    () -> assertTrue(attached.isOk(), () -> "the writer's own clone attaches: " + attached.detail()),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)), "the index is read"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-2: an unknown pair is REFUSED until its login holds a new valid pseudonym in memory, stable across calls")
     void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -667,7 +692,8 @@ class GitPersonDirectoryTest {
 
         try (var opened = opened(remote, alias, directory(alias), persons);
              var clone = new ThrowingClone(opened.repository())) {
-            value(persons.attach(opened.writer(), clone));
+            var writer = opened.writer();
+            value(persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener)));
             clone.plant(planted);
 
             var thrown = assertThrows(IllegalStateException.class, persons::refresh,
@@ -722,7 +748,7 @@ class GitPersonDirectoryTest {
                     () -> persons.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
             clone.heal();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
-            var again = persons.attach(writer, clone);
+            var again = persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
 
             assertAll(
                     () -> assertEquals(bound, value(Objects.requireNonNull(publishedMeanwhile.get())),

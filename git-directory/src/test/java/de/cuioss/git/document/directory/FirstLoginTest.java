@@ -280,6 +280,35 @@ class FirstLoginTest {
     }
 
     @Test
+    // the erasure of the held pseudonym is committed onto the remote behind the clone's back, as another instance does,
+    // so only the check of the fetched tip sees it
+    @DisplayName("GDR-DIR-3: create of a held pseudonym that erasures.yaml of the tip records is REFUSED and writes nothing")
+    void shouldRefuseCreateOfErasedPseudonym(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
+                    "- pseudonym: " + held + "\n  date: 2026-11-30\n  memberships: []\n"));
+
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), created.outcome(),
+                            () -> "an erased pseudonym gets no entry: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, created.detail(), "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: after a login the pseudonym of the pair is stable, for every resolution and every further login, until bound")
     void shouldKeepHeldPseudonymStableUntilBound(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();

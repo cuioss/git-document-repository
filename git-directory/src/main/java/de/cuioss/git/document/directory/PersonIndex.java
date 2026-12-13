@@ -329,6 +329,28 @@ final class PersonIndex {
         }
     }
 
+    /**
+     * Tells whether the content of {@value #ERASURES} records a pseudonym, without logging; the check of a save step
+     * that must not write an entry under an erased pseudonym. An item records the pseudonym when it is a mapping whose
+     * {@code pseudonym} is that pseudonym, also an item the reading leaves out for another rule, so an erasure is never
+     * undone by a broken date. A file the reading reads as empty, larger than {@value DirectoryYaml#MAX_FILE_BYTES}
+     * bytes, no YAML or no sequence at its root, records none.
+     *
+     * @param content   the content of {@value #ERASURES}
+     * @param pseudonym the pseudonym
+     * @return whether an item records it
+     */
+    static boolean erasureRecords(byte[] content, String pseudonym) {
+        if (content.length > DirectoryYaml.MAX_FILE_BYTES) {
+            return false;
+        }
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (!read.isOk() || !(read.value() instanceof List<?> items)) {
+            return false;
+        }
+        return items.stream().anyMatch(item -> item instanceof Map<?, ?> keys && pseudonym.equals(keys.get(PSEUDONYM)));
+    }
+
     /** Checks a required ISO 8601 calendar date and returns it. */
     private static LocalDate date(Map<?, ?> keys, String key, String at) {
         String keyPath = ROOT.equals(at) ? key : at + "." + key;

@@ -61,12 +61,14 @@ import org.jspecify.annotations.Nullable;
  * administrator for a prefilled entry; then the save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
- * any draft is written, so an unchanged save never skips the check.
+ * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
+ * check adds changes nothing, which the store would otherwise save as a signed commit that changes no file.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
- * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. Whether the attached clone
- * is the writer's own clone, {@link StoreWriter#repository()}, is not checked.
+ * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. The clone is the
+ * writer's own, {@link StoreWriter#repository()}, which the public {@code attach} of {@link GitPersonDirectory}
+ * checks.
  */
 final class PersonSave {
 
@@ -97,6 +99,9 @@ final class PersonSave {
         /** The tip holds an entry under the pseudonym of a new entry already. */
         ENTRY_EXISTS,
 
+        /** {@code erasures.yaml} on the tip records the pseudonym of a new entry, which is never written again. */
+        PSEUDONYM_ERASED,
+
         /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
         AUTHOR_UNBOUND,
 
@@ -121,7 +126,10 @@ final class PersonSave {
          */
         TOO_MANY_ENTRIES,
 
-        /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
+        /**
+         * {@code erasures.yaml} on the tip holds neither a block sequence nor the empty flow sequence {@code []} at its
+         * root, so no item can be appended.
+         */
         ERASURES_NOT_A_SEQUENCE,
 
         /**
@@ -235,7 +243,8 @@ final class PersonSave {
      * Saves the edits of the entry of a pseudonym.
      * <p>
      * The store calls no step for a draft without changes, so edits that change nothing on the tip of {@code main} of
-     * the clone are checked here instead: the clone is fetched, and when the edits still change nothing on the fetched
+     * the clone, by themselves or merged with the edits the check adds on that tip, are checked here instead: the clone
+     * is fetched, and when the edits still change nothing on the fetched
      * tip, the check runs on that tip, its refusal ends the save as {@link Refused} and its acceptance as
      * {@link Saved} with no commit written; edits the check adds that would change the tip are saved with the draft's.
      * Otherwise the draft is saved, its step checking the tip of every attempt.
@@ -263,7 +272,7 @@ final class PersonSave {
             if (!local.isOk()) {
                 return new Failed(local);
             }
-            if (changesNothing(Objects.requireNonNull(local.value()), edits)) {
+            if (unchangedOn(Objects.requireNonNull(local.value()), edits, index, check)) {
                 Unchanged unchanged = onFetchedTip(writer, clone, edits, index, check);
                 Result ended = unchanged.result();
                 if (ended != null) {
@@ -307,18 +316,37 @@ final class PersonSave {
         }
         MainTip tip = Objects.requireNonNull(read.value());
         String commitId = tip.commitId();
-        if (commitId == null || !changesNothing(tip, edits)) {
+        if (commitId == null || !unchangedOn(tip, edits, index, check)) {
             return new Unchanged(null, edits);
         }
         Decision decision = check.decide(TipView.of(tip, index));
         if (decision instanceof Refuse(Reason reason, String holder)) {
             return new Unchanged(new Refused(reason, holder), edits);
         }
-        List<GitTreeEdit> checked = ((Proceed) decision).edits();
+        List<GitTreeEdit> checked = merged(edits, ((Proceed) decision).edits());
         if (changesNothing(tip, checked)) {
             return new Unchanged(new Saved(commitId, false), edits);
         }
-        return new Unchanged(null, merged(edits, checked));
+        return new Unchanged(null, checked);
+    }
+
+    /**
+     * Tells whether a save would change nothing on a tip: its edits change nothing, or the check accepts the tip and
+     * the edits merged with those it adds change nothing. The second case is a canonical put whose content differs
+     * from an entry file an operator extended, while the check writes the owned keys into that file in place and so
+     * leaves it as it is; such a save writes no commit, since the store would otherwise sign and push one that changes
+     * no file. A refusal of the check is not decided here: the draft's edits change something, so the store's step
+     * decides it on every attempt.
+     *
+     * @throws IOException if a blob of the tip cannot be read
+     */
+    private static boolean unchangedOn(MainTip tip, List<GitTreeEdit> edits, @Nullable PersonIndex index,
+            Check check) throws IOException {
+        if (changesNothing(tip, edits)) {
+            return true;
+        }
+        return check.decide(TipView.of(tip, index)) instanceof Proceed(List<GitTreeEdit> added)
+                && changesNothing(tip, merged(edits, added));
     }
 
     /**
@@ -485,7 +513,11 @@ final class PersonSave {
             }
         }
 
-        /** The size of a blob, read from its object header only. */
+        /**
+         * The size of a blob, read from its object header only: JGit 7.8.1 {@code ObjectReader.getObjectSize} opens a
+         * loader by default, and the reader of a repository on disk ({@code WindowCursor}) overrides it to read the size
+         * without inflating the content.
+         */
         private static OptionalLong blobSize(Repository repository, AnyObjectId blob) throws IOException {
             try (ObjectReader reader = repository.newObjectReader()) {
                 return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
@@ -542,6 +574,23 @@ final class PersonSave {
          */
         Optional<byte[]> content(String path) {
             return files.apply(path);
+        }
+
+        /**
+         * Tells whether {@code erasures.yaml} on the tip records a pseudonym, as
+         * {@link PersonIndex#erasureRecords(byte[], String)} decides it. Its size is asked before its content is read,
+         * so a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading reads as empty, records
+         * none and never fails the check.
+         *
+         * @param pseudonym the pseudonym
+         * @return whether an item of the file records it
+         */
+        boolean erased(String pseudonym) {
+            if (size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
+                return false;
+            }
+            return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasureRecords(erasures, pseudonym))
+                    .orElse(false);
         }
 
         /**

@@ -241,6 +241,26 @@ class PersonYamlTest {
         return content == null ? "(nothing emitted)" : new String(content, UTF_8);
     }
 
+    @ParameterizedTest(name = "U+{0}")
+    @ValueSource(ints = {'\\', '"', '\n', '\r', '\t', 0x00, 0x07, 0x1B, 0x1F, 0x7F, 0x80, 0x85, 0x9F, 0x2028, 0x2029,
+            0xFEFF, 0xFFFE, 0xFFFF})
+    @DisplayName("A name and a membership holding a character the emitter escapes read back unchanged")
+    void shouldRoundTripEscapedCharacter(int codePoint) {
+        String character = Character.toString(codePoint);
+        String name = "Ada" + character + "Lovelace";
+        var membership = new Membership("team:a" + character + "b", "role:c" + character + "d");
+        LocalDate date = LocalDate.of(2026, 1, 1);
+        byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), name, Set.of(membership), date);
+
+        var read = PersonIndex.parse(emitted, PSEUDONYM);
+
+        assertAll(
+                () -> assertTrue(read.isPresent(), () -> "the emitted entry reads: " + new String(emitted, UTF_8)),
+                () -> assertEquals(name, read.orElseThrow().member().name(), "the name"),
+                () -> assertEquals(Set.of(membership), read.orElseThrow().member().memberships(),
+                        "the membership"));
+    }
+
     @Test
     @DisplayName("The module's own entry and erasure item never count as holding a comment")
     void shouldNotRefuseOwnOutput() {

@@ -112,8 +112,9 @@ clone of their fixture. The tests drop the returned subscriptions; an applicatio
   catalog links of a document are checked on every save.
 
 A second attach is `REFUSED`. A writer of another alias is `MALFORMED` (`directory.repository: another repository`,
-`directory.persons.repository: another repository`). Before `attach`, every read is `UNAVAILABLE` with
-`directory: not attached`.
+`directory.persons.repository: another repository`), and so is a clone that is not the very repository
+`StoreWriter.repository()` returns for the writer (`directory: not the writer's clone`), refused before anything is
+subscribed. Before `attach`, every read is `UNAVAILABLE` with `directory: not attached`.
 
 == Tasks
 
@@ -199,7 +200,8 @@ entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
-pseudonym of that entry.
+pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
+`REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again.
 
 === Prefilled entries
 
@@ -237,6 +239,9 @@ var confirmed = persons.confirm(due, caller(subject), attestation());
 +
 Source: `ConfirmationTest#shouldConfirmEntry`, whose `caller(subject)` is `Caller.of(AUTHORITY, subject)`, the pair
 bound to `due`.
+
+A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
+and writes no commit.
 
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.
@@ -306,11 +311,10 @@ What the application owes:
 
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
-* *Pass the writer's own clone* to `attach`: `StoreWriter.repository()` of the same writer. The module does not check
-  that the two belong together.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
-* *Initialise `erasures.yaml` as a block sequence* when creating it. A flow sequence `[]` is read, but every erasure
-  is then refused with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
+* *Initialise `erasures.yaml` as a block sequence or as the empty flow sequence `[]`* when creating it. A file that
+  holds `[]` on a line of its own is appended to as an empty sequence; any other flow sequence refuses every erasure
+  with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
 * *Keep `main` protected* on the Git server: only the technical user may push, nobody may force-push, and nobody but
   the technical user may delete it (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]).
 * *Assign no person's name or e-mail address as a catalog id*: the path of a catalog entry file holds its id and can

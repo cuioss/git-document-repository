@@ -251,6 +251,8 @@ class DirectorySecretsTest {
 
         List<String> commitMessages = commitMessages(remote.repository());
         produced.addAll(commitMessages);
+        List<String> identities = commitIdentities(remote.repository());
+        produced.addAll(identities);
         assertNoSecret();
         List<String> texts = new ArrayList<>(produced);
         texts.addAll(logTexts());
@@ -260,6 +262,28 @@ class DirectorySecretsTest {
             }
         }
         assertTrue(commitMessages.size() > 5, () -> "every write committed: " + commitMessages.size());
+        assertTrue(identities.stream().anyMatch(text -> text.startsWith("trailer ")),
+                "the trailers of the write commits are checked");
+    }
+
+    /**
+     * The author and committer of every commit reachable from {@code main} of a repository, name and e-mail address,
+     * and every trailer of its message, key and value; none may carry a name, an authority, a subject or a subject hash.
+     */
+    private static List<String> commitIdentities(Repository repository) throws IOException {
+        List<String> identities = new ArrayList<>();
+        try (var walk = new RevWalk(repository)) {
+            walk.markStart(walk.parseCommit(repository.exactRef(MainTip.MAIN).getObjectId()));
+            for (RevCommit commit : walk) {
+                identities.add("author " + commit.getAuthorIdent().getName() + " "
+                        + commit.getAuthorIdent().getEmailAddress());
+                identities.add("committer " + commit.getCommitterIdent().getName() + " "
+                        + commit.getCommitterIdent().getEmailAddress());
+                commit.getFooterLines().forEach(footer -> identities.add("trailer " + footer.getKey() + ": "
+                        + footer.getValue()));
+            }
+        }
+        return identities;
     }
 
     /** The full messages of every commit reachable from {@code main} of a repository. */

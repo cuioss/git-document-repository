@@ -66,7 +66,6 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -137,8 +136,7 @@ class CatalogCheckTest {
         Path gitDir = temp.resolve(alias + "-" + word() + ".git");
         StoreWriter writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(CHANGES),
                 providers, new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
-        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-        return new DirectoryFixtures.Opened(writer, clone);
+        return new DirectoryFixtures.Opened(writer, writer.repository());
     }
 
     /**

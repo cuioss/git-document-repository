@@ -71,6 +71,12 @@ public final class Catalogs implements CatalogResolver {
     /** The detail of a read after the last read of {@code main} failed. */
     public static final String STALE = "directory: stale, the last read of main failed";
 
+    /**
+     * The detail of an attach whose clone is not the repository {@link StoreWriter#repository()} returns for the
+     * writer; it names no value.
+     */
+    static final String FOREIGN_CLONE = "directory: not the writer's clone";
+
     private static final CuiLogger LOGGER = new CuiLogger(Catalogs.class);
 
     /** What a failed read is logged as. */
@@ -164,12 +170,15 @@ public final class Catalogs implements CatalogResolver {
      * deletion, does not refresh, so the published catalogs stay until the next commit of {@code main}.
      * <p>
      * Closing the returned subscription ends the reads, removes the published catalogs, so that every read is
-     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach.
+     * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. A
+     * {@code clone} that is not the very repository {@link StoreWriter#repository()} returns for {@code writer} is
+     * refused before anything is reserved or subscribed.
      *
      * @param writer the writer of the repository {@code directory.repository} names
-     * @param clone  the JGit repository of the writer's bare clone
+     * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
-     *         {@link StoreOutcome#MALFORMED} with the detail {@code directory.repository: another repository} for a
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #FOREIGN_CLONE} for a {@code clone} that is not
+     *         the writer's own, or with the detail {@code directory.repository: another repository} for a
      *         writer of another alias; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@code directory: already attached} for a second call; or the passed-on outcome of the first read, for
      *         example {@link GitOutcome#FAILED} naming the exception class of a blob that cannot be read; nothing is
@@ -185,6 +194,10 @@ public final class Catalogs implements CatalogResolver {
      */
     public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
         Objects.requireNonNull(writer, "writer");
+        Objects.requireNonNull(clone, "clone");
+        if (clone != writer.repository()) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, FOREIGN_CLONE));
+        }
         return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
     }
 

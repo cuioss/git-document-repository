@@ -204,6 +204,28 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-8: a clone that is not the writer's own is MALFORMED and subscribes nothing; the writer's own attaches")
+    void shouldRefuseForeignClone(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias); var foreign = new ThrowingClone(opened.repository())) {
+            var refused = catalogs.attach(opened.writer(), foreign);
+            var whileRefused = catalogs.resolve("role", "auditor");
+            var attached = catalogs.attach(opened.writer(), opened.writer().repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a second repository over the same clone is refused"),
+                    () -> assertEquals(Catalogs.FOREIGN_CLONE, refused.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, whileRefused.outcome(), "nothing is attached"),
+                    () -> assertTrue(attached.isOk(), () -> "the writer's own clone attaches: " + attached.detail()),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the catalogs are read"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-4: a reference resolves to its entry in role, team and the application catalogs")
     void shouldResolveReferencesToEntries(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
@@ -791,7 +813,7 @@ class CatalogsTest {
                     () -> catalogs.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
             clone.heal();
             var resolved = catalogs.resolve("role", "auditor");
-            var again = catalogs.attach(writer, clone);
+            var again = catalogs.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
 
             assertAll(
                     () -> assertTrue(value(Objects.requireNonNull(publishedMeanwhile.get())),
@@ -1082,7 +1104,8 @@ class CatalogsTest {
         var catalogs = catalogs(alias);
 
         try (var opened = opened(remote, alias); var clone = new ThrowingClone(opened.repository())) {
-            value(catalogs.attach(opened.writer(), clone));
+            var writer = opened.writer();
+            value(catalogs.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener)));
             clone.plant(planted);
 
             var thrown = assertThrows(IllegalStateException.class, catalogs::refresh,
