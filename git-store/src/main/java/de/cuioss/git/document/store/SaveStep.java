@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -68,6 +69,11 @@ public interface SaveStep {
      * The view is the tip's tree overlaid with the draft's edits; it writes no object and gives the step no repository
      * and no credential. Every path is repository-relative, its segments separated by {@code /}, without a leading or
      * trailing {@code /}. Contents are copies: changing a returned array changes nothing the save writes.
+     * <p>
+     * A step that parses the files of a directory on every attempt reuses what it parsed by the blob ids of
+     * {@link #tipBlobIds(String)} and {@link #blobIds(String)}: a file whose id it has seen needs no read, so a
+     * re-application onto a new tip reads only the files that changed. The ids are read from the trees, never from a
+     * blob. A read failure of the store's view is an {@link java.io.UncheckedIOException}.
      *
      * @since 0.1
      */
@@ -121,6 +127,35 @@ public interface SaveStep {
          * @throws NullPointerException if {@code directory} is {@code null}
          */
         List<String> paths(String directory);
+
+        /**
+         * The blob ids of every file below a directory of the tip, at any depth: the ids the tip holds, so a step can
+         * reuse what it parsed of a file whose id is unchanged and read only the others. A regular file, an executable
+         * file and a symbolic link count; a gitlink, which names a commit of another repository and is no file, is not
+         * listed. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the full lowercase hexadecimal blob id by repository-relative path, in path order, possibly none;
+         *         empty when the tip is absent
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, String> tipBlobIds(String directory);
+
+        /**
+         * The blob ids of every file below a directory of the tree the draft's changes produce on the tip, at any
+         * depth: the id the tip holds for a file the draft left as it is, and the id of the content the draft puts for
+         * every other, computed without writing an object. A step compares them with {@link #tipBlobIds(String)} to
+         * find the files the attempt changes. A regular file, an executable file and a symbolic link count; a gitlink
+         * of the tip is not listed. No blob is read. The keys are those of {@link #paths(String)} for the same
+         * directory, a gitlink of the tip excepted.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the full lowercase hexadecimal blob id by repository-relative path, in path order, possibly none
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, String> blobIds(String directory);
     }
 
     /**

@@ -20,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -51,6 +53,7 @@ import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
@@ -995,8 +998,10 @@ final class ExplicitSave {
 
     /**
      * The read-only view of one attempt given to the per-attempt step: the base tree overlaid with the draft's edits,
-     * read on demand, writing no object. A read failure surfaces as an {@link UncheckedIOException}, which ends the
-     * save like any exception of the step.
+     * read on demand, writing no object. The blob ids of a directory come from one walk of the base tree, overlaid
+     * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object; no
+     * blob is read for them. A read failure surfaces as an {@link UncheckedIOException}, which ends the save with the
+     * passed-on {@link GitOutcome#FAILED}.
      */
     private static final class AttemptView implements SaveStep.Attempt {
 
@@ -1089,6 +1094,61 @@ final class ExplicitSave {
             edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
                     .filter(path -> path.startsWith(prefix)).forEach(paths::add);
             return List.copyOf(paths);
+        }
+
+        @Override
+        public Map<String, String> tipBlobIds(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            return Collections.unmodifiableMap(baseBlobIds(directory, false));
+        }
+
+        @Override
+        public Map<String, String> blobIds(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, String> ids = baseBlobIds(directory, true);
+            // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
+            try (var formatter = new ObjectInserter.Formatter()) {
+                for (GitTreeEdit edit : edits.values()) {
+                    if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
+                        ids.put(put.path(), formatter.idFor(Constants.OBJ_BLOB, put.content()).name());
+                    }
+                }
+            }
+            return Collections.unmodifiableMap(ids);
+        }
+
+        /**
+         * The blob ids of the files of the base below a directory, by path in path order, read from the trees by one
+         * walk and without a blob; a gitlink is not listed. With {@code overlaid}, a path the draft edits, or that a
+         * put of the draft replaced or turned into a directory, is left out as well.
+         */
+        private Map<String, String> baseBlobIds(String directory, boolean overlaid) {
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, String> ids = new TreeMap<>();
+            if (base == null) {
+                return ids;
+            }
+            try (TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(base.getTree());
+                walk.setRecursive(true);
+                if (!directory.isEmpty()) {
+                    // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                    walk.setFilter(PathFilter.create(directory));
+                }
+                while (walk.next()) {
+                    String path = walk.getPathString();
+                    // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
+                    boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
+                    boolean kept = !overlaid || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);
+                    if (file && kept && path.startsWith(prefix)) {
+                        ids.put(path, walk.getObjectId(0).name());
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return ids;
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */

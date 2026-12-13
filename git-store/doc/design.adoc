@@ -485,7 +485,21 @@ The step receives a read-only `SaveStep.Attempt`, the tip's tree overlaid with t
 * the full id of the tip (`null` for a root commit);
 * the content of a path on the tip;
 * the content and mode (`GitTreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
-* the paths of the files below a directory of that produced tree.
+* the paths of the files below a directory of that produced tree;
+* the blob ids of the files below a directory, on the tip (`tipBlobIds`) and in the produced tree (`blobIds`).
+
+*Blob ids.* `tipBlobIds(directory)` and `blobIds(directory)` return the full lowercase hexadecimal blob id by
+repository-relative path, in path order; the empty string is the whole tree. A regular file, an executable file and a
+symbolic link count; a gitlink is not listed. `tipBlobIds` is empty when the tip is absent. The keys of `blobIds` are
+those of `paths(directory)`, a gitlink of the tip excepted. Each call walks the tip's tree once with a JGit 7.8.1
+`TreeWalk`, restricted by `PathFilter.create(directory)` when the directory is not empty, and skips an entry of mode
+`FileMode.GITLINK`; `blobIds` then overlays the draft's edits: a deleted or replaced path leaves, and the id of a put
+is computed by `ObjectInserter.Formatter.idFor(Constants.OBJ_BLOB, content)`, which hashes the content as Git does
+without writing an object (link:{jgit-src}/lib/ObjectInserter.java[JGit 7.8.1 `ObjectInserter`], checked in the
+sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r). No blob is read. So a step that parses the files of a
+directory on every attempt can reuse what it parsed for every id it has seen and read only the files the new tip or
+the draft changed. An unreadable tree is an
+`UncheckedIOException`, which ends the save as the step failures below.
 
 Every put of the draft keeps its mode (an executable stays `100755`, a symbolic link `120000`), and the view reports
 it. The view knows only the modes of `GitTreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
@@ -503,7 +517,7 @@ The step returns the sealed `SaveStep.Outcome`:
   `new Refusal(StoreOutcome.MALFORMED)`. The record refuses a `null` outcome with a
   `NullPointerException` and `OK`, which is no refusal, with an `IllegalArgumentException`.
 
-*Step failures.* A failure to read the view reaches the step as an `UncheckedIOException`. That exception, or one the
+*Step failures.* A failure to read the view, a blob or a tree, reaches the step as an `UncheckedIOException`. That exception, or one the
 step throws for its own I/O failure, ends the save without retry as `NotSaved`, passed-on `FAILED`, detail
 `<target>: step: java.io.UncheckedIOException` (`Class.getName()`). No log record attaches the exception or names its
 message (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Every other exception of the step, including

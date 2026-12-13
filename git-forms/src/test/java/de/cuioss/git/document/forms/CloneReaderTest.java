@@ -24,7 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -139,6 +141,38 @@ class CloneReaderTest {
                 () -> assertEquals(Optional.empty(), attempt.mode(gitlink), "a gitlink has no mode"),
                 () -> assertEquals(Optional.empty(), attempt.mode(directory), "a directory has no mode"),
                 () -> assertEquals(Optional.empty(), attempt.mode(word()), "an absent path has no mode"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a saved commit gives the blob ids of its files as tip and produced tree, no gitlink")
+    void blobIdsOfASavedCommit(@InMemory Repository repository) throws Exception {
+        var directory = word();
+        var regular = directory + "/" + word();
+        var executable = directory + "/" + word();
+        var link = word();
+        var gitlink = directory + "/" + word();
+        var regularId = blob(repository, word());
+        var executableId = blob(repository, word());
+        var linkId = blob(repository, word());
+        var commit = commit(repository, List.of(
+                new Entry(regular, FileMode.REGULAR_FILE, regularId),
+                new Entry(executable, FileMode.EXECUTABLE_FILE, executableId),
+                new Entry(link, FileMode.SYMLINK, linkId),
+                new Entry(gitlink, FileMode.GITLINK, commit(repository, List.of()))));
+
+        var attempt = new CloneReader(repository).savedCommit(commit.name());
+
+        var whole = new TreeMap<>(Map.of(regular, regularId.name(), executable, executableId.name(), link,
+                linkId.name()));
+        var below = new TreeMap<>(Map.of(regular, regularId.name(), executable, executableId.name()));
+        assertAll(
+                () -> assertEquals(whole, attempt.tipBlobIds(""), "every file of the commit, the gitlink excepted"),
+                () -> assertEquals(whole, attempt.blobIds(""), "the produced tree is the commit"),
+                () -> assertEquals(below, attempt.tipBlobIds(directory), "the files below the directory"),
+                () -> assertEquals(below, attempt.blobIds(directory), "the same in the produced tree"),
+                () -> assertEquals(List.copyOf(whole.keySet()), List.copyOf(attempt.blobIds("").keySet()),
+                        "in path order"),
+                () -> assertEquals(Map.of(), attempt.tipBlobIds(word()), "an absent directory has none"));
     }
 
     @Test

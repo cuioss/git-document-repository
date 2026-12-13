@@ -17,10 +17,13 @@ package de.cuioss.git.document.forms;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -37,6 +40,7 @@ import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.filter.PathFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -255,7 +259,9 @@ final class CloneReader {
 
     /**
      * A saved commit read as the attempt of a save: its tip and its produced tree are both the commit, so the checks of
-     * a step apply to what the commit holds. Its methods throw {@link ReadFailure} for an I/O failure.
+     * a step apply to what the commit holds, and {@link SaveStep.Attempt#tipBlobIds(String)} and
+     * {@link SaveStep.Attempt#blobIds(String)} both give the blob ids of the commit. Its methods throw
+     * {@link ReadFailure} for an I/O failure.
      *
      * @param commitId the full id of the commit
      * @return the attempt over the commit
@@ -387,6 +393,36 @@ final class CloneReader {
                 throw new ReadFailure(e);
             }
             return paths.stream().sorted().toList();
+        }
+
+        @Override
+        public Map<String, String> tipBlobIds(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, String> ids = new TreeMap<>();
+            try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
+                tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
+                tree.setRecursive(true);
+                if (!directory.isEmpty()) {
+                    // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                    tree.setFilter(PathFilter.create(directory));
+                }
+                while (tree.next()) {
+                    String path = tree.getPathString();
+                    // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
+                    if (path.startsWith(prefix) && !FileMode.GITLINK.equals(tree.getRawMode(0))) {
+                        ids.put(path, tree.getObjectId(0).name());
+                    }
+                }
+            } catch (IOException e) {
+                throw new ReadFailure(e);
+            }
+            return Collections.unmodifiableMap(ids);
+        }
+
+        @Override
+        public Map<String, String> blobIds(String directory) {
+            return tipBlobIds(directory);
         }
     }
 
