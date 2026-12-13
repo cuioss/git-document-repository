@@ -26,6 +26,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.forms.CatalogResolver;
 import de.cuioss.git.document.store.CommitListener;
+import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -56,6 +57,9 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. No detail names an id or a value of an entry,
  * and no log names a value of an entry (GDR-NFR-3): an entry file whose name is no id is logged by a fixed text and never
  * by its name, and a refused entry file whose name is an id is logged with its path, which holds that id.
+ * <p>
+ * {@link #saveStep()} returns the validating check of a catalog save, which refuses before the commit what the read
+ * would refuse or leave out.
  *
  * @since 0.1
  */
@@ -358,6 +362,34 @@ public final class Catalogs implements CatalogResolver {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
         return current.stale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+    }
+
+    /**
+     * Returns the validating catalog check (GDR-DIR-1): the {@link SaveStep} an application passes to
+     * {@link StoreWriter#save} for its catalog saves on the collection {@code MAIN} of the directory's repository, so a
+     * change that would break a catalog is refused before the commit. There is no catalog write API: the application
+     * writes the catalog files as a draft and saves it with this step.
+     * <p>
+     * On every attempt the step reads the catalogs of the tip and of the tree the draft's changes produce on it, from the
+     * attempt's read-only view only, with the same rules as the read of {@code main}. It answers the refusal
+     * {@link StoreOutcome#MALFORMED}, so the save ends with nothing pushed and the draft and the target kept, when the
+     * produced tree holds a catalog file the read would refuse (a duplicate id, a team {@code parent} naming no team of
+     * the catalog, a cycle of parents, an entry that violates its schema, a directory catalog above its bound of entry
+     * files and every other rule), when the read
+     * would leave out an entry ({@code GIT_DIRECTORY-100}, a team below a left-out parent included), or when an entry of
+     * the tip is missing from the produced tree, since an entry is retired and never deleted. Otherwise it adds no edit.
+     * <p>
+     * The step needs only the configuration, so it works unattached as well. While the catalogs are attached it reuses
+     * the published snapshot, stale or not, for every catalog whose files have the same blob ids, so an attempt parses
+     * only the catalogs that changed. It reads the produced tree's catalogs with the log of the read of {@code main}
+     * ({@code GIT_DIRECTORY-100} and {@code GIT_DIRECTORY-101}, naming the path and the rule only) and the tip's
+     * quietly. A read failure of the view propagates as the {@link java.io.UncheckedIOException} the {@link SaveStep}
+     * contract names.
+     *
+     * @return the step, one per call; it holds no state of an attempt and may be passed to any number of saves
+     */
+    public SaveStep saveStep() {
+        return new CatalogCheck(configuration, this::snapshot);
     }
 
     /**

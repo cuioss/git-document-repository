@@ -53,6 +53,13 @@ Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing
 *Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or
 catalog file changes by a commit to `main`; the attached `Catalogs` reads it with that commit.
 
+*Checking a change.* An application that saves its catalog changes through the store passes `Catalogs.saveStep()` as
+the `SaveStep` of `StoreWriter.save` (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). The step checks
+the application catalog with the same rules as the read, its schema included, and refuses as `MALFORMED` a change that
+would make it unreadable, leave out an entry or delete one
+(xref:usage.adoc#_check_catalog_saves[Using `git-directory`, Check catalog saves]). It is the module's own step, not an
+extension point: its rules cannot be replaced or extended.
+
 *Failure behaviour.*
 
 * An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and logged as

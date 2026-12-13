@@ -82,13 +82,16 @@ entries:
 * *Stable ids.* Documents refer to `role:security-champion` and `team:payments`; a rename breaks nothing.
 * *Retire, not delete.* An entry gets `retired: true` and still resolves, so old documents keep their meaning
   (xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]). The rule binds whoever edits a catalog
-  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the libraries only read, so they cannot enforce it.
-* *Read only.* `git-directory` reads the catalogs from the tip of `main` and resolves references against them. No
-  operation changes a catalog, and nothing validates a changed file before its commit.
-* *Changed by a commit on `main`*, outside the libraries or through the store's generic write path
-  (`StoreWriter.draft` and `save` on a `MAIN` collection), which checks nothing of the catalog. Who may change it is
-  the operator's and the application's matter. Whether and where the libraries write catalogs is open
-  (<<_open_questions>>).
+  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the catalog check below refuses a save that deletes
+  an entry.
+* *Read, and checked before a save.* `git-directory` reads the catalogs from the tip of `main` and resolves references
+  against them. No operation of the libraries writes a catalog.
+* *Changed by a commit on `main`*, through the store's generic write path (`StoreWriter.draft` and `save` on a `MAIN`
+  collection) or outside the libraries. A save on that path passes the catalog check `Catalogs.saveStep()` as its
+  step, which refuses as `MALFORMED`, before the commit, a change that the read would refuse or leave out, or that
+  deletes an entry (xref:../../git-directory/doc/design.adoc#GDR-DIR-1[`git-directory`, GDR-DIR-1]). A catalog change
+  needs no review or finalize, since catalogs are no schema-driven documents. A commit made outside the libraries is
+  not checked. Who may change a catalog is the operator's and the application's matter.
 * *Further catalogs are configuration*, for example of services: a name (the reference prefix), one list file or a
   directory of one file per entry, and a schema, at paths relative to the repository root.
 * *Listed by a search.* By design, `Catalogs.find(CatalogQuery)` lists a catalog's entries for picking (<<_search>>).
@@ -236,8 +239,8 @@ directory:
   saveable.
 * *One window is accepted* (owner, 2026-12-08): a write checks the catalogs as last read, not atomically with its push.
   A tag retired in between may still be set once.
-* *No check before a commit.* The catalog check of PLAN-06 is not implemented, so nothing refuses a change that deletes
-  a tag.
+* *Checked before a commit.* A tag is a catalog entry, so the catalog check `Catalogs.saveStep()` (<<_catalogs>>)
+  refuses a catalog save that deletes a tag. A commit made outside the libraries is not checked.
 
 A tag entry carries the display attributes like any catalog entry:
 
@@ -478,12 +481,6 @@ drift, not remove it; hence no right depends on it in the first iteration.
   a former member, not to an unbound entry.
 . *Whether and when an unbound entry nobody binds expires.* None does today; see
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
-. *Whether the libraries write catalogs at all.* Today `git-directory` only reads them
-  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1],
-  xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]); <<_catalogs>> states what stays unchecked.
-. *Where a catalog change would be saved:* on `main` like a person entry, or on a working branch with review and
-  finalize. Catalogs are no schema-driven documents (<<_catalogs>>), so `git-forms` review and finalize do not apply as
-  they are.
 . *Which legal basis the directory rests on, legitimate interest or employee data protection?* Each operator settles
   this with its data protection officer, not the library.
 ** The German employee data protection rule (link:https://www.gesetze-im-internet.de/bdsg_2018/__26.html[§ 26 BDSG])

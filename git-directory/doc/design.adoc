@@ -148,9 +148,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]
 |===
 
 Common fields: `id` (required, immutable, without the prefix: `payments` is referenced as `team:payments`), `name`
-(required), `description`, `retired` (default `false`). On which branch a catalog change is saved, and whether it
-passes a finalize, is an open question of
-xref:../../doc/concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catalogs].
+(required), `description`, `retired` (default `false`). A catalog change is saved on `main` through the store's
+generic write path, with the check of <<catalog-check>> as its step, and passes no finalize
+(xref:../../doc/concepts/directory-and-catalogs.adoc#_catalogs[Directory and Catalogs, Catalogs]).
 
 The file layout is the module's own, since the data layout of `git-forms` reads a mapping at the root:
 
@@ -216,6 +216,56 @@ that delivered it, marking nothing stale (<<GDR-DIR-8>>).
   name: Payments API
   parent: team:payments
 ----
+
+[#catalog-check]
+=== The Catalog Check
+
+`Catalogs.saveStep()` returns the `SaveStep` (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, Explicit
+Save]) an application passes to `StoreWriter.save` for a catalog save on the `MAIN` collection of the directory's
+repository. The libraries offer no catalog write of their own: the application writes the catalog files as a draft and
+saves it with the step. The step is the package-private `CatalogCheck`; no public type is added.
+
+*What it refuses.* On every attempt the check reads the catalogs of the tree the draft's changes produce on the tip and
+answers `new Refusal(StoreOutcome.MALFORMED)`, so the save ends as `MALFORMED` with the store's fixed detail naming the
+target, nothing pushed and the draft and the target kept, when:
+
+* a catalog of the produced tree is unreadable: a duplicate id, a team `parent` naming no team of the catalog, a team
+  naming itself, a cycle of parents, an entry that violates its schema, a directory above 10000 entry files, a missing
+  schema file and every other rule of this section;
+* the read leaves out an entry of the produced tree (`GIT_DIRECTORY-100`), a team below a left-out parent included;
+* an entry the tip serves, by catalog and id, is missing from the produced tree: an entry is retired, never deleted.
+  An unreadable catalog of the tip serves no entry, so a save that repairs it is judged on the produced tree alone.
+
+Otherwise it answers `new Edits(List.of())` and adds nothing to the save. The check refuses whatever the draft
+changes, so a save on a tip whose catalogs are already unreadable passes only when it repairs them.
+
+*One reader.* The reader of `CatalogSnapshot` takes a source of files: the content and the blob id of a path, and the
+files below a directory. `MainTip` is the source for the read of `main`; the check makes one source of the attempt's
+tip (`tipContent`, `tipBlobIds`) and one of the produced tree (`content`, `blobIds`). So the rules live once and the
+read of `main` is unchanged. A snapshot also records whether a readable catalog left out an entry, which the check
+refuses.
+
+*Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, and the read
+of the produced tree reuses that of the tip, each for every catalog whose files have the same blob ids at the same
+paths. An attempt therefore parses only the catalogs the draft or a new tip changed. The source lists the blob ids of
+each directory once per attempt, from the trees without reading a blob. The check needs only the configuration, so it
+also works unattached, then without a published snapshot to reuse.
+
+*Log.* The read of the produced tree logs what the read of `main` logs, `GIT_DIRECTORY-100` for an entry left out and
+`GIT_DIRECTORY-101` for a refused file, with the path and the rule only
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal's detail names the target only, so the
+log is where an operator finds the file and the rule. The read of the tip is quiet, since it would log the state of
+`main`, which the read of `main` logs. The check adds no `LogRecord`.
+
+*Limits.* The view gives no size of a file, so the check reads a catalog file whole and bounds it then at the
+1 MiB of the YAML reader, where the read of `main` bounds before it reads. The check runs under the store's locks and
+reads the view only. An `UncheckedIOException` of the view propagates as the `SaveStep` contract says, and so does
+every other exception of the reader.
+
+*Tests.* `CatalogCheckTest` saves through a real `StoreWriter.save` on a `git-testing` remote with the step and shows
+each refusal as `MALFORMED` with nothing pushed and the draft kept: a deleted entry, an unknown team `parent`, a cycle
+of two teams, a duplicate id and an entry left out for an `id` that is no string. A valid change, a new entry and a
+retired flag set, is saved. Each refusal test fails without the check.
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git

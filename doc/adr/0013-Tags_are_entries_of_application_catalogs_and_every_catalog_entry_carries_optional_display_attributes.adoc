@@ -30,7 +30,9 @@ it?
 ** The block states `applies-to`, one or more of `persons`, `documents` and `entries`, and `cardinality`, `one` or
    `many`. The value `entries` is of 2026-12-09.
 ** A tag is referenced as `<catalog>:<id>`, and retiring instead of deleting applies unchanged.
-** The catalog check of PLAN-06 is not implemented yet, so nothing validates a catalog change before its commit.
+** The catalog check of PLAN-06, `Catalogs.saveStep()`, refuses before its commit a catalog save that deletes an
+   entry, a tag included, or that the read of the catalogs would refuse or leave out, when the application passes it
+   to the save. A commit made outside the libraries is not checked.
 * *D2, the user and administrators set a person's tags*, like memberships, through the attested writes of the person
   directory. A person entry carries them in the field `tags`, the periodic confirmation covers them, and a prefilled
   entry may hold them. No right derives from a tag.

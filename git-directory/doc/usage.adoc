@@ -14,7 +14,7 @@ The module has two entry types, each built from the shared configuration map and
 `git-store` and its bare clone:
 
 * `Catalogs` resolves a reference `<catalog>:<id>` of the directory's repository to a `CatalogEntry`; it is the
-  `CatalogResolver` of `git-forms`.
+  `CatalogResolver` of `git-forms`. Its `saveStep()` checks a catalog save before the commit.
 * `GitPersonDirectory`, the person directory `git`, resolves persons and writes the first login, the prefilled
   entries, the confirmation and the erasure onto `main` of the persons' repository.
 
@@ -135,6 +135,30 @@ An unknown reference is the passed-on `NOT_FOUND`, a malformed one `MALFORMED`. 
 check of `CatalogResolver`, answers `OK` with `true` for an existing entry, a retired one included.
 
 The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids match `[A-Za-z0-9_-]+`.
+
+=== Check catalog saves
+
+The module writes no catalog. An application changes a catalog as a draft on the `MAIN` collection of the directory's
+repository and saves it with the step `Catalogs.saveStep()`, which checks every attempt before the commit:
+
+[source,java]
+----
+SaveStep check = catalogs.saveStep();
+SaveResult saved = writer.save(caller, attestation, key, leases, message, check);
+----
+
+Source: `CatalogCheckTest`, which saves catalog drafts through a real `StoreWriter` on a `git-testing` remote.
+
+The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the produced catalogs would be unreadable
+(a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
+when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
+missing: retire an entry with `retired: true`, never delete it. The detail is the store's fixed text naming the target;
+the log names the refused file and the rule (`GIT_DIRECTORY-100`, `GIT_DIRECTORY-101`). A valid change, a new entry or a
+retired flag set, is saved.
+
+The step needs only the configuration, so it works unattached. While the catalogs are attached it reuses their
+published snapshot for every catalog file the attempt leaves unchanged. A commit made outside the libraries is not
+checked.
 
 === Resolve persons
 
@@ -294,4 +318,5 @@ What the application owes:
 
 == Known gaps
 
-* The catalogs are read-only: the module offers no write of a catalog entry.
+* The module offers no write of a catalog entry; a catalog changes by a save of the application, checked by
+  `Catalogs.saveStep()` when the application passes it, or by a commit outside the libraries, which nothing checks.

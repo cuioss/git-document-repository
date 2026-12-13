@@ -44,12 +44,15 @@ import org.jspecify.annotations.Nullable;
  * {@link ObjectLoader#getSize()} showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
  * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit (as {@code KindConfiguration} of
  * {@code git-forms} notes).
+ * <p>
+ * The tip is the {@link CatalogSnapshot.Source} {@link Catalogs} reads its catalogs from.
  *
  * @param repository the clone the tip was read from
  * @param commitId   the full id of the tip commit, or {@code null} when the clone has no {@code main}
  * @param files      the blob id of every regular and executable file of the tip, by its repository-relative path
  */
-record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files) {
+record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files)
+        implements CatalogSnapshot.Source {
 
     /** The full name of the branch read. */
     static final String MAIN = Constants.R_HEADS + "main";
@@ -99,7 +102,8 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @throws NullPointerException if {@code path} is {@code null}
      * @throws IllegalArgumentException if the tip holds no file at {@code path}
      */
-    Optional<byte[]> content(String path) throws IOException {
+    @Override
+    public Optional<byte[]> content(String path) throws IOException {
         String blobId = files.get(Objects.requireNonNull(path, "path"));
         if (blobId == null) {
             throw new IllegalArgumentException("no file at the path");
@@ -120,9 +124,29 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @param path the repository-relative path
      * @return the full blob id, or {@code null} when the tip holds no regular or executable file at {@code path}
      */
+    @Override
     @Nullable
-    String blobId(String path) {
+    public String blobId(String path) {
         return files.get(path);
+    }
+
+    /**
+     * Returns the blob id of every file of the tip below a directory, at any depth; no object is read.
+     *
+     * @param directory the repository-relative directory
+     * @return the full blob id by repository-relative path, in the order of {@link #files()}, possibly none
+     * @throws NullPointerException if {@code directory} is {@code null}
+     */
+    @Override
+    public Map<String, String> blobIds(String directory) {
+        String prefix = Objects.requireNonNull(directory, "directory") + "/";
+        Map<String, String> below = new LinkedHashMap<>();
+        files.forEach((path, blobId) -> {
+            if (path.startsWith(prefix)) {
+                below.put(path, blobId);
+            }
+        });
+        return below;
     }
 
     /**

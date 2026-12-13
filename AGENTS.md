@@ -100,7 +100,9 @@ messages: `GitTimestampLogMessages`. RFC 3161 is the module's own DER/CMS code; 
 ### `git-directory`
 
 Package `de.cuioss.git.document.directory`. Results: `DirectoryOutcome`, `DirectoryResult`, log messages
-`GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`.
+`GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`; `Catalogs.saveStep()`
+is the `SaveStep` that refuses a catalog save as `MALFORMED` when the read would refuse or leave out an entry or an
+entry is deleted.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, periodic
 confirmation and erasure, each write taking an `Attestation`. Both are built by `from` from the shared configuration
 (read by the package-private `DirectoryConfiguration`) and attached to a writer. They answer from memory and reread

@@ -74,6 +74,10 @@ import org.jspecify.annotations.Nullable;
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
  * of a catalog parses nothing of it.
+ * <p>
+ * The reader reads a {@link Source}: the tip of {@code main} ({@link MainTip}) for {@link Catalogs}, and the tip or the
+ * produced tree of a save attempt for {@link CatalogCheck}, so both apply the same rules. A snapshot also records
+ * whether a readable catalog left out an entry, which the check refuses.
  */
 final class CatalogSnapshot {
 
@@ -136,38 +140,43 @@ final class CatalogSnapshot {
     private final Map<String, Map<String, CatalogEntry>> readable;
     private final Set<String> unreadableCatalogs;
 
+    /** The readable catalogs that left out at least one entry. */
+    private final Set<String> leftOutCatalogs;
+
     /** The blob id of every file a catalog was read from, by path, per catalog; what a later read compares. */
     private final Map<String, Map<String, String>> sources;
 
     private CatalogSnapshot(@Nullable String commitId, Map<String, Map<String, CatalogEntry>> readable,
-            Set<String> unreadableCatalogs, Map<String, Map<String, String>> sources) {
+            Set<String> unreadableCatalogs, Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
         this.commitId = commitId;
         this.readable = Collections.unmodifiableMap(readable);
         this.unreadableCatalogs = Set.copyOf(unreadableCatalogs);
+        this.leftOutCatalogs = Set.copyOf(leftOutCatalogs);
         this.sources = Map.copyOf(sources);
     }
 
     /**
-     * Reads every catalog from a tip, reusing every catalog of the previous snapshot whose files are unchanged.
+     * Reads every catalog from a source, reusing every catalog of the previous snapshot whose files are unchanged, and
+     * logs every file it refuses and every entry it leaves out.
      *
-     * @param tip           the tip of {@code main} of the directory's repository
+     * @param source        the files to read, for {@link Catalogs} the tip of {@code main} of the directory's repository
      * @param configuration the configuration, with the application catalogs
      * @param alias         the alias of the directory's repository, for the log
      * @param previous      the snapshot read before, or {@code null} for none
      * @return the snapshot
      * @throws IOException if a blob cannot be read
      */
-    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
+    static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
             @Nullable CatalogSnapshot previous) throws IOException {
-        return read(tip, configuration, alias, previous, SCHEMA_VALIDATION);
+        return read(source, configuration, alias, previous, SCHEMA_VALIDATION);
     }
 
     /**
-     * Reads every catalog from a tip as {@link #read(MainTip, DirectoryConfiguration, String, CatalogSnapshot)} does,
-     * with a given validation of the application entries; the seam of a test whose validation fails with an unchecked
-     * exception, which no data the reader accepts provokes in the validator of {@code git-forms}.
+     * Reads every catalog from a source as {@link #read(Source, DirectoryConfiguration, String, CatalogSnapshot)}
+     * does, with a given validation of the application entries; the seam of a test whose validation fails with an
+     * unchecked exception, which no data the reader accepts provokes in the validator of {@code git-forms}.
      *
-     * @param tip           the tip of {@code main} of the directory's repository
+     * @param source        the files to read
      * @param configuration the configuration, with the application catalogs
      * @param alias         the alias of the directory's repository, for the log
      * @param previous      the snapshot read before, or {@code null} for none
@@ -175,19 +184,66 @@ final class CatalogSnapshot {
      * @return the snapshot
      * @throws IOException if a blob cannot be read
      */
-    static CatalogSnapshot read(MainTip tip, DirectoryConfiguration configuration, String alias,
+    static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
             @Nullable CatalogSnapshot previous, EntryValidation validation) throws IOException {
+        return read(source, configuration, alias, previous, validation, Log.LOGGED);
+    }
+
+    /**
+     * Reads every catalog from a source as {@link #read(Source, DirectoryConfiguration, String, CatalogSnapshot)}
+     * does, with a given validation and with or without the log of the refused files and left-out entries.
+     *
+     * @param source        the files to read
+     * @param configuration the configuration, with the application catalogs
+     * @param alias         the alias of the directory's repository, for the log
+     * @param previous      the snapshot read before, or {@code null} for none
+     * @param validation    the validation of every application entry against the schema of its catalog
+     * @param log           whether {@code GIT_DIRECTORY-100} and {@code GIT_DIRECTORY-101} are logged
+     * @return the snapshot
+     * @throws IOException if a blob cannot be read
+     */
+    static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
+            @Nullable CatalogSnapshot previous, EntryValidation validation, Log log) throws IOException {
         Objects.requireNonNull(validation, "validation");
+        Objects.requireNonNull(log, "log");
         Map<String, Map<String, CatalogEntry>> readable = new LinkedHashMap<>();
         Set<String> unreadable = new HashSet<>();
+        Set<String> leftOut = new HashSet<>();
         Map<String, Map<String, String>> sources = new HashMap<>();
-        var reader = new Reader(tip, alias, readable, unreadable, sources, previous, validation);
+        var reader = new Reader(source, alias, new Found(readable, unreadable, leftOut, sources), previous,
+                validation, log);
         reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
         reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
-        return new CatalogSnapshot(tip.commitId(), readable, unreadable, sources);
+        return new CatalogSnapshot(source.commitId(), readable, unreadable, leftOut, sources);
+    }
+
+    /**
+     * Tells whether every catalog is readable and none left out an entry: what a save of the catalogs must keep.
+     *
+     * @return whether the snapshot is whole
+     */
+    boolean whole() {
+        return unreadableCatalogs.isEmpty() && leftOutCatalogs.isEmpty();
+    }
+
+    /**
+     * Tells whether this snapshot holds every entry an earlier one served, by catalog and id, a retired one included;
+     * an unreadable catalog of the earlier snapshot serves no entry, and so asks for none.
+     *
+     * @param earlier the snapshot read before
+     * @return whether no entry of {@code earlier} is missing here
+     */
+    boolean keepsEveryEntryOf(CatalogSnapshot earlier) {
+        for (Map.Entry<String, Map<String, CatalogEntry>> catalog : earlier.readable.entrySet()) {
+            Map<String, CatalogEntry> entries = readable.get(catalog.getKey());
+            if (entries == null || !entries.keySet().containsAll(catalog.getValue().keySet())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -286,32 +342,95 @@ final class CatalogSnapshot {
         boolean valid(FormSchema schema, Map<String, @Nullable Object> entry);
     }
 
+    /**
+     * The files a snapshot is read from: the content and the blob id of a path, and the files below a directory. Every
+     * path is repository-relative, its segments separated by {@code /}; a file is one the reader may parse, so a
+     * directory and a gitlink are none.
+     */
+    interface Source {
+
+        /**
+         * Returns the commit the files belong to.
+         *
+         * @return the full commit id, or {@code null} for none, for example a tree no commit holds yet
+         */
+        @Nullable
+        String commitId();
+
+        /**
+         * Returns the blob id of a file, which a later read compares to reuse what it parsed of an unchanged file.
+         *
+         * @param path the repository-relative path
+         * @return the full lowercase hexadecimal blob id, or {@code null} when no file lies at {@code path}
+         */
+        @Nullable
+        String blobId(String path);
+
+        /**
+         * Returns the blob id of every file below a directory, at any depth.
+         *
+         * @param directory the repository-relative directory
+         * @return the full lowercase hexadecimal blob id by path, possibly none
+         */
+        Map<String, String> blobIds(String directory);
+
+        /**
+         * Reads the content of a file, bounded.
+         *
+         * @param path the repository-relative path of a file the source holds
+         * @return the content, or empty when the file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes
+         * @throws IOException if the blob cannot be read
+         */
+        Optional<byte[]> content(String path) throws IOException;
+    }
+
+    /** Whether a read logs the files it refuses and the entries it leaves out. */
+    enum Log {
+
+        /** {@code GIT_DIRECTORY-100} and {@code GIT_DIRECTORY-101} are logged. */
+        LOGGED,
+
+        /** Nothing is logged. */
+        QUIET
+    }
+
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
         ROLE, TEAM, APPLICATION
     }
 
+    /**
+     * What one read has found so far: the readable catalogs, the unreadable ones, the readable ones that left out an
+     * entry, and the files of every catalog by path with their blob ids.
+     */
+    private record Found(Map<String, Map<String, CatalogEntry>> readable, Set<String> unreadableCatalogs,
+            Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
+    }
+
     /** The reading of one snapshot: the catalogs found so far and the refusals. */
     private static final class Reader {
 
-        private final MainTip tip;
+        private final Source tip;
         private final String alias;
         private final Map<String, Map<String, CatalogEntry>> readable;
         private final Set<String> unreadableCatalogs;
+        private final Set<String> leftOutCatalogs;
         private final Map<String, Map<String, String>> sources;
         private final @Nullable CatalogSnapshot previous;
         private final EntryValidation validation;
+        private final Log log;
 
-        Reader(MainTip tip, String alias, Map<String, Map<String, CatalogEntry>> readable,
-                Set<String> unreadableCatalogs, Map<String, Map<String, String>> sources,
-                @Nullable CatalogSnapshot previous, EntryValidation validation) {
+        Reader(Source tip, String alias, Found found, @Nullable CatalogSnapshot previous, EntryValidation validation,
+                Log log) {
             this.tip = tip;
             this.alias = alias;
-            this.readable = readable;
-            this.unreadableCatalogs = unreadableCatalogs;
-            this.sources = sources;
+            this.readable = found.readable();
+            this.unreadableCatalogs = found.unreadableCatalogs();
+            this.leftOutCatalogs = found.leftOutCatalogs();
+            this.sources = found.sources();
             this.previous = previous;
             this.validation = validation;
+            this.log = log;
         }
 
         /** Reads a catalog of a list file, or reuses it when the file is unchanged. */
@@ -338,11 +457,14 @@ final class CatalogSnapshot {
                 unreadableCatalogs.add(catalog);
             } else {
                 readable.put(catalog, Objects.requireNonNull(before.readable.get(catalog)));
+                if (before.leftOutCatalogs.contains(catalog)) {
+                    leftOutCatalogs.add(catalog);
+                }
             }
             return true;
         }
 
-        /** Adds the blob id of a file of the tip, when the tip holds it. */
+        /** Adds the blob id of a file of the source, when the source holds it. */
         private void addFile(Map<String, String> files, String path) {
             String blobId = tip.blobId(path);
             if (blobId != null) {
@@ -350,16 +472,28 @@ final class CatalogSnapshot {
             }
         }
 
+        /** Tells whether the source holds a file at a path. */
+        private boolean has(String path) {
+            return tip.blobId(path) != null;
+        }
+
         /** Returns the entry files directly in a directory, by path, with their blob ids. */
         private Map<String, String> directoryFiles(String directory) {
             String prefix = directory + "/";
             Map<String, String> files = new LinkedHashMap<>();
-            tip.files().forEach((path, blobId) -> {
+            tip.blobIds(directory).forEach((path, blobId) -> {
                 if (isEntryFile(prefix, path)) {
                     files.put(path, blobId);
                 }
             });
             return files;
+        }
+
+        /** Logs an entry left out of a read, unless the read is quiet. */
+        private void skipped(String path, @Nullable String rule) {
+            if (log == Log.LOGGED) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, rule);
+            }
         }
 
         /** Tells whether a path is a file {@code <name>.yaml} directly below a directory prefix ending in a slash. */
@@ -370,7 +504,7 @@ final class CatalogSnapshot {
         /** Reads a catalog from a list file; a missing file is an empty catalog. */
         private void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema)
                 throws IOException {
-            if (!tip.has(path)) {
+            if (!has(path)) {
                 readable.put(catalog, Map.of());
                 return;
             }
@@ -396,6 +530,9 @@ final class CatalogSnapshot {
                     checkParents(path, entries, positions, leftOut);
                 }
                 readable.put(catalog, Collections.unmodifiableMap(entries));
+                if (!leftOut.isEmpty()) {
+                    leftOutCatalogs.add(catalog);
+                }
             } catch (Refused refused) {
                 refuse(catalog, path, refused.getMessage());
             }
@@ -410,7 +547,7 @@ final class CatalogSnapshot {
             try {
                 return checkedEntry(item, catalog, shape, schema, at, validation);
             } catch (Skipped skipped) {
-                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
+                skipped(path, skipped.getMessage());
                 leftOut.add(skipped.id());
                 return null;
             }
@@ -456,6 +593,7 @@ final class CatalogSnapshot {
                 return;
             }
             Map<String, CatalogEntry> entries = new LinkedHashMap<>();
+            boolean leftOut = false;
             for (String path : entryFiles) {
                 String fileName = path.substring(prefix.length(), path.length() - YAML.length());
                 if (!ID.matcher(fileName).matches()) {
@@ -471,18 +609,22 @@ final class CatalogSnapshot {
                     }
                     entries.put(entry.id(), entry);
                 } catch (Skipped skipped) {
-                    LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path, skipped.getMessage());
+                    skipped(path, skipped.getMessage());
+                    leftOut = true;
                 } catch (Refused refused) {
                     refuse(catalog, path, refused.getMessage());
                     return;
                 }
             }
             readable.put(catalog, Collections.unmodifiableMap(entries));
+            if (leftOut) {
+                leftOutCatalogs.add(catalog);
+            }
         }
 
         /** Reads and parses the schema of an application catalog. */
         private FormSchema schema(String path) throws IOException {
-            if (!tip.has(path)) {
+            if (!has(path)) {
                 throw new Refused("missing schema file");
             }
             Optional<byte[]> content = tip.content(path);
@@ -515,7 +657,7 @@ final class CatalogSnapshot {
          * entry left out of the catalog is left out alone in turn, logged with the path and its position, and so are
          * its descendants; the rest of the catalog stays served.
          */
-        private static void checkParents(String path, Map<String, CatalogEntry> teams, Map<String, Integer> positions,
+        private void checkParents(String path, Map<String, CatalogEntry> teams, Map<String, Integer> positions,
                 Set<String> leftOut) {
             leaveOutUnderLeftOut(path, teams, positions, leftOut);
             for (CatalogEntry team : teams.values()) {
@@ -543,7 +685,7 @@ final class CatalogSnapshot {
          * left-out entry with the same id, so its children stay. Every team is visited once, through an index of the
          * children by the id of their parent.
          */
-        private static void leaveOutUnderLeftOut(String path, Map<String, CatalogEntry> teams,
+        private void leaveOutUnderLeftOut(String path, Map<String, CatalogEntry> teams,
                 Map<String, Integer> positions, Set<String> leftOut) {
             if (leftOut.isEmpty()) {
                 return;
@@ -562,9 +704,7 @@ final class CatalogSnapshot {
             }
             while (!below.isEmpty()) {
                 CatalogEntry team = below.poll();
-                // cui-rewrite:disable CuiLogRecordPatternRecipe
-                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, path,
-                        parentRule(team, positions) + ": a team left out of the catalog");
+                skipped(path, parentRule(team, positions) + ": a team left out of the catalog");
                 teams.remove(team.id());
                 leftOut.add(team.id());
                 below.addAll(children.getOrDefault(team.id(), List.of()));
@@ -610,11 +750,14 @@ final class CatalogSnapshot {
             return "[" + positions.get(team.id()) + "]." + PARENT;
         }
 
-        /** Marks a catalog unreadable and logs the refused file. */
+        /** Marks a catalog unreadable and logs the refused file, unless the read is quiet. */
         private void refuse(String catalog, String path, @Nullable String rule) {
             readable.remove(catalog);
+            leftOutCatalogs.remove(catalog);
             unreadableCatalogs.add(catalog);
-            LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, path, rule);
+            if (log == Log.LOGGED) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, path, rule);
+            }
         }
 
         /**

@@ -10,7 +10,8 @@ prefilled entries and reference resolution. Module `de.cuioss.git.document.direc
 The module reads two kinds of data from the tip of `main` of a store repository:
 
 * `Catalogs` reads `catalog/roles.yaml`, `catalog/teams.yaml` and the application's catalogs, and resolves a reference
-  `<catalog>:<id>` to its entry for `git-forms`.
+  `<catalog>:<id>` to its entry for `git-forms`. Its `saveStep()` is the `SaveStep` of a catalog save: it refuses as
+  `MALFORMED`, before the commit, a change the read would refuse or leave out, and the deletion of an entry.
 * `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
   and resolves an authority and a subject to a pseudonym and a pseudonym to its entry. Its writes go onto `main` of the
   persons' repository, each a save with the application's attestation, authored by the pseudonym the store resolves
@@ -34,7 +35,8 @@ The module is not:
 
 * *an identity provider.* It holds no session: the application authenticates the user, calls the module with the
   authority and the subject, and drops a held pseudonym when it ends a first login.
-* *a catalog editor.* A catalog changes by a commit of the operator on the directory's repository.
+* *a catalog editor.* A catalog changes by a commit on the directory's repository, made by the operator or saved by
+  the application through the store with the check of `Catalogs.saveStep()`.
 * *a scheduler.* The confirmation is listed when the application asks; the store's fetch delivers the commits of
   other instances.
 
@@ -86,7 +88,8 @@ The package `de.cuioss.git.document.directory` holds every type; its public top-
 |===
 |Type |Role
 
-|`Catalogs` |The catalogs; the `CatalogResolver` of `git-forms`, built by `Catalogs.from`
+|`Catalogs` |The catalogs; the `CatalogResolver` of `git-forms`, built by `Catalogs.from`; `saveStep()` checks a
+catalog save
 |`CatalogEntry` |A resolved catalog entry: catalog, id, name, description, `retired`, `parent` and further fields
 |`GitPersonDirectory` |The person directory `git`, built by `GitPersonDirectory.from`; provided to `ServiceLoader`
 unconfigured
