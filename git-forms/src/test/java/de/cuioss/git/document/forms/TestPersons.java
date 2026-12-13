@@ -76,7 +76,32 @@ final class TestPersons implements PersonDirectory {
     private record Switch(AtomicInteger remaining, String pseudonym) {
     }
 
+    /** The scripted actions run before a lookup, keyed by subject; each runs once and is removed before it runs. */
+    private final Map<String, Hook> hooks = new ConcurrentHashMap<>();
+
+    /**
+     * An action run before one lookup of a subject.
+     *
+     * @param remaining the lookups still answered before the action runs
+     * @param action    the action, run before the answer of the next lookup
+     */
+    private record Hook(AtomicInteger remaining, Runnable action) {
+    }
+
     private TestPersons() {
+    }
+
+    /**
+     * Scripts an action that runs once, before the answer of a later lookup of a caller, as a write of the same author
+     * lands between two steps of one operation. The action runs after the hook is removed, so a lookup it makes itself
+     * does not run it again. A test uses a caller of its own and {@linkplain #forget(Caller) forgets} it at the end.
+     *
+     * @param caller  a caller created by {@link #caller(String)}
+     * @param lookups the number of lookups of the caller answered before the action runs; {@code 0} runs it at the next
+     * @param action  the action
+     */
+    static void beforeLookup(Caller caller, int lookups, Runnable action) {
+        DIRECTORY.hooks.put(caller.subject(), new Hook(new AtomicInteger(lookups), action));
     }
 
     /**
@@ -94,12 +119,13 @@ final class TestPersons implements PersonDirectory {
     }
 
     /**
-     * Removes the scripted change of a caller.
+     * Removes the scripted change and the scripted action of a caller.
      *
      * @param caller the caller of {@link #switchAfter(Caller, int, String)}
      */
     static void forget(Caller caller) {
         DIRECTORY.switches.remove(caller.subject());
+        DIRECTORY.hooks.remove(caller.subject());
     }
 
     /**
@@ -139,6 +165,10 @@ final class TestPersons implements PersonDirectory {
         }
         if (!subject.startsWith(SUBJECT_PREFIX) || subject.length() == SUBJECT_PREFIX.length()) {
             return StoreResult.of(StoreOutcome.REFUSED, "the test directory knows no such subject");
+        }
+        Hook hook = hooks.get(subject);
+        if (hook != null && hook.remaining().getAndDecrement() <= 0 && hooks.remove(subject, hook)) {
+            hook.action().run();
         }
         Switch scripted = switches.get(subject);
         if (scripted != null && scripted.remaining().getAndDecrement() <= 0) {

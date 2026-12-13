@@ -30,6 +30,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Version;
+import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,12 +45,15 @@ import org.jspecify.annotations.Nullable;
  * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
  * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
  * the call wrote, as when a listener or an index contributor throws after the push
- * ({@link DraftStaging#restoreUnapplied}); an exception of the restore is added to the propagating one as suppressed,
- * never in its place.
+ * ({@link DraftStaging#restoreUnapplied}); a listener or an index contributor also runs on the fetch moves of a save
+ * that pushed nothing, and a draft such a save did not apply is restored when one of them throws there. An exception
+ * of the restore is added to the propagating one as suppressed, never in its place.
  * Every save and finalize passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
 final class TransitionSave {
+
+    private static final CuiLogger LOGGER = new CuiLogger(DocumentTransitions.class);
 
     private final StoreWriter writer;
     private final TransitionContext context;
@@ -127,10 +131,19 @@ final class TransitionSave {
     /**
      * Ends a transition whose save saved nothing: a stage operation restores the author's draft first
      * ({@link DraftStaging#restore}), so the part it staged leaves no change behind (GDR-FORMS-5). The restore is best
-     * effort: whatever it did, the result is that of the save.
+     * effort: whatever it did, the result is that of the save. A restore that put nothing back because the clone could
+     * not be read or the draft write failed ({@link DraftStaging.Restoration#FAILED}), or that put back only the paths
+     * no later draft write changed ({@link DraftStaging.Restoration#PARTLY_RESTORED}), is logged as
+     * {@code GIT_FORMS-100} with the mechanism and the name of the restoration only, under the logger of
+     * {@link DocumentTransitions}.
      */
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
-        staging.restore(call, drafted);
+        DraftStaging.Restoration restoration = staging.restore(call, drafted);
+        if (restoration == DraftStaging.Restoration.FAILED
+                || restoration == DraftStaging.Restoration.PARTLY_RESTORED) {
+            LOGGER.warn(GitFormsLogMessages.WARN.RESTORE_INCOMPLETE, call.transition().mechanism().fileName(),
+                    restoration.name());
+        }
         return result;
     }
 
@@ -140,8 +153,10 @@ final class TransitionSave {
      * throws ends the save before anything is pushed, and the draft is restored as after a save that saved nothing
      * ({@link #notSaved}); a {@link de.cuioss.git.document.store.CommitListener} or an
      * {@link de.cuioss.git.document.store.IndexContributor} that throws does so after the remote accepted the push and
-     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does.
-     * The Git state decides which case it is, not the exception, and the exception propagates unchanged either way.
+     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does;
+     * it may also throw on the fetch moves of a save that pushed nothing, which applied no draft, so the draft is
+     * restored as after a save that saved nothing. The Git state decides which case it is, not the exception, and the
+     * exception propagates unchanged either way.
      * The restore runs in {@link #close()} of a try-with-resources statement, so an exception the restore itself
      * throws is added to the propagating exception as suppressed and never replaces it (JLS 21, 14.20.3.1), with no
      * catch of the propagating exception. A save that returned a result restores nothing here: its result decides.

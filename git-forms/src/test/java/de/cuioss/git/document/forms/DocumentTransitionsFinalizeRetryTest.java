@@ -81,11 +81,11 @@ import org.junit.jupiter.params.provider.MethodSource;
  * with the version on {@code main}; a pinned finalize that only completes an earlier, incomplete finalize of an older
  * state is {@link FormsOutcome#SAVED_NOT_FINALIZED}, and the retry then finalizes the saved state. Whether a finalize is
  * complete is decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose finalize of
- * v2 failed is resumed, and against the highest version only for a numbered entry, whose byte-identical cycle still
- * reads as finalized; a state the finalize transition leads to but that was reached by a save from another state is not
- * resumed; a fetched tip whose file holds a state that cannot be read ends the retry with that failure passed on, while
- * a readable tip in another state is refused as before, nothing written either way;
- * a failed finalize of a new numbered entry reports the key of its allocated number, under which the retry
+ * v2 failed is resumed, and by the {@code Source-Commit} trailer of the highest version for a numbered entry, so its
+ * byte-identical cycle whose finalize failed is resumed as well; a state the finalize transition leads to but that was
+ * reached by a save from another state is not resumed; a fetched tip whose file holds a state that cannot be read ends
+ * the retry with that failure passed on, while a readable tip in another state is refused as before, nothing written
+ * either way; a failed finalize of a new numbered entry reports the key of its allocated number, under which the retry
  * finalizes it (GDR-FORMS-9); a resumed finalize checks the data of its tip as a finalize does, so a tip whose split
  * part a save in {@code approved} left without a required field is refused with the findings of a finalize of such a
  * tip and nothing written, while a complete tip is finalized exactly. The refused signing and the pin refusal of a
@@ -545,7 +545,7 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a numbered entry is compared with its highest version only")
+    @DisplayName("GDR-FORMS-5: a numbered entry is finalized when its highest version names the tip as source")
     void numberedEntryComparedWithHighestVersion(@Remote LocalRemote remote) {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
@@ -578,10 +578,10 @@ class DocumentTransitionsFinalizeRetryTest {
                             "a numbered version commit has one parent"),
                     () -> assertEquals(3, Objects.requireNonNull(v3.version()).number(),
                             "data changed back to v1 is resumed and finalized as v3"),
-                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
-                                    DocumentTransitions.NOT_IN_CURRENT_STATE), identicalToV3,
-                            "the limit: a cycle byte-identical to the highest version reads as finalized"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 4)), "no v4"));
+                    () -> assertEquals(4, Objects.requireNonNull(performed(identicalToV3).version()).number(),
+                            "a cycle byte-identical to v3 whose finalize failed is resumed and finalized as v4"),
+                    () -> assertEquals(ObjectId.fromString(performed(identicalToV3).commitId()),
+                            tip(remote.repository(), StoreReferences.version(key, 4)), "v4 is the resumed version"));
         }
     }
 

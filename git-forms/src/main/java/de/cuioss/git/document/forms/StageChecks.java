@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,9 @@ import org.jspecify.annotations.Nullable;
  * {@value #READ_ONLY}; and {@value Stages#COMPLETION} of a part is added, changed or removed only by
  * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/completion} with the message
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
- * checks read only the parts and fragments of the stages.
+ * data of the tip are read with every split part of the schema joined in ({@link #tipData}, through
+ * {@link OutputCheck#data}, which reads each part of {@link FormSchema#splitProperties()}), not only the parts of the
+ * stages; the read-only rule compares the parts and narrative fragments of the stages.
  * <p>
  * The gate of the transition out of the initial state and of every finalize (GDR-FORMS-2) is {@link #openStages}, the
  * open applicable stages that refuse it with {@link FormsOutcome#STAGES_OPEN}, and {@link #applicableOnly}, the
@@ -85,7 +88,8 @@ final class StageChecks {
         this.kit = kit;
         this.unit = unit;
         this.operation = operation;
-        this.completion = Map.copyOf(completion);
+        // insertion-ordered, so the keys of the completion written keep the order the caller gave (GDR-FORMS-3)
+        this.completion = Collections.unmodifiableMap(new LinkedHashMap<>(completion));
     }
 
     /**

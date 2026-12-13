@@ -324,7 +324,10 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
   (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
   of up to 128 levels of the data, would exhaust the default thread stack;
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
-  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`).
+  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`);
+* a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the
+  detail `<pointer>/pattern: not a regular expression that compiles` naming the keyword location, never the pattern.
+  The validator would otherwise drop the keyword unenforced (`SchemaChecks.checkPatterns`).
 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
@@ -500,7 +503,9 @@ numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which al
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
 |passed on |the non-success of the person directory for a caller it does not know, nothing written; `MALFORMED` for
-a configuration file, document or template the module refuses; `UNAVAILABLE` for a verifier that cannot decide and for
+a configuration file, document or template the module refuses, and for a malformed attestation, refused right after
+the caller's pseudonym is resolved, before the verifier is called and with nothing written (the detail names a
+position and a rule, such as `attestation: trailer 2: key invalid`); `UNAVAILABLE` for a verifier that cannot decide and for
 a person directory that is not attached or is stale; `FAILED` for a verifier that returns no result and for a catalog
 resolver that fails on its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
 |See <<passed-on>>.
@@ -564,9 +569,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 
 == Known gaps
 
-* A numbered entry whose data cycle back to the byte-identical file of its highest version reads as finalized.
-  A failed finalize of such a cycle is therefore not resumed (xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 * The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
-  that lands between its check and its write is overwritten.
+  that lands between its check and its write is overwritten. An incomplete restore is logged as WARN `GIT_FORMS-100`.
 * `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

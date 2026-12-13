@@ -226,7 +226,21 @@ array, an anchor no schema declares, a non-canonical array index.
 
 | `required: not allowed under <keyword>, where it cannot be deferred`
 | `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`.
+
+| `<pointer>/pattern: not a regular expression that compiles` (or `<pointer>/patternProperties: a key not a regular
+expression that compiles`)
+| A `pattern` value or a `patternProperties` key that `java.util.regex.Pattern.compile`, without flags, refuses, such as
+`{"pattern": "["}`. The detail names the keyword location, the JSON Pointer of the schema holding the keyword, never
+the pattern.
 |===
+
+Every `pattern` and every `patternProperties` key of a schema object is compiled at parse with the engine and flags
+the validator uses: `PatternEvaluator` and `PatternPropertiesEvaluator` of `dev.harrel:json-schema` 1.9.1 call
+`Pattern.compile` without flags (checked against its source). The library itself does not refuse such a pattern:
+`AbstractEvaluatorFactory.create` drops an evaluator whose creation throws, so the keyword would silently go
+unenforced, and `EvaluatedLocations`, which compiles the `patternProperties` keys itself for the walk of `required`,
+would leave such a key out. Refused at parse, neither ever meets one, and no `PatternSyntaxException` can leave a
+transition (`SchemaValidatorTest`).
 
 An array index in a JSON Pointer selects an item only in the canonical form of RFC 6901, section 4: `0`, or a digit
 from 1 to 9 followed by digits. `dev.harrel:json-schema` 1.9.1 registers every sub-schema under its exact pointer
@@ -869,6 +883,20 @@ changed identity no longer owns as it is, and does not write into the draft of t
 with the directory's outcome passed on, nothing written and the verifier not called. `git-forms` never builds an
 author itself.
 
+*The frozen attestation.* Right after the pseudonym, `perform`, `complete` and `reopen` read the caller's attestation
+once and freeze it: `TransitionCall.freeze` reads `trailers()` a single time and builds an immutable attestation of
+them through `Attestation.of`, which checks the syntax as the store checks it on every save and finalize. This happens
+before the verifier is called and before any draft is written. A malformed attestation, a `trailers()` that returns
+`null` or a `null` trailer included, ends the call as the passed-on `MALFORMED` with the detail of the check, which
+names a position and a rule, never a key or a value; the verifier is not called and nothing is written
+(`IdentityVerificationTest`). Every save and version commit of the call carries the frozen trailers, so a second call
+of `trailers()` of the caller's implementation cannot change what a later commit carries. The frozen attestation
+carries no mark: a caller that passes an `Attestation.verified(...)` for a transition that requires no verification
+gets no `Identity-Verification` trailer, because only `TransitionCall.commitAttestation()` marks the frozen
+attestation, and only after `VERIFIED`. The verifier itself receives the attestation as the caller passed it. Whether
+the attestation carries every key of `commit.required-trailers` is still checked by the store on the save, after the
+verifier: `StoreWriter` exposes no `StoreConfiguration`, so `git-forms` cannot check that list first.
+
 The current state is the field
 `state` of `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the
 initial state. After the lookup of the transition and, where required, the identity verification (<<GDR-FORMS-7>>), the
@@ -936,11 +964,15 @@ Completeness is decided per kind of key:
   commit is recognised, and file content is not compared. A cycle back to data byte-identical to an earlier version,
   such as `revise`, `submit` and an `approve` with unchanged data whose finalize failed, is a new saved commit and is
   resumed and finalized as the next version.
-* *Numbered key*, by the file, since its version commit has `main` as its only parent and does not name the saved
-  commit. The finalize is complete when the entry file of the key's highest version equals, byte for byte, the entry
-  file on the collection branch's tip. Older versions are ignored, so data changed back to that of a lower version is
-  resumed. The remaining limit: a cycle whose entry file is byte-identical to the highest version's still reads as
-  finalized and is not resumed, until the store records the finalized source commit.
+* *Numbered key*, by the trailer `Source-Commit`, since its version commit has `main` as its only parent and so its
+  ancestry does not name the saved commit. The store writes the trailer with the full id of the finalized source
+  commit (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]); `CloneReader.trailerValues` reads it
+  with `RevCommit.getFooterLines` of JGit 7.8.1, which compares the key without regard to case. The finalize is
+  complete when the trailer of the key's highest version names the collection branch's tip. Older versions are
+  ignored. So an entry whose cycle returns to data byte-identical to the highest version, but whose finalize failed, is
+  a new saved commit and is resumed and finalized as the next version. Only a version commit without the trailer falls
+  back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry file on the
+  tip (`DocumentTransitionsFinalizeRetryTest`).
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
@@ -1067,7 +1099,11 @@ configured value:
 * a part another stage owns (`stages[1].part: the part of another stage`);
 * an `after` naming no stage (`stages[1].after[0]: names no stage of the workflow`);
 * a cycle of `after`, a stage after itself included, named at the file's first stage on a cycle
-  (`stages[0].after: a cycle of after`);
+  (`stages[0].after: a cycle of after`). The check is linear in the stages and their `after` entries: one pass of
+  Kahn's algorithm, with the number of unsettled predecessors per stage and a queue, settles every stage no cycle
+  reaches; only when stages remain are they searched once more, again linearly (Tarjan's algorithm over an explicit
+  stack), for the stages that lie on a cycle, so a stage after a cycle is not named. The number of stages is bounded
+  only by the workflow file's bound of 1 MiB, with no limit of its own (`WorkflowStagesTest`);
 * a `when` the condition language refuses;
 * a narrative name that is no name segment of <<GDR-FORMS-3>> (`stages[1].narrative[0]: not a name segment`).
 
@@ -1139,7 +1175,9 @@ the stage statuses from the tip's data joined with its parts, and:
   (`stage: does not apply`, `stage: already completed`). It refuses with `STAGES_OPEN` a stage with an open predecessor,
   naming those predecessors (`stages: open: triage`). It refuses with `MANDATORY_FIELDS_MISSING` a stage whose part, as
   written, lacks a mandatory field; every JSON Pointer then starts with the part (`/assessment/...`). Otherwise it
-  writes the part with `completion` added: `at` the instant of the call, `by` the author's pseudonym;
+  writes the part with `completion` added: `at` the instant of the call, `by` the author's pseudonym, in that order.
+  `StageChecks` keeps the completion as an insertion-ordered unmodifiable copy, so the YAML key order of the written
+  completion is deterministic (<<GDR-FORMS-3>>);
 * for `reopen`, refuses with `TRANSITION_REFUSED` a stage whose part on the tip holds no `completion`
   (`stage: not completed`); otherwise it writes the part without `completion`.
 
@@ -1159,10 +1197,16 @@ performed leaves the author's draft as it was before the call. That covers a ste
 (`STAGES_OPEN`, `MANDATORY_FIELDS_MISSING`, `TRANSITION_REFUSED`, `INVALID`, a passed-on `MALFORMED`) and a save that
 saves nothing for another reason (a conflict, a lost lease, a passed-on outcome of the store or Git).
 
-One further draft commit puts back, at every path the operation wrote, the file the draft held, else the branch's file.
-It restores content and mode (regular file, executable file or symbolic link, read before the draft write) and deletes a
-path that held none. So the part, its `completion` and the call's edits leave no change in the draft, and a draft the
-call created holds none.
+One further draft commit puts back, at every path the operation wrote, the file the first parent of the operation's
+draft commit holds there: the draft right before that write, or the target branch or `main` a new draft started from.
+It restores content and mode (regular file, executable file or symbolic link) and deletes a path that held none. So the
+part, its `completion` and the call's edits leave no change in the draft, and a draft the call created holds none.
+
+The earlier files are captured from that parent after the write, not read before it (`DraftStaging.draftWithState`).
+Draft writes take no lock, so an autosave of the author can land between a read and the write; the store applies the
+operation's edits onto the draft's tip at the write, the autosave included, so the parent holds the autosave and a
+restore puts it back instead of reverting it (`StageOperationsTest`). When the parent cannot be read after the write,
+the restore writes nothing and reports `FAILED`.
 
 Draft writes take no lock against a running save, so the author may write the draft again while the operation runs.
 The restore does not overwrite a write it sees:
@@ -1182,15 +1226,22 @@ operation that ends before its draft is written writes nothing, for example when
 refuse the author's next save or stage operation. The exceptions: the restore failed, or a later write of the author
 changed the part, which then holds what that write left.
 
+`TransitionSave.notSaved` logs what the restore did when it is incomplete: a restore that put nothing back because the
+clone could not be read or the draft write failed (`FAILED`), or that put back only the paths no later write changed
+(`PARTLY_RESTORED`), is logged as WARN `GIT_FORMS-100` with the mechanism, `save`, and the name of the restoration only,
+never a path, a pseudonym or a value (link:LogMessages.adoc[Log Messages]). The result of the operation is the same
+either way.
+
 The same restore runs when the step or the save throws, for example a signing key source whose exception the store
 passes on before anything is pushed. `TransitionSave` runs step and save inside a try-with-resources statement. Its
 resource, the package-private `DraftRestoreGuard`, restores the draft in `close()` unless the save returned a result.
 The draft is thus restored before the exception leaves, with no catch of the propagating exception. An exception of
 the restore is added to it as suppressed, never in its place (JLS 21, 14.20.3.1).
 
-A listener or contributor throws only after the remote accepted the push and the store settled the draft. The exception
-alone does not tell whether the save applied what the operation staged; the Git state decides
-(`DraftStaging.restoreUnapplied`):
+A listener or contributor throws after the remote accepted the push and the store settled the draft, and also on the
+fetch moves of a save that pushed nothing: the references the fetches of its attempts moved reach the listeners and
+contributors as well, and such a save applied no draft. The exception alone does not tell whether the save applied
+what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied`):
 
 * A draft the save deleted is not written again.
 * A draft the author wrote again after the save deleted it, while a listener or contributor ran, started from the
@@ -1749,8 +1800,10 @@ finalized and no stale output rewritten (<<GDR-FORMS-5>>).
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,
 `MetaSchemaResolvingException`, `SchemaNotFoundException` and `VocabularyException`), or with an
 `IllegalArgumentException` for an `$id` `JsonParser` rejects (a non-empty fragment) or a `$id`, `$schema` or `$ref`
-text `URI.create` cannot parse (`JsonParser.getIdUri` and `UriUtil`). A `pattern` that is no regular expression is
-not refused here: `FormSchema.parse` accepts `{"pattern": "["}` (observed in a test run on 2026-12-07).
+text `URI.create` cannot parse (`JsonParser.getIdUri` and `UriUtil`). A `pattern` or a key of `patternProperties`
+that is no regular expression never reaches the library: `SchemaChecks` refuses it at parse (<<GDR-FORMS-2>>). The
+library would not refuse it either, since `AbstractEvaluatorFactory.create` of 1.9.1 drops an evaluator whose creation
+throws, the `PatternSyntaxException` of `Pattern.compile` included, and the keyword would go unenforced.
 | Caught by these two types and returned as the refusal of the schema, the passed-on `MALFORMED`, its detail quoting
 nothing of the message, which may quote the schema (<<GDR-FORMS-2>>). Every other exception propagates to the caller
 of `FormSchema.parse`.

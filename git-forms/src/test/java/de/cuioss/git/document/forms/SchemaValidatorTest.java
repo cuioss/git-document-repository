@@ -336,7 +336,16 @@ class SchemaValidatorTest {
                             "required: not an array of unique strings"),
                     Arguments.of("a reference outside the file in contentSchema",
                             "{ \"contentSchema\": { \"$ref\": \"other.schema.json\" } }",
-                            "$ref: a reference outside the schema file"));
+                            "$ref: a reference outside the schema file"),
+                    Arguments.of("a pattern that does not compile", "{ \"pattern\": \"[\" }",
+                            "/pattern: not a regular expression that compiles"),
+                    Arguments.of("a pattern that does not compile in a property",
+                            "{ \"properties\": { \"a\": { \"type\": \"string\", \"pattern\": \"[\" } } }",
+                            "/properties/a/pattern: not a regular expression that compiles"),
+                    Arguments.of("a patternProperties key that does not compile",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"[\": { \"type\": \"string\" } },"
+                                    + " \"required\": [\"a\"] }",
+                            "/patternProperties: a key not a regular expression that compiles"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-2: {0} is MALFORMED, naming the schema file")

@@ -52,11 +52,13 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
@@ -568,6 +570,57 @@ class IdentityVerificationTest {
                             "the evidence after the attestation of the verified finalize, then the finalized save"),
                     () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "the version reference names the version commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: an attestation the caller marked verified carries no evidence on a transition without verification")
+    void preMarkedAttestationCarriesNoEvidence(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        try (var fixture = open(remote, verifier)) {
+            var marked = Attestation.verified(ATTESTATION);
+            performed(fixture.perform(AUTHOR, marked, key, "edit", List.of(
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
+
+            performed(fixture.perform(AUTHOR, marked, key, "submit", List.of()));
+
+            var submitted = message(remote.repository(), tip(remote.repository(), StoreReferences.target(key)));
+            assertAll(
+                    () -> assertEquals(List.of(), verifier.requests, "submit requires no verification"),
+                    () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the trailers of the attestation"),
+                    () -> assertFalse(submitted.contains(EVIDENCE),
+                            "no evidence: only a verification of the transition marks the commits"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a malformed attestation is MALFORMED before the verifier is called, nothing written")
+    void malformedAttestationRefusedBeforeVerifier(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        List<Trailer> trailers = new ArrayList<>(ATTESTATION.trailers());
+        trailers.add(nullValue());
+        Attestation malformed = () -> trailers;
+        try (var fixture = open(remote, verifier)) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(AUTHOR, malformed, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            "the passed-on MALFORMED"),
+                    () -> assertEquals(Optional.of("attestation: trailer " + trailers.size() + ": missing"),
+                            result.detail(),
+                            "the position and the rule, no value"),
+                    () -> assertEquals(List.of(), verifier.requests, "the verifier is not called"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"));
         }
     }
 

@@ -93,8 +93,10 @@ import org.jspecify.annotations.Nullable;
  * state, is not resumed. The saved state has no version when the tip of the target branch holds the file in that state
  * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
  * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
- * numbered entry, whose version commit does not name the saved commit, when the file of the highest version is not
- * byte for byte the file of the tip (a cycle byte-identical to that version still reads as finalized).
+ * numbered entry, whose version commit has only {@code main} as its parent, when the trailer {@code Source-Commit} of
+ * the highest version's commit, the finalized source commit the store records, does not name the tip, so a cycle
+ * byte-identical to that version that was never finalized is finalized on retry; only a version commit without that
+ * trailer falls back to the comparison of the file of the highest version with the file of the tip, byte for byte.
  * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.

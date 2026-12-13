@@ -18,9 +18,11 @@ package de.cuioss.git.document.forms;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -171,6 +173,30 @@ class WorkflowStagesTest {
     void malformed(String stages, String problem) {
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, PATH + ": " + problem)), parse(stages),
                 "the key path and the rule");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a long chain of after with a cycle at its end is refused in linear time, naming the stage")
+    void longChainWithCycleAtItsEnd() {
+        int count = 10_000;
+        var stages = new StringBuilder("stages:\n  - { name: s0, part: p0 }\n");
+        for (int index = 1; index < count - 2; index++) {
+            stages.append("  - { name: s").append(index).append(", part: p").append(index).append(", after: [s")
+                    .append(index - 1).append("] }\n");
+        }
+        int first = count - 2;
+        int second = count - 1;
+        stages.append("  - { name: s").append(first).append(", part: p").append(first).append(", after: [s")
+                .append(first - 1).append(", s").append(second).append("] }\n");
+        stages.append("  - { name: s").append(second).append(", part: p").append(second).append(", after: [s")
+                .append(first).append("] }\n");
+
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parse(stages.toString()),
+                "one linear pass, no search per stage");
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                PATH + ": stages[" + first + "].after: a cycle of after")), result,
+                "the first stage of the file on the cycle, not one of the stages before it");
     }
 
     @Test

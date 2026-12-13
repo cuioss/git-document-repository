@@ -51,6 +51,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class TransitionContext {
 
+    /** The trailer of a version commit that names the full id of its finalized source commit, written by the store. */
+    static final String SOURCE_COMMIT = "Source-Commit";
+
     private final Definition definition;
     private final Repository repository;
     private final CloneReader clone;
@@ -202,10 +205,13 @@ final class TransitionContext {
      * commit ancestry. A cycle that returns to data byte-identical to an earlier version, such as {@code approved} to
      * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is finalized again.
      * <p>
-     * For a numbered key the version commit has only {@code main} as its parent, so it does not name the saved commit;
-     * the saved state has its version when the file of the highest version is byte for byte the file of the tip, older
-     * versions being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version still
-     * reads as finalized, until the store records the finalized source commit.
+     * For a numbered key the version commit has only {@code main} as its parent, so its ancestry does not name the
+     * saved commit; its trailer {@value #SOURCE_COMMIT}, which the store writes with the full id of the finalized
+     * source commit, does. The saved state has its version when that trailer of the highest version's commit names the
+     * tip, older versions being ignored; so a cycle whose data is byte-identical to the highest version but that was
+     * never finalized is a new saved commit and is finalized on retry. Only a version commit without the trailer falls
+     * back to the byte comparison: its saved state has its version when the file of the highest version is byte for
+     * byte the file of the tip.
      * <p>
      * The caller fetches first, so the clone mirrors the remote's branches and Git tags, an unpushed local version of a
      * failed finalize attempt pruned; the finalize of the store fetches again and refuses, by its pin, a branch that
@@ -240,7 +246,7 @@ final class TransitionContext {
             return FormsResult.ok(Optional.empty());
         }
         boolean finalized = definition.kind().isNumbered()
-                ? latestVersionHolds(key, documentPath, saved.get())
+                ? latestVersionHolds(key, documentPath, tip.get(), saved.get())
                 : anyVersionContains(key, tip.get());
         return FormsResult.ok(finalized ? Optional.empty() : tip);
     }
@@ -297,11 +303,19 @@ final class TransitionContext {
         return false;
     }
 
-    /** Whether the file of the highest version of a numbered key is byte for byte the saved file. */
-    private boolean latestVersionHolds(DocumentKey key, String documentPath, byte[] saved) {
+    /**
+     * Whether the highest version of a numbered key holds the saved tip: the trailer {@value #SOURCE_COMMIT} of its
+     * version commit names the tip; only for a version commit without that trailer, the file of the version is byte
+     * for byte the saved file.
+     */
+    private boolean latestVersionHolds(DocumentKey key, String documentPath, String tipCommitId, byte[] saved) {
         Optional<String> latest = clone.latestVersionTarget(key);
         if (latest.isEmpty()) {
             return false;
+        }
+        List<String> sources = clone.trailerValues(latest.get(), SOURCE_COMMIT);
+        if (!sources.isEmpty()) {
+            return sources.contains(tipCommitId);
         }
         Optional<byte[]> finalized = clone.readAt(latest.get(), documentPath);
         return finalized.isPresent() && Arrays.equals(finalized.get(), saved);
