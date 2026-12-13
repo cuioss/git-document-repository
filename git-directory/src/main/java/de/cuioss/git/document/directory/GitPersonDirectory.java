@@ -1682,12 +1682,12 @@ public final class GitPersonDirectory implements PersonDirectory {
                 heldInMemory.remove(subjectHash);
                 yield DirectoryResult.ok(pseudonym);
             }
-            case PersonSave.Refused(PersonSave.Reason reason, String holder) when
-                reason == PersonSave.Reason.PSEUDONYM_ERASED -> {
-                heldInMemory.remove(subjectHash, pseudonym);
+            case PersonSave.Refused(PersonSave.Reason reason, String holder) -> {
+                if (reason == PersonSave.Reason.PSEUDONYM_ERASED) {
+                    heldInMemory.remove(subjectHash, pseudonym);
+                }
                 yield refusedSave(reason, holder);
             }
-            case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
             case PersonSave.Failed(StoreResult<?> failed) -> failedSave(subjectHash, failed);
         };
     }

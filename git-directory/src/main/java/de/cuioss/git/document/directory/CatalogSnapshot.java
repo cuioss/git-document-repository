@@ -187,25 +187,7 @@ final class CatalogSnapshot {
      */
     static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
             @Nullable CatalogSnapshot previous, EntryValidation validation) throws IOException {
-        return read(source, configuration, alias, previous, validation, Log.LOGGED);
-    }
-
-    /**
-     * Reads every catalog from a source as {@link #read(Source, DirectoryConfiguration, String, CatalogSnapshot)}
-     * does, with a given validation and with or without the log of the refused files and left-out entries.
-     *
-     * @param source        the files to read
-     * @param configuration the configuration, with the application catalogs
-     * @param alias         the alias of the directory's repository, for the log
-     * @param previous      the snapshot read before, or {@code null} for none
-     * @param validation    the validation of every application entry against the schema of its catalog
-     * @param log           whether {@code GIT_DIRECTORY-100} and {@code GIT_DIRECTORY-101} are logged
-     * @return the snapshot
-     * @throws IOException if a blob cannot be read
-     */
-    static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
-            @Nullable CatalogSnapshot previous, EntryValidation validation, Log log) throws IOException {
-        return read(source, configuration, alias, previous, validation, log, Reuse.EVERY_CATALOG);
+        return read(source, configuration, alias, previous, validation, Log.LOGGED, Reuse.EVERY_CATALOG);
     }
 
     /**
