@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
 
@@ -41,14 +43,12 @@ import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
-import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -268,7 +268,7 @@ final class PersonSave {
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         List<GitTreeEdit> draftEdits = edits;
         try {
-            StoreResult<MainTip> local = MainTip.read(clone);
+            StoreResult<MainTip> local = MainTip.read(clone, PersonIndex.SCOPE);
             if (!local.isOk()) {
                 return new Failed(local);
             }
@@ -310,7 +310,7 @@ final class PersonSave {
         if (!fetched.isOk()) {
             return new Unchanged(new Failed(fetched), edits);
         }
-        StoreResult<MainTip> read = MainTip.read(clone);
+        StoreResult<MainTip> read = MainTip.read(clone, PersonIndex.SCOPE);
         if (!read.isOk()) {
             return new Unchanged(new Failed(read), edits);
         }
@@ -445,7 +445,11 @@ final class PersonSave {
         @Override
         public Outcome apply(Attempt attempt) {
             applied = true;
-            Decision decision = check.decide(TipView.of(attempt, index, clone));
+            Decision decision;
+            // one reader of the clone per attempt sizes every blob the check asks about
+            try (ObjectReader reader = clone.newObjectReader()) {
+                decision = check.decide(TipView.of(attempt, index, TipObjects.of(reader)));
+            }
             if (decision instanceof Refuse refuse) {
                 refusal.set(refuse);
                 return new Refusal();
@@ -462,71 +466,122 @@ final class PersonSave {
     }
 
     /**
+     * The objects of the clone a view of an attempt asks about beyond the attempt itself: the size of a blob, read from
+     * its object header, and the blob id of a file outside {@value PersonSave#COLLECTION}, such as
+     * {@value PersonIndex#ERASURES}, which {@link SaveStep.Attempt#tipBlobIds(String)} lists by directory only. A failed
+     * read throws an {@link UncheckedIOException}, which ends the save as the store's passed-on
+     * {@link GitOutcome#FAILED}.
+     */
+    interface TipObjects {
+
+        /**
+         * Returns the size of a blob, read from its object header without loading its content.
+         *
+         * @param blobId the full blob id
+         * @return the size in bytes
+         * @throws UncheckedIOException if the object cannot be read
+         */
+        long size(String blobId);
+
+        /**
+         * Returns the blob id of a file of a commit.
+         *
+         * @param commitId the full id of the commit
+         * @param path     the repository-relative path
+         * @return the full blob id, or {@code null} when the commit holds no regular file, executable file or symbolic
+         *         link there
+         * @throws UncheckedIOException if the commit or a tree cannot be read
+         */
+        @Nullable
+        String blobId(String commitId, String path);
+
+        /**
+         * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
+         * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
+         * disk ({@code WindowCursor}) overrides to read the size without inflating the content; the blob id of a file is
+         * found with JGit 7.8.1 {@code TreeWalk.forPath(ObjectReader, String, AnyObjectId...)} on the tree of the
+         * commit, parsed by a {@code RevWalk} over the same reader.
+         *
+         * @param reader the reader of the clone, open for as long as the objects are asked
+         * @return the objects
+         */
+        static TipObjects of(ObjectReader reader) {
+            return new TipObjects() {
+
+                @Override
+                public long size(String blobId) {
+                    try {
+                        return reader.getObjectSize(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+
+                @Override
+                public @Nullable String blobId(String commitId, String path) {
+                    try (var walk = new RevWalk(reader)) {
+                        RevTree tree = walk.parseCommit(ObjectId.fromString(commitId)).getTree();
+                        try (TreeWalk found = TreeWalk.forPath(reader, path, tree)) {
+                            if (found == null) {
+                                return null;
+                            }
+                            int mode = found.getRawMode(0);
+                            return FileMode.TREE.equals(mode) || FileMode.GITLINK.equals(mode) ? null
+                                    : found.getObjectId(0).name();
+                        }
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+            };
+        }
+    }
+
+    /**
      * The view of the person entries on a tip, that of one attempt of a save or the tip of {@code main} of the clone:
-     * reuses what the published index parsed of a file whose blob id is unchanged and parses only the others.
+     * reuses what the published index parsed of a file whose blob id is unchanged, without reading, sizing or hashing
+     * it, and sizes and parses only the others.
      */
     static final class TipView {
 
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
-        private final Function<String, OptionalLong> sizes;
+        private final Function<String, @Nullable String> blobIds;
+        private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                Function<String, OptionalLong> sizes, @Nullable PersonIndex index) {
+                Function<String, @Nullable String> blobIds, ToLongFunction<String> sizes,
+                @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
+            this.blobIds = blobIds;
             this.sizes = sizes;
             this.index = index;
         }
 
         /**
-         * The view of the tip of one attempt of a save. The size of a file is read from the object header in the
-         * clone, which holds the tip of the attempt, so no content is loaded for it. A blob that cannot be read throws
-         * an {@link UncheckedIOException} from the check that reads it.
+         * The view of the tip of one attempt of a save. The blob ids of the entry files come from one call of
+         * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made the first time an entry
+         * is asked about; the candidates are those of {@link SaveStep.Attempt#paths(String)}. A file whose blob id the
+         * published index parsed is answered from the index; only another file is sized, from its object header, and
+         * read with {@link SaveStep.Attempt#tipContent(String)}. A blob that cannot be read throws an
+         * {@link UncheckedIOException} from the check that reads it.
          *
          * @param attempt the attempt
          * @param index   the published index, or {@code null}
-         * @param clone   the bare clone of the writer, which holds the tip of the attempt
+         * @param objects the objects of the clone, which holds the tip of the attempt
          * @return the view
          */
-        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, Repository clone) {
-            return new TipView(attempt::tipContent, attempt::paths, path -> sizeOnCommit(clone, attempt.tip(), path),
-                    index);
-        }
-
-        /** The size of the blob at a path of a commit, read from its object header; empty when there is none. */
-        private static OptionalLong sizeOnCommit(Repository repository, @Nullable String commitId, String path) {
-            if (commitId == null) {
-                return OptionalLong.empty();
-            }
-            try (var walk = new RevWalk(repository)) {
-                RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
-                try (TreeWalk found = TreeWalk.forPath(repository, path, commit.getTree())) {
-                    if (found == null || FileMode.TREE.equals(found.getRawMode(0))) {
-                        return OptionalLong.empty();
-                    }
-                    return blobSize(repository, found.getObjectId(0));
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, TipObjects objects) {
+            var ids = new AttemptBlobIds(attempt, objects);
+            return new TipView(attempt::tipContent, attempt::paths, ids::blobId, objects::size, index);
         }
 
         /**
-         * The size of a blob, read from its object header only: JGit 7.8.1 {@code ObjectReader.getObjectSize} opens a
-         * loader by default, and the reader of a repository on disk ({@code WindowCursor}) overrides it to read the size
-         * without inflating the content.
-         */
-        private static OptionalLong blobSize(Repository repository, AnyObjectId blob) throws IOException {
-            try (ObjectReader reader = repository.newObjectReader()) {
-                return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
-            }
-        }
-
-        /**
-         * The view of the tip of {@code main} of the clone. A blob that cannot be read throws an
-         * {@link UncheckedIOException} from the check that reads it.
+         * The view of the tip of {@code main} of the clone, read with {@link PersonIndex#SCOPE}. The blob id of a file
+         * is {@link MainTip#blobId(String)}. A blob that cannot be read throws an {@link UncheckedIOException} from the
+         * check that reads it.
          *
          * @param tip   the tip
          * @param index the published index, or {@code null}
@@ -543,17 +598,11 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), path -> {
-                String blobId = tip.blobId(path);
-                if (blobId == null) {
-                    return OptionalLong.empty();
-                }
-                try {
-                    return blobSize(tip.repository(), ObjectId.fromString(blobId));
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            }, index);
+                    .toList(), tip::blobId, blobId -> {
+                        try (ObjectReader reader = tip.repository().newObjectReader()) {
+                            return TipObjects.of(reader).size(blobId);
+                        }
+                    }, index);
         }
 
         /**
@@ -563,7 +612,8 @@ final class PersonSave {
          * @return the size in bytes, or empty when the tip holds no file there
          */
         OptionalLong size(String path) {
-            return sizes.apply(path);
+            String blobId = blobIds.apply(path);
+            return blobId == null ? OptionalLong.empty() : OptionalLong.of(sizes.applyAsLong(blobId));
         }
 
         /**
@@ -597,22 +647,25 @@ final class PersonSave {
          * Returns the entry of a pseudonym on the tip.
          *
          * @param pseudonym the pseudonym
-         * @return the entry, or empty when the tip holds none or one the reading leaves out
+         * @return the entry, or empty when the tip holds none or one the reading leaves out, a file larger than
+         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes included
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
-            Optional<byte[]> content = files.apply(path);
-            if (content.isEmpty()) {
+            String blobId = blobIds.apply(path);
+            if (blobId == null) {
                 return Optional.empty();
             }
             PersonIndex published = index;
-            if (published != null) {
-                Optional<PersonIndex.Entry> reused = published.parsedAt(path, blobId(content.get()));
-                if (reused.isPresent()) {
-                    return reused;
-                }
+            if (published != null && published.parsed(path, blobId)) {
+                return published.parsedAt(path, blobId);
             }
-            return PersonIndex.parse(content.get(), pseudonym);
+            // the size is asked before the content is read, so a file beyond the read limit of the store, which the
+            // reading leaves out, never fails the check
+            if (sizes.applyAsLong(blobId) > DirectoryYaml.MAX_FILE_BYTES) {
+                return Optional.empty();
+            }
+            return files.apply(path).flatMap(content -> PersonIndex.parse(content, pseudonym));
         }
 
         /**
@@ -638,17 +691,17 @@ final class PersonSave {
         }
 
         /**
-         * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash. The size of
-         * every candidate is asked before its content is read: a file larger than {@value DirectoryYaml#MAX_FILE_BYTES}
-         * bytes, which the reading leaves out, is skipped, so one beyond the read limit of the store never fails the
-         * check.
+         * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash, each as
+         * {@link #entry(String)} returns it: a file whose blob id the published index parsed is neither read nor sized,
+         * and of every other candidate the size is asked before its content is read, so a file larger than
+         * {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading leaves out, is skipped and one beyond the read
+         * limit of the store never fails the check.
          */
         private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
-                    .filter(pseudonym -> size(path(pseudonym)).orElse(0) <= DirectoryYaml.MAX_FILE_BYTES)
                     .map(this::entry)
                     .flatMap(Optional::stream)
                     .filter(found -> subjectHash.equals(found.subjectHash()));
@@ -663,11 +716,42 @@ final class PersonSave {
         int entryFileCount() {
             return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
         }
+    }
 
-        private static String blobId(byte[] content) {
-            try (var formatter = new ObjectInserter.Formatter()) {
-                return formatter.idFor(Constants.OBJ_BLOB, content).name();
+    /**
+     * The tip blob ids of one attempt: those of the entry files from one call of
+     * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made on the first ask; that of a
+     * file outside it, asked once, from the objects of the clone.
+     */
+    private static final class AttemptBlobIds {
+
+        private final SaveStep.Attempt attempt;
+        private final TipObjects objects;
+        private @Nullable Map<String, String> entries;
+        private final Map<String, Optional<String>> others = new HashMap<>();
+
+        AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
+            this.attempt = attempt;
+            this.objects = objects;
+        }
+
+        /** The blob id of a file on the tip of the attempt, or {@code null} when the tip holds none there. */
+        @Nullable
+        String blobId(String path) {
+            if (path.startsWith(PersonIndex.PERSONS)) {
+                Map<String, String> listed = entries;
+                if (listed == null) {
+                    listed = attempt.tipBlobIds(COLLECTION);
+                    entries = listed;
+                }
+                return listed.get(path);
             }
+            return others.computeIfAbsent(path, this::lookUp).orElse(null);
+        }
+
+        private Optional<String> lookUp(String path) {
+            String tip = attempt.tip();
+            return tip == null ? Optional.empty() : Optional.ofNullable(objects.blobId(tip, path));
         }
     }
 }

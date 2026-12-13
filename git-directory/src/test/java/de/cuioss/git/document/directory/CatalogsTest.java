@@ -940,7 +940,8 @@ class CatalogsTest {
         commitOnMain(remote.repository(), files);
         var configuration = value(DirectoryConfiguration.from(tree(section(alias),
                 DirectoryFixtures.EMPTY_DIRECTORY_ID)));
-        return CatalogSnapshot.read(value(MainTip.read(remote.repository())), configuration, alias, null);
+        return CatalogSnapshot.read(value(MainTip.read(remote.repository(), CatalogSnapshot.scope(configuration))),
+                configuration, alias, null);
     }
 
     @Test
@@ -1215,7 +1216,7 @@ class CatalogsTest {
         var planted = word();
         var configuration = value(DirectoryConfiguration.from(tree(section(alias),
                 DirectoryFixtures.EMPTY_DIRECTORY_ID)));
-        var tip = value(MainTip.read(remote.repository()));
+        var tip = value(MainTip.read(remote.repository(), CatalogSnapshot.scope(configuration)));
 
         var snapshot = CatalogSnapshot.read(tip, configuration, alias, null, (schema, entry) -> {
             if ("billing".equals(entry.get("id"))) {
@@ -1248,7 +1249,7 @@ class CatalogsTest {
         var alias = word();
         var configuration = value(DirectoryConfiguration.from(tree(section(alias),
                 DirectoryFixtures.EMPTY_DIRECTORY_ID)));
-        var tip = value(MainTip.read(remote.repository()));
+        var tip = value(MainTip.read(remote.repository(), CatalogSnapshot.scope(configuration)));
         var planted = new ArithmeticException(word());
 
         var thrown = assertThrows(ArithmeticException.class,

@@ -221,6 +221,30 @@ final class CatalogSnapshot {
     }
 
     /**
+     * Returns what a read of the catalogs reads of a tip: the list files {@value #ROLES} and {@value #TEAMS}, the list
+     * file or the directory of every application catalog of the configuration and the file of its schema. A directory
+     * catalog reads only the entry files {@code <id>.yaml} directly in its directory, so its directory is bound by
+     * {@value #MAX_ENTRY_FILES}; the tip holds at most one entry file beyond it, which is still read as above the bound.
+     *
+     * @param configuration the configuration, with the application catalogs
+     * @return the scope, for {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)}
+     */
+    static MainTip.Scope scope(DirectoryConfiguration configuration) {
+        Set<String> files = new HashSet<>(List.of(ROLES, TEAMS));
+        Map<String, Integer> directories = new HashMap<>();
+        for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
+            files.add(catalog.schema());
+            String file = catalog.file();
+            if (file != null) {
+                files.add(file);
+            } else {
+                directories.put(Objects.requireNonNull(catalog.directory()), MAX_ENTRY_FILES);
+            }
+        }
+        return new MainTip.Scope(directories, files);
+    }
+
+    /**
      * Tells whether every catalog is readable and none left out an entry: what a save of the catalogs must keep.
      *
      * @return whether the snapshot is whole

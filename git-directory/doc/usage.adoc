@@ -302,6 +302,10 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 
 * At most 10000 entry files are read per catalog directory and from `persons/`, and at most 10000 pseudonyms are held
   in memory.
+* The persons' and the catalogs' reads of `main` walk only their own paths: `persons/` and `erasures.yaml`, and the
+  catalog files, directories and schemas of the configuration. Unrelated files of a shared repository, and files
+  nested below an entry directory, cost them nothing. A save of a person entry reads only the entry files that changed
+  since the last read of `main`.
 * A failed read after a new commit of `main` marks the instance stale and logs `GIT_DIRECTORY-102`. Every read then
   answers `UNAVAILABLE` with `directory: stale, the last read of main failed` until a later commit of `main` is read
   successfully.

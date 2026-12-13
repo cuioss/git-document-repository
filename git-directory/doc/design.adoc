@@ -299,6 +299,25 @@ The read takes every file `persons/<pseudonym>.yaml` directly below `persons/` w
 * A tip with more than 10000 entry files is a failed read (<<GDR-DIR-8>>). A write adding an entry file to a tip that
   holds 10000 is therefore refused; one added to a tip of 9999 takes the last place (<<GDR-DIR-3>>, <<GDR-DIR-7>>).
 
+[#scoped-read]
+*Scoped and bounded read of the tip.* A read of `main` walks only the paths its reader needs, never the whole tree.
+`MainTip.read` takes the reader's scope, single files and directories with a bound, and walks the tip tree with a
+`TreeWalk` filtered by `PathFilterGroup.createFromStrings` to those paths. Not recursive, it enters only a directory of
+the scope or one on the way to a path of the scope, and takes from a directory of the scope only its direct entry files
+`<name>.yaml`, at most one beyond the bound. A file nested deeper or outside the scope is never walked (checked against
+the JGit 7.8.1 sources of `TreeWalk`, `PathFilterGroup` and `TreeWalk.isPathPrefix`). The cost of a read is thus
+bounded by its scope, and a tip beyond a bound still reads as beyond it.
+
+* The persons' scope (`PersonIndex.SCOPE`): the entry files directly below `persons/`, bound 10000, and
+  `erasures.yaml`. The read of a tip with more than 10000 stays the failed read above.
+* The catalogs' scope (`CatalogSnapshot.scope`): `catalog/roles.yaml`, `catalog/teams.yaml`, the list file or the
+  directory of every application catalog, bound 10000 per directory, since a directory catalog reads only its direct
+  entry files (<<GDR-DIR-1>>), and the file of every schema.
+
+Where persons and catalogs share one repository, each reads the tip with its own scope, so unrelated files of the
+repository cost nothing. A clone without `main` reads as an empty tip, and a failure of the read is the passed-on
+`FAILED` naming the exception class (<<failure-analysis>>). `MainTipTest` pins the scope, the bound and the empty tip.
+
 [#pseudonyms]
 === Pseudonyms
 
@@ -447,9 +466,19 @@ subject hash, saved by another instance meanwhile, nothing is written and `creat
 entry's pseudonym. A step's refusal carries no text, so the step records its last reason, which the module maps to the
 outcome.
 
-The check reads the size of each entry file first and skips one above 1 MiB, as the reading does. A stray oversized
-file named like a pseudonym, even one beyond the read limit of the store, thus fails no first login, bind or erasure
-(<<GDR-DIR-6>>) and stays untouched.
+*Cost per attempt.* The step lists the entry files of the attempt's tip once, with their blob ids, in one call of
+`Attempt.tipBlobIds("persons")`, which reads the trees and no blob. An entry file whose blob id the published index
+parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
+another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
+(JGit 7.8.1 `ObjectReader.getObjectSize`), and then read. So an attempt reads only the entry files that changed since
+the published index, and opens no `RevWalk` or `TreeWalk` per file; the one lookup outside `persons/` is
+`erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader. The check of unchanged edits on
+the tip of `main` takes the blob id from the scoped read (<<scoped-read>>) and hashes nothing. The holders, refusals and
+edits are the same as with a read of every file. `TipViewTest` pins this.
+
+The size of a file not taken from the index is read first, and one above 1 MiB is skipped, as the reading does. A
+stray oversized file named like a pseudonym, even one beyond the read limit of the store, thus fails no first login,
+bind or erasure (<<GDR-DIR-6>>) and stays untouched.
 
 After a save the index is read again, so the next resolution returns the entry. The save is logged by operation and
 pseudonym (`GIT_DIRECTORY-3`); the commit message names only these, never a name, a subject or a subject hash.
@@ -658,7 +687,8 @@ specific type and returned as a result, every other exception propagates and is 
 |`Catalogs.attach`, the first read
 a|Reading the tip of `main` and its blobs, and parsing the YAML files:
 
-* `MainTip.read` returns the failures of reading the reference and the snapshot as results.
+* `MainTip.read` returns the failures of reading the reference, the commit and the trees of its scope as results, the
+  passed-on `FAILED` naming the exception class; an unchecked exception of the reference read propagates.
 * `MainTip.content` reads a blob through JGit 7.8.1 `ObjectLoader.getBytes(int)`, which declares `IOException`,
   `MissingObjectException` (an `IOException`) and the unchecked `LargeObjectException`: for an object above the limit
   and, as `LargeObjectException.OutOfMemory`, for an array it cannot allocate (checked against

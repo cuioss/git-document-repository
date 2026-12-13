@@ -555,8 +555,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * directory is stale; the reads of one instance never overlap. A pseudonym held in memory for a subject hash that an
      * entry now holds is dropped.
      * <p>
-     * The failures of reading the tip are results: {@link MainTip#read(Repository)} returns those of the reference and
-     * the snapshot, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
+     * The tip is read with {@link PersonIndex#SCOPE}, so the read walks the persons' files only, also where the
+     * catalogs share the repository.
+     * <p>
+     * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
+     * reference, the commit and the trees, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
      * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
      * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
      * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
@@ -570,7 +573,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        StoreResult<MainTip> tip = MainTip.read(repository);
+        StoreResult<MainTip> tip = MainTip.read(repository, PersonIndex.SCOPE);
         if (!tip.isOk()) {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
         }
