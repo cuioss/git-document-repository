@@ -1342,7 +1342,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
-            PersonSave.Result result = saved("saveUnbound", administrator, pseudonym,
+            PersonSave.Result result = saved("saveUnbound", administrator.expecting(author), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
@@ -1424,7 +1424,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
-            PersonSave.Result result = saved("save", administrator, pseudonym,
+            PersonSave.Result result = saved("save", administrator.expecting(author), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
@@ -1460,7 +1460,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Resolves the pseudonym of the caller of an administrative write through the attached writer, as the store
-     * resolves the author of the commit.
+     * resolves the author of the commit. The write then expects that pseudonym ({@link Caller#expecting(String)}), so
+     * a directory that answers another one for the save ends it as a conflict instead of authoring it unchecked.
      *
      * @return {@link StoreOutcome#OK} with the pseudonym; the non-success of the resolution; or
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before the attach
@@ -1581,8 +1582,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             String path = PersonSave.path(pseudonym);
             byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member().name(),
                     before.member().memberships(), before.since());
-            PersonSave.Result result = saved("confirm", author, pseudonym, List.of(new GitTreeEdit.Put(path, content)),
-                    attestation, tip -> {
+            PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
+                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, authorPseudonym)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
@@ -1650,8 +1651,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            PersonSave.Result result = saved("erase", administrator, pseudonym, List.of(new GitTreeEdit.Delete(path)),
-                    attestation, tip -> {
+            PersonSave.Result result = saved("erase", administrator.expecting(author), pseudonym,
+                    List.of(new GitTreeEdit.Delete(path)), attestation, tip -> {
                         if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }

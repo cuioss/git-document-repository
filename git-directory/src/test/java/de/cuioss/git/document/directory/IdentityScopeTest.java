@@ -233,6 +233,47 @@ class IdentityScopeTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-DIR-7, GDR-STORE-19: an administrative write whose administrator the directory answers differently after the check of the unbound entry is the store's identity conflict")
+    void administrativeWritesStayUnderTheCheckedPseudonym(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String unbound = new Pseudonyms().next();
+        String memberships = "\nmemberships:\n  - team: team:payments\n    role: role:security-champion\n";
+        var tip = commitOnMain(remote.repository(), Map.of(
+                path(bound), "subject-hash: " + hash(word()) + "\nconfirmed: 2026-11-18\nname: " + word()
+                + memberships + "since: 2026-11-17\n",
+                path(unbound), "name: " + word() + memberships + "since: 2026-11-17\n"));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var scripted = new Scripted(new Pseudonyms().next(), new Pseudonyms().next());
+        var opened = openPersons(remote, alias, tree(directory(alias), SCRIPTED_ID), temp, scripted);
+
+        try (opened) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            var administrator = Caller.of(AUTHORITY, word());
+
+            // every write first resolves the administrator for the check, and the save resolves the pair again
+            scripted.switchAfter(1);
+            var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS);
+            scripted.switchAfter(1);
+            var changed = persons.save(administrator, attestation(),
+                    new PersonEntry.Member(unbound, word(), MEMBERSHIPS));
+            scripted.switchAfter(1);
+            var confirmed = persons.confirm(bound, administrator, attestation());
+            scripted.switchAfter(1);
+            var erased = persons.erase(unbound, administrator, attestation());
+
+            var conflict = new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT));
+            assertAll(
+                    () -> assertEquals(conflict, prefilled.outcome(), "saveUnbound"),
+                    () -> assertEquals(conflict, changed.outcome(), "save"),
+                    () -> assertEquals(conflict, confirmed.outcome(), "confirm"),
+                    () -> assertEquals(conflict, erased.outcome(), "erase"),
+                    () -> assertEquals(Caller.IDENTITY_CHANGED, prefilled.detail(), "naming no pseudonym"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()), "nothing is pushed"));
+        }
+    }
+
     /** A person directory that answers one pseudonym and, after a number of lookups, another. */
     private static final class Scripted implements PersonDirectory {
 
