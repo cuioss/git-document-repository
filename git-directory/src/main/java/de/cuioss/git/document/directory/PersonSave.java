@@ -33,7 +33,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveResult;
@@ -56,9 +56,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One save of a person entry onto {@code main} of the persons' repository over the attached writer: the draft of the
  * entry's edits under the key {@code persons/<pseudonym>} of the collection {@value #COLLECTION} (kind
- * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), authored by the given {@link Author}:
- * the pseudonym of the entry without an address for a first login (GDR-NFR-3), the administrator for a prefilled
- * entry; then the save with a {@link SaveStep} that
+ * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), on behalf of the given {@link Caller},
+ * whose pseudonym the writer resolves as the author: the pair of the first login without an address (GDR-NFR-3), the
+ * administrator for a prefilled entry; then the save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
  * any draft is written, so an unchanged save never skips the check.
@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
  * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. Whether the attached clone
- * is the writer's own clone is not checked: {@code git-store} offers no accessor for it.
+ * is the writer's own clone, {@link StoreWriter#repository()}, is not checked.
  */
 final class PersonSave {
 
@@ -242,10 +242,10 @@ final class PersonSave {
      *
      * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
-     * @param author      the author of the commit, whose pseudonym is its {@code Actor}: the pseudonym of the entry
-     *                    for a first login, that of the administrator for a prefilled entry
+     * @param caller      the caller of the commit, whose pseudonym the writer resolves as its author and
+     *                    {@code Actor}: the pair of the first login, the administrator for a prefilled entry
      * @param pseudonym   the pseudonym of the entry, the key of the draft
-     * @param attestation what the application attests about the author
+     * @param attestation what the application attests about the caller
      * @param edits       the edits of the draft, at least one
      * @param message     the commit message, naming no value of the entry
      * @param index       the published index, whose parsed entries the step reuses for unchanged files; may be
@@ -255,7 +255,7 @@ final class PersonSave {
      */
     // the nine arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    static Result save(StoreWriter writer, Repository clone, Author author, String pseudonym, Attestation attestation,
+    static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         List<GitTreeEdit> draftEdits = edits;
         try {
@@ -275,7 +275,7 @@ final class PersonSave {
             return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     MainTip.MAIN + ": " + e.getClass().getSimpleName())));
         }
-        return saveDraft(new Target(writer, clone), author, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(new Target(writer, clone), caller, pseudonym, attestation, draftEdits, message, index, check);
     }
 
     /**
@@ -333,16 +333,23 @@ final class PersonSave {
     /** Saves the draft of the edits, its step checking the tip of every attempt. */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    private static Result saveDraft(Target target, Author author, String pseudonym, Attestation attestation,
+    private static Result saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
-        StoreResult<String> drafted = writer.draft(author, key, edits, message);
+        // the draft and the save are authored by the pseudonym resolved here: a binding published between them ends
+        // the save as the store's identity conflict instead of looking for the draft under another pseudonym
+        StoreResult<String> author = writer.pseudonym(caller);
+        if (!author.isOk()) {
+            return new Failed(author);
+        }
+        Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
+        StoreResult<String> drafted = writer.draft(expecting, key, edits, message);
         if (!drafted.isOk()) {
             return new Failed(drafted);
         }
         var step = new Step(check, index, target.repository());
-        SaveResult saved = writer.save(author, attestation, key, Map.of(), message, step);
+        SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
             // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
             case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);

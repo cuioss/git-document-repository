@@ -339,9 +339,14 @@ class CommitSignatureTest {
         }
     }
 
-    /** The writer under test with its clone and its transport double. */
-    private record Fixture(StoreWriter writer, Path gitDir, ScriptedRepositoryOperations operations)
-            implements AutoCloseable {
+    /** The writer under test with its clone, its transport double and its person directory. */
+    private record Fixture(StoreWriter writer, Path gitDir, ScriptedRepositoryOperations operations,
+    TestPersonDirectory persons) implements AutoCloseable {
+
+        /** The caller the directory of the writer resolves to the author. */
+        Caller caller(Author author) {
+            return persons.caller(author);
+        }
 
         @Nullable
         ObjectId localTip(String ref) throws IOException {
@@ -356,12 +361,12 @@ class CommitSignatureTest {
         }
 
         String draft(Author author, DocumentKey key) {
-            return value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word() + "x",
+            return value(writer.draft(caller(author), key, List.of(new GitTreeEdit.Put(word() + "x",
                     content().getBytes(StandardCharsets.UTF_8))), word()));
         }
 
         SaveResult save(Author author, DocumentKey key) {
-            return writer.save(author, ATTESTATION, key, Map.of(), word());
+            return writer.save(caller(author), ATTESTATION, key, Map.of(), word());
         }
 
         @Override
@@ -376,9 +381,10 @@ class CommitSignatureTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(true), List.of(), signing,
-                operations, Clock.fixed(now, ZoneOffset.UTC)));
-        return new Fixture(writer, gitDir, operations);
+        var persons = new TestPersonDirectory();
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(true), List.of(),
+                new StoreProviders(signing, persons, null), operations, Clock.fixed(now, ZoneOffset.UTC)));
+        return new Fixture(writer, gitDir, operations, persons);
     }
 
     /** A per-document repository: {@code main} and a working branch that forked from it. */
@@ -429,7 +435,7 @@ class CommitSignatureTest {
                 fixture.draft(author, key);
 
                 var saved = assertInstanceOf(SaveResult.Saved.class,
-                        fixture.writer().save(author, attestation, key, Map.of(), word()));
+                        fixture.writer().save(fixture.caller(author), attestation, key, Map.of(), word()));
 
                 var id = ObjectId.fromString(saved.commitId());
                 assertSignedBy(remote.repository(), id, source.key());
@@ -460,7 +466,7 @@ class CommitSignatureTest {
             try (var fixture = open(remote, source)) {
                 fixture.draft(author, key);
 
-                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.writer().save(author, ATTESTATION, key,
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.writer().save(fixture.caller(author), ATTESTATION, key,
                         Map.of(), word(), attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(stepped,
                                 content().getBytes(StandardCharsets.UTF_8))))));
 
@@ -481,7 +487,7 @@ class CommitSignatureTest {
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(fixture.persons().caller(pseudonym()), ATTESTATION, key));
 
                 assertSignedBy(remote.repository(), ObjectId.fromString(version.commitId()), source.key());
             }
@@ -499,7 +505,7 @@ class CommitSignatureTest {
             var source = TestKeys.ed25519().source();
 
             try (var fixture = open(remote, source)) {
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(fixture.persons().caller(pseudonym()), ATTESTATION, key));
 
                 assertSignedBy(remote.repository(), ObjectId.fromString(version.commitId()), source.key());
             }
@@ -565,7 +571,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, detail), saved, "the save"),
@@ -588,7 +594,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
@@ -614,7 +620,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(outcome, target + ": signing: not signed"), saved,
@@ -643,8 +649,9 @@ class CommitSignatureTest {
                         "the exception of the source propagates out of the save");
                 // the finalize on the same writer also shows that the save finalized its locks on the way out
                 var writer = fixture.writer();
+                var caller = fixture.caller(author);
                 var fromFinalize = assertThrows(IllegalStateException.class,
-                        () -> writer.finalizeVersion(author, ATTESTATION, key),
+                        () -> writer.finalizeVersion(caller, ATTESTATION, key),
                         "the exception of the source propagates out of the finalize");
 
                 var logged = SourceSignerTest.logged();
@@ -703,7 +710,7 @@ class CommitSignatureTest {
                 var draft = fixture.draft(author, key);
 
                 var saved = fixture.save(author, key);
-                var finalized = fixture.writer().finalizeVersion(author, ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key);
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
@@ -729,7 +736,8 @@ class CommitSignatureTest {
             var operations = new ScriptedRepositoryOperations();
 
             var opened = StoreWriter.open(storeRepository, gitDir, user, configuration(false), List.of(),
-                    TestKeys.ed25519().source(), operations, Clock.systemUTC());
+                    new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), null), operations,
+                    Clock.systemUTC());
 
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "signing.key is missing"), opened,

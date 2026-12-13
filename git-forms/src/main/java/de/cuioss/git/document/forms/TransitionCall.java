@@ -23,8 +23,9 @@ import java.util.Map;
 
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Author;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,9 +34,11 @@ import org.jspecify.annotations.Nullable;
  * A stage operation ({@code complete} or {@code reopen}, GDR-FORMS-5) is the self-loop of the current state on
  * {@code save} named after the operation, carrying the operation and the stage.
  *
- * @param author         the author
- * @param attestation    what the caller attests about the author, as the caller passed it
- * @param verified       whether the identity of the author was verified for this transition
+ * @param caller         the caller, passed to every draft, save and finalize of the store
+ * @param pseudonym      the pseudonym of the caller, resolved once through {@link StoreWriter#pseudonym(Caller)}
+ *                       before the transition ran: the owner of the draft and the {@code by} of a completion
+ * @param attestation    what the caller attests about themselves, as the caller passed it
+ * @param verified       whether the identity of the caller was verified for this transition
  * @param key            the document or entry
  * @param transition     the transition
  * @param change         the caller's edits, expected blob ids and message
@@ -43,7 +46,7 @@ import org.jspecify.annotations.Nullable;
  * @param stageOperation the stage operation of a {@code complete} or {@code reopen}; {@code null} for a transition
  * @param at             the instant of the call, recorded as {@code completion.at} by a {@code complete}
  */
-record TransitionCall(Author author, Attestation attestation, boolean verified, DocumentKey key,
+record TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
 Transition transition, Change change, String documentPath, @Nullable StageOperation stageOperation, Instant at) {
 
     /** The key of the instant of a completion in {@value Stages#COMPLETION}. */
@@ -55,30 +58,31 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     /**
      * Creates the input of a transition, which is no stage operation, at the current instant.
      *
-     * @param author       the author
-     * @param attestation  what the caller attests about the author
-     * @param verified     whether the identity of the author was verified
+     * @param caller       the caller
+     * @param pseudonym    the pseudonym of the caller, resolved once before the transition ran
+     * @param attestation  what the caller attests about themselves
+     * @param verified     whether the identity of the caller was verified
      * @param key          the document or entry
      * @param transition   the transition
      * @param change       the caller's edits, expected blob ids and message
      * @param documentPath the path of the file of the document or entry
      */
-    TransitionCall(Author author, Attestation attestation, boolean verified, DocumentKey key, Transition transition,
-            Change change, String documentPath) {
-        this(author, attestation, verified, key, transition, change, documentPath, null, Instant.now());
+    TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
+            Transition transition, Change change, String documentPath) {
+        this(caller, pseudonym, attestation, verified, key, transition, change, documentPath, null, Instant.now());
     }
 
     /**
      * The value of {@value Stages#COMPLETION} a {@code complete} writes into the part of its stage: {@code at} the
-     * instant of the call in UTC, ISO 8601 to the second, and {@code by} the pseudonym of the author, never a name
-     * (GDR-NFR-3).
+     * instant of the call in UTC, ISO 8601 to the second, and {@code by} the pseudonym of the caller, never a name,
+     * an authority or a subject (GDR-NFR-3).
      *
      * @return the completion, a new mutable map
      */
     Map<String, @Nullable Object> completion() {
         Map<String, @Nullable Object> completion = new LinkedHashMap<>();
         completion.put(COMPLETION_AT, at.truncatedTo(ChronoUnit.SECONDS).toString());
-        completion.put(COMPLETION_BY, author.pseudonym());
+        completion.put(COMPLETION_BY, pseudonym);
         return completion;
     }
 

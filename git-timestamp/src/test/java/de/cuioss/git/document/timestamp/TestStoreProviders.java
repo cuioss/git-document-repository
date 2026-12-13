@@ -16,7 +16,10 @@
 package de.cuioss.git.document.timestamp;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static org.easymock.EasyMock.anyString;
+import static org.easymock.EasyMock.eq;
 import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.getCurrentArgument;
 import static org.easymock.EasyMock.mock;
 import static org.easymock.EasyMock.replay;
 
@@ -37,8 +40,8 @@ import de.cuioss.git.document.store.StoreResult;
 /**
  * Test doubles of the two store providers the end-to-end anchoring test needs besides the anchor provider, since the
  * test doubles of {@code git-store} are not published: a {@link SigningKeySource} over an Ed25519 key pair the JDK
- * generates, a real signing implementation and therefore written by hand, and a {@link PersonDirectory} that knows
- * nobody, an EasyMock mock.
+ * generates, a real signing implementation and therefore written by hand, and a {@link PersonDirectory} that resolves
+ * the pseudonym of a caller of one authority, an EasyMock mock.
  */
 final class TestStoreProviders {
 
@@ -47,6 +50,9 @@ final class TestStoreProviders {
 
     /** The id of the person directory, the value of {@code directory.persons.provider}. */
     static final String DIRECTORY_ID = "test-directory";
+
+    /** The authority whose callers the person directory resolves, each to its subject as the pseudonym. */
+    static final String AUTHORITY = "test-authority";
 
     /** The SSH key type of Ed25519 (RFC 8709, 4). */
     private static final String KEY_TYPE = "ssh-ed25519";
@@ -72,16 +78,19 @@ final class TestStoreProviders {
     }
 
     /**
-     * Creates a person directory that knows nobody: an EasyMock mock that answers its {@link PersonDirectory#id()} and
-     * nothing else. The anchoring test reads only the id, by which {@code StoreProviders.select} picks the directory;
-     * any other call throws an {@link AssertionError}, so a store path that started to consult the directory would fail
-     * the test instead of passing on a scripted answer.
+     * Creates a person directory that knows only the callers of {@value #AUTHORITY}: an EasyMock mock that answers its
+     * {@link PersonDirectory#id()}, by which {@code StoreProviders.select} picks the directory, and
+     * {@link PersonDirectory#pseudonym(String, String)} for {@value #AUTHORITY} with the subject itself, which the
+     * store resolves the author of every write through. Any other call throws an {@link AssertionError}, so a store path
+     * that started to consult the directory otherwise would fail the test instead of passing on a scripted answer.
      *
      * @return the directory
      */
     static PersonDirectory directory() {
         PersonDirectory directory = mock(PersonDirectory.class);
         expect(directory.id()).andStubReturn(DIRECTORY_ID);
+        expect(directory.pseudonym(eq(AUTHORITY), anyString()))
+                .andStubAnswer(() -> StoreResult.ok((String) getCurrentArgument(1)));
         replay(directory);
         return directory;
     }

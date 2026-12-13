@@ -94,6 +94,9 @@ class IndexInCallbackTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -179,7 +182,8 @@ class IndexInCallbackTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         return value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
-                TestKeys.ed25519().source(), new ScriptedRepositoryOperations(), Clock.fixed(now, ZoneOffset.UTC)));
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), new ScriptedRepositoryOperations(),
+                Clock.fixed(now, ZoneOffset.UTC)));
     }
 
     private static Map<DocumentCollection, IndexContributor<String>> contributors(Layout layout,
@@ -188,8 +192,8 @@ class IndexInCallbackTest {
     }
 
     /** Drafts a change of the document file, so the save moves the working branch and re-reads the document. */
-    private static Author draft(StoreWriter writer, Layout layout) {
-        var author = Author.of(word());
+    private Caller draft(StoreWriter writer, Layout layout) {
+        var author = persons.caller(word());
         value(writer.draft(author, layout.key(),
                 List.of(new GitTreeEdit.Put(layout.path(), content().getBytes(StandardCharsets.UTF_8))), word()));
         return author;

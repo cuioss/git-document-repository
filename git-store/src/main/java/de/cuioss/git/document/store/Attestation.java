@@ -26,9 +26,11 @@ import java.util.Objects;
  * The store never interprets an attestation. It reads {@link #trailers()} exactly once per save or finalize, before
  * anything is read from or written to the clone, and checks the syntax only: every key consists of ASCII letters,
  * digits and {@code -}, the form of a trailer key of {@code git interpret-trailers} (checked against its manual of Git
- * 2.56.1), of at most 64 characters; every value is on one line, without a control character, of at most 1024
- * characters; there are at most 32 trailers; no key occurs twice and none is reserved ({@code Actor} or
- * {@code Identity-Verification}), each compared without regard to case, as Git compares trailer keys. A violation ends
+ * 2.56.1), of at most 64 characters; every value is on one line, without a control character, without U+2028 or
+ * U+2029 and without the bidirectional formatting characters U+202A to U+202E, of at most 1024 characters; there are
+ * at most 32 trailers; no key occurs twice and none is reserved ({@code Actor}, {@code Identity-Verification} or
+ * {@code Source-Commit}, the trailer a version commit names its finalized source commit with), each compared without
+ * regard to case, as Git compares trailer keys. A violation ends
  * the save or finalize with {@link StoreOutcome#MALFORMED} before anything is written, with a detail naming the position
  * and the rule, never a key or a value; so does a key that the configuration list {@code commit.required-trailers}
  * names and the attestation lacks.

@@ -24,7 +24,10 @@ import java.util.random.RandomGenerator;
  * lost lease, is not retried back to back. {@link ExplicitSave} and {@link DocumentFinalization} call it after an attempt
  * lost its lease and before the next one, never after the last attempt, and outside the transport lock of the clone,
  * so a fetch or another operation's attempt runs meanwhile; the maintenance lock, and for a save the lock of its draft,
- * stay held.
+ * stay held. The close of the writer does not wait for the pause: after a pause that ran its time, the caller reads the
+ * closed flag of the clone ({@link ExplicitSave.Clone#isClosed()}) and, when the writer was closed meanwhile, ends
+ * {@link de.cuioss.git.document.core.GitOutcome#REJECTED} with the detail {@value ExplicitSave#RETRY_CLOSED} instead of
+ * starting the next attempt on the released repository.
  * <p>
  * The default, {@link #backoff()}, waits at most {@value #BASE_MILLIS} ms after the first lost attempt and doubles
  * that bound per further lost attempt up to {@value #CAP_MILLIS} ms, and waits a random time between half the bound

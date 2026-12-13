@@ -49,7 +49,6 @@ import java.util.stream.Collectors;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -178,7 +177,7 @@ class TypedLinkCheckTest {
 
         /** Saves the given edits by {@code submit}. */
         DocumentTransitions.Result submit(DocumentKey key, List<GitTreeEdit> edits) {
-            return transitions.perform(Author.of("p-author"), ATTESTATION, key, "submit",
+            return transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit",
                     DocumentTransitions.Change.of(edits, "Submit"));
         }
 
@@ -446,7 +445,7 @@ class TypedLinkCheckTest {
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
-            check.run(savedTip, () -> transitions.perform(Author.of("p-author"), ATTESTATION, key, "keep",
+            check.run(savedTip, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "keep",
                     DocumentTransitions.Change.of(List.of(), "Keep")));
         }
     }
@@ -532,7 +531,7 @@ class TypedLinkCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
                     DocumentTransitionsTest.VERIFY_EVERY);
-            check.run(approved, () -> transitions.perform(Author.of("p-author"), ATTESTATION, key, "approve",
+            check.run(approved, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve",
                     DocumentTransitions.Change.of(List.of(), "Approve")));
         }
     }

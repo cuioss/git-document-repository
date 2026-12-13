@@ -51,7 +51,10 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * {@code drafts.expiry}, computed in UTC, is deleted by {@link ReferenceUpdater#compareAndDelete} expecting the tip
  * that was read as stale, so a draft changed meanwhile is kept. The deletes run under the exclusive side of the
  * clone's maintenance lock, so no in-process draft write or save runs while a draft is deleted: a write that found its
- * draft present cannot lose it before its compare-and-swap. Every applied-draft reference
+ * draft present cannot lose it before its compare-and-swap. The expiry never waits for that side
+ * ({@link RepositoryGuard#exclusive}): while a draft write, a save, a finalize or another expiry holds the lock, it
+ * ends at once as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, nothing
+ * deleted and no garbage collected, and the caller retries later. Every applied-draft reference
  * ({@link StoreReferences#APPLIED}) whose draft no longer exists is deleted the same way, so it keeps no draft commit
  * alive.
  * <p>
@@ -154,6 +157,10 @@ final class DraftExpiry {
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #OUT_OF_RANGE} when {@code now} or {@code now}
      *         minus {@code drafts.expiry} lies outside the range of {@link OffsetDateTime} (such as
      *         {@link Instant#MAX}), nothing deleted and no garbage collected; the passed-on
+     *         {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, without waiting, when another
+     *         operation of the clone holds the maintenance lock, nothing deleted and no garbage collected, so the caller
+     *         retries later; {@link StoreOutcome#REFUSED} with the detail {@value RepositoryGuard#REENTERED} for a call
+     *         from a callback that holds the shared side; the passed-on
      *         {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID}; or the passed-on
      *         {@link GitOutcome#FAILED} of a failed read, delete or garbage collection, the detail naming the
      *         exception class or the reference only

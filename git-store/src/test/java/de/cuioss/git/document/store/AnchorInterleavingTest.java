@@ -110,6 +110,9 @@ class AnchorInterleavingTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -181,7 +184,7 @@ class AnchorInterleavingTest {
         var clock = new MovableClock(Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next()));
         var gitDir = temp.resolve(word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(provider.id()), List.of(),
-                new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), provider), operations,
+                new StoreProviders(TestKeys.ed25519().source(), persons, provider), operations,
                 clock));
         return new Fixture(writer, operations, provider, clock, gitDir);
     }
@@ -219,8 +222,8 @@ class AnchorInterleavingTest {
         return key;
     }
 
-    private static Author draft(StoreWriter writer, DocumentKey key) {
-        var author = Author.of(word());
+    private Caller draft(StoreWriter writer, DocumentKey key) {
+        var author = persons.caller(word());
         value(writer.draft(author, key, List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))),
                 word()));
         return author;
@@ -308,7 +311,7 @@ class AnchorInterleavingTest {
         private final FutureTask<SaveResult> save;
         private final Thread thread;
 
-        SaveThread(StoreWriter writer, Author author, DocumentKey key) {
+        SaveThread(StoreWriter writer, Caller author, DocumentKey key) {
             save = new FutureTask<>(() -> writer.save(author, ATTESTATION, key, Map.of(), word()));
             thread = new Thread(save);
             // a save stuck on a lock of the clone must not keep the JVM alive

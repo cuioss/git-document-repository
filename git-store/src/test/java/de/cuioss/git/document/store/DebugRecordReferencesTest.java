@@ -78,15 +78,17 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The debug records of the write path name the alias of the repository and the outcome or the class of an exception,
  * never a reference that carries a document: not the working or collection branch, not a version reference, not a draft
- * reference, each of which names the document id, and a draft reference also the pseudonym (GDR-NFR-3). Every path
- * that wrote such a record before is driven once: a finalize that loses its lease and one that only completes its version reference,
- * a save that loses its lease and one whose step throws, a draft write that loses its draft, an expiry that keeps a
- * draft changed meanwhile, and a listener whose new commits cannot be read. Every lost lease uses the
+ * reference, each of which names the document id, and a draft reference also the pseudonym (GDR-NFR-3). Seven paths
+ * are driven, each once: a finalize that loses its lease and one that only completes its version reference, a save
+ * that loses its lease and one whose step throws, a draft write that loses its draft, an expiry that keeps a draft
+ * changed meanwhile, and a listener whose new commits cannot be read. Every lost lease uses the
  * {@link RecordingLeasePause} that never sleeps.
  * <p>
- * Only the debug records of {@code git-store} are inspected: the catalogued INFO and WARN records and the result
- * details name a reference by the specification's contract. Names, ids, pseudonyms, paths and contents are generated;
- * the outcomes are the specified vocabulary.
+ * The test covers these seven paths only. A debug record of {@code git-store} on any other path, and any record a path
+ * writes only under an input the test does not supply, is not checked here; the test is no sweep of every debug record
+ * of the module. Only the debug records of {@code git-store} are inspected: the catalogued INFO and WARN records and the
+ * result details name a reference by the specification's contract. Names, ids, pseudonyms, paths and contents are
+ * generated; the outcomes are the specified vocabulary.
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
@@ -101,6 +103,9 @@ class DebugRecordReferencesTest {
 
     @TempDir
     Path temp;
+
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
 
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 8, 16).next();
@@ -233,8 +238,9 @@ class DebugRecordReferencesTest {
         var pause = RecordingLeasePause.recording();
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository,
-                temp.resolve(word() + ".git"), user, configuration(), List.of(), operations,
-                Clock.fixed(time(), ZoneOffset.UTC), pause), TestKeys.ed25519().source()));
+                        temp.resolve(word() + ".git"), user, configuration(), List.of(), operations,
+                        Clock.fixed(time(), ZoneOffset.UTC), pause),
+                new StoreProviders(TestKeys.ed25519().source(), persons, null)));
         return new Fixture(writer, alias, operations, pause);
     }
 
@@ -249,7 +255,7 @@ class DebugRecordReferencesTest {
         try (var fixture = open(remote)) {
             fixture.operations().failPushTo(StoreReferences.MAIN, GitOutcome.LEASE_REFUSED);
 
-            var finalized = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
+            var finalized = fixture.writer().finalizeVersion(persons.caller(author), Attestation.empty(), key);
 
             assertAll(
                     () -> assertTrue(finalized.isOk(), () -> "finalized on the second attempt: " + finalized.detail()),
@@ -268,9 +274,9 @@ class DebugRecordReferencesTest {
 
         try (var fixture = open(remote)) {
             fixture.operations().failPushTo(StoreReferences.version(key, 1), GitOutcome.REJECTED);
-            var incomplete = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
+            var incomplete = fixture.writer().finalizeVersion(persons.caller(author), Attestation.empty(), key);
 
-            var completed = fixture.writer().finalizeVersion(author, Attestation.empty(), key);
+            var completed = fixture.writer().finalizeVersion(persons.caller(author), Attestation.empty(), key);
 
             assertAll(
                     () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "the version reference was not pushed"),
@@ -288,10 +294,10 @@ class DebugRecordReferencesTest {
         var author = Author.of(pseudonym());
 
         try (var fixture = open(remote)) {
-            value(fixture.writer().draft(author, key, put(), word()));
+            value(fixture.writer().draft(persons.caller(author), key, put(), word()));
             fixture.operations().failPushTo(StoreReferences.target(key), GitOutcome.LEASE_REFUSED);
 
-            var saved = fixture.writer().save(author, Attestation.empty(), key, Map.of(), word());
+            var saved = fixture.writer().save(persons.caller(author), Attestation.empty(), key, Map.of(), word());
 
             assertAll(
                     () -> assertInstanceOf(SaveResult.Saved.class, saved, "saved on the second attempt"),
@@ -308,10 +314,11 @@ class DebugRecordReferencesTest {
         var author = Author.of(pseudonym());
 
         try (var fixture = open(remote)) {
-            value(fixture.writer().draft(author, key, put(), word()));
+            value(fixture.writer().draft(persons.caller(author), key, put(), word()));
             // the first attempt loses its lease, which writes debug records; the step of the second attempt throws
             fixture.operations().failPushTo(StoreReferences.target(key), GitOutcome.LEASE_REFUSED);
             var writer = fixture.writer();
+            var caller = persons.caller(author);
             var thrown = new IllegalStateException(word());
             int[] calls = new int[1];
             var attestation = Attestation.empty();
@@ -326,7 +333,7 @@ class DebugRecordReferencesTest {
             };
 
             var failure = assertThrows(IllegalStateException.class,
-                    () -> writer.save(author, attestation, key, expectedBlobIds, message, step),
+                    () -> writer.save(caller, attestation, key, expectedBlobIds, message, step),
                     "the exception of the step is not caught");
 
             assertAll(

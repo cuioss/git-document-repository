@@ -88,7 +88,7 @@ first request a provider sends. A JVM whose default TLS context cannot be built,
 . Once `built.isOk()`, hand `built.value()` to `StoreProviders.select` as a candidate anchor provider, together with
   the application's own candidates for the signing key source and the person directory. Then open the writer with the
   selected providers, as in xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order], third
-  item (the overload that takes `StoreProviders`):
+  item (`StoreWriter.open` takes the `StoreProviders`, its only form):
 +
 [source,java]
 ----
@@ -116,7 +116,8 @@ var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.
 ----
 +
 Source: `Rfc3161AnchoringTest#shouldAnchorAndVerifyFinalize`: `opened` holds the `StoreWriter` and the configured
-provider; `author()`, `ATTESTATION` and `key` are the test's author, empty `Attestation` and document key; `remote` is
+provider; `author()` is the test's `Caller`, whose pseudonym the person directory resolves, `ATTESTATION` and `key`
+the empty `Attestation` and the document key; `remote` is
 the `git-testing` local remote. The same configured instance serves the verification.
 
 == Tasks

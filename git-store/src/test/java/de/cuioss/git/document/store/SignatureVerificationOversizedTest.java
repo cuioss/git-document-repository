@@ -196,6 +196,34 @@ class SignatureVerificationOversizedTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-14: a reference naming an oversized annotated tag is one MALFORMED finding, never loaded")
+    void oversizedTagIsOneFinding() throws Exception {
+        try (InMemoryRepository repository = inMemory()) {
+            long time = Generators.integers(1_000_000_000, 1_500_000_000).next();
+            ObjectId root = commit(repository, word(), time);
+            ObjectId oversized;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var tag = new TagBuilder();
+                tag.setTag(word());
+                tag.setObjectId(root, Constants.OBJ_COMMIT);
+                tag.setTagger(new PersonIdent(word(), "", (time + 1) * 1000, 0));
+                tag.setMessage("x".repeat(ExplicitSave.BLOB_LIMIT + 1));
+                oversized = inserter.insert(tag);
+                inserter.flush();
+            }
+            String reference = Constants.R_TAGS + word();
+            point(repository, reference, oversized);
+            streamLargeObjects(repository, oversized);
+
+            var result = verifyWithoutSigners(repository, reference);
+
+            assertTrue(result.isOk(), () -> "the verification ends with a report: " + result.detail());
+            assertEquals(List.of(new UnverifiedCommit(oversized.name(), Reason.MALFORMED)), result.value(),
+                    "the oversized tag is one finding; it is never parsed, so nothing behind it is reached");
+        }
+    }
+
     /** How the oversized commit is stored in the repository on disk. */
     enum Storage {
         /** A loose object under {@code objects/}. */

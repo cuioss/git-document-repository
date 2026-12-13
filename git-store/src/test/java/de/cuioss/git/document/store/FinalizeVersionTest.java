@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
@@ -92,7 +93,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link ScriptedRepositoryOperations} fails the push of one named reference and moves the remote between fetch and
  * push. With every log record captured down to trace, no path, content or pseudonym reaches a log record or a detail
  * (GDR-NFR-3). The version commit carries the store-composed subject {@code Finalize <collection>/<id> v<n>} followed by
- * the identity trailers (GDR-STORE-13), and a save that imitates both is never taken for a version commit whose
+ * the identity trailers (GDR-STORE-13) and, last, {@code Source-Commit} naming the finalized source commit, and a save that imitates both is never taken for a version commit whose
  * reference is missing.
  * <p>
  * Names, ids, pseudonyms, paths and contents are generated, long enough to appear nowhere by chance; the reference
@@ -177,6 +178,14 @@ class FinalizeVersionTest {
         var block = new StringBuilder("Actor: ").append(pseudonym).append('\n');
         TRAILERS.forEach(trailer -> block.append(trailer.key()).append(": ").append(trailer.value()).append('\n'));
         return block.toString();
+    }
+
+    /**
+     * The trailer block of a version commit: {@link #trailers(String)} followed, last, by {@code Source-Commit} with the
+     * full id of the finalized source commit.
+     */
+    private static String versionTrailers(String pseudonym, ObjectId source) {
+        return trailers(pseudonym) + "Source-Commit: " + source.name() + "\n";
     }
 
     private static Map<String, String> files(String... names) {
@@ -319,16 +328,24 @@ class FinalizeVersionTest {
         }
     }
 
-    /** The writer under test with its transport double and its pause between lost leases, which never sleeps. */
-    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause)
-            implements AutoCloseable {
+    /**
+     * The writer under test with its transport double, its pause between lost leases, which never sleeps, and its
+     * person directory.
+     */
+    private record Fixture(StoreWriter writer, ScriptedRepositoryOperations operations, RecordingLeasePause pause,
+    TestPersonDirectory persons) implements AutoCloseable {
+
+        /** The caller the directory of the writer resolves to the author. */
+        Caller caller(Author author) {
+            return persons.caller(author);
+        }
 
         StoreResult<Version> finalizeVersion(Author author, DocumentKey key) {
-            return writer.finalizeVersion(author, ATTESTATION, key);
+            return writer.finalizeVersion(caller(author), ATTESTATION, key);
         }
 
         StoreResult<Version> finalizeVersion(Author author, DocumentKey key, ObjectId pinned) {
-            return writer.finalizeVersion(author, ATTESTATION, key, pinned.name());
+            return writer.finalizeVersion(caller(author), ATTESTATION, key, pinned.name());
         }
 
         @Override
@@ -357,9 +374,11 @@ class FinalizeVersionTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
+        var persons = new TestPersonDirectory();
         var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
-                List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause), source));
-        return new Fixture(writer, operations, pause);
+                        List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
+                new StoreProviders(source, persons, null)));
+        return new Fixture(writer, operations, pause, persons);
     }
 
     /** A signing key source over a generated key that can be switched to unavailable. */
@@ -445,7 +464,7 @@ class FinalizeVersionTest {
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = fixture.persons().caller(pseudonym());
 
                 var failure = assertThrows(IllegalStateException.class,
                         () -> writer.finalizeVersion(author, throwing, key),
@@ -471,7 +490,7 @@ class FinalizeVersionTest {
             try (var fixture = open(remote)) {
                 int fetches = fixture.operations().fetches().size();
                 var writer = fixture.writer();
-                var author = Author.of(pseudonym());
+                var author = fixture.persons().caller(pseudonym());
                 var pinned = forked.working().name();
 
                 var failure = assertThrows(UnsupportedOperationException.class,
@@ -509,19 +528,19 @@ class FinalizeVersionTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-13: the version commit carries Actor and the attestation when every required key is set")
+        @DisplayName("GDR-STORE-13: the version commit carries Actor, the attestation and Source-Commit last")
         void finalizeCarriesActorAndAttestation(@Remote LocalRemote remote) throws Exception {
             var key = document();
-            fork(remote.repository(), key);
+            var forked = fork(remote.repository(), key);
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote, TestKeys.ed25519().source(),
                          configuration(List.of("Example-Key", "Example-Level")))) {
                 var version = value(fixture.finalizeVersion(author, key));
 
-                assertEquals(message(key, 1) + "\n\n" + trailers(author.pseudonym()),
+                assertEquals(message(key, 1) + "\n\n" + versionTrailers(author.pseudonym(), forked.working()),
                         parse(remote.repository(), ObjectId.fromString(version.commitId())).getFullMessage(),
-                        "the subject, Actor and the attestation verbatim and in order");
+                        "the subject, Actor, the attestation verbatim and in order, and the finalized source commit");
             }
         }
     }
@@ -555,9 +574,13 @@ class FinalizeVersionTest {
                                 parents(remote.repository(), firstCommit), "main tip and working tip"),
                         () -> assertEquals(forked.merged(), tree(remote.repository(), firstCommit),
                                 "the merged tree"),
-                        () -> assertEquals(message(key, 1) + "\n\n" + trailers(author.pseudonym()),
+                        () -> assertEquals(message(key, 1) + "\n\n"
+                                + versionTrailers(author.pseudonym(), forked.working()),
                                 parse(remote.repository(), firstCommit).getFullMessage(),
-                                "the store-composed subject followed by the identity trailers"),
+                                "the store-composed subject, the identity trailers and the merged working tip"),
+                        () -> assertEquals(message(key, 2) + "\n\n" + versionTrailers(author.pseudonym(), working),
+                                parse(remote.repository(), secondCommit).getFullMessage(),
+                                "v2 names the later working tip"),
                         () -> assertEquals(author.pseudonym(),
                                 parse(remote.repository(), firstCommit).getAuthorIdent().getName(),
                                 "the user who finalizes is the author"),
@@ -593,7 +616,7 @@ class FinalizeVersionTest {
             branch.putAll(entryFiles);
             branch.putAll(otherFiles);
             branch.putAll(counter);
-            commit(remote.repository(), StoreReferences.target(key), branch, mainTip);
+            var collectionTip = commit(remote.repository(), StoreReferences.target(key), branch, mainTip);
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
@@ -601,12 +624,38 @@ class FinalizeVersionTest {
 
                 var commit = ObjectId.fromString(version.commitId());
                 assertAll(
+                        () -> assertEquals(message(key, 1) + "\n\n" + versionTrailers(author.pseudonym(), collectionTip),
+                                parse(remote.repository(), commit).getFullMessage(),
+                                "Source-Commit names the collection branch tip the entry was taken from"),
                         () -> assertEquals(StoreReferences.version(key, 1), version.reference(), "v1"),
                         () -> assertEquals(List.of(mainTip), parents(remote.repository(), commit),
                                 "main is the only parent"),
                         () -> assertEquals(merged(base, entryFiles), tree(remote.repository(), commit),
                                 "only the entry's paths; no other entry, no counter file"),
                         () -> assertEquals(commit, tip(remote.repository(), version.reference()), "the reference pushed"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: a pinned finalize names the pinned commit in Source-Commit; v1 stays lightweight")
+        void pinnedFinalizeNamesThePinnedCommit(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var version = value(fixture.finalizeVersion(author, key, forked.working()));
+
+                var commit = ObjectId.fromString(version.commitId());
+                Ref reference = Objects.requireNonNull(remote.repository().exactRef(version.reference()),
+                        "the version reference exists");
+                assertAll(
+                        () -> assertEquals(message(key, 1) + "\n\n"
+                                + versionTrailers(author.pseudonym(), forked.working()),
+                                parse(remote.repository(), commit).getFullMessage(), "Source-Commit last, the pin"),
+                        () -> assertEquals(commit, reference.getObjectId(), "the reference names the commit"),
+                        () -> assertNull(remote.repository().getRefDatabase().peel(reference).getPeeledObjectId(),
+                                "a lightweight reference, no annotated tag object"));
             }
         }
 
@@ -627,6 +676,34 @@ class FinalizeVersionTest {
                         () -> assertEquals(forked.main(), tip(remote.repository(), v1), "v1 is not moved"),
                         () -> assertEquals(ObjectId.fromString(version.commitId()),
                                 tip(remote.repository(), version.reference()), "v2 on the version commit"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: after v999999999 the next finalize is REFUSED, nothing written or pushed")
+        void refusesFinalizeBeyondHighestVersion(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var highest = StoreReferences.version(key, StoreReferences.MAX_VERSION_NUMBER);
+            setRef(remote.repository(), highest, forked.main());
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var refused = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.REFUSED, refused.outcome(), "refused"),
+                        () -> assertEquals(DocumentFinalization.VERSIONS_EXHAUSTED, refused.detail(),
+                                "the detail names the rule"),
+                        () -> assertFalse(String.valueOf(refused.detail()).contains(key.id()),
+                                "the detail never names the key"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main is unchanged"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), highest),
+                                "the highest version is not moved"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.versions(key) + "v1000000000"),
+                                "no reference beyond the highest version on the remote"));
             }
         }
 
@@ -748,10 +825,10 @@ class FinalizeVersionTest {
             var crafted = message(key, 1) + "\n\n" + trailers(author.pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(forger, key, List.of(new GitTreeEdit.Put(
+                value(fixture.writer().draft(fixture.caller(forger), key, List.of(new GitTreeEdit.Put(
                         key.collection().name() + "/" + key.id() + ".json",
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(forger, ATTESTATION, key, Map.of(), crafted);
+                var refused = fixture.writer().save(fixture.caller(forger), ATTESTATION, key, Map.of(), crafted);
 
                 var version = value(fixture.finalizeVersion(author, key));
 
@@ -779,9 +856,9 @@ class FinalizeVersionTest {
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, key, List.of(new GitTreeEdit.Put(path,
+                value(fixture.writer().draft(fixture.caller(author), key, List.of(new GitTreeEdit.Put(path,
                         content().getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, ATTESTATION, key, Map.of(),
+                var refused = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(),
                         message(key, 1) + "\n\n" + word());
 
                 var version = value(fixture.finalizeVersion(author, key));
@@ -814,9 +891,9 @@ class FinalizeVersionTest {
             var forged = content();
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(entryPath,
+                value(fixture.writer().draft(fixture.caller(author), mainKey, List.of(new GitTreeEdit.Put(entryPath,
                         forged.getBytes(StandardCharsets.UTF_8))), word()));
-                var refused = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), message(key, 1));
+                var refused = fixture.writer().save(fixture.caller(author), ATTESTATION, mainKey, Map.of(), message(key, 1));
                 var mainAfterRefusal = tip(remote.repository(), StoreReferences.MAIN);
 
                 var version = value(fixture.finalizeVersion(author, key));
@@ -847,9 +924,9 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 for (String subject : subjects) {
-                    value(fixture.writer().draft(author, mainKey, List.of(new GitTreeEdit.Put(word(),
+                    value(fixture.writer().draft(fixture.caller(author), mainKey, List.of(new GitTreeEdit.Put(word(),
                             content().getBytes(StandardCharsets.UTF_8))), word()));
-                    var saved = fixture.writer().save(author, ATTESTATION, mainKey, Map.of(), subject);
+                    var saved = fixture.writer().save(fixture.caller(author), ATTESTATION, mainKey, Map.of(), subject);
 
                     assertInstanceOf(SaveResult.Saved.class, saved, () -> "saved: " + saved);
                 }
@@ -953,6 +1030,100 @@ class FinalizeVersionTest {
             }
         }
 
+        /**
+         * A pinned finalize merged v1 but its reference did not reach the remote; another save then moved the working
+         * branch. The retry pinned to the same saved commit completes v1 and compares that pinned commit, not the moved
+         * tip, with what v1 merged: its saved commit is in v1, so no newer save of its own exists.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a pinned repair after another save reports newerSaveExists against the pin, false")
+        void pinnedRepairComparesThePin(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var reference = StoreReferences.version(key, 1);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, forked.working());
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var later = commit(remote.repository(), StoreReferences.target(key),
+                        merged(tree(remote.repository(), forked.working()), files(word() + "n")), forked.working());
+
+                var repaired = fixture.finalizeVersion(author, key, forked.working());
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(List.of(forked.main(), forked.working()),
+                                parents(remote.repository(), versionCommit), "v1 merged the pinned commit"),
+                        () -> assertEquals(StoreResult.ok(new Version(reference, versionCommit.name(), 1, false)),
+                                repaired, "v1 completed; the pinned commit is no newer than v1"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), reference),
+                                "the reference on the remote"),
+                        () -> assertEquals(later, tip(remote.repository(), StoreReferences.target(key)),
+                                "the working branch moved on to the other save"));
+            }
+        }
+
+        /** The pin of a repair, resolved from the commit the unfinished finalize saved. */
+        private interface PinOf {
+
+            ObjectId of(Repository repository, ObjectId saved) throws IOException;
+        }
+
+        /**
+         * A numbered entry whose finalize merged v1 without its reference is repaired by a finalize pinned to a commit
+         * the clone does not hold as a commit: the repair completes v1 and reports a newer save, as for a per-document
+         * collection, and the retry that pins the same id is the conflict of the pin check.
+         */
+        private void numberedRepairWithAPin(LocalRemote remote, PinOf pinOf) throws IOException {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var reference = StoreReferences.version(key, 1);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var saved = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, saved);
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                var pin = pinOf.of(remote.repository(), saved);
+
+                var repaired = fixture.finalizeVersion(author, key, pin);
+                var retried = fixture.finalizeVersion(author, key, pin);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Version(reference, versionCommit.name(), 1, true)),
+                                repaired, "v1 completed; a pin that is no commit of the clone is not v1's commit"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), reference),
+                                "the reference on the remote"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), retried.outcome(),
+                                "the retry is the conflict of the pin check"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged by the repair and the retry"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered repair pinned to an id the clone never fetched completes v1, newer save")
+        void numberedRepairPinnedToAMissingCommit(@Remote LocalRemote remote) throws Exception {
+            numberedRepairWithAPin(remote, (repository, saved) -> ObjectId.fromString("1".repeat(40)));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered repair pinned to a tree id completes v1, newer save")
+        void numberedRepairPinnedToATree(@Remote LocalRemote remote) throws Exception {
+            numberedRepairWithAPin(remote, (repository, saved) -> {
+                try (var walk = new RevWalk(repository)) {
+                    return walk.parseCommit(saved).getTree().copy();
+                }
+            });
+        }
+
         @Test
         @DisplayName("GDR-STORE-6: a refused push of main is REJECTED at once; no version reference reaches the remote")
         void refusedPushOfMainIsRejected(@Remote LocalRemote remote) {
@@ -1052,10 +1223,10 @@ class FinalizeVersionTest {
             Thread.State[] parked = new Thread.State[1];
 
             try (var fixture = open(remote)) {
-                value(fixture.writer().draft(saver, saveKey, List.of(new GitTreeEdit.Put(word(),
+                value(fixture.writer().draft(fixture.caller(saver), saveKey, List.of(new GitTreeEdit.Put(word(),
                         content().getBytes(StandardCharsets.UTF_8))), word()));
                 fixture.operations().beforeNextPush(() -> {
-                    save[0] = new Thread(() -> saved.set(fixture.writer().save(saver, ATTESTATION, saveKey, Map.of(),
+                    save[0] = new Thread(() -> saved.set(fixture.writer().save(fixture.caller(saver), ATTESTATION, saveKey, Map.of(),
                             word())));
                     save[0].start();
                     try {
@@ -1431,6 +1602,49 @@ class FinalizeVersionTest {
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no v1"));
             }
         }
+
+        /**
+         * The writer is closed by another thread while the finalize sleeps in its pause; the close does not wait for the
+         * finalize, and the finalize reads the closed flag when the pause ends and starts no further attempt on the
+         * released clone.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a close while the pause sleeps ends the finalize as REJECTED, no further attempt")
+        void closeDuringPauseEndsTheFinalize(@Remote LocalRemote remote) {
+            var key = document();
+            var forked = fork(remote.repository(), key);
+            var author = Author.of(pseudonym());
+            var pause = RecordingLeasePause.recording();
+
+            try (var fixture = open(remote, TestKeys.ed25519().source(), configuration(), pause)) {
+                fixture.operations().failPushTo(StoreReferences.MAIN, refusals(ATTEMPTS));
+                var closed = new AtomicBoolean();
+                pause.runDuring(() -> {
+                    // the close runs on another thread, as an application closes its writer; the finalize holds the
+                    // shared maintenance lock, so a close from its own thread would be refused as a callback
+                    var closing = Thread.ofPlatform().name("closing").start(fixture.writer()::close);
+                    try {
+                        closing.join();
+                        closed.set(true);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertTrue(closed.get(), "the close ended while the finalize paused"),
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.REJECTED), null,
+                                        StoreReferences.MAIN + ": lease refused, writer closed during the retry pause"),
+                                result, "the finalize ends after the pause"),
+                        () -> assertEquals(List.of(1), pause.calls(), "the one pause"),
+                        () -> assertEquals(1, fixture.operations().pushes().size(), "no further attempt"),
+                        () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no v1"));
+            }
+        }
     }
 
     @Nested
@@ -1625,12 +1839,13 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
+                var caller = fixture.caller(author);
                 assertAll(
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, abbreviated),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, abbreviated),
                                 "abbreviated"),
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, upperCase),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, upperCase),
                                 "upper case"),
-                        () -> assertEquals(expected, writer.finalizeVersion(author, ATTESTATION, key, word()), "no hex"),
+                        () -> assertEquals(expected, writer.finalizeVersion(caller, ATTESTATION, key, word()), "no hex"),
                         () -> assertEquals(List.of(), fixture.operations().fetches(), "nothing fetched"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing pushed"));
             }

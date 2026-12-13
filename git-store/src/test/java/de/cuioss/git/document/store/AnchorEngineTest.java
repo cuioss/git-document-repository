@@ -125,6 +125,9 @@ class AnchorEngineTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
     }
@@ -216,7 +219,7 @@ class AnchorEngineTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var clock = new MovableClock(Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next()));
-        var providers = new StoreProviders(TestKeys.ed25519().source(), new TestPersonDirectory(), provider);
+        var providers = new StoreProviders(TestKeys.ed25519().source(), persons, provider);
         var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
                 configuration(provider == null ? null : provider.id(), versions, retry), List.of(), providers,
                 operations, clock));
@@ -260,8 +263,8 @@ class AnchorEngineTest {
         return key;
     }
 
-    private static SaveResult.Saved save(StoreWriter writer, DocumentKey key) {
-        var author = Author.of(pseudonym());
+    private SaveResult.Saved save(StoreWriter writer, DocumentKey key) {
+        var author = persons.caller(pseudonym());
         value(writer.draft(author, key,
                 List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
         return assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()),
@@ -408,24 +411,16 @@ class AnchorEngineTest {
         void nothingAnchoredWithoutProvider(@Remote LocalRemote remote) throws Exception {
             var key = forked(remote.repository());
 
-            try (var fixture = open(remote, null, null, NO_RETRY);
-                 var legacy = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
-                         temp.resolve(word() + ".git"), new TechnicalUser(word(), null,
-                                 new UsernamePasswordCredentialsProvider(word(), word())),
-                         configuration(null, null, NO_RETRY), List.of(), TestKeys.ed25519().source(),
-                         new ScriptedRepositoryOperations(), Clock.systemUTC()))) {
+            try (var fixture = open(remote, null, null, NO_RETRY)) {
                 save(fixture.writer(), key);
                 int fetches = fixture.operations().fetches().size();
                 int pushes = fixture.operations().pushes().size();
 
                 var anchoring = fixture.anchor();
-                var legacyAnchoring = value(legacy.anchor());
 
                 assertAll(
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of()), anchoring,
                                 "nothing anchored, nothing pending"),
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of()), legacyAnchoring,
-                                "the writer opened with a signing key source alone anchors nothing either"),
                         () -> assertEquals(fetches, fixture.operations().fetches().size(), "no fetch"),
                         () -> assertEquals(pushes, fixture.operations().pushes().size(), "no push"),
                         () -> assertTrue(refs(remote.repository(), StoreReferences.CHECKPOINTS).isEmpty(),
@@ -441,7 +436,7 @@ class AnchorEngineTest {
             var key = forked(remote.repository());
 
             try (var fixture = open(remote)) {
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key));
                 var finalizeCommit = ObjectId.fromString(version.commitId());
 
                 var anchoring = fixture.anchor();
@@ -468,7 +463,7 @@ class AnchorEngineTest {
             var provider = new ScriptedAnchorProvider("a" + word());
 
             try (var fixture = open(remote, provider, false, NO_RETRY)) {
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key));
 
                 var anchoring = fixture.anchor();
 
@@ -605,7 +600,7 @@ class AnchorEngineTest {
                 var schedule = fixture.writer().anchorPeriodically(executor);
 
                 var saved = save(fixture.writer(), key);
-                var finalized = fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "a due check ran after the operations");
                 // no handed-over due check may run once the provider recovers: only the due checks below count
@@ -947,7 +942,7 @@ class AnchorEngineTest {
 
                 var saved = save(fixture.writer(), key);
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "the due check after the save asks the provider");
-                var finalized = fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key);
+                var finalized = fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key);
                 var fetched = fixture.writer().fetch();
                 var savedAgain = save(fixture.writer(), key);
                 var notesWhileBlocked = remote.repository()
@@ -1209,7 +1204,7 @@ class AnchorEngineTest {
                     }
                 });
                 AtomicReference<@Nullable StoreResult<StoreWriter.Anchoring>> nested = new AtomicReference<>();
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 value(writer.draft(author, key,
                         List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
 
@@ -1340,7 +1335,7 @@ class AnchorEngineTest {
                 fixture.anchor();
                 var two = checkpoint(remote.repository(), 2);
 
-                var version = value(fixture.writer().finalizeVersion(Author.of(pseudonym()), ATTESTATION, key));
+                var version = value(fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key));
                 assertTrue(provider.awaitCalls(3, WAIT), "a due check after the finalize");
                 var last = fixture.anchor();
                 schedule.cancel();

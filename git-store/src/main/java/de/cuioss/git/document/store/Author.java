@@ -21,7 +21,9 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The author of a draft or a save: the user, named in the history by the pseudonym only.
+ * The resolved author of a draft, a save or a finalize: the pseudonym the active {@link PersonDirectory} returned for
+ * the {@link Caller} of the write, and the address the caller supplied. The user is named in the history by the
+ * pseudonym only.
  * <p>
  * {@link #toString()} renders the pseudonym only, never the address (GDR-NFR-3).
  *
@@ -29,9 +31,8 @@ import org.jspecify.annotations.Nullable;
  *                  so it must match {@code [A-Za-z0-9-]+} for a draft (see {@link StoreReferences#draft})
  * @param email     the author address; {@code null} when none is known. It is written only when {@code commit.email}
  *                  is {@code true} (see {@link StoreConfiguration.Commit})
- * @since 0.1
  */
-public record Author(String pseudonym, @Nullable String email) {
+record Author(String pseudonym, @Nullable String email) {
 
     /**
      * Checks the components.
@@ -42,7 +43,7 @@ public record Author(String pseudonym, @Nullable String email) {
      * @throws IllegalArgumentException if the address is blank or contains {@code <}, {@code >}, a carriage return, a
      *                                  line feed or a NUL character; the message names the component, never its value
      */
-    public Author {
+    Author {
         Objects.requireNonNull(pseudonym, "pseudonym");
         CommitIdentities.checkAddress(email);
     }
@@ -54,7 +55,7 @@ public record Author(String pseudonym, @Nullable String email) {
      * @return the author
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
-    public static Author of(String pseudonym) {
+    static Author of(String pseudonym) {
         return new Author(pseudonym, null);
     }
 

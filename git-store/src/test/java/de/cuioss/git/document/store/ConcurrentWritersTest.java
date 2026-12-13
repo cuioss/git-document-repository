@@ -123,6 +123,9 @@ class ConcurrentWritersTest {
     @TempDir
     Path temp;
 
+    /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
     private static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
     }
@@ -221,7 +224,7 @@ class ConcurrentWritersTest {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         return value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, temp.resolve(word() + ".git"), user,
                 configuration(attempts), List.of(), operations, Clock.fixed(Instant.now(), ZoneOffset.UTC),
-                RecordingLeasePause.recording()), TestKeys.ed25519().source()));
+                RecordingLeasePause.recording()), new StoreProviders(TestKeys.ed25519().source(), persons, null)));
     }
 
     /** A save onto a branch whose push is refused as a lost lease a number of times, then reaches the remote. */
@@ -237,7 +240,7 @@ class ConcurrentWritersTest {
         var refused = new GitOutcome[refusals];
         Arrays.fill(refused, GitOutcome.LEASE_REFUSED);
         operations.failPushTo(target, refused);
-        var author = Author.of(pseudonym());
+        var author = persons.caller(pseudonym());
         try (var writer = open(storeRepository, operations, BOUNDARY_ATTEMPTS)) {
             value(writer.draft(author, key, put(word(), text()), word()));
             var result = writer.save(author, ATTESTATION, key, Map.of(), word());
@@ -359,7 +362,7 @@ class ConcurrentWritersTest {
                 handles.add(operations);
                 var writer = open(storeRepository, operations);
                 writers.add(writer);
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 var path = word() + "-" + index;
                 var content = text();
                 expected.put(path, content);
@@ -413,7 +416,7 @@ class ConcurrentWritersTest {
             List<Callable<SaveResult>> saves = new ArrayList<>();
             for (int index = 0; index < writers.size(); index++) {
                 var writer = writers.get(index);
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 value(writer.draft(author, key, put(path, contents.get(index)), word()));
                 saves.add(() -> writer.save(author, ATTESTATION, key, expectedBlobIds, word()));
             }
@@ -440,7 +443,7 @@ class ConcurrentWritersTest {
         commit(remote.repository(), target, Map.of(word() + "-base", text()));
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var operations = new ScriptedRepositoryOperations();
-        var author = Author.of(pseudonym());
+        var author = persons.caller(pseudonym());
         AtomicReference<SaveResult> second = new AtomicReference<>();
 
         try (var writer = open(storeRepository, operations)) {
@@ -477,7 +480,7 @@ class ConcurrentWritersTest {
         try (var writer = open(storeRepository)) {
             List<Callable<SaveResult>> saves = new ArrayList<>();
             for (int index = 0; index < WRITERS; index++) {
-                var author = Author.of(pseudonym());
+                var author = persons.caller(pseudonym());
                 var path = word() + "-" + index;
                 var content = text();
                 expected.put(path, content);

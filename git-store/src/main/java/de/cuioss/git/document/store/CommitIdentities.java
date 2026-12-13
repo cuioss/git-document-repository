@@ -82,7 +82,7 @@ final class CommitIdentities {
     }
 
     /**
-     * Checks an address of an {@link Author} or a {@link TechnicalUser}.
+     * Checks an address of a {@link Caller}, an {@link Author} or a {@link TechnicalUser}.
      *
      * @param address the address, or {@code null} for none
      * @throws IllegalArgumentException if the address is blank or contains {@code <}, {@code >}, a carriage return, a

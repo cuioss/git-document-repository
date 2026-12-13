@@ -114,11 +114,13 @@ class VerifySignaturesTest {
         tree.put("signing", Map.of("key", word()));
         var configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
-        var author = Author.of("p-" + word());
+        var persons = new TestPersonDirectory();
+        var author = persons.caller("p-" + word());
         try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                      temp.resolve(word() + ".git"),
                      new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
-                     configuration, List.of(), source, new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                     configuration, List.of(), new StoreProviders(source, persons, null),
+                     new JGitRepositoryOperations(RemotePolicy.localOnly()),
                      Clock.fixed(Instant.ofEpochSecond(1_800_000_000L), ZoneOffset.UTC)))) {
             value(writer.draft(author, key,
                     List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));

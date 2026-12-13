@@ -40,7 +40,6 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.store.Author;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -146,7 +145,7 @@ class RunningNumbersTest {
         var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var first = RunningNumbers.newKey(numbered());
         var second = RunningNumbers.newKey(numbered());
-        var author = Author.of("p-author");
+        var author = TestPersons.caller("p-author");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,

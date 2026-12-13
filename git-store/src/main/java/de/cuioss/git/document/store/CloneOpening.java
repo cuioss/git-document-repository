@@ -38,11 +38,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Opens the bare clone of one {@link StoreWriter}: checks the arguments of {@link StoreWriter#open}, builds the
- * {@link Providers} from the signing key source or the selected {@link StoreProviders}, clones the remote if the clone
+ * {@link Providers} from the selected {@link StoreProviders}, whose person directory the writer itself holds, clones
+ * the remote if the clone
  * does not exist yet, opens the clone on a {@link RefusingFS}, refuses declared collections that hold one name twice
  * and a clone whose {@code origin} is not the registered remote, and builds the parts that work on the opened clone
- * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag of the
- * clone: among them one {@link CommitSignatures} per clone over the
+ * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag the
+ * {@link ExplicitSave.Clone} carries, so a save or finalize reads it after a pause between two attempts: among them one {@link CommitSignatures} per clone over the
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
  * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentFinalization} with the {@link LeasePause}
@@ -74,7 +75,7 @@ final class CloneOpening {
     }
 
     /**
-     * The arguments both overloads of {@link StoreWriter#open} share, as the caller passed them. The record checks
+     * The arguments of {@link StoreWriter#open}, as the caller passed them. The record checks
      * nothing itself: {@link CloneOpening} checks every argument, in the order of {@link StoreWriter#open}, after the
      * providers.
      *
@@ -92,19 +93,6 @@ final class CloneOpening {
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
     Clock clock, LeasePause pause) {
-    }
-
-    /**
-     * Opens the bare clone of a repository with the signing key source only, nothing anchored; see
-     * {@link StoreWriter#open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, SigningKeySource, RepositoryOperations, Clock)}.
-     *
-     * @param arguments the shared arguments of {@code open}
-     * @param signing   the active signing key source
-     * @return the results of {@link StoreWriter#open}, with the clone as the value
-     * @throws NullPointerException if an argument or a collection is {@code null}
-     */
-    static StoreResult<StoreClone> open(Arguments arguments, SigningKeySource signing) {
-        return open(arguments, new Providers(signing, null));
     }
 
     /**
@@ -167,12 +155,13 @@ final class CloneOpening {
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
         var guard = RepositoryGuard.of(gitDirectory);
-        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard);
+        // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it
+        var closed = new AtomicBoolean();
+        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard, closed);
         var listeners = new ListenerDispatch(storeRepository.alias(), repository);
         var events = new StoreEvents(listeners, guard::insideCallback);
         var signatures = new CommitSignatures(storeRepository.alias(), signing, keyReference);
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
-        var closed = new AtomicBoolean();
         var schedules = new CloneSchedules(bareClone,
                 new CloneSchedules.Transport(operations, user, configuration.fetch().interval(),
                         configuration.anchor().retryInterval()),
@@ -186,7 +175,7 @@ final class CloneOpening {
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
-        return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules, closed));
+        return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules));
     }
 
     /**

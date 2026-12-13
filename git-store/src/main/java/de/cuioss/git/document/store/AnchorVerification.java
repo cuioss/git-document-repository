@@ -63,7 +63,8 @@ import org.jspecify.annotations.Nullable;
  * <li>every stored proof the provider does not verify with {@link StoreOutcome#OK} ({@link Kind#PROOF_REJECTED}): the
  * proofs are verified in chain order, the order in which the notes commits of the notes reference added them along its
  * first parents, each with the proof before it as {@code previous}; a note that is no base64 is rejected as
- * {@link StoreOutcome#SIGNATURE_INVALID};</li>
+ * {@link StoreOutcome#SIGNATURE_INVALID}. Each proof is read when it is verified, so the verification holds only the
+ * current proof and the one before it, never every proof of the notes reference;</li>
  * <li>every reference a checkpoint lists in its file {@value Checkpoints#REFS_FILE} whose listed object id is no longer
  * reachable from the reference ({@link Kind#REFERENCE_UNREACHABLE}, also for a reference that no longer exists), and
  * every listed Git tag that no longer points at the listed object id ({@link Kind#GIT_TAG_RETARGETED});</li>
@@ -216,8 +217,10 @@ public final class AnchorVerification {
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint tag
      *         or version reference included that points at a missing object, a commit or notes tree JGit cannot parse
      *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
-     *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository and
-     *         {@link AnchorProvider#verify} is called only after every read of the repository
+     *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository, and
+     *         {@link AnchorProvider#verify} is called after every other read of the repository, each stored proof read
+     *         just before it is verified, so only that proof and the one before it are held; a proof that cannot be
+     *         read ends the verification as this failure also after earlier proofs were verified
      * @throws NullPointerException if an argument is {@code null}
      * @throws RuntimeException     any exception of {@link AnchorProvider#id} or {@link AnchorProvider#verify}, an
      *                              {@link UncheckedIOException} or a {@link LargeObjectException} included, propagates
@@ -240,19 +243,31 @@ public final class AnchorVerification {
         // AnchorNotes.notes convert JGit's unchecked parse failures into a CorruptObjectException), the
         // UncheckedIOException of the cached reachability check (reachesQuietly), or the LargeObjectException of JGit
         // 7.8.1 ObjectLoader.getCachedBytes for a commit or tree too large to load (RevWalk.parseCommit, TreeWalk); the
-        // provider is called only outside this handler, its id before the reads and verify after them, so an
-        // exception of the provider, one of these types included, propagates unchanged
+        // provider is called only outside this handler, its id before the reads and verify after them, each stored
+        // proof read in its own handler just before its verify, so an exception of the provider, one of these types
+        // included, propagates unchanged
         catch (IOException | UncheckedIOException | LargeObjectException e) {
-            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                    "anchors: " + e.getClass().getSimpleName());
+            return failed(e.getClass());
         }
         List<Finding> findings = new ArrayList<>(reading.checkpointFindings());
-        for (StoredProof stored : reading.proofs()) {
-            byte @Nullable [] proof = stored.proof();
-            StoreOutcome outcome = proof == null ? StoreOutcome.SIGNATURE_INVALID
-                    : verify(provider, stored.subject(), proof, stored.previous());
-            if (outcome != StoreOutcome.OK) {
-                findings.add(new Finding(Kind.PROOF_REJECTED, stored.subject().name(), null, outcome));
+        // each proof is read just before the provider verifies it: only it and the one before it are held
+        byte[] previous = new byte[0];
+        try (ObjectReader reader = repository.newObjectReader()) {
+            for (StoredNote stored : reading.proofs()) {
+                byte[] raw;
+                try {
+                    raw = ExplicitSave.readBlob(reader, stored.note());
+                } catch (IOException | LargeObjectException e) {
+                    return failed(e.getClass());
+                }
+                byte @Nullable [] proof = AnchorNotes.decode(raw);
+                // the provider is called outside the handler above, so its exceptions propagate unchanged
+                StoreOutcome outcome = proof == null ? StoreOutcome.SIGNATURE_INVALID
+                        : verify(provider, stored.subject(), proof, previous);
+                if (outcome != StoreOutcome.OK) {
+                    findings.add(new Finding(Kind.PROOF_REJECTED, stored.subject().name(), null, outcome));
+                }
+                previous = proof == null ? raw : proof;
             }
         }
         findings.addAll(reading.laterFindings());
@@ -296,7 +311,7 @@ public final class AnchorVerification {
                 versionCommit(walk, target).ifPresent(commit -> subjects.add(commit.copy()));
             }
             List<Finding> laterFindings = new ArrayList<>();
-            List<StoredProof> proofs = storedProofs(repository, reader, walk, StoreReferences.anchorNotes(providerId),
+            List<StoredNote> proofs = storedProofs(repository, reader, walk, StoreReferences.anchorNotes(providerId),
                     subjects, laterFindings);
             Map<String, Boolean> reached = new HashMap<>();
             for (RevCommit checkpoint : checkpointCommits.values()) {
@@ -312,45 +327,32 @@ public final class AnchorVerification {
      * @param checkpoints        the number of checkpoint tags
      * @param subjects           the number of subjects
      * @param checkpointFindings the findings of the checkpoints, reported before those of the proofs
-     * @param proofs             the stored proofs in chain order
+     * @param proofs             the stored proofs in chain order, by id; their content is read when each is verified
      * @param laterFindings      the subjects without a proof and the findings of the listed references, reported after
      *                           those of the proofs
      */
-    private record Reading(int checkpoints, int subjects, List<Finding> checkpointFindings, List<StoredProof> proofs,
+    private record Reading(int checkpoints, int subjects, List<Finding> checkpointFindings, List<StoredNote> proofs,
     List<Finding> laterFindings) {
     }
 
-    /** One stored proof to verify; a class, not a record, since it holds arrays and is never compared. */
-    // it holds byte[] fields and is never compared; a record would raise S6218 for its array components
-    @SuppressWarnings("java:S6206")
-    private static final class StoredProof {
+    /**
+     * One stored proof to verify, by its ids only: the content of the note is read when the proof is verified, so the
+     * verification never holds more than the current proof and the one before it.
+     *
+     * @param subject the anchored commit
+     * @param note    the blob of the note that holds the proof
+     */
+    private record StoredNote(ObjectId subject, ObjectId note) {
+    }
 
-        /** The anchored commit. */
-        private final ObjectId subject;
-
-        /** The decoded proof, or {@code null} for a note that is no base64. */
-        private final byte @Nullable [] proof;
-
-        /** The proof before it in chain order, or the raw note of a previous note that is no base64. */
-        private final byte[] previous;
-
-        StoredProof(ObjectId subject, byte @Nullable [] proof, byte[] previous) {
-            this.subject = subject;
-            this.proof = proof;
-            this.previous = previous;
-        }
-
-        ObjectId subject() {
-            return subject;
-        }
-
-        byte @Nullable [] proof() {
-            return proof;
-        }
-
-        byte[] previous() {
-            return previous;
-        }
+    /**
+     * The passed-on {@link GitOutcome#FAILED} naming the class of the failure only (GDR-NFR-3).
+     *
+     * @param failure the class of the failure that ended the verification
+     */
+    private static StoreResult<Report> failed(Class<?> failure) {
+        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                "anchors: " + failure.getSimpleName());
     }
 
     /** Adds one finding per gap in the checkpoint numbers from 1 to the highest. */
@@ -366,26 +368,22 @@ public final class AnchorVerification {
     }
 
     /**
-     * Reads every proof of the notes reference in chain order, each with the proof before it, and reports every subject
-     * without a note.
+     * Lists every proof of the notes reference in chain order, by the ids of its subject and its note, without reading
+     * the content of a note, and reports every subject without a note.
      *
      * @return the stored proofs in chain order
      */
-    private static List<StoredProof> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
+    private static List<StoredNote> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
             String notesRef, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
         Ref ref = repository.exactRef(notesRef);
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
         @Nullable RevCommit tip = tipId == null ? null : CommitParsing.parseCommit(walk, tipId);
-        byte[] previous = new byte[0];
         Map<ObjectId, ObjectId> before = Map.of();
-        List<StoredProof> proofs = new ArrayList<>();
+        List<StoredNote> proofs = new ArrayList<>();
         for (RevCommit notesCommit : firstParents(walk, tip)) {
             Map<ObjectId, ObjectId> after = AnchorNotes.notes(reader, notesCommit);
             for (ObjectId subject : added(before, after)) {
-                byte[] raw = ExplicitSave.readBlob(reader, Objects.requireNonNull(after.get(subject)));
-                byte @Nullable [] proof = AnchorNotes.decode(raw);
-                proofs.add(new StoredProof(subject, proof, previous));
-                previous = proof == null ? raw : proof;
+                proofs.add(new StoredNote(subject, Objects.requireNonNull(after.get(subject))));
             }
             before = after;
         }

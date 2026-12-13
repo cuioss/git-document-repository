@@ -614,9 +614,10 @@ JSpecify are already in it, and Lombok is not passed on. Alternative, reasons, v
 
 A double of an interface or a simple functional contract is an EasyMock mock:
 
-* the person directory of the anchoring test, `TestStoreProviders.directory()`, a mock that answers only its
-  `id()`, by which `StoreProviders.select` picks it. Any other call throws an `AssertionError`, so a store path that
-  started to consult the directory fails the test instead of passing on a scripted answer;
+* the person directory of the anchoring test, `TestStoreProviders.directory()`, a mock that answers its `id()`, by
+  which `StoreProviders.select` picks it, and `pseudonym` for the test authority with the subject itself, which the
+  store resolves as the author of the finalize. Any other call throws an `AssertionError`, so a store path that
+  started to consult the directory otherwise fails the test instead of passing on a scripted answer;
 * the context source of the holder in `Rfc3161ObtainTest.shouldReportUnavailableClientAtObtainNotAtFrom`, which
   throws `NoSuchAlgorithmException` on the first call and returns a context on the second; the verification of the
   mock shows that `from` asked for no context and that the failed build published nothing.

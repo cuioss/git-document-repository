@@ -20,8 +20,9 @@ which <<failure-analysis>> names as JGit 7.8.1 declares them.
 
 Every requirement is implemented: <<GDR-DIR-1>> to <<GDR-DIR-8>>, with the outcome list `DirectoryOutcome` and the
 result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The provider writes through
-its attested methods, which take an author and the application's attestation
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]). The `PersonDirectory` writes without them
+its attested methods, which take the application's attestation
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
+confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author. The `PersonDirectory` writes without them
 (`save`, `saveUnbound`, `bind`, `erase`) return `REFUSED` with a detail naming the operation and the attested methods,
 and write nothing.
 
@@ -74,8 +75,9 @@ detached by closing their subscription.
 passes the provider to `StoreProviders.select` as a candidate, where `directory.persons.provider = git` selects it,
 and opens the writers. It attaches each with `attach(StoreWriter, Repository)` to the writer of its repository
 (`directory.repository` for the catalogs, `directory.persons.repository` for the persons) and that writer's bare
-clone; a writer of another alias is refused. Whether the clone is the writer's own cannot be checked until
-`git-store` offers an accessor for it; until then it is the caller's obligation.
+clone, which `StoreWriter.repository()` returns; a writer of another alias is refused. The signature of `attach` keeps
+both arguments, and the module does not check that the clone is the writer's own: passing `writer.repository()` is the
+caller's obligation.
 
 *Reading.* The attach reads the tip of `main` and subscribes a `CommitListener`, which reads again on every new commit
 of `main` the store delivers after a save, finalize or fetch
@@ -248,8 +250,8 @@ The read takes every file `persons/<pseudonym>.yaml` directly below `persons/` w
 [#pseudonyms]
 === Pseudonyms
 
-A pseudonym is random, carries nothing of the person, and is held in memory until a save writes it or the application
-drops it. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
+A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it
+or the application drops it. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
@@ -267,14 +269,20 @@ repository.
 
 *Lifecycle.*
 
-. *Drawn.* For a pair without a bound entry, `pseudonym(authority, subject)` draws one and holds it by subject hash;
-  every call with the pair returns it until an entry holds the subject hash.
-. *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `pseudonym` holds nothing and answers
-  `REFUSED` with `pseudonym: too many held in memory`, unless the index it reads again first binds the pair meanwhile:
-  then it answers the entry's pseudonym.
+. *Drawn.* For a pair without a bound entry, `login(authority, subject)` draws one and holds it by subject hash; it is
+  the only place a pseudonym for a pair is drawn. `pseudonym(authority, subject)` only looks up: the bound entry's
+  pseudonym, else the held one, else `REFUSED` with `pseudonym: no entry and no login in progress`
+  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until an entry
+  holds the subject hash. So the store, which asks `pseudonym` for the author of every write
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]), never creates a pseudonym by writing.
+. *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
+  passed-on `REFUSED` with `pseudonym: too many held in memory`.
 . *Written or dropped.* `create` writes the held pseudonym as a new entry. `bind` writes into the chosen entry and
-  keeps that entry's pseudonym. A successful save of either releases the held one, as does every read of `main` that
-  finds the subject hash in an entry.
+  keeps that entry's pseudonym: while its save runs it holds the chosen pseudonym for the pair on its own thread only,
+  so the writer resolves it as the author of that save, and the pair answers it once the save bound it
+  (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile a resolution of the pair on any other thread
+  gets what it would get without the bind (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
+  does every read of `main` that finds the subject hash in an entry.
 . *Released.* `drop(authority, subject)` releases it when the application ends a first login without an entry. After a
   `drop` or a restart the pair gets a new one; nothing refers to the old one, since no save happened under it.
 
@@ -313,6 +321,26 @@ ends: the module learns of no session and keeps no session state. The binding re
 |into the chosen entry: the subject hash, the name, the memberships and `confirmed` today
 |its pseudonym, `since` and every other line of the file, so an operator's keys and comments stay
 |===
+
+`create` needs a first login in progress: without a pseudonym held by `login` it is the passed-on `REFUSED` with
+`pseudonym: no entry and no login in progress`, nothing written (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`).
+`bind` and `create` hold the chosen pseudonym for the pair while their save runs, so the store, which resolves the
+author of the draft and of the save through this directory, writes the chosen pseudonym, never one a `login` held, also
+when another thread ends the login of the pair with `drop` and starts a new one meanwhile
+(`IdentityScopeTest#createKeepsItsPseudonymWhenTheHoldIsReplaced`). The hold answers only on the thread that
+runs the bind: `StoreWriter.save` resolves the author on the thread that calls it, before the save starts. A
+concurrent write of the pair on another thread therefore resolves the bound entry or the pseudonym a `login` holds, or
+is refused, as without the bind; it is never authored under the chosen pseudonym, which may stay unbound when the bind
+fails (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: no save before its binding commit). No
+public save signature takes a pseudonym.
+
+The draft and the save of one first-login write run as one operation of the store: the pseudonym the directory
+answers for the pair is resolved once and expected on both, so a binding another instance published between them,
+which the bound entry's precedence over the hold lets the save resolve, ends the save as the store's identity conflict
+and never as `NOT_FOUND` of a draft looked up under another pseudonym
+(`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`). `create` and `bind` then answer the pseudonym of
+the entry that holds the pair now, as they do for a held subject hash found on the tip, and the conflict itself when
+there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays for its expiry.
 
 *Kept lines.* An edit replaces only the keys the operation owns. The comment at the end of a single-line owned key
 (`confirmed: 2020-01-01 # verified`) stays after the new value. An owned key written over several lines that holds a
@@ -405,8 +433,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]
 `confirmed` lies more than `directory.confirmation-interval` before today; none without the interval. Every bound
 entry holds `confirmed`, which a first login sets (<<GDR-DIR-2>>).
 
-`confirm(pseudonym, author, attestation)` sets `confirmed` of a bound entry to today in one commit on `main`, authored
-by the person who confirms or an administrator, and keeps every other line of the file. Its save step checks the tip
+`confirm(pseudonym, caller, attestation)` sets `confirmed` of a bound entry to today in one commit on `main`, authored
+by the person who confirms or an administrator, whose `Caller` the writer resolves through this directory, and keeps
+every other line of the file. Its save step checks the tip
 of every attempt. Refused, nothing written:
 
 * a missing entry: `NOT_FOUND`;
@@ -466,7 +495,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]
 `saveUnbound(administrator, attestation, name, memberships)` saves a new unbound entry under a new pseudonym
 (<<pseudonyms>>) with `since` today. `save(administrator, attestation, entry)` changes the name and the memberships of
 an unbound entry, keeping its pseudonym, `since` and every other line of the file. Both commit on `main`, authored by
-the administrator.
+the administrator: `administrator` is a `Caller`, and the writer resolves its pseudonym through this directory, so an
+administrator with neither an entry nor a first login in progress is refused with the directory's outcome, nothing
+written.
 
 * A blank name, no membership or a blank membership is `MALFORMED`, as is an entry file larger than the 1 MiB the
   reading reads, the kept lines included.
@@ -475,7 +506,7 @@ the administrator.
 * The step of `save` checks on every attempt that the entry exists and is still unbound. A bound entry is `REFUSED`
   with `entry: bound`, since its edit is not offered. So is a file not editable line by line whose canonical form
   would drop a further key or a comment (<<GDR-DIR-3>>); nothing is written.
-* An administrator whose pseudonym names an unbound entry is `REFUSED` by every administrative write, `confirm` and
+* An administrator whose resolved pseudonym names an unbound entry is `REFUSED` by every administrative write, `confirm` and
   `erase` included, since that pseudonym authors no save before its binding.
 
 A `#` inside a quoted team, role or name is no comment, so an entry `saveUnbound` wrote stays editable by `save` and
