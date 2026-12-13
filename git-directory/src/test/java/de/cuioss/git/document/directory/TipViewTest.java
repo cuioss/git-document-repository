@@ -63,7 +63,7 @@ class TipViewTest {
 
     @Test
     @DisplayName("GDR-DIR-3: with every entry parsed by the published index, the holder checks read no content and ask no size")
-    void shouldReadNothingWhenIndexParsedEveryEntry(@Remote LocalRemote remote) throws IOException {
+    void shouldReadNothingWhenIndexParsedEveryEntry(@Remote LocalRemote remote) throws Exception {
         var people = People.of(remote.repository());
         var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
                 null));
@@ -86,7 +86,7 @@ class TipViewTest {
 
     @Test
     @DisplayName("GDR-DIR-3: after one entry changes, only that entry is read and sized")
-    void shouldReadOnlyTheChangedEntry(@Remote LocalRemote remote) throws IOException {
+    void shouldReadOnlyTheChangedEntry(@Remote LocalRemote remote) throws Exception {
         var people = People.of(remote.repository());
         var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
                 null));
@@ -109,7 +109,7 @@ class TipViewTest {
 
     @Test
     @DisplayName("GDR-DIR-3: the answers equal those of a view without an index, which reads every entry")
-    void shouldAnswerAsViewWithoutIndex(@Remote LocalRemote remote) throws IOException {
+    void shouldAnswerAsViewWithoutIndex(@Remote LocalRemote remote) throws Exception {
         var people = People.of(remote.repository());
         var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
                 null));
@@ -145,7 +145,7 @@ class TipViewTest {
      * the bound ones.
      */
     private record People(ObjectId tip, String first, String second, String broken, String firstHash,
-            String secondHash) {
+    String secondHash) {
 
         static People of(Repository repository) throws IOException {
             var pseudonyms = new Pseudonyms();

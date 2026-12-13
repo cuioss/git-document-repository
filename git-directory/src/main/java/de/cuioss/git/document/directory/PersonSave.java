@@ -606,10 +606,10 @@ final class PersonSave {
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
                     .toList(), tip::blobId, blobId -> {
-                        try (ObjectReader reader = tip.repository().newObjectReader()) {
-                            return TipObjects.of(reader).size(blobId);
-                        }
-                    }, index);
+                try (ObjectReader reader = tip.repository().newObjectReader()) {
+                    return TipObjects.of(reader).size(blobId);
+                }
+            }, index);
         }
 
         /**

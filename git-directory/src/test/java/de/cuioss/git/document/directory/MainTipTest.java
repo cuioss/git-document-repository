@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +55,7 @@ class MainTipTest {
 
     @Test
     @DisplayName("GDR-DIR-2: files outside the persons' scope and nested below persons/ are never collected")
-    void shouldCollectOnlyTheScope(@Remote LocalRemote remote) throws IOException {
+    void shouldCollectOnlyTheScope(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
         String first = PersonSave.path(pseudonyms.next());
         String second = PersonSave.path(pseudonyms.next());
@@ -85,7 +84,7 @@ class MainTipTest {
 
     @Test
     @DisplayName("GDR-DIR-2: persons and catalogs sharing one repository each collect only their own files")
-    void shouldCollectEachScopeOfASharedRepository(@Remote LocalRemote remote) throws IOException {
+    void shouldCollectEachScopeOfASharedRepository(@Remote LocalRemote remote) throws Exception {
         String entry = PersonSave.path(new Pseudonyms().next());
         Map<String, String> files = new TreeMap<>();
         files.put(entry, GitPersonDirectoryTest.unbound(word()));
@@ -111,13 +110,13 @@ class MainTipTest {
         assertAll(
                 () -> assertEquals(Set.of(entry), persons.files().keySet(), "the persons' read"),
                 () -> assertEquals(Set.of(CatalogSnapshot.ROLES, CatalogSnapshot.TEAMS, "catalog/standards/iso.yaml",
-                        "catalog/standard.schema.json"), catalogs.files().keySet(),
+                                "catalog/standard.schema.json"), catalogs.files().keySet(),
                         "the catalogs' read: list files, the direct entry files of the directory and the schema"));
     }
 
     @Test
     @DisplayName("GDR-DIR-2: more than MAX_ENTRY_FILES entry files are still TOO_MANY_ENTRIES, collecting at most one beyond the bound")
-    void shouldStopCollectingOneBeyondTheBound(@Remote LocalRemote remote) throws IOException {
+    void shouldStopCollectingOneBeyondTheBound(@Remote LocalRemote remote) throws Exception {
         Map<String, String> files = new TreeMap<>();
         // one content, so the many files share one blob
         String content = GitPersonDirectoryTest.unbound(word());

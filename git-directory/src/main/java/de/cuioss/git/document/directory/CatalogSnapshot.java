@@ -428,7 +428,7 @@ final class CatalogSnapshot {
      * entry, and the files of every catalog by path with their blob ids.
      */
     private record Found(Map<String, Map<String, CatalogEntry>> readable, Set<String> unreadableCatalogs,
-            Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
+    Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
     }
 
     /** The reading of one snapshot: the catalogs found so far and the refusals. */
