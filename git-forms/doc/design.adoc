@@ -136,8 +136,8 @@ path, is therefore normalised like any other
 * In every form a trailing `/` and `.git` are removed from the path, and paths compare case-insensitively.
 
 So two aliases with one collection are refused when their remotes differ only in the spellings this key conflates:
-case, a default port, a trailing `.git` or `/`, the scp-like form, a `file` URL, a user, and for `http` and `https` a
-query or a fragment. The registry accepts two such aliases. The key does not conflate a relative and an absolute
+case, a default port, a trailing `.git` or `/`, the scp-like form, a `file` URL, percent-encoding in a URL, a user,
+and for `http` and `https` a query or a fragment. The registry accepts two such aliases. The key does not conflate a relative and an absolute
 path, `..` or doubled `/` segments, symbolic links, host aliases, or `https` against `ssh`: two aliases whose remotes
 differ in one of these are two repositories, and may share a collection. The refusal names the key path, never the remote
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The case-insensitive path is the safe direction: two
@@ -974,7 +974,7 @@ Completeness is decided per kind of key:
   ignored. So an entry whose cycle returns to data byte-identical to the highest version, but whose finalize failed, is
   a new saved commit and is resumed and finalized as the next version. Only a version commit without the trailer falls
   back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry file on the
-  tip (`DocumentTransitionsFinalizeRetryTest`).
+  tip. No test reaches this fallback, because the store writes the trailer on every version commit it creates.
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
@@ -1381,8 +1381,8 @@ search thus ends on the latest occurrence that exists, and a due `review-interva
 `due` reads the index and the clone only; it writes no file, reference or object and keeps nothing between calls. A
 document whose file cannot be read ends the call with the passed-on `MALFORMED`
 (`deadlines: <id>: the file cannot be read`); an unreadable history ends it with its Git outcome passed on; never an
-exception. By the operator's decision the first such failure ends the whole listing, so a caller never takes an
-incomplete listing for a complete one. A detail names the key and the problem, never a data value or a pseudonym
+exception. By the lane design decision of PLAN-29 the first such failure ends the whole listing, so a caller never
+takes an incomplete listing for a complete one. A detail names the key and the problem, never a data value or a pseudonym
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-7]
@@ -1616,8 +1616,14 @@ same rule that a non-string value is no field, and one field for a location anno
 `gdr-person`.
 
 The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>>), after the link check and before
-`required`, on the attempt's data joined with its parts. A field whose value equals the value at the same JSON Pointer
-in the data of the attempt's tip is held and is not checked. The tip's data are read through the same `OutputCheck`
+`required`, on the attempt's data joined with its parts. A value the data of the attempt's tip already holds in the
+same field is held and is not checked; `LinkFields.entered` decides it. The field is the pointer with every index of a
+list left open: `/reviewers/0` and `/reviewers/1` are one field, as are `/steps/0/owner` and `/steps/1/owner`. Outside
+lists a field is one pointer. A value is held up to the number of times the tip holds it in that field (owner's decision
+of 2026-12-13): it may stay, move or shift in the list, and an occurrence beyond that number is newly entered, so a
+person who left is not added to a further item. A value at the same pointer as on the tip is held first, so the pointer
+of a violation is the added occurrence. A list is recognised in the data, never by the form of a pointer segment, so a
+member named `0` is a member. The tip's data are read through the same `OutputCheck`
 data path, from the files of the tip; a tip without the file of the document or entry, such as the tip of a new
 document or of a new numbered entry, holds no value. So a person who left or was erased does not block the next save
 of a document that names them, while a newly entered value is checked on every attempt, a re-applied attempt against
@@ -1664,6 +1670,8 @@ application's own must answer the same way: from memory, without a remote call.
   message;
 * a newly entered former member is `INVALID`;
 * a held former member stays saveable;
+* a held former member in a list stays saveable after an entry before it is removed, and after the list is reordered;
+* a former member added to a further entry of a list is `INVALID` at the added entry;
 * a stale directory ends the save with the passed-on `UNAVAILABLE`;
 * a finalize checks a newly entered value too.
 

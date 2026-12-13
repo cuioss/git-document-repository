@@ -80,7 +80,8 @@ import org.jspecify.annotations.Nullable;
  * a plain local path taken literally, so a {@code #} in it is part of the path, no whitespace stripped, the path compared
  * case-insensitively), so two aliases with one collection are refused as well when their remotes differ only in the
  * spellings the key conflates: case, a default port, a trailing {@code .git} or {@code /}, the scp-like form, a
- * {@code file} URL, a user, and for {@code http} and {@code https} a query or a fragment; a relative and an absolute
+ * {@code file} URL, percent-encoding in a URL, a user, and for {@code http} and {@code https} a query or a
+ * fragment; a relative and an absolute
  * path, {@code ..} or doubled {@code /} segments, symbolic links, host aliases and {@code https} against {@code ssh}
  * are not conflated;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
@@ -299,7 +300,8 @@ public final class KindConfiguration {
      * {@code java.net.URI} rejects, such as one with a space in its path, is normalised like any other.
      * <p>
      * The key conflates these spellings only: case, a default port, a trailing {@code .git} or {@code /}, the scp-like
-     * form, a {@code file} URL of a local path, a user, and for {@code http} and {@code https} a query or a fragment. It
+     * form, a {@code file} URL of a local path, percent-encoding in a URL, a user, and for {@code http} and
+     * {@code https} a query or a fragment. It
      * does not conflate a relative and an absolute path, {@code ..} or doubled {@code /} segments, symbolic links, host
      * aliases or {@code https} against {@code ssh}: each of these stays a remote of its own.
      * <p>

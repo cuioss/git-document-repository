@@ -16,10 +16,15 @@
 package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * The fields of data that carry a format of {@code git-forms}: the link fields (GDR-FORMS-8), every value at an instance
@@ -71,6 +76,79 @@ final class LinkFields {
             }
         }
         return fields;
+    }
+
+    /**
+     * The fields whose value the data of the tip does not hold already (GDR-FORMS-13). A field is compared by the
+     * list field it stands in: its pointer with every index of a list left open, so that {@code /reviewers/0} and
+     * {@code /reviewers/1} are one field, and {@code /steps/0/owner} and {@code /steps/1/owner}. A value counts as
+     * held up to the number of times the tip holds it in that field: it may stay, move or shift, and every occurrence
+     * beyond that number is new. A value at the same pointer as in the tip is held first, so that the new occurrence
+     * is the one reported. Outside lists a field is one pointer.
+     *
+     * @param fields the fields of one format of {@code data}
+     * @param data   the data the fields were collected from
+     * @param tip    the data of the tip, empty when there is none
+     * @return the fields whose value is newly entered, in the order of {@code fields}
+     */
+    static List<Field> entered(List<Field> fields, Map<String, ?> data, Map<String, ?> tip) {
+        Map<Held, Integer> unused = new HashMap<>();
+        Map<Field, Held> elsewhere = new LinkedHashMap<>();
+        for (Field field : fields) {
+            Held held = new Held(openIndices(data, field.pointer()), field.text());
+            int left = unused.computeIfAbsent(held, key -> occurrences(tip, key.path(), key.text()));
+            if (field.text().equals(SchemaResources.pointer(tip, field.pointer()))) {
+                unused.put(held, left - 1);
+            } else {
+                elsewhere.put(field, held);
+            }
+        }
+        List<Field> entered = new ArrayList<>();
+        elsewhere.forEach((field, held) -> {
+            int left = unused.getOrDefault(held, 0);
+            if (left > 0) {
+                unused.put(held, left - 1);
+            } else {
+                entered.add(field);
+            }
+        });
+        return entered;
+    }
+
+    /** The member names along a pointer into {@code data}, with {@code null} for every index of a list. */
+    private static List<@Nullable String> openIndices(Map<String, ?> data, String pointer) {
+        List<@Nullable String> path = new ArrayList<>();
+        @Nullable Object node = data;
+        for (String segment : pointer.substring(1).split("/", -1)) {
+            String name = segment.replace("~1", "/").replace("~0", "~");
+            if (node instanceof List<?> list) {
+                path.add(null);
+                node = list.get(Integer.parseInt(name));
+            } else {
+                path.add(name);
+                node = node instanceof Map<?, ?> map ? map.get(name) : null;
+            }
+        }
+        return path;
+    }
+
+    /** How often {@code node} holds {@code text} at {@code path}, where {@code null} stands for every index of a list. */
+    private static int occurrences(@Nullable Object node, List<@Nullable String> path, String text) {
+        if (path.isEmpty()) {
+            return text.equals(node) ? 1 : 0;
+        }
+        String name = path.getFirst();
+        List<@Nullable String> rest = path.subList(1, path.size());
+        if (name == null) {
+            return node instanceof List<?> list
+                    ? list.stream().mapToInt(item -> occurrences(item, rest, text)).sum()
+                    : 0;
+        }
+        return node instanceof Map<?, ?> map ? occurrences(map.get(name), rest, text) : 0;
+    }
+
+    /** A value the tip may hold in a list field: the path with its indices open, and the text. */
+    private record Held(List<@Nullable String> path, String text) {
     }
 
     /**

@@ -174,7 +174,7 @@ class WorkflowStagesTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a long chain of after with a cycle at its end is refused in linear time, naming the stage")
+    @DisplayName("GDR-FORMS-5: a long chain of after with a cycle at its end is refused, naming the stage")
     void longChainWithCycleAtItsEnd() {
         int count = 10_000;
         var stages = new StringBuilder("stages:\n  - { name: s0, part: p0 }\n");
@@ -190,7 +190,7 @@ class WorkflowStagesTest {
                 .append(first).append("] }\n");
 
         var result = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parse(stages.toString()),
-                "one linear pass, no search per stage");
+                "a long chain ends in a result");
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                         PATH + ": stages[" + first + "].after: a cycle of after")), result,

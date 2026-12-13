@@ -486,8 +486,9 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Checks every newly entered person field of valid data (GDR-FORMS-13): a value equal to the value at the same
-     * pointer in the data of the attempt's tip is held and passes unchecked; for any other value the directory decides.
+     * Checks every newly entered person field of valid data (GDR-FORMS-13): a value the data of the attempt's tip holds
+     * in the same field, as {@link LinkFields#entered} counts it, passes unchecked; for any other value the directory
+     * decides.
      * A current member passes; a former member, a malformed pseudonym and a pseudonym without entry are a
      * {@link Violation} at the pointer of the field with the message {@value #NOT_A_CURRENT_MEMBER}; any other
      * non-success of the directory, or tip data that cannot be read, ends the check with its outcome passed on.
@@ -513,10 +514,7 @@ final class TransitionStep implements SaveStep {
         }
         Map<String, @Nullable Object> held = Objects.requireNonNull(tip.value());
         List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : fields) {
-            if (field.text().equals(SchemaResources.pointer(held, field.pointer()))) {
-                continue;
-            }
+        for (LinkFields.Field field : LinkFields.entered(fields, values, held)) {
             StoreResult<PersonEntry> entry = persons.entry(field.text());
             boolean member = entry.isOk() && entry.value() instanceof PersonEntry.Member;
             if (member) {

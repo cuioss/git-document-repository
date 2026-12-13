@@ -421,8 +421,9 @@ Source: `PersonFieldCheckTest.SCHEMA`. Every save and every finalize checks a ne
 `PersonDirectory` passed to `DocumentTransitions`: a value that is no current member refuses the save as `Refused`
 with a `Violation` at the field and the message `person: not a current member`, which never names the value. A value
 the document already holds at that field, on the tip the save commits on, is not checked again, so a document that
-names a person who left or was erased stays saveable. A directory that is not attached or is stale ends the save with
-the passed-on `UNAVAILABLE`.
+names a person who left or was erased stays saveable. In a list the field is the list, not one position: such a person
+may move or shift in it, but appears no more often than before. A directory that is not attached or is stale ends the
+save with the passed-on `UNAVAILABLE`.
 
 === Number entries
 

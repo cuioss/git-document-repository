@@ -52,7 +52,9 @@ import org.jspecify.annotations.Nullable;
  * (an array index of a JSON Pointer only in its canonical form, {@code 0} or without leading zeros), or that selects an
  * object inside the literal value of {@code const}, {@code enum}, {@code default} or {@code examples}, the value of
  * {@code dependentRequired} or {@code $vocabulary} or an object inside it, or the map of {@code properties},
- * {@code patternProperties}, {@code $defs}, {@code definitions} or {@code dependentSchemas} itself, a cycle of
+ * {@code patternProperties}, {@code $defs}, {@code definitions} or {@code dependentSchemas} itself, a
+ * {@code pattern} value or a {@code patternProperties} key that {@link java.util.regex.Pattern} does not compile (the
+ * validator would drop the keyword silently), a cycle of
  * schemas applied to the same value without descending into a child value (for example
  * {@code {"allOf": [{"$ref": "#"}]}}), whose evaluation would never end, a chain of more than
  * {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to the same value (for example a {@code $ref} to a schema

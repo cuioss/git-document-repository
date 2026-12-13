@@ -739,6 +739,30 @@ class IdentityVerificationTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-7: an attestation that returns no trailers is MALFORMED before the verifier is called")
+    void attestationWithoutTrailersRefused(@Remote LocalRemote remote) {
+        var key = document();
+        var working = inReview(remote, key);
+        var verifier = neverCalled();
+        Attestation withoutTrailers = () -> null;
+        try (var fixture = open(remote, verifier)) {
+            value(fixture.writer().fetch());
+
+            var result = fixture.perform(AUTHOR, withoutTrailers, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            "the passed-on MALFORMED"),
+                    () -> assertEquals(Optional.of("attestation: no trailers"), result.detail(), "the rule"),
+                    () -> verify(verifier),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-7, GDR-STORE-19: an identity that changes while the verifier runs ends the transition, nothing written")
     void identityChangedWhileVerifyingWritesNothing(@Remote LocalRemote remote) {
         var key = document();

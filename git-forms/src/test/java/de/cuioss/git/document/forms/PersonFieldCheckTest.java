@@ -131,8 +131,12 @@ class PersonFieldCheckTest {
     }
 
     private Checking open(LocalRemote remote, PersonDirectory persons) {
+        return open(remote, persons, schema());
+    }
+
+    private Checking open(LocalRemote remote, PersonDirectory persons, FormSchema schema) {
         DocumentTransitionsTest.seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema,
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
@@ -235,6 +239,26 @@ class PersonFieldCheckTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-13: a value the directory answers MALFORMED for is INVALID at the field")
+    void malformedPseudonym(@Remote LocalRemote remote) {
+        var key = document();
+        var reviewer = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(reviewer)).andReturn(StoreResult.of(StoreOutcome.MALFORMED, "not a pseudonym"));
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, reviewer));
+
+            var refusal = refused(result);
+            assertAll(
+                    () -> assertEquals(NOT_A_MEMBER, refusal.findings(), "the pointer of the field"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(persons));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-13: a former member the document already holds stays saveable, the directory not asked")
     void heldFormerMember(@Remote LocalRemote remote) {
         var key = document();
@@ -254,6 +278,107 @@ class PersonFieldCheckTest {
                     () -> assertEquals("draft", saved(remote, key), "saved with the held value"),
                     () -> verify(persons));
         }
+    }
+
+    /** The schema of an item with a list of reviewers and a list of steps that each name an owner. */
+    private static final String LIST_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "reviewers": {"type": "array", "items": {"type": "string", "format": "gdr-person"}},
+                            "steps": {"type": "array", "items": {"type": "object",
+                                      "properties": {"0": {"type": "string", "format": "gdr-person"}}}}},
+             "required": ["title", "owner"]}
+            """;
+
+    private static LinkFields.Field person(String pointer, String pseudonym) {
+        return new LinkFields.Field(pointer, pseudonym);
+    }
+
+    private static Map<String, Object> reviewers(String... pseudonyms) {
+        return Map.of("reviewers", List.of(pseudonyms));
+    }
+
+    /** The person fields of {@code data}, valid for {@link #LIST_SCHEMA}, that the tip does not hold. */
+    private static List<LinkFields.Field> entered(Map<String, Object> data, Map<String, Object> tip) {
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/list.schema.json", bytes(LIST_SCHEMA)).value());
+        var formats = new SchemaValidator().evaluate(schema, data).formats();
+        return LinkFields.entered(LinkFields.collect(data, formats, LinkFields.PERSON_FORMAT), data, tip);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a held person in a list may shift and move")
+    void heldPersonMovesInList() {
+        var first = pseudonym();
+        var second = pseudonym();
+        var tip = reviewers(first, second);
+
+        assertAll(
+                () -> assertEquals(List.of(), entered(reviewers(second), tip), "an entry before it removed"),
+                () -> assertEquals(List.of(), entered(reviewers(second, first), tip), "reordered"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a person in a list more often than before is new at the added entry")
+    void heldPersonAddedAgain() {
+        var held = pseudonym();
+        var other = pseudonym();
+
+        assertAll(
+                () -> assertEquals(List.of(person("/reviewers/1", held)),
+                        entered(reviewers(held, held), reviewers(held)), "appended"),
+                () -> assertEquals(List.of(person("/reviewers/0", held)),
+                        entered(reviewers(held, held), reviewers(other, held)), "put before the held entry"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: one field of all items of a list, a member named 0 being a member")
+    void heldPersonMovesBetweenItems() {
+        var held = pseudonym();
+        Map<String, Object> tip = Map.of("steps", List.of(Map.of(), Map.of("0", held)));
+
+        assertAll(
+                () -> assertEquals(List.of(), entered(Map.of("steps", List.of(Map.of("0", held))), tip), "shifted"),
+                () -> assertEquals(List.of(person("/steps/0/0", held)),
+                        entered(Map.of("steps", List.of(Map.of("0", held)), "reviewers", List.of()), Map.of()),
+                        "no tip"),
+                () -> assertEquals(List.of(person("/reviewers/0", held)), entered(reviewers(held), tip),
+                        "held in another field"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a save that removes an entry before a former member in a list is performed")
+    void formerMemberShiftsInList(@Remote LocalRemote remote) {
+        var key = document();
+        var leaving = pseudonym();
+        var staying = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        // each asked once, when entered: the rework must pass without a further lookup
+        expect(persons.entry(leaving)).andReturn(member(leaving));
+        expect(persons.entry(staying)).andReturn(member(staying));
+        replay(persons);
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(LIST_SCHEMA)).value());
+        try (var fixture = open(remote, persons, schema)) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
+                    listItem(key, schema, List.of(leaving, staying))));
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "rework", listItem(key, schema, List.of(staying)));
+
+            assertAll(
+                    () -> performed(result),
+                    () -> assertEquals("draft", saved(remote, key), "saved with the shifted value"),
+                    () -> verify(persons));
+        }
+    }
+
+    private static List<GitTreeEdit> listItem(DocumentKey key, FormSchema schema, List<String> reviewers) {
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "Reviewed");
+        data.put("owner", "owner");
+        data.put("reviewers", reviewers);
+        return List.of(
+                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                        new YamlDocumentCodec(schema).encode(data)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
     @Test

@@ -212,8 +212,9 @@ public final class DocumentTransitions {
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
      * <p>
      * Every save and finalize checks the fields of the format {@code gdr-person} of valid data (GDR-FORMS-13) on every
-     * attempt: a value equal to the value at the same pointer on the tip the attempt commits on is held and stays valid,
-     * also for a former member; a newly entered value must be a current member of the {@link PersonDirectory}, else it
+     * attempt: a value the tip the attempt commits on holds in the same field is held and stays valid, also for a
+     * former member. In a list the field is the pointer with its indices left open, and a value is held as often as the
+     * tip holds it there. A newly entered value must be a current member of the {@link PersonDirectory}, else it
      * is a {@link Violation} at its JSON Pointer with the message {@code person: not a current member}, which never
      * carries the value; a directory that is not attached or is stale ends the transition with the passed-on
      * {@link StoreOutcome#UNAVAILABLE}.

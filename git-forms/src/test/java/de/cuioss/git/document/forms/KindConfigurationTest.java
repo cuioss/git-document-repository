@@ -921,7 +921,9 @@ class KindConfigurationTest {
                             "https://GIT.EXAMPLE/" + path + ".git"),
                     Arguments.of("with the default port 443", canonical, "https://git.example:443/" + path + ".git"),
                     Arguments.of("with the path in upper case", canonical,
-                            ORIGIN + "/" + path.toUpperCase(Locale.ROOT) + ".git"));
+                            ORIGIN + "/" + path.toUpperCase(Locale.ROOT) + ".git"),
+                    Arguments.of("with a letter of the path percent-encoded", canonical,
+                            ORIGIN + "/%" + Integer.toHexString(path.charAt(0)) + path.substring(1) + ".git"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-1: two aliases of one remote, the second {0}, with one collection are refused")
