@@ -218,7 +218,8 @@ public interface SaveStep {
      * remote stay unchanged. A refusal carries no text of the caller, only an outcome of the closed list, so nothing
      * GDR-NFR-3 forbids can reach a detail or a log.
      *
-     * @param outcome the outcome the save ends with; never {@link StoreOutcome#OK}
+     * @param outcome the outcome the save ends with: {@link StoreOutcome#REFUSED}, {@link StoreOutcome#UNAVAILABLE} or
+     *        {@link StoreOutcome#MALFORMED}, the constants a save may report (GDR-STORE-3)
      * @since 0.1
      */
     record Refusal(StoreOutcome outcome) implements Outcome {
@@ -228,12 +229,14 @@ public interface SaveStep {
          *
          * @param outcome the outcome the save ends with
          * @throws NullPointerException if {@code outcome} is {@code null}
-         * @throws IllegalArgumentException if {@code outcome} is {@link StoreOutcome#OK}, which is no refusal
+         * @throws IllegalArgumentException if {@code outcome} is none of {@link StoreOutcome#REFUSED},
+         *         {@link StoreOutcome#UNAVAILABLE} and {@link StoreOutcome#MALFORMED}
          */
         public Refusal {
             Objects.requireNonNull(outcome, "outcome");
-            if (outcome == StoreOutcome.OK) {
-                throw new IllegalArgumentException("A refusal cannot carry OK");
+            if (outcome != StoreOutcome.REFUSED && outcome != StoreOutcome.UNAVAILABLE
+                    && outcome != StoreOutcome.MALFORMED) {
+                throw new IllegalArgumentException("A save does not report " + outcome + " for a refusal");
             }
         }
 

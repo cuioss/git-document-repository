@@ -233,7 +233,7 @@ catalogs, leaves out a symbolic link.
 * A `SaveStep.Refusal` ends the save with the outcome it carries and the fixed detail `<target>: step: refused`,
   nothing pushed and the draft kept: `new SaveStep.Refusal()` as `REFUSED`, and for example
   `new SaveStep.Refusal(StoreOutcome.MALFORMED)` as `MALFORMED` for a step that checks the produced content. A
-  refusal cannot carry `OK`.
+  refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
 

@@ -48,8 +48,8 @@ cleanup is suppressed in it, while an `Error` propagates (<<failure-analysis>>).
 
 The bare repositories of `@LocalRepository` and `@Remote` are created with `receive.autogc` and `gc.autoDetach` set to
 `false` in their configuration file. Without them, a push that leaves more than 51 packs starts a garbage collection
-that JGit runs in the background, and its repacking into `objects/pack` raced the deletion of the directory: once, a
-test with many pushes failed in its teardown with `DirectoryNotEmptyException` on `objects/pack`. JGit 7.8.1 checked:
+that JGit runs in the background, and its repacking into `objects/pack` can race the deletion of the directory, which
+then fails with `DirectoryNotEmptyException` on `objects/pack`. JGit 7.8.1 checked:
 `ReceivePack#service` calls `autoGc()` after every push with commands unless `receive.autogc` is `false`;
 `FileRepository#autoGC` passes `gc.autoDetach` (default `true`) to `GC#setBackground`, and `GC#gc` then submits the
 work to its executor and returns; `GC#tooManyPacks` starts it above `gc.autopacklimit` (default 50) plus one packs

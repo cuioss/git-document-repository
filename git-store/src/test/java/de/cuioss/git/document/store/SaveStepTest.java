@@ -80,6 +80,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The per-attempt step of an explicit save against a {@code git-testing} local remote (GDR-STORE-3): the step runs on
@@ -872,10 +874,19 @@ class SaveStepTest {
         assertEquals(StoreOutcome.REFUSED, new SaveStep.Refusal().outcome());
     }
 
-    @Test
-    @DisplayName("GDR-STORE-3: a refusal cannot carry OK")
-    void refusalRejectsOk() {
-        assertThrows(IllegalArgumentException.class, () -> new SaveStep.Refusal(StoreOutcome.OK));
+    @ParameterizedTest
+    @EnumSource(value = StoreOutcome.class, names = {"REFUSED", "UNAVAILABLE", "MALFORMED"})
+    @DisplayName("GDR-STORE-3: a refusal carries an outcome a save may report")
+    void refusalCarriesListedOutcome(StoreOutcome outcome) {
+        assertEquals(outcome, new SaveStep.Refusal(outcome).outcome());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StoreOutcome.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"REFUSED", "UNAVAILABLE", "MALFORMED"})
+    @DisplayName("GDR-STORE-3: a refusal cannot carry an outcome a save does not report, OK included")
+    void refusalRejectsUnlistedOutcome(StoreOutcome outcome) {
+        assertThrows(IllegalArgumentException.class, () -> new SaveStep.Refusal(outcome));
     }
 
     @Test

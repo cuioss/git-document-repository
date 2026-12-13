@@ -186,7 +186,8 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
   resolve.
 * The check of a write need not be atomic with its push. A tag retired between the catalog read and the push may still
   be set once.
-* On a catalog entry that rule binds whoever edits the catalog. The module only reads catalogs and cannot enforce it.
+* On a catalog entry that rule binds whoever edits the catalog. The module writes no catalog. It can check a catalog
+  save that an application passes its check to; that check need not refuse a retired tag.
 
 NOTE: Not met: design, implemented by PLAN-19.
 

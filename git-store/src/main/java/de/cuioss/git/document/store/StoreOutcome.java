@@ -40,7 +40,8 @@ public enum StoreOutcome implements StoreResult.Outcome {
 
     /**
      * Unavailable: raised when obtaining an anchor proof and the provider cannot be reached, the subject staying
-     * pending, and by a signing key source that cannot be reached.
+     * pending, by a signing key source that cannot be reached, and by a save whose per-attempt step refused with it
+     * ({@code SaveStep.Refusal(UNAVAILABLE)}), nothing being pushed.
      */
     UNAVAILABLE,
 

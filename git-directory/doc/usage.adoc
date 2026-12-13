@@ -154,7 +154,9 @@ The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the p
 (a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
 when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
 missing: retire an entry with `retired: true`, never delete it. The check refuses whatever the draft changes, so a
-save on a tip whose catalogs are already broken passes only when it repairs them. The detail is the store's fixed text
+save on a tip whose catalogs are already broken passes only when it repairs them. One case is outside this: a catalog
+file above 16 MiB on `main`, which only a commit outside the libraries can put there, ends a save that has to read it
+as `FAILED`, and is repaired by such a commit (xref:design.adoc#GDR-DIR-1[design]). The detail is the store's fixed text
 naming the target; every refusal is logged once, naming the refused file and the rule (`GIT_DIRECTORY-100`,
 `GIT_DIRECTORY-101`), also when the broken catalog is one the draft did not change. When every catalog of the save
 reads whole, a missing entry is logged as `GIT_DIRECTORY-101` with the list file or the directory of its catalog, never

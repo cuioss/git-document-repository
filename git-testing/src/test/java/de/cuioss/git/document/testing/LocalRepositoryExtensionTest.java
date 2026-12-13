@@ -371,10 +371,10 @@ class LocalRepositoryExtensionTest {
      * {@code ReceivePack#service} calls {@code autoGc()} after every push that carried commands, unless
      * {@code receive.autogc} is {@code false}; {@code FileRepository#autoGC} runs it in the background unless
      * {@code gc.autoDetach} is {@code false}, and {@code GC#gc} then hands the work to {@code GC}'s executor and
-     * returns. That work repacks into {@code objects/pack} while the fixture may already be deleting the directory, the
-     * {@code DirectoryNotEmptyException} once seen in the teardown of a test with many pushes. {@code GC#tooManyPacks}
-     * starts it when the repository holds more than {@code gc.autopacklimit} (default 50) plus one packs, and every push
-     * of the in-process transport adds one pack, so the 52nd push reaches the limit.
+     * returns. That work repacks into {@code objects/pack} while the fixture may already be deleting the directory,
+     * which then fails with {@code DirectoryNotEmptyException}. {@code GC#tooManyPacks} starts it when the repository
+     * holds more than {@code gc.autopacklimit} (default 50) plus one packs, and every push of the in-process transport
+     * adds one pack, so the 52nd push reaches the limit.
      * <p>
      * The test replaces {@code GC}'s executor, which is global, with a strict EasyMock mock that expects no task, so a
      * garbage collection started for any push fails the test instead of running; the class runs isolated for that

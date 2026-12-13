@@ -253,9 +253,9 @@ for every unchanged id. `tipModes` and `modes` give the mode of the same files b
 regular and executable files leaves out a symbolic link without asking `mode` path by path. The step
 returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal` with the `StoreOutcome` the
 save ends with: `new Refusal()` for `REFUSED`, or for example `new Refusal(StoreOutcome.MALFORMED)` for a step that
-checks the produced content. A refusal never carries `OK` (an `IllegalArgumentException`) nor `null` (a
-`NullPointerException`), and no text of the caller. It runs under the save's locks, so it reads its view only and
-calls no remote service.
+checks the produced content. A refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`, the constants a save may
+report (GDR-STORE-3): any other one is an `IllegalArgumentException`, `null` a `NullPointerException`. It carries no
+text of the caller. The step runs under the save's locks, so it reads its view only and calls no remote service.
 
 *How to implement.* A lambda:
 

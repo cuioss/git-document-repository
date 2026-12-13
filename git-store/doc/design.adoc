@@ -521,8 +521,9 @@ The step returns the sealed `SaveStep.Outcome`:
   `Conflicting` naming the step's path. A step edit disjoint from the tip's files, such as a counter, stays valid.
 * `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
   `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
-  `new Refusal(StoreOutcome.MALFORMED)`. The record refuses a `null` outcome with a
-  `NullPointerException` and `OK`, which is no refusal, with an `IllegalArgumentException`.
+  `new Refusal(StoreOutcome.MALFORMED)`. The record accepts `REFUSED`, `UNAVAILABLE` and `MALFORMED`, the constants of
+  `StoreOutcome` that <<GDR-STORE-3>> lets a save report. It refuses a `null` outcome with a
+  `NullPointerException` and any other constant with an `IllegalArgumentException`.
 
 *Step failures.* A failure to read the view, a blob or a tree, reaches the step as an `UncheckedIOException`. That exception, or one the
 step throws for its own I/O failure, ends the save without retry as `NotSaved`, passed-on `FAILED`, detail
