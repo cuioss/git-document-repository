@@ -295,6 +295,18 @@ Done when every staged plan has landed and nothing the first epic left open is u
   one shared file (`AGENTS.md`). PLAN-23 waits: it overlaps PLAN-06 on `PersonDirectory.java`, and the scope is 2. Not
   recorded as launched until the operator says so.
 
+- 2026-12-13 — **PLAN-04 and PLAN-06 running** (operator: both are running; ids `forms-leftovers` and
+  `directory-leftovers`). **PLAN-25 staged** (operator: all as proposed): the six `git-core` change requests of
+  PLAN-PV-10 as one plan, WS-02, `Depends on: PLAN-22`, claims 0 to 5 corroborated at `9f9acab`, skills allowed. Not
+  emitted: the scope is full, and it overlaps PLAN-04 and PLAN-06 only through callers it adapts, and PLAN-21 on
+  `git-core`.
+- 2026-12-13 — **`verify -Ppre-commit` stays the gate** (owner: "That is the whole idea. keep it. If it is omitted
+  somewhere document in order not to omit it"). The two profile keys are set in `.plan/marshal.json`; the resolver does
+  not use them yet (plan-marshall defect, see Open Defects). Documented where the gate is omitted: the rule "run
+  `verify -Ppre-commit` explicitly as the last task, commit what it rewrites, record the run" in the specs of PLAN-07,
+  09, 10, 11, 14, 15, 16, 17, 19, 20, 21, 23, 24 and 25 (not PLAN-04 and PLAN-06: already running), and in `CLAUDE.md`
+  of the repository (a separate PR).
+
 ## Open Defects
 
 - None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
@@ -321,7 +333,18 @@ Done when every staged plan has landed and nothing the first epic left open is u
   plan can pass its gate without license headers and OpenRewrite having run. The operator decides which is right.
   **Recurred with PLAN-03** (candidate 042: its tasks and its gate ran plain `verify`, and `verify -Ppre-commit`
   rewrote files late). Two plans in a row.
-  [keep: open_item — project configuration, no plan]
+  **Decided 2026-12-13 (owner): `verify -Ppre-commit` stays the gate; where a command omits it, the omission is
+  documented so that nobody omits it.** Root cause found: the keys `build.maven.profiles.map.canonical=pre-commit:quality-gate`
+  and `build.maven.profiles.mutating=pre-commit` are set in `.plan/marshal.json` and the enrichment does map `pre-commit`
+  (checked: `enrich_maven_module` returns it as `quality-gate`, `mutating: true`, and the merged command is
+  `verify -Ppre-commit -pl git-store -am`), but the resolver never asks for the enrichment: `_needs_profile_enrichment`
+  (manage-architecture `_cmd_client_query.py:877-895`) compares the whole executable strings, which differ by the
+  `--canonical quality-gate` and `--canonical verify` suffixes, so it returns False. `architecture resolve --command
+  quality-gate` therefore still gives plain `verify` (checked after `discover --force`, 2026-12-13). Until plan-marshall
+  is fixed: every staged spec except PLAN-04 and PLAN-06 (already running) carries the rule "run `verify -Ppre-commit`
+  explicitly as the last task, commit what it rewrites, record the run"; at the analysis of PLAN-04 and PLAN-06 check
+  that a `-Ppre-commit` run is recorded and what it rewrote. Candidate lesson for plan-marshall written.
+  [keep: open_item — plan-marshall defect; retire when the resolver returns the profile, then drop the spec lines]
 
 ## Watches
 
@@ -339,10 +362,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
   set with its refusals; (5) `snapshot` with `SYMLINK` and `GITLINK` kinds and a path prefix; (6) `readFile` on any git
   directory, bare or not, and the outcomes `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`,
   `UNAVAILABLE`. `doc/clients/pm-mcp-core.adoc` names such gaps as requests to this repository. They are features, not
-  defects, so the `consolidating` profile does not make them deliverables. Recommendation: one new plan, `git-core`
-  only, six deliverables, no dependency on another staged plan; breaking changes are allowed until 1.0. The operator
-  decides.
-  [keep: open_item — operator decides whether to stage a plan]
+  defects, so the `consolidating` profile does not make them deliverables of an existing plan; the operator staged
+  them as **PLAN-25-git-core-client-gaps** on 2026-12-13 ("all as proposed"): WS-02, one container plan of `git-core`,
+  six deliverables, no open dependency, overlapping PLAN-21 on `git-core`.
+  [keep: open_item — retire when PLAN-25 ships]
 - **PLAN-03's requirement lines need the owner's word** (landings/PLAN-03.md M2): GDR-STORE-5 and 6 (version ceiling),
   GDR-STORE-7 (expiry answers a conflict at once), GDR-STORE-13 and 20 (`Source-Commit`, reserved keys). The ceiling and
   the expiry are decided; the trailer is traceable only to PLAN-29 L3-3.

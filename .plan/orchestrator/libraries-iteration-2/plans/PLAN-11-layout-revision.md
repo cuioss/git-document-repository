@@ -101,7 +101,7 @@ Target layout (per-document kind, numbered kind alike):
 - `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
 - A test per deliverable 1 to 4 fails on the old layout and passes on the new one.
 - ADR-0008 (or its successor) records the owner's answers to (1) and (3).
-- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Claim Labels

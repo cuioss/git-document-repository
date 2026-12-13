@@ -117,7 +117,7 @@ verified in the plan, against the same version, and stated in the design.
 - An upload never saved is gone after the draft-expiry garbage collection (test).
 - A garbage collection between upload and save keeps the blob; an upload reference older than the draft-expiry
   cutoff is deleted and its blob pruned (test).
-- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19).
+- `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; Each of push, resolveRevision, the worktreeAdd start point and existingBranchStart has a test that reaches its FAILED lookup through the public operation and asserts the FAILED outcome and its detail (existingBranchStart: also that the addition is rolled back), or the PR body names the branch no test can reach and why.
 
 ## Claim Labels
@@ -148,6 +148,8 @@ verified in the plan, against the same version, and stated in the design.
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-17
+- Overlaps with: PLAN-25 (`git-core` gaps requested by `pm-mcp-core`) on the `git-core` sources, the requirements and the
+  documents; the later of the two takes the next free `GDR-CORE-n` numbers.
 - Runs after PLAN-17 (same `git-store` files; PLAN-02's `git-core` changes are earlier still) and before PLAN-07 and
   PLAN-11, which use it (decided (owner, 2026-12-08, Q19)). Not folded into PLAN-03, which sits at six deliverables.
 
