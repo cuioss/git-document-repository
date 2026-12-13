@@ -664,12 +664,15 @@ final class PersonYaml {
     private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
         String[] lines = new String(content, UTF_8).split("\n", -1);
         int found = -1;
+        @Nullable String comment = null;
         for (int index = 0; index < lines.length; index++) {
-            if (EMPTY_FLOW_SEQUENCE.matcher(lines[index]).matches()) {
+            Matcher flow = EMPTY_FLOW_SEQUENCE.matcher(lines[index]);
+            if (flow.matches()) {
                 if (found >= 0) {
                     return null;
                 }
                 found = index;
+                comment = flow.group(1);
             } else if (!isOutsideContent(lines[index])) {
                 return null;
             }
@@ -681,11 +684,10 @@ final class PersonYaml {
         for (int index = 0; index < lines.length; index++) {
             String line = lines[index];
             if (index == found) {
-                Matcher flow = EMPTY_FLOW_SEQUENCE.matcher(line);
-                if (!flow.matches() || flow.group(1) == null) {
+                if (comment == null) {
                     continue;
                 }
-                line = flow.group(1).strip();
+                line = comment.strip();
             }
             kept.append(line);
             if (index < lines.length - 1) {

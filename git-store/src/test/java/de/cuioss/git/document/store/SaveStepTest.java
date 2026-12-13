@@ -713,34 +713,9 @@ class SaveStepTest {
         var target = StoreReferences.target(key);
         var gitlink = word() + "g";
         var file = word() + "f";
-        var fileContent = content();
-        ObjectId fileId;
-        try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
-            DirCache index = DirCache.newInCore();
-            DirCacheBuilder builder = index.builder();
-            var submodule = new DirCacheEntry(gitlink);
-            submodule.setFileMode(FileMode.GITLINK);
-            // a gitlink names a commit of another repository, which this repository does not hold
-            submodule.setObjectId(new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, bytes(content())));
-            builder.add(submodule);
-            var regular = new DirCacheEntry(file);
-            regular.setFileMode(FileMode.REGULAR_FILE);
-            fileId = inserter.insert(Constants.OBJ_BLOB, bytes(fileContent));
-            regular.setObjectId(fileId);
-            builder.add(regular);
-            builder.finish();
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(pseudonym(), "");
-            commit.setTreeId(index.writeTree(inserter));
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            RefUpdate update = remote.repository().updateRef(target);
-            update.setNewObjectId(id);
-            assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture branch is written");
-        }
+        var tipId = commitWithModes(remote.repository(), target,
+                Map.of(gitlink, FileMode.GITLINK, file, FileMode.REGULAR_FILE));
+        var fileId = blobIds(remote.repository(), tipId).get(file);
         var put = word() + "p";
         var putContent = content();
         var author = Author.of(pseudonym());
@@ -763,8 +738,8 @@ class SaveStepTest {
             var produced = (Map<String, String>) seen.get("produced");
             assertAll(
                     () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
-                    () -> assertEquals(Map.of(file, fileId.name()), seen.get("tip"), "the tip without the gitlink"),
-                    () -> assertEquals(new TreeMap<>(Map.of(file, fileId.name(), put, putId)), produced,
+                    () -> assertEquals(Map.of(file, fileId), seen.get("tip"), "the tip without the gitlink"),
+                    () -> assertEquals(new TreeMap<>(Map.of(file, fileId, put, putId)), produced,
                             "the produced tree without the gitlink, the put by the id of its content"),
                     () -> assertEquals(pathsWithoutGitlink, List.copyOf(produced.keySet()),
                             "the keys are the paths, the gitlink of the tip excepted"));
@@ -977,7 +952,10 @@ class SaveStepTest {
             for (Map.Entry<String, FileMode> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
                 entry.setFileMode(file.getValue());
-                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, bytes(content())));
+                // a gitlink names a commit of another repository, which this repository does not hold
+                entry.setObjectId(FileMode.GITLINK.equals(file.getValue())
+                        ? new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, bytes(content()))
+                        : inserter.insert(Constants.OBJ_BLOB, bytes(content())));
                 builder.add(entry);
             }
             builder.finish();
