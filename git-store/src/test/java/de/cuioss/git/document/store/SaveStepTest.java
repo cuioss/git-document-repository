@@ -611,6 +611,54 @@ class SaveStepTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-3: a refusal carrying MALFORMED ends the save as MALFORMED with the fixed detail")
+    void refusalCarriesItsOutcome(@Remote LocalRemote remote) {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var path = word();
+        var baseContent = content();
+        var draftContent = content();
+        var tipId = commit(remote.repository(), target, Map.of(path, baseContent));
+        var author = Author.of(pseudonym());
+
+        try (var fixture = open(remote)) {
+            var draft = fixture.draft(author, key, puts(Map.of(path, draftContent)));
+
+            var result = fixture.save(author, key, attempt -> new SaveStep.Refusal(StoreOutcome.MALFORMED));
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result);
+            assertAll(
+                    () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED, target + ": step: refused"),
+                            result, "the carried outcome, the detail names the target only"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
+                    () -> assertEquals(ObjectId.fromString(draft),
+                            fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                            "the draft is unchanged"),
+                    () -> assertNothingLeaks(notSaved.reason(),
+                            List.of(path, baseContent, draftContent, author.pseudonym())));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the default refusal carries REFUSED")
+    void defaultRefusalIsRefused() {
+        assertEquals(StoreOutcome.REFUSED, new SaveStep.Refusal().outcome());
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a refusal cannot carry OK")
+    void refusalRejectsOk() {
+        assertThrows(IllegalArgumentException.class, () -> new SaveStep.Refusal(StoreOutcome.OK));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a refusal requires an outcome")
+    void refusalRejectsNull() {
+        assertThrows(NullPointerException.class, () -> new SaveStep.Refusal(null));
+    }
+
     /** The modes of the files of a commit, path to mode. */
     private static Map<String, FileMode> modes(Repository repository, ObjectId id) throws IOException {
         Map<String, FileMode> modes = new TreeMap<>();

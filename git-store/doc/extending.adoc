@@ -246,8 +246,11 @@ ends the schedule.
 *Contract.* `Outcome apply(Attempt attempt)`, called on every attempt of a save (the first and each re-application
 onto a new tip), after the conflict check and before the save commit is written. The read-only `SaveStep.Attempt`
 offers `tip()`, `tipContent(path)`, `content(path)`, `mode(path)` and `paths(directory)` during the call. The step
-returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal`. It runs under the save's
-locks, so it reads its view only and calls no remote service.
+returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal` with the `StoreOutcome` the
+save ends with: `new Refusal()` for `REFUSED`, or for example `new Refusal(StoreOutcome.MALFORMED)` for a step that
+checks the produced content. A refusal never carries `OK` (an `IllegalArgumentException`) nor `null` (a
+`NullPointerException`), and no text of the caller. It runs under the save's locks, so it reads its view only and
+calls no remote service.
 
 *How to implement.* A lambda:
 
@@ -264,7 +267,8 @@ uses a step to write the state and regenerate the output on every attempt. An ex
 
 *Failure behaviour.* Nothing is written or pushed and the draft is kept in each case:
 
-* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`.
+* A `Refusal` ends the save with the outcome it carries, `REFUSED` by default, and the fixed detail
+  `<target>: step: refused`.
 * An `UncheckedIOException`, from the `Attempt` view for an unreadable blob or from the step for its own I/O failure,
   ends it as the passed-on `FAILED` with `<target>: step: java.io.UncheckedIOException`, without a further attempt.
 * Every other exception of the step, a returned `null` included, is not caught and propagates out of `save`.

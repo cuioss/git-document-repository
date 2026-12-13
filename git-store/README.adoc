@@ -60,7 +60,7 @@ the author pseudonym through the person directory
 |`Attestation` |The trailers an application attests for a save or finalize
 |`Trailer` |One key and value of an attestation
 |`Draft` |One draft of a user, as listed
-|`SaveStep` |The optional per-attempt step of a save: adds edits or refuses
+|`SaveStep` |The optional per-attempt step of a save: adds edits or refuses with an outcome, `REFUSED` by default
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
 |`Version` |A version created by a finalize: reference, commit id, number, `newerSaveExists`
 |`FetchSchedule` |The periodic fetch on the caller's executor

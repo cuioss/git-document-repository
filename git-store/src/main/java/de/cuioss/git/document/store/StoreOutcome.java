@@ -47,7 +47,7 @@ public enum StoreOutcome implements StoreResult.Outcome {
     /**
      * Refused: raised when obtaining an anchor proof and the provider refuses it, the subject staying pending, by a
      * signing key source that refuses to sign or to hand out a public key, and by a save whose per-attempt step
-     * refused, nothing being pushed.
+     * refused with the default refusal ({@code SaveStep.Refusal()}), nothing being pushed.
      */
     REFUSED,
 
@@ -86,8 +86,9 @@ public enum StoreOutcome implements StoreResult.Outcome {
     /**
      * Malformed: raised at start for a configuration that lacks a required key, holds a malformed value, an invalid or
      * duplicate alias, a remote with user information or an anchor key equal to the commit-signing key, or that names
-     * a provider that is missing or not unique; and by a {@code Codec} for a content it cannot decode. The detail
-     * names the key, alias, path or provider id, never the value.
+     * a provider that is missing or not unique; by a {@code Codec} for a content it cannot decode; and by a save whose
+     * per-attempt step refused with it ({@code SaveStep.Refusal(MALFORMED)}), nothing being pushed. The detail names
+     * the key, alias, path, provider id or, for the step, the target, never the value.
      */
     MALFORMED
 }

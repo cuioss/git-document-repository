@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
  * conflict check and before the save commit is written. The step sees the attempt through a read-only
  * {@link Attempt}: the tip the attempt commits on and the tree the draft's changes produce on it. It returns
  * {@link Edits}, which are written into the same single save commit, or a {@link Refusal}, which ends the save with
- * {@link StoreOutcome#REFUSED}: nothing is pushed, and the draft and the target branch on the remote stay unchanged;
+ * the outcome it carries, {@link StoreOutcome#REFUSED} by default, and a fixed detail naming the target only: nothing
+ * is pushed, and the draft and the target branch on the remote stay unchanged;
  * the fetch of the attempt, which ran before the step, may have moved the local mirror of the target. An
  * {@link java.io.UncheckedIOException}, thrown by the store's own {@link Attempt} view when a blob of the attempt cannot
  * be read or by the step for an I/O failure of its own, ends the save with the passed-on
@@ -151,11 +152,35 @@ public interface SaveStep {
     }
 
     /**
-     * The refusal of the attempt: the save ends with {@link StoreOutcome#REFUSED} and a fixed detail naming the target
-     * only. A refusal carries no text of the caller, so nothing GDR-NFR-3 forbids can reach a detail or a log.
+     * The refusal of the attempt: the save ends with the outcome the refusal carries, {@link StoreOutcome#REFUSED} by
+     * default, and a fixed detail naming the target only. Nothing is pushed, and the draft and the target branch on the
+     * remote stay unchanged. A refusal carries no text of the caller, only an outcome of the closed list, so nothing
+     * GDR-NFR-3 forbids can reach a detail or a log.
      *
+     * @param outcome the outcome the save ends with; never {@link StoreOutcome#OK}
      * @since 0.1
      */
-    record Refusal() implements Outcome {
+    record Refusal(StoreOutcome outcome) implements Outcome {
+
+        /**
+         * Checks the outcome.
+         *
+         * @param outcome the outcome the save ends with
+         * @throws NullPointerException if {@code outcome} is {@code null}
+         * @throws IllegalArgumentException if {@code outcome} is {@link StoreOutcome#OK}, which is no refusal
+         */
+        public Refusal {
+            Objects.requireNonNull(outcome, "outcome");
+            if (outcome == StoreOutcome.OK) {
+                throw new IllegalArgumentException("A refusal cannot carry OK");
+            }
+        }
+
+        /**
+         * The default refusal: the save ends with {@link StoreOutcome#REFUSED}.
+         */
+        public Refusal() {
+            this(StoreOutcome.REFUSED);
+        }
     }
 }

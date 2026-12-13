@@ -116,7 +116,8 @@ import org.jspecify.annotations.Nullable;
  * of the edits counting as changed, so a step put that would replace a directory of the base, or turn a file into a
  * directory, is a conflict as well, while a step edit disjoint from the base's files, such as a counter, stays valid;
  * its refusal
- * ends the save with {@link StoreOutcome#REFUSED}, and an {@link UncheckedIOException} it throws, or the view throws
+ * ends the save with the outcome the refusal carries, {@link StoreOutcome#REFUSED} by default, and a fixed detail
+ * naming the target only, and an {@link UncheckedIOException} it throws, or the view throws
  * for a blob of the attempt it cannot read, with the passed-on {@link GitOutcome#FAILED} naming the class of the
  * exception by {@link Class#getName()} only, without a further attempt. Every other exception of the step is not
  * caught and propagates unchanged to the caller of the save. In all three cases nothing is written or pushed, and the
@@ -183,7 +184,7 @@ final class ExplicitSave {
     static final String GITLINK = "draft: a gitlink path cannot be saved";
 
     /** The detail of a save whose per-attempt step refused, after the target. */
-    private static final String STEP_REFUSED = ": step: refused";
+    static final String STEP_REFUSED = ": step: refused";
 
     /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
     private static final String STEP_FAILED = ": step: ";
@@ -379,8 +380,9 @@ final class ExplicitSave {
      *         message (of the document, and onto {@code main} of any document), a message with a line that starts with
      *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
-     *         {@link StoreOutcome#REFUSED} for a refusal
-     *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
+     *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
+     *         {@code <target>}{@value #STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the signing key
+     *         source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
      *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
@@ -535,7 +537,8 @@ final class ExplicitSave {
     }
 
     /**
-     * Calls the per-attempt step. A refusal ends the save with {@link StoreOutcome#REFUSED}; an
+     * Calls the per-attempt step. A refusal ends the save with the outcome it carries, {@link StoreOutcome#REFUSED} by
+     * default, and the fixed detail {@code <target>}{@value #STEP_REFUSED}; an
      * {@link UncheckedIOException}, thrown by the store's own {@link AttemptView} for a blob of the attempt it cannot
      * read or by the step for its own I/O failure, with the passed-on {@link GitOutcome#FAILED}, naming its class by
      * {@link Class#getName()} only and attaching no throwable to a log record. Every other exception of the step, a
@@ -553,8 +556,8 @@ final class ExplicitSave {
         }
         return switch (outcome) {
             case SaveStep.Edits(List<GitTreeEdit> edits) -> new Stepped(edits, null);
-            case SaveStep.Refusal refusal -> new Stepped(null,
-                    new SaveResult.NotSaved(StoreOutcome.REFUSED, request.target() + STEP_REFUSED));
+            case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
+                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED));
         };
     }
 

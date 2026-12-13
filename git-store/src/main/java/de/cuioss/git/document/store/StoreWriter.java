@@ -329,7 +329,9 @@ public final class StoreWriter implements AutoCloseable {
      * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}, the non-success of the
      *         directory included, and
      *         {@link SaveResult.NotSaved} with
-     *         {@link StoreOutcome#REFUSED} and the detail {@code <target>: step: refused} for a {@link SaveStep.Refusal},
+     *         the outcome a {@link SaveStep.Refusal} carries, {@link StoreOutcome#REFUSED} by default and for example
+     *         {@link StoreOutcome#MALFORMED} for a step that checks the produced content, and the fixed detail
+     *         {@code <target>: step: refused} for that refusal,
      *         or with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} and the detail
      *         {@code <target>: step: java.io.UncheckedIOException} for a step, or a read of its
      *         {@link SaveStep.Attempt}, that threw an {@link java.io.UncheckedIOException}, without a further

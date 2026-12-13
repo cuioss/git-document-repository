@@ -225,7 +225,10 @@ SaveResult result = writer.save(caller, attestation, key, Map.of(), message,
 Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each attempt and the tree the draft produces
 on it (`SaveStep.Attempt`). Its edits land in the one save commit.
 
-* `new SaveStep.Refusal()` ends the save as `REFUSED`.
+* A `SaveStep.Refusal` ends the save with the outcome it carries and the fixed detail `<target>: step: refused`,
+  nothing pushed and the draft kept: `new SaveStep.Refusal()` as `REFUSED`, and for example
+  `new SaveStep.Refusal(StoreOutcome.MALFORMED)` as `MALFORMED` for a step that checks the produced content. A
+  refusal cannot carry `OK`.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
 
@@ -413,8 +416,9 @@ name the draft reference, which holds the pseudonym of its user.
 |Outcome |Handling
 
 |`OK` |Use the value.
-|`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail.
-Not retryable with the same input.
+|`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail,
+or a save step refused the produced content with it (detail `<target>: step: refused`). Not retryable with the same
+input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
 callback holding a lock of the clone; call again after the callback returned.
 |`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.

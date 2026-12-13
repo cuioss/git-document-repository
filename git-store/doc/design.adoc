@@ -437,7 +437,8 @@ detail `identity: the pseudonym of the caller changed during the operation` |non
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
 that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
-|step or signing key source refuses |`REFUSED` |one
+|step refuses |the outcome its `Refusal` carries, `REFUSED` by default, such as `MALFORMED` |one
+|signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
 |step, or the view it reads, throws `UncheckedIOException` |passed-on `FAILED` |one
@@ -497,7 +498,10 @@ The step returns the sealed `SaveStep.Outcome`:
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
   `Conflicting` naming the step's path. A step edit disjoint from the tip's files, such as a counter, stays valid.
-* `Refusal`, carrying no caller text: `NotSaved`, `StoreOutcome.REFUSED`, fixed detail `<target>: step: refused`.
+* `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
+  `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
+  `new Refusal(StoreOutcome.MALFORMED)`. The record refuses a `null` outcome with a
+  `NullPointerException` and `OK`, which is no refusal, with an `IllegalArgumentException`.
 
 *Step failures.* A failure to read the view reaches the step as an `UncheckedIOException`. That exception, or one the
 step throws for its own I/O failure, ends the save without retry as `NotSaved`, passed-on `FAILED`, detail
