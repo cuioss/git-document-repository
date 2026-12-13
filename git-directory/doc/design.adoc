@@ -484,14 +484,18 @@ outcome.
 `Attempt.tipBlobIds("persons")`, which reads the trees and no blob. An entry file whose blob id the published index
 parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
 another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
-(JGit 7.8.1 `ObjectReader.getObjectSize`), and then read. So the holder checks of an attempt read only the entry files
-that changed since the published index, and open no `RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`
-and `confirm` read the one entry file they edit on every attempt, changed or not, since they write their keys into its
-lines (`TipView.content`); `create` and `saveUnbound` look for the file of their new entry, which the tip normally
-lacks. The one lookup outside `persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the
-same reader. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read (<<scoped-read>>)
-and hashes nothing. The holders, refusals and edits are the same as with a read of every file. `TipViewTest` pins the
-reuse by the holder checks.
+(JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1
+`ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
+own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
+`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind` and `confirm` read the one entry file they write on
+every attempt, changed or not, since they write their keys into its lines (`TipView.content`); it is read the same way,
+by the blob id the listing gave, without its size asked first. `create` and `saveUnbound` look for the file of their
+new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
+`persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader and read by the
+blob id found. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read
+(<<scoped-read>>) and hashes nothing. The holders, refusals and edits are the same as with a read through
+`Attempt.tipContent`, and a blob larger than its bound of 16 MiB or one that cannot be read still fails the save.
+`TipViewTest` pins the reuse by the holder checks and the read of the written entry by its blob id.
 
 The size of a file the holder checks do not take from the index is read first, and one above 1 MiB is skipped, as the
 reading does; the entry file an edit reads is read without its size asked first. A

@@ -19,6 +19,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
@@ -50,9 +51,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * GDR-DIR-3 (PLAN-16 L3-5): the view of the tip of one attempt of a person save reuses what the published index parsed
- * by blob id, so it reads and sizes only the entry files that changed. The attempt is a hand-written
- * {@link SaveStep.Attempt} over a commit of a {@code git-testing} remote that counts its {@code tipContent} calls; the
- * objects of the clone count the sizes asked.
+ * by blob id, so it reads and sizes only the entry files that changed, and it reads each by the blob id the listing of
+ * the attempt gave, never through {@code tipContent}, which finds every file with a {@code TreeWalk} of its own. The
+ * attempt is a hand-written {@link SaveStep.Attempt} over a commit of a {@code git-testing} remote that counts its
+ * {@code tipContent} calls; the objects of the clone count the sizes asked and the blobs read.
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.INFO)
@@ -79,13 +81,14 @@ class TipViewTest {
             assertAll(
                     () -> assertEquals(Optional.of(people.second()), holder, "the holder is found"),
                     () -> assertEquals(List.of(), others, "no other entry holds the first subject hash"),
-                    () -> assertEquals(List.of(), attempt.reads(), "no entry file is read"),
+                    () -> assertEquals(List.of(), attempt.reads(), "no file is read through tipContent"),
+                    () -> assertEquals(List.of(), objects.reads(), "no entry file is read"),
                     () -> assertEquals(0, objects.sizes(), "no size is asked"));
         }
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: after one entry changes, only that entry is read and sized")
+    @DisplayName("GDR-DIR-3: after one entry changes, only that entry is read, by its blob id, and sized")
     void shouldReadOnlyTheChangedEntry(@Remote LocalRemote remote) throws Exception {
         var people = People.of(remote.repository());
         var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
@@ -101,9 +104,38 @@ class TipViewTest {
 
             assertAll(
                     () -> assertEquals(Optional.of(people.second()), holder, "the changed entry still holds the hash"),
-                    () -> assertEquals(List.of(PersonSave.path(people.second())), attempt.reads(),
-                            "only the changed entry file is read"),
+                    () -> assertEquals(List.of(), attempt.reads(), "no file is read through tipContent"),
+                    () -> assertEquals(List.of(attempt.blobId(PersonSave.path(people.second()))), objects.reads(),
+                            "only the changed entry file is read, by its blob id"),
                     () -> assertEquals(1, objects.sizes(), "only the changed entry file is sized"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: the entry file an edit reads is read by its blob id, unchanged or not, and holds the tip's content")
+    void shouldReadEditedEntryByBlobId(@Remote LocalRemote remote) throws Exception {
+        var people = People.of(remote.repository());
+        var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
+                null));
+        String path = PersonSave.path(people.first());
+
+        try (ObjectReader reader = remote.repository().newObjectReader()) {
+            var attempt = new CountingAttempt(remote.repository(), people.tip());
+            var objects = new CountingObjects(PersonSave.TipObjects.of(reader));
+            var view = PersonSave.TipView.of(attempt, index, objects);
+            byte[] expected = attempt.tipContent(path).orElseThrow();
+            attempt.forget();
+
+            var content = view.content(path);
+            var missing = view.content(PersonSave.path(new Pseudonyms().next()));
+
+            assertAll(
+                    () -> assertArrayEquals(expected, content.orElseThrow(), "the content is that of the tip"),
+                    () -> assertEquals(Optional.empty(), missing, "a file the tip lacks is empty"),
+                    () -> assertEquals(List.of(), attempt.reads(), "no file is read through tipContent"),
+                    () -> assertEquals(List.of(attempt.blobId(path)), objects.reads(),
+                            "the edited entry file is read once, by its blob id"),
+                    () -> assertEquals(0, objects.sizes(), "the edited entry file is read without its size asked"));
         }
     }
 
@@ -119,9 +151,9 @@ class TipViewTest {
             var objects = PersonSave.TipObjects.of(reader);
             var reused = PersonSave.TipView.of(new CountingAttempt(remote.repository(), changed), index, objects);
             var parsed = PersonSave.TipView.of(new CountingAttempt(remote.repository(), changed), null, objects);
-            var unindexed = new CountingAttempt(remote.repository(), changed);
-            PersonSave.TipView.of(unindexed, null, objects).holdersOtherThan(people.secondHash(),
-                    new Pseudonyms().next());
+            var unindexed = new CountingObjects(objects);
+            PersonSave.TipView.of(new CountingAttempt(remote.repository(), changed), null, unindexed)
+                    .holdersOtherThan(people.secondHash(), new Pseudonyms().next());
 
             assertAll(
                     () -> assertEquals(parsed.holderOf(people.firstHash()), reused.holderOf(people.firstHash()),
@@ -175,14 +207,16 @@ class TipViewTest {
     }
 
     /**
-     * The objects of the clone, counting the sizes asked. It stays written by hand: it passes every call to the real
-     * objects of the clone and only counts, so a mock would have to answer each method with that same delegation, and
-     * the tests assert the count, also a count of zero, rather than a scripted sequence of calls.
+     * The objects of the clone, counting the sizes asked and recording the blob id of every blob read. It stays
+     * written by hand: it passes every call to the real objects of the clone and only counts, so a mock would have to
+     * answer each method with that same delegation, and the tests assert the count, also a count of zero, rather than
+     * a scripted sequence of calls.
      */
     private static final class CountingObjects implements PersonSave.TipObjects {
 
         private final PersonSave.TipObjects objects;
         private final AtomicInteger sizes = new AtomicInteger();
+        private final List<String> reads = new ArrayList<>();
 
         CountingObjects(PersonSave.TipObjects objects) {
             this.objects = objects;
@@ -195,12 +229,22 @@ class TipViewTest {
         }
 
         @Override
+        public byte[] content(String blobId) {
+            reads.add(blobId);
+            return objects.content(blobId);
+        }
+
+        @Override
         public @Nullable String blobId(String commitId, String path) {
             return objects.blobId(commitId, path);
         }
 
         int sizes() {
             return sizes.get();
+        }
+
+        List<String> reads() {
+            return List.copyOf(reads);
         }
     }
 
@@ -280,6 +324,16 @@ class TipViewTest {
 
         List<String> reads() {
             return List.copyOf(reads);
+        }
+
+        /** Forgets the paths read so far. */
+        void forget() {
+            reads.clear();
+        }
+
+        /** The blob id of a file of the tip. */
+        String blobId(String path) {
+            return Objects.requireNonNull(files.get(path));
         }
 
         private Optional<byte[]> read(String path) {
