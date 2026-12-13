@@ -64,6 +64,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -169,7 +170,7 @@ class CatalogCheckTest {
     private Outcome saveOnMain(LocalRemote remote, List<GitTreeEdit> edits, boolean attached) throws IOException {
         var alias = word();
         var pseudonym = word();
-        var persons = new OnePseudonym(pseudonym);
+        var persons = onePseudonym(pseudonym);
         Map<String, Object> tree = tree(directory(alias), DIRECTORY_ID);
         var catalogs = value(Catalogs.from(tree));
         ObjectId before = remoteMain(remote);
@@ -321,33 +322,21 @@ class CatalogCheckTest {
                         "main holds the change"));
     }
 
-    /** A person directory over the operator's own source that answers every pair with one pseudonym. */
-    private static final class OnePseudonym implements PersonDirectory {
-
-        private final String pseudonym;
-
-        OnePseudonym(String pseudonym) {
-            this.pseudonym = pseudonym;
-        }
-
-        @Override
-        public String id() {
-            return DIRECTORY_ID;
-        }
-
-        @Override
-        public StoreResult<String> pseudonym(String authority, String subject) {
-            return StoreResult.ok(pseudonym);
-        }
-
-        @Override
-        public StoreResult<PersonEntry> entry(String found) {
-            return StoreResult.ok(new PersonEntry.FormerMember(found, Set.of()));
-        }
-
-        @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return StoreResult.ok(List.of());
-        }
+    /**
+     * A person directory over the operator's own source, with the id {@value #DIRECTORY_ID}, that answers every pair
+     * with one pseudonym: an EasyMock mock in replay state whose scripted answers are that pseudonym, a former member
+     * without memberships for any pseudonym, and no holders of any role.
+     */
+    private static PersonDirectory onePseudonym(String pseudonym) {
+        PersonDirectory directory = EasyMock.mock(PersonDirectory.class);
+        EasyMock.expect(directory.id()).andStubReturn(DIRECTORY_ID);
+        EasyMock.expect(directory.pseudonym(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.ok(pseudonym));
+        EasyMock.expect(directory.entry(EasyMock.anyString())).andStubAnswer(
+                () -> StoreResult.ok(new PersonEntry.FormerMember((String) EasyMock.getCurrentArgument(0), Set.of())));
+        EasyMock.expect(directory.holders(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.ok(List.of()));
+        EasyMock.replay(directory);
+        return directory;
     }
 }

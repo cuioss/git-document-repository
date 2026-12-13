@@ -174,7 +174,11 @@ class TipViewTest {
 
     }
 
-    /** The objects of the clone, counting the sizes asked. */
+    /**
+     * The objects of the clone, counting the sizes asked. It stays written by hand: it passes every call to the real
+     * objects of the clone and only counts, so a mock would have to answer each method with that same delegation, and
+     * the tests assert the count, also a count of zero, rather than a scripted sequence of calls.
+     */
     private static final class CountingObjects implements PersonSave.TipObjects {
 
         private final PersonSave.TipObjects objects;

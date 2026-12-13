@@ -27,7 +27,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * A second JGit repository over the bare clone of a writer whose reference reads throw a planted unchecked exception
  * on demand, so that an unchecked exception arises inside the read of the tip of {@code main} itself. JGit 7.8.1
- * {@code Repository.exactRef} is final and reads through {@link #getRefDatabase()}, which this class overrides.
+ * {@code Repository.exactRef} is final and reads through {@link #getRefDatabase()}, which this class overrides. It
+ * stays written by hand: it is a real repository over the clone's directory that reads every object and reference as
+ * the clone does until the exception is planted, and a mock of {@code FileRepository} would answer none of those reads.
  */
 final class ThrowingClone extends FileRepository {
 

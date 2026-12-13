@@ -586,7 +586,11 @@ class FirstLoginTest {
         }
     }
 
-    /** A clock fixed at {@link #TODAY} that runs a hook, once, whenever it is read. */
+    /**
+     * A clock fixed at {@link #TODAY} that runs a hook, once, whenever it is read. It stays written by hand:
+     * {@link Clock} is an abstract class of the JDK, not a functional contract, and the hook replaces itself on its first
+     * run, a side effect an EasyMock answer would have to restate.
+     */
     private static final class HookedClock extends Clock {
 
         private final AtomicReference<Runnable> hook;
