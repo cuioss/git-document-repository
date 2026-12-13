@@ -202,7 +202,8 @@ class TipViewTest {
 
     /**
      * An attempt without draft edits over a commit: the produced tree is the tip. It records every path whose tip
-     * content is read.
+     * content is read. It stays written by hand: it answers from the real objects of a commit, which a scripted answer
+     * would have to restate file by file.
      */
     private static final class CountingAttempt implements SaveStep.Attempt {
 

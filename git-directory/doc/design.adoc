@@ -629,11 +629,25 @@ Besides `org.jspecify:jspecify`, which every module declares
 * `cui-java-tools`, for `CuiLogger`;
 * `org.snakeyaml:snakeyaml-engine`, directly, because the module reads YAML files whose root is a sequence, which the
   public codec of `git-forms` does not decode; the root POM manages its version;
-* in test scope `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, and ArchUnit for the check of
-  the domain terms (approved by the owner on 2026-12-04).
+* in test scope `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit for the check of
+  the domain terms, and EasyMock for the doubles of simple functional contracts, such as a `PersonDirectory` that
+  answers a scripted pseudonym. The owner approved ArchUnit on 2026-12-04 and EasyMock on 2026-12-07. The version of
+  ArchUnit comes from `cui-java-bom`, that of EasyMock from `cui-java-parent`; neither reaches a consumer.
 
 It requires `git-forms` transitively. `cui-java-tools` and snakeyaml-engine reach it through `git-forms` already, so
 the module adds no artifact beyond those of `git-forms`.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging in `git-directory`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]. Shared design:
+xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, GDR-GEN-4].
+
+The `LogRecord` holder is `GitDirectoryLogMessages`; its catalogue is xref:LogMessages.adoc[]. The test
+`GitDirectoryLogMessagesTest` reads the holder by reflection over its nested classes `INFO` and `WARN`, and `ERROR`
+should one appear. It fails when a record lacks the prefix `GIT_DIRECTORY`, when an identifier lies outside the range
+of its level (INFO 1-99, WARN 100-199, ERROR 200-299), when a record is declared under a nested class named after no
+level, or when an identifier is used twice. It reads no document.
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets

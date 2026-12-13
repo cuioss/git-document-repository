@@ -63,6 +63,7 @@ import de.cuioss.git.document.store.TechnicalUser;
 import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.test.generator.Generators;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
@@ -473,15 +474,30 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}.
+     * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}: an EasyMock mock in replay
+     * state whose scripted answers are an unavailable pseudonym, a former member without memberships for any pseudonym,
+     * and no holders of any role.
      *
      * @return the directory
      */
     static PersonDirectory emptyDirectory() {
-        return new EmptyDirectory();
+        PersonDirectory directory = EasyMock.mock(PersonDirectory.class);
+        EasyMock.expect(directory.id()).andStubReturn(EMPTY_DIRECTORY_ID);
+        EasyMock.expect(directory.pseudonym(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym"));
+        EasyMock.expect(directory.entry(EasyMock.anyString())).andStubAnswer(
+                () -> StoreResult.ok(new PersonEntry.FormerMember((String) EasyMock.getCurrentArgument(0), Set.of())));
+        EasyMock.expect(directory.holders(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.ok(List.of()));
+        EasyMock.replay(directory);
+        return directory;
     }
 
-    /** A signing key source over one Ed25519 key pair. */
+    /**
+     * A signing key source over one Ed25519 key pair. It stays written by hand: it is a real implementation that signs
+     * with a JDK key pair, whose signatures the signature verification of {@code git-store} checks, not a scripted
+     * answer.
+     */
     private static final class Ed25519Source implements SigningKeySource {
 
         private final KeyPair keys;
@@ -526,7 +542,11 @@ final class DirectoryFixtures {
         }
     }
 
-    /** A signing key source that runs a hook, once, before it signs, and signs through another source. */
+    /**
+     * A signing key source that runs a hook, once, before it signs, and signs through another source. It stays written
+     * by hand: it delegates every call to a real source and adds a one-time side effect, which a mock would have to
+     * re-implement as that delegation.
+     */
     private static final class HookedSigning implements SigningKeySource {
 
         private final SigningKeySource signing;
@@ -552,30 +572,6 @@ final class DirectoryFixtures {
         @Override
         public StoreResult<String> publicKey(String keyReference) {
             return signing.publicKey(keyReference);
-        }
-    }
-
-    /** A person directory over the operator's own source that knows nobody. */
-    private static final class EmptyDirectory implements PersonDirectory {
-
-        @Override
-        public String id() {
-            return EMPTY_DIRECTORY_ID;
-        }
-
-        @Override
-        public StoreResult<String> pseudonym(String authority, String subject) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
-        }
-
-        @Override
-        public StoreResult<PersonEntry> entry(String pseudonym) {
-            return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
-        }
-
-        @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return StoreResult.ok(List.of());
         }
     }
 }
