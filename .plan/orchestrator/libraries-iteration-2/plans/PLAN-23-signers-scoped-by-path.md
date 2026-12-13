@@ -66,6 +66,9 @@ the same). `Source-Commit` is now a reserved trailer key. Re-read `SignatureVeri
 - **Conventions of `AGENTS.md`:** JPMS `module-info.java`, JSpecify `@NullMarked`, results instead of exceptions for
   expected outcomes, `CuiLogger` with a `LogRecord` holder and its holder test, JUnit 5, `cui-test-generator`, EasyMock,
   `DomainTermAbsenceTest`, Javadoc on every public type and method, license headers via `-Ppre-commit`.
+  The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile
+  stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and
+  record the run.
 - **Data protection (GDR-NFR-3):** personal data, a key's principal included, never appear in a commit message, trailer,
   log line or exception message.
 - **Documentation:** requirement in `doc/requirements/`, design in `<module>/doc/design.adoc`; written to the rules of

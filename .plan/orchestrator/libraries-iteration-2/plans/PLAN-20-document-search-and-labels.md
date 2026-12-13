@@ -81,7 +81,7 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 - **Documentation:** design in `git-forms/doc/design.adoc`, `usage.adoc`, `extending.adoc`, `README.adoc`, written to
   the rules of PLAN-01 (`doc/README.adoc` style section). No test verifies a document (owner, 2026-12-04).
 - No dependency without the owner's approval; do not touch `.github/project.yml`. Build through the canonical commands
-  in `CLAUDE.md`. `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
+  in `CLAUDE.md`. `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one. The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - Sonar is configured for this project: an open Sonar finding is fixed in a pushed commit, or DISMISSED ONLY ON THE
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
