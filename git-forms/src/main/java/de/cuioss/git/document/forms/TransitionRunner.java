@@ -208,7 +208,7 @@ final class TransitionRunner {
      * @param key         the document or entry
      */
     private record Invocation(Caller caller, String pseudonym, Attestation attestation, Attestation frozen,
-            DocumentKey key) {
+    DocumentKey key) {
     }
 
     /** How the lookup of a transition in the current state ended: a transition to run, or a result that ends it. */

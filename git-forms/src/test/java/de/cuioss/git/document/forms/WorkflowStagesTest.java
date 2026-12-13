@@ -195,7 +195,7 @@ class WorkflowStagesTest {
                 "one linear pass, no search per stage");
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                PATH + ": stages[" + first + "].after: a cycle of after")), result,
+                        PATH + ": stages[" + first + "].after: a cycle of after")), result,
                 "the first stage of the file on the cycle, not one of the stages before it");
     }
 
@@ -232,7 +232,7 @@ class WorkflowStagesTest {
                 "one linear pass and one linear search, no search per stage");
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                PATH + ": stages[" + count + "].after: a cycle of after")), result,
+                        PATH + ": stages[" + count + "].after: a cycle of after")), result,
                 "the first stage of the file on the cycle, none of the stages after it");
     }
 
