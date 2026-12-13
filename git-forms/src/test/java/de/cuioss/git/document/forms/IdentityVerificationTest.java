@@ -592,7 +592,7 @@ class IdentityVerificationTest {
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(new FormsResult.PassedOn(
-                            new StoreResult.PassedOn(GitOutcome.CONFLICT)), Caller.IDENTITY_CHANGED), result,
+                                    new StoreResult.PassedOn(GitOutcome.CONFLICT)), Caller.IDENTITY_CHANGED), result,
                             "the store's identity conflict, passed on"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-verified", key))),
                             "no draft under the verified pseudonym"),

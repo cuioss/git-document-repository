@@ -940,7 +940,7 @@ class StoreWriterDraftTest {
 
         @Test
         @DisplayName("a caller that expects the pseudonym the directory answers writes as any caller")
-        void matchingExpectationWrites(@Remote LocalRemote remote) throws IOException {
+        void matchingExpectationWrites(@Remote LocalRemote remote) throws Exception {
             var key = key(Kind.PER_DOCUMENT);
             var author = pseudonym();
             var caller = persons.caller(author).expecting(author);
@@ -1012,7 +1012,7 @@ class StoreWriterDraftTest {
 
         @Test
         @DisplayName("the expectation is a check: it never names the author, and a caller without one follows the directory")
-        void callerWithoutExpectationFollowsTheDirectory(@Remote LocalRemote remote) throws IOException {
+        void callerWithoutExpectationFollowsTheDirectory(@Remote LocalRemote remote) throws Exception {
             var key = key(Kind.PER_DOCUMENT);
             var before = pseudonym();
             var after = pseudonym();
