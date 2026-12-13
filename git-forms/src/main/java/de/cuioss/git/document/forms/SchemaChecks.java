@@ -35,6 +35,11 @@ import org.jspecify.annotations.Nullable;
  * is not an array of unique strings, and {@code required} under a keyword that decides between alternatives or
  * conditions. The checks reach every schema of the file a validator may apply, those that only a reference selects
  * (also under a keyword the dialect does not define) included. Every reason is fixed and quotes nothing of the schema.
+ * <p>
+ * The chain bound is checked from every schema object of the file, so a chain that only a sub-schema deep under
+ * {@code properties} or {@code items} starts is refused as well. With the nesting limit {@value DataNode#MAX_DEPTH} of
+ * the data, the validator therefore meets at most a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas at each
+ * of the levels of the data, a product bounded at parse, before any data is validated.
  */
 final class SchemaChecks {
 

@@ -306,8 +306,9 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
   validator would otherwise reach out of the file or treat data as a schema;
 * `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`: removing it for the validation would
   change which alternative holds. Stages give conditional mandatory fields instead;
-* a reference cycle that returns to the same value, and a chain of more than 128 schemas applied to the same value:
-  evaluating them never ends or overflows the stack;
+* a reference cycle that returns to the same value, and a chain of more than 11 schemas applied to the same value
+  (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
+  of up to 128 levels of the data, would exhaust the default thread stack;
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`).
 
@@ -520,6 +521,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `Workflow.MAX_FILE_BYTES`, `DocumentTemplate.MAX_TEMPLATE_BYTES`).
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
   magnitude.
+* Schemas: a chain of at most 11 schemas applied to the same value.
 * Rendering: at most 1,000,000 operations and 16 Mi characters per `render` (`DocumentTemplate.MAX_RENDER_OPERATIONS`,
   `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).
 * Conditions: at most 16 nested levels of `any` and `all`, 256 nodes and a `field` of 1,024 characters.

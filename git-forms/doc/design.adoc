@@ -50,8 +50,8 @@ The code holds four `@SuppressWarnings`, three in main code and one in a test:
 Nothing else is cast unchecked. `YamlReader.readMapping` returns a root that must be a mapping, typed as the reader
 builds it, so `FormSchema.parse` and `YamlDocumentCodec.decode` cast nothing. `KindConfiguration` copies each mapping
 of `kinds.yaml` with every key checked as a string. The helper by which a test passes `null` returns a `@Nullable` type
-variable instead of casting. Three markers `cui-rewrite:disable CuiLoggerStandardsRecipe` sit on the
-`System.out.printf` by which measuring tests of `DataNodeTest`, `DeadlinesTest` and `NestingDepthTest` print results.
+variable instead of casting. Two markers `cui-rewrite:disable CuiLoggerStandardsRecipe` sit on the
+`System.out.printf` by which measuring tests of `DataNodeTest` and `DeadlinesTest` print results.
 
 The main code catches no `Throwable`, `Exception`, `RuntimeException` or `Error`. <<failure-analysis>> lists the sites
 that handle a failure of called code, what each catches and what it lets propagate.
@@ -216,8 +216,9 @@ array, an anchor no schema declares, a non-canonical array index.
 | `a reference cycle that returns to the same value without descending into a child value`
 | A cycle of schemas applied to the same value, such as `{"allOf": [{"$ref": "#"}]}`.
 
-| `a chain of schemas applied to the same value longer than 128`
-| A chain longer than `InPlaceCycles.MAX_IN_PLACE_CHAIN`.
+| `a chain of schemas applied to the same value longer than 11`
+| A chain longer than `InPlaceCycles.MAX_IN_PLACE_CHAIN`, 11 schemas, also one that only a sub-schema deep under
+`properties` or `items` starts.
 
 | `required: not allowed under <keyword>, where it cannot be deferred`
 | `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`.
@@ -288,17 +289,29 @@ A recursive schema therefore stays valid, such as a tree of items that reference
 root by its `$dynamicAnchor`. The search starts from every schema of the file, `$defs` included, so a declared but
 unreferenced cycle is refused too. It runs before the other sub-schema checks and before the validator sees the schema.
 
-The same search bounds a chain of schemas applied to the same value at 128, the first counting 1
+The same search bounds a chain of schemas applied to the same value at 11, the first counting 1
 (`InPlaceCycles.MAX_IN_PLACE_CHAIN`). A flat chain under `$defs`, `a0` referencing `a1`, `a1` referencing `a2` and so
 on, is nested only three levels deep, so the nesting limit does not bound it. Yet the `RefEvaluator` of
-`dev.harrel:json-schema` 1.9.1 recurses once per link. The search computes the longest chain over the edges above
-without recursion. The walks of `git-forms` need no bound of their own:
+`dev.harrel:json-schema` 1.9.1 recurses once per link, and once more per level of the data: data nested at the limit
+of 128 levels under a chain at every level costs the validator stack in the product of the two. The search computes the
+longest chain over the edges above without recursion, from every schema object of the file, so a chain that only a
+sub-schema deep under `properties` starts is bounded as well. The product of depth and chain is therefore bounded at
+parse, before any data is validated.
+
+The figure 11 is measured, not chosen. On 2026-12-13, through JUnit under Maven Surefire on Temurin 25.0.3 (Linux x64),
+data nested 128 levels under a chain of 22 schemas at every level validated on a new thread with the JVM default stack
+size; a longer chain overflowed the stack inside the validator. The bound is half that figure, rounded down, as a
+margin for other Java versions, platforms and JIT states. No larger stack is configured, and no dependency is added.
+`NestingDepthTest` validates data nested 128 levels under a chain at the bound on the default stack, and refuses a
+chain one longer at parse as `MALFORMED`.
+
+The walks of `git-forms` need no bound of their own:
 
 * `SchemaChecks.holdsRequired` follows sub-schemas and references over an explicit stack, each schema once. A schema of
   55,000 flat `$defs` chained through `properties` and `$ref` is answered without overflowing the thread stack; the
   bound does not count that chain, because `properties` descends.
 * `MandatoryFields`, the check of `required`, walks an explicit stack too. A value nested at the limit of 128 levels
-  with a chain of 128 schemas at each level ends in a result.
+  with a chain of 11 schemas at each level ends in a result, as `validate` does.
 
 `required` must be an array of unique strings in every schema, because the validator evaluates the schema without it
 and so never checks its form. It must not occur under the keywords of the table, nor in a schema such a sub-schema
@@ -459,7 +472,7 @@ is complete.
 The evaluation runs only for an `unevaluatedProperties` or `unevaluatedItems` whose sub-schema holds `required`. Each
 pair of schema and value is decided once per check. Each decision still validates the value with the whole applied
 schema, walking again the schemas it applies in place, so within one location the cost grows with the square of those
-schemas. The chain bound of 128 and the nesting limit bound it; the cost is accepted, not rewritten.
+schemas. The chain bound of 11 and the nesting limit bound it; the cost is accepted, not rewritten.
 
 A pattern is a Java regular expression found anywhere in the name, not anchored, as `dev.harrel:json-schema` 1.9.1
 matches it (`Pattern.compile` and `Matcher.find`,

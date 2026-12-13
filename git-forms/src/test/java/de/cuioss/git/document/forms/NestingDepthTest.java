@@ -20,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,8 +31,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -57,9 +54,9 @@ import org.junit.jupiter.api.function.Executable;
  * no content (GDR-GEN-3, GDR-NFR-3); a value 100,000 levels deep, a value that contains itself, and a chain of 100,000
  * schemas, is refused without an {@link Error}, a value built in memory with the documented
  * {@link IllegalArgumentException}. The limit holds in block style as in flow style and for a schema of real
- * sub-schemas, and {@code required} ends in a result on the default stack for data at the limit under a chain of 127
- * schemas at every level, while {@code validate} overflows it there, the reported finding L3-10 pinned until its
- * decision is taken.
+ * sub-schemas. {@code validate} and {@code required} end in a result on the default stack for data at the limit under a
+ * chain at the bound at every level; a chain one longer is refused at parse, also when only a deep sub-schema starts
+ * it, so the product of depth and chain never reaches validation.
  * {@link DocumentLayout} copies only the top level and needs no check, which the layout pin holds.
  * <p>
  * The key of the data is generated; the limit, the reasons and the shape of the schemas are the contract and kept as
@@ -80,7 +77,9 @@ class NestingDepthTest {
 
     private static final String TEXT_REFUSAL = "a nesting deeper than 128 levels";
 
-    private static final String CHAIN_REFUSAL = "a chain of schemas applied to the same value longer than 128";
+    private static final int CHAIN = InPlaceCycles.MAX_IN_PLACE_CHAIN;
+
+    private static final String CHAIN_REFUSAL = "a chain of schemas applied to the same value longer than " + CHAIN;
 
     private static final FormsResult.Outcome MALFORMED = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
 
@@ -209,16 +208,19 @@ class NestingDepthTest {
     }
 
     /**
-     * Whether a run overflows the stack; the overflow of the library is the measured outcome, so a
-     * {@link StackOverflowError} is caught and reported, and every other exception propagates.
+     * A schema file whose only chain of schemas applied to the same value starts deep inside it: {@code depth} levels
+     * of {@code properties} under the key, then {@code length} schemas each holding the next as the one member of
+     * {@code allOf}. No schema under {@code $defs} and no reference starts the chain, so only a search from the deep
+     * sub-schema finds it.
      */
-    private static boolean overflows(Runnable run) {
-        try {
-            run.run();
-            return false;
-        } catch (StackOverflowError overflow) {
-            return true;
-        }
+    private static byte[] deepChainSchemaFile(String key, int depth, int length) {
+        var text = new StringBuilder("{");
+        text.append(("\"properties\":{\"" + key + "\":{").repeat(depth));
+        text.append("\"allOf\":[{".repeat(length - 1));
+        text.append("\"required\":[]");
+        text.append("}]".repeat(length - 1));
+        text.append("}}".repeat(depth)).append('}');
+        return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static void assertRefusedText(String key, String detail) {
@@ -322,95 +324,60 @@ class NestingDepthTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-2: data nested 128 levels under a chain of 128 schemas at each level ends in a result")
+        @DisplayName("GDR-FORMS-2: data nested 128 levels under a chain at the bound at each level validates and is checked")
         void depthTimesChain() {
             var key = KEYS.next();
-            // the reference to the root under properties starts the longest chain, so the root starts one of 127
-            var parsed = FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1));
+            // the reference to the root under properties starts the longest chain, one longer than the root's
+            var parsed = FormSchema.parse(PATH, chainPerLevelSchemaFile(key, CHAIN - 1));
             assertTrue(parsed.isOk(), () -> "accepted: " + parsed.detail());
             var schema = Objects.requireNonNull(parsed.value());
             var data = mappingChain(key, LIMIT);
 
-            onDefaultStack(() -> assertEquals(
-                    new ValidationResult.MandatoryFieldsMissing(List.of(("/" + key).repeat(LIMIT))),
-                    validator.required(schema, data), "required walks the product of depth and chain"));
+            onDefaultStack(() -> assertAll(
+                    () -> assertEquals(new ValidationResult.Valid(), validator.validate(schema, data),
+                            "validate recurses through the product of depth and chain on the default stack"),
+                    () -> assertEquals(new ValidationResult.MandatoryFieldsMissing(List.of(("/" + key).repeat(LIMIT))),
+                            validator.required(schema, data), "required walks the product of depth and chain")));
         }
 
         /**
-         * The finding L3-10, reported with the decision it needs and pinned here until it is taken: {@code validate}
-         * of data nested 128 levels under a chain of 127 schemas at every level overflows the default stack inside
-         * {@code dev.harrel:json-schema} 1.9.1, whose evaluation recurses once per schema and per level. Fixing it
-         * needs a decision of the owner (a bound on the product of depth and chain at parse time, a larger stack for
-         * the validation, or a change of the library), so this test turns red when the decision is implemented and is
-         * replaced then. It also reports the longest chain that still validates at that depth, the figure for the
-         * decision.
+         * The product of depth and chain is bounded at parse: a chain one longer than the bound at every level is
+         * refused before any data is validated, while data at the nesting limit under a chain at the bound validates
+         * on the default stack.
          */
         @Test
-        @DisplayName("GDR-FORMS-2: validate at 128 levels under a chain of 127 at each level overflows the default stack")
-        void validateDepthTimesChainOverflows() {
+        @DisplayName("GDR-FORMS-2: a chain beyond the bound at each level is MALFORMED at parse; at the bound it validates")
+        void depthTimesChainBeyondBoundRefusedAtParse() {
             var key = KEYS.next();
+
+            var beyond = FormSchema.parse(PATH, chainPerLevelSchemaFile(key, CHAIN));
+            var atTheBound = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, CHAIN - 1))
+                    .value(), "a chain at the bound is accepted");
             var data = mappingChain(key, LIMIT);
-            var overflowing = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, LIMIT - 1))
-                    .value(), "the chain of 127 is accepted");
-            var atTheBound = new AtomicBoolean();
-            AtomicReference<Optional<Probe>> longestValid = new AtomicReference<>(Optional.empty());
 
-            onDefaultStack(() -> {
-                atTheBound.set(overflows(() -> validator.validate(overflowing, data)));
-                longestValid.set(longestChainThatValidates(key, data));
-            });
-
-            var probe = longestValid.get().orElseThrow(
-                    () -> new AssertionError("no chain shorter than " + (LIMIT - 1) + " validates on the default stack"));
-            // cui-rewrite:disable CuiLoggerStandardsRecipe
-            System.out.printf("L3-10 validate at %d levels: chain of %d overflows the default stack, the longest "
-                    + "chain that validates is %d%n", LIMIT, LIMIT - 1, probe.chain());
             assertAll(
-                    () -> assertTrue(atTheBound.get(),
-                            "the overflow inside the library, reported with the decision it needs"),
-                    () -> assertInstanceOf(ValidationResult.Valid.class, probe.result(),
-                            "the probe of the returned chain validated the data"),
-                    () -> assertTrue(probe.chain() < LIMIT - 1, "a shorter chain validates"));
-        }
-
-        /**
-         * A probe that validated: the length of the chain of schemas and the result of {@code validate}.
-         *
-         * @param chain  the number of schemas of the chain at each level
-         * @param result the result of the validation of the data under that chain
-         */
-        private record Probe(int chain, ValidationResult result) {
-        }
-
-        /**
-         * The longest chain of schemas, of at least 1, whose validation of the data returns on the current thread, with
-         * its result; empty when no probe returned, so a caller never takes an untested length for a lower bound. Only
-         * a {@link StackOverflowError} lowers the probe: any other throwable of a probe fails the test.
-         */
-        private Optional<Probe> longestChainThatValidates(String key, Map<String, @Nullable Object> data) {
-            @Nullable Probe valid = null;
-            int returned = 0;
-            int overflowing = LIMIT - 1;
-            while (overflowing - returned > 1) {
-                int middle = returned + (overflowing - returned) / 2;
-                var schema = Objects.requireNonNull(FormSchema.parse(PATH, chainPerLevelSchemaFile(key, middle))
-                        .value(), "a chain within the bound is accepted");
-                AtomicReference<@Nullable ValidationResult> result = new AtomicReference<>();
-                if (overflows(() -> result.set(validator.validate(schema, data)))) {
-                    overflowing = middle;
-                } else {
-                    returned = middle;
-                    valid = new Probe(middle, Objects.requireNonNull(result.get(), "a returned validation"));
-                }
-            }
-            return Optional.ofNullable(valid);
+                    () -> assertEquals(MALFORMED, beyond.outcome(), "the chain beyond the bound is refused"),
+                    () -> assertEquals(PATH + ": " + CHAIN_REFUSAL, beyond.detail(),
+                            "the file and the fixed reason, nothing of the schema"));
+            onDefaultStack(() -> assertEquals(new ValidationResult.Valid(), validator.validate(atTheBound, data),
+                    "data nested 128 levels under a chain at the bound validates"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-2: a chain of 128 schemas applied to the same value parses, validates and is checked")
+        @DisplayName("GDR-FORMS-2: a chain at the bound that only a deep sub-schema starts is accepted")
+        void deepChainAccepted() {
+            var key = KEYS.next();
+
+            var parsed = FormSchema.parse(PATH, deepChainSchemaFile(key, 3, CHAIN));
+
+            assertTrue(parsed.isOk(), () -> "accepted: " + parsed.detail());
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-2: a chain at the bound applied to the same value parses, validates and is checked")
         void chainAccepted() {
             onDefaultStack(() -> {
-                var parsed = FormSchema.parse(PATH, chainSchemaFile(LIMIT));
+                var parsed = FormSchema.parse(PATH, chainSchemaFile(CHAIN));
                 assertTrue(parsed.isOk(), () -> "accepted: " + parsed.detail());
                 var schema = Objects.requireNonNull(parsed.value());
                 assertAll(
@@ -523,9 +490,22 @@ class NestingDepthTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-2: a chain of 129 schemas applied to the same value is MALFORMED, naming the bound")
+        @DisplayName("GDR-FORMS-2: a chain one beyond the bound applied to the same value is MALFORMED, naming the bound")
         void chainRefused() {
-            var result = FormSchema.parse(PATH, chainSchemaFile(LIMIT + 1));
+            var result = FormSchema.parse(PATH, chainSchemaFile(CHAIN + 1));
+
+            assertAll(
+                    () -> assertEquals(MALFORMED, result.outcome(), "the schema is refused"),
+                    () -> assertEquals(PATH + ": " + CHAIN_REFUSAL, result.detail(),
+                            "the file and the fixed reason, nothing of the schema"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-2: a chain one beyond the bound that only a deep sub-schema starts is MALFORMED")
+        void deepChainRefused() {
+            var key = KEYS.next();
+
+            var result = FormSchema.parse(PATH, deepChainSchemaFile(key, 3, CHAIN + 1));
 
             assertAll(
                     () -> assertEquals(MALFORMED, result.outcome(), "the schema is refused"),
