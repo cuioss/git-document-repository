@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,18 +45,21 @@ import org.jspecify.annotations.Nullable;
  * executable files: a symbolic link, which {@link SaveStep.Attempt#tipModes(String)} and
  * {@link SaveStep.Attempt#modes(String)} name, is no file of a catalog on either side, so a draft that puts a catalog
  * file as a link removes that file as the read of {@code main} sees it, and a link on the tip serves no entry. The read
- * of the tip reuses the snapshot {@link Catalogs} published, and the read of the produced tree reuses that of the tip,
- * each for every catalog whose files have the same blob ids at the same paths, so an attempt parses only the catalogs
- * the draft or a new tip changed. It answers
+ * of the tip reuses the snapshot {@link Catalogs} published for every catalog whose files have the same blob ids at the
+ * same paths, and the read of the produced tree reuses that of the tip for every such catalog that the tip holds
+ * readable without an entry left out ({@link CatalogSnapshot.Reuse#WHOLE_CATALOGS}), so an attempt parses only the
+ * catalogs the draft or a new tip changed and those that are not whole. It answers
  * {@code new Refusal(StoreOutcome.MALFORMED)} when the produced tree holds a catalog the reader makes unreadable, when
  * the reader leaves out an entry of it, or when an entry the tip serves, by catalog and id, is missing from it; an entry
  * is retired, never deleted. Otherwise it answers {@code new Edits(List.of())}: the check adds nothing to the save.
  * <p>
- * The read of the produced tree logs what the read of {@code main} logs, {@code GIT_DIRECTORY-100} for an entry left
- * out and {@code GIT_DIRECTORY-101} for a refused file, with the path and the rule only (GDR-NFR-3): the refusal's
- * detail is the store's fixed text naming the target, so the log is where an operator finds the file and the rule. The
- * read of the tip is quiet, since what it would log is the state of {@code main}, which {@link Catalogs} logs when it
- * reads {@code main}. The check adds no message of its own.
+ * Every refusal is logged once, with the path and the rule only (GDR-NFR-3): the refusal's detail is the store's fixed
+ * text naming the target, so the log is where an operator finds the file and the rule. The read of the produced tree
+ * logs what the read of {@code main} logs, {@code GIT_DIRECTORY-100} for an entry left out and
+ * {@code GIT_DIRECTORY-101} for a refused file, also for a catalog the draft leaves unchanged, since that is parsed
+ * again; a catalog that lacks an entry of the tip is logged as {@code GIT_DIRECTORY-101} with its list file or its
+ * directory and the rule {@value #ENTRY_DELETED}, never the id. The read of the tip is quiet, since what it would log is
+ * the state of {@code main}, which {@link Catalogs} logs when it reads {@code main}.
  * <p>
  * The view gives no size of a file, so the content of a catalog file is read whole and then bounded at
  * {@value DirectoryYaml#MAX_FILE_BYTES} bytes as the read of {@code main} bounds it. An
@@ -63,6 +67,11 @@ import org.jspecify.annotations.Nullable;
  * the reader, for example of the schema validation of an application entry, propagates unchanged as well.
  */
 final class CatalogCheck implements SaveStep {
+
+    /** The rule logged for a catalog of the produced tree that lacks an entry the tip serves; it names no id. */
+    static final String ENTRY_DELETED = "an entry the tip serves is missing; an entry is retired, never deleted";
+
+    private static final CuiLogger LOGGER = new CuiLogger(CatalogCheck.class);
 
     private final DirectoryConfiguration configuration;
 
@@ -92,20 +101,49 @@ final class CatalogCheck implements SaveStep {
     public Outcome apply(Attempt attempt) {
         Objects.requireNonNull(attempt, "attempt");
         CatalogSnapshot tip = read(new AttemptSource(attempt.tip(), attempt::tipBlobIds, attempt::tipModes,
-                attempt::tipContent), published.get(), CatalogSnapshot.Log.QUIET);
+                attempt::tipContent), published.get(), CatalogSnapshot.Log.QUIET, CatalogSnapshot.Reuse.EVERY_CATALOG);
+        // a catalog of the tip that is not whole is parsed again, so that its refusal is logged also when the draft
+        // leaves its files unchanged
         CatalogSnapshot produced = read(new AttemptSource(null, attempt::blobIds, attempt::modes, attempt::content),
-                tip, CatalogSnapshot.Log.LOGGED);
-        if (produced.whole() && produced.keepsEveryEntryOf(tip)) {
+                tip, CatalogSnapshot.Log.LOGGED, CatalogSnapshot.Reuse.WHOLE_CATALOGS);
+        if (!produced.whole()) {
+            return new Refusal(StoreOutcome.MALFORMED);
+        }
+        List<String> lacking = produced.catalogsLackingEntriesOf(tip);
+        if (lacking.isEmpty()) {
             return new Edits(List.of());
+        }
+        for (String catalog : lacking) {
+            LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, configuration.repository(), location(catalog),
+                    ENTRY_DELETED);
         }
         return new Refusal(StoreOutcome.MALFORMED);
     }
 
+    /**
+     * The path a catalog is read from: its list file, or the directory of an application catalog of one file per
+     * entry.
+     */
+    private String location(String catalog) {
+        if (DirectoryConfiguration.ROLE.equals(catalog)) {
+            return CatalogSnapshot.ROLES;
+        }
+        if (DirectoryConfiguration.TEAM.equals(catalog)) {
+            return CatalogSnapshot.TEAMS;
+        }
+        DirectoryConfiguration.Catalog application = configuration.catalogs().stream()
+                .filter(candidate -> candidate.name().equals(catalog)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no catalog of the configuration"));
+        String file = application.file();
+        return file != null ? file : Objects.requireNonNull(application.directory());
+    }
+
     /** Reads the catalogs of one side of the attempt with the reader of {@link Catalogs}. */
-    private CatalogSnapshot read(AttemptSource source, @Nullable CatalogSnapshot previous, CatalogSnapshot.Log log) {
+    private CatalogSnapshot read(AttemptSource source, @Nullable CatalogSnapshot previous, CatalogSnapshot.Log log,
+            CatalogSnapshot.Reuse reuse) {
         try {
             return CatalogSnapshot.read(source, configuration, configuration.repository(), previous,
-                    CatalogSnapshot.SCHEMA_VALIDATION, log);
+                    CatalogSnapshot.SCHEMA_VALIDATION, log, reuse);
         } catch (IOException e) {
             // the view reports a read failure unchecked, so the source declares IOException only for the reader's sake
             throw new UncheckedIOException(e);

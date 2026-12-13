@@ -73,7 +73,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
- * of a catalog parses nothing of it.
+ * of a catalog parses nothing of it; a read with {@link Reuse#WHOLE_CATALOGS}, that of the produced tree of
+ * {@link CatalogCheck}, parses such a catalog again when it was unreadable or left out an entry, so its log is written.
  * <p>
  * The reader reads a {@link Source}: the tip of {@code main} ({@link MainTip}) for {@link Catalogs}, and the tip or the
  * produced tree of a save attempt for {@link CatalogCheck}, so both apply the same rules. A snapshot also records
@@ -204,14 +205,36 @@ final class CatalogSnapshot {
      */
     static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
             @Nullable CatalogSnapshot previous, EntryValidation validation, Log log) throws IOException {
+        return read(source, configuration, alias, previous, validation, log, Reuse.EVERY_CATALOG);
+    }
+
+    /**
+     * Reads every catalog from a source as {@link #read(Source, DirectoryConfiguration, String, CatalogSnapshot)}
+     * does, with a given validation, with or without the log, and with the catalogs of the previous snapshot it may
+     * reuse: {@link Reuse#WHOLE_CATALOGS} parses again every unchanged catalog the previous snapshot holds unreadable or
+     * with an entry left out, so that a logged read logs its refused file or left-out entry.
+     *
+     * @param source        the files to read
+     * @param configuration the configuration, with the application catalogs
+     * @param alias         the alias of the directory's repository, for the log
+     * @param previous      the snapshot read before, or {@code null} for none
+     * @param validation    the validation of every application entry against the schema of its catalog
+     * @param log           whether {@code GIT_DIRECTORY-100} and {@code GIT_DIRECTORY-101} are logged
+     * @param reuse         which unchanged catalogs of {@code previous} are reused
+     * @return the snapshot
+     * @throws IOException if a blob cannot be read
+     */
+    static CatalogSnapshot read(Source source, DirectoryConfiguration configuration, String alias,
+            @Nullable CatalogSnapshot previous, EntryValidation validation, Log log, Reuse reuse) throws IOException {
         Objects.requireNonNull(validation, "validation");
         Objects.requireNonNull(log, "log");
+        Objects.requireNonNull(reuse, "reuse");
         Map<String, Map<String, CatalogEntry>> readable = new LinkedHashMap<>();
         Set<String> unreadable = new HashSet<>();
         Set<String> leftOut = new HashSet<>();
         Map<String, Map<String, String>> sources = new HashMap<>();
         var reader = new Reader(source, alias, new Found(readable, unreadable, leftOut, sources), previous,
-                validation, log);
+                validation, log, reuse);
         reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
         reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
@@ -254,20 +277,21 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Tells whether this snapshot holds every entry an earlier one served, by catalog and id, a retired one included;
-     * an unreadable catalog of the earlier snapshot serves no entry, and so asks for none.
+     * Returns the catalogs that lack an entry an earlier snapshot served, by catalog and id, a retired one included; an
+     * unreadable catalog of the earlier snapshot serves no entry, and so asks for none.
      *
      * @param earlier the snapshot read before
-     * @return whether no entry of {@code earlier} is missing here
+     * @return the names of the catalogs of {@code earlier} with an entry missing here, in the order of the read
      */
-    boolean keepsEveryEntryOf(CatalogSnapshot earlier) {
+    List<String> catalogsLackingEntriesOf(CatalogSnapshot earlier) {
+        List<String> lacking = new ArrayList<>();
         for (Map.Entry<String, Map<String, CatalogEntry>> catalog : earlier.readable.entrySet()) {
             Map<String, CatalogEntry> entries = readable.get(catalog.getKey());
             if (entries == null || !entries.keySet().containsAll(catalog.getValue().keySet())) {
-                return false;
+                lacking.add(catalog.getKey());
             }
         }
-        return true;
+        return lacking;
     }
 
     /**
@@ -418,6 +442,19 @@ final class CatalogSnapshot {
         QUIET
     }
 
+    /** Which unchanged catalogs of the previous snapshot a read reuses. */
+    enum Reuse {
+
+        /** Every catalog whose files are unchanged, readable or not. */
+        EVERY_CATALOG,
+
+        /**
+         * Only a catalog whose files are unchanged and that is readable without an entry left out; any other is parsed
+         * again.
+         */
+        WHOLE_CATALOGS
+    }
+
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
         ROLE, TEAM, APPLICATION
@@ -443,9 +480,10 @@ final class CatalogSnapshot {
         private final @Nullable CatalogSnapshot previous;
         private final EntryValidation validation;
         private final Log log;
+        private final Reuse reuse;
 
         Reader(Source tip, String alias, Found found, @Nullable CatalogSnapshot previous, EntryValidation validation,
-                Log log) {
+                Log log, Reuse reuse) {
             this.tip = tip;
             this.alias = alias;
             this.readable = found.readable();
@@ -455,6 +493,7 @@ final class CatalogSnapshot {
             this.previous = previous;
             this.validation = validation;
             this.log = log;
+            this.reuse = reuse;
         }
 
         /** Reads a catalog of a list file, or reuses it when the file is unchanged. */
@@ -469,12 +508,17 @@ final class CatalogSnapshot {
 
         /**
          * Takes over a catalog of the previous snapshot whose files have the same blob ids at the same paths, readable or
-         * unreadable as it was; otherwise records the files of the catalog for the next read.
+         * unreadable as it was, unless {@link Reuse#WHOLE_CATALOGS} asks for a parse of a catalog that was not whole;
+         * otherwise records the files of the catalog for the next read.
          */
         private boolean reused(String catalog, Map<String, String> files) {
             sources.put(catalog, Map.copyOf(files));
             CatalogSnapshot before = previous;
             if (before == null || !files.equals(before.sources.get(catalog))) {
+                return false;
+            }
+            if (reuse == Reuse.WHOLE_CATALOGS && (before.unreadableCatalogs.contains(catalog)
+                    || before.leftOutCatalogs.contains(catalog))) {
                 return false;
             }
             if (before.unreadableCatalogs.contains(catalog)) {

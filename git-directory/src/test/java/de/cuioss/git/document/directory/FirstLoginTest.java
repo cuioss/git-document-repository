@@ -311,6 +311,45 @@ class FirstLoginTest {
     }
 
     @Test
+    // the erasure of the held pseudonym is committed onto the remote behind the clone's back, as in
+    // shouldRefuseCreateOfErasedPseudonym
+    @DisplayName("GDR-DIR-3, GDR-DIR-6: a create refused as erased drops the held pseudonym, and the next login holds a new one the next create saves")
+    void shouldDropErasedPseudonymAfterRefusedCreate(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            String erased = value(persons.pseudonym(AUTHORITY, subject));
+            commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
+                    "- pseudonym: " + erased + "\n  date: 2026-11-30\n  memberships: []\n"));
+            var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            var afterRefusal = persons.pseudonym(AUTHORITY, subject);
+            details.add(String.valueOf(afterRefusal.detail()));
+            var login = recorded(persons.login(AUTHORITY, subject));
+            String fresh = value(persons.pseudonym(AUTHORITY, subject));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, refused.detail(), "the create is refused"),
+                    () -> assertEquals(StoreOutcome.REFUSED, afterRefusal.outcome(),
+                            "the pair is no longer answered the erased pseudonym"),
+                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterRefusal.detail(), "no login in progress"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "the next login"),
+                    () -> assertNotEquals(erased, fresh, "the next login holds a new pseudonym"),
+                    () -> assertEquals(fresh, value(created),
+                            () -> "the next create saves under the new pseudonym: " + created.detail()),
+                    () -> assertEquals(List.of(path(fresh)), entryFiles(remote.repository()),
+                            "main holds the entry of the new pseudonym only"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: after a login the pseudonym of the pair is stable, for every resolution and every further login, until bound")
     void shouldKeepHeldPseudonymStableUntilBound(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();

@@ -73,7 +73,7 @@ erasure (GDR-DIR-6) and implied the libraries delete expired repositories, which
 (`StoreRepository`). It also omitted that the application must build the provider `git`.
 
 NOTE: Corrected on 2026-12-13: the interface no longer declares `save`, `saveUnbound`, `unbound`, `bind` and `erase`.
-They are operations of the provider `git`; a provider over the operator's own source answers none of them (HO-13).
+They are operations of the provider `git`; a provider over the operator's own source answers none of them.
 
 See xref:../concepts/data-protection.adoc[Data Protection].
 

@@ -108,6 +108,30 @@ class CatalogCheckTest {
               parent: team:payments
             """;
 
+    private static final String SYSTEMS_FILE = "catalog/systems.yaml";
+
+    private static final String SYSTEM_SCHEMA_FILE = "schemas/system.json";
+
+    private static final String SYSTEM_SCHEMA = """
+            {"type": "object",
+             "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"}},
+             "required": ["id", "name", "owner"]}
+            """;
+
+    private static final String SYSTEMS = """
+            - id: billing
+              name: Billing
+              owner: payments
+            """;
+
+    private static final String STANDARDS = "catalog/standards";
+
+    private static final String STANDARD_SCHEMA_FILE = "schemas/standard.json";
+
+    private static final String STANDARD_SCHEMA = """
+            {"type": "object", "properties": {"version": {"type": "string"}}, "required": ["version"]}
+            """;
+
     @TempDir
     Path temp;
 
@@ -168,9 +192,18 @@ class CatalogCheckTest {
      */
     private Outcome saveOnMain(LocalRemote remote, List<GitTreeEdit> edits, boolean attached) throws IOException {
         var alias = word();
+        return saveOnMain(remote, alias, directory(alias), edits, attached);
+    }
+
+    /**
+     * Drafts the edits onto the tip {@code main} of the remote holds and saves the draft with the catalog check of the
+     * section {@code directory}, the catalogs attached to the writer when {@code attached}.
+     */
+    private Outcome saveOnMain(LocalRemote remote, String alias, Map<String, Object> section, List<GitTreeEdit> edits,
+            boolean attached) throws IOException {
         var pseudonym = word();
         var persons = onePseudonym(pseudonym);
-        Map<String, Object> tree = tree(directory(alias), DIRECTORY_ID);
+        Map<String, Object> tree = tree(section, DIRECTORY_ID);
         var catalogs = value(Catalogs.from(tree));
         ObjectId before = remoteMain(remote);
 
@@ -319,6 +352,214 @@ class CatalogCheckTest {
                 () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
                 () -> assertEquals(Optional.of(roles), fileOnMain(remote.repository(), CatalogSnapshot.ROLES),
                         "main holds the change"));
+    }
+
+    @Test
+    @DisplayName("a change on a tip whose unchanged team catalog is unreadable is refused and logs that file and its rule once")
+    void shouldLogUnreadableCatalogTheDraftLeavesUnchanged(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
+                + "- id: second\n  name: Second\n  parent: team:first\n");
+        commitOnMain(remote.repository(), files);
+        var roles = ROLES + "- id: reviewer\n  name: Reviewer\n";
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.ROLES, roles.getBytes(UTF_8))),
+                false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                        "GIT_DIRECTORY-101"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + CatalogSnapshot.TEAMS + ": [2].parent: a cycle of teams"));
+    }
+
+    @Test
+    @DisplayName("a change on a tip whose unchanged role catalog leaves out an entry is refused and logs that entry once")
+    void shouldLogLeftOutEntryTheDraftLeavesUnchanged(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = files();
+        files.put(CatalogSnapshot.ROLES, ROLES + "- id: 42\n  name: Numbered\n");
+        commitOnMain(remote.repository(), files);
+        var teams = TEAMS + "- id: platform\n  name: Platform\n  parent: team:payments\n";
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8))),
+                false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                        "GIT_DIRECTORY-100"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the entry " + CatalogSnapshot.ROLES + ": [2].id: not a string"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+    }
+
+    @Test
+    @DisplayName("a change that deletes an entry logs the catalog file and the rule once")
+    void shouldLogDeletedEntry(@Remote LocalRemote remote) throws Exception {
+        var outcome = save(remote, Map.of(CatalogSnapshot.ROLES, """
+                - id: security-champion
+                  name: Security champion
+                """), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + CatalogSnapshot.ROLES + ": " + CatalogCheck.ENTRY_DELETED));
+    }
+
+    @Test
+    @DisplayName("a catalog file of exactly the bound of the reading is saved")
+    void shouldSaveCatalogFileAtSizeBound(@Remote LocalRemote remote) throws Exception {
+        var roles = padded(ROLES, DirectoryYaml.MAX_FILE_BYTES);
+
+        var outcome = save(remote, Map.of(CatalogSnapshot.ROLES, roles), false);
+
+        assertAll(
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
+                () -> assertEquals(Optional.of(roles), fileOnMain(remote.repository(), CatalogSnapshot.ROLES),
+                        "main holds the change"));
+    }
+
+    @Test
+    @DisplayName("a catalog file one byte above the bound of the reading is refused and logged with the bound")
+    void shouldRefuseCatalogFileAboveSizeBound(@Remote LocalRemote remote) throws Exception {
+        var outcome = save(remote, Map.of(CatalogSnapshot.ROLES, padded(ROLES, DirectoryYaml.MAX_FILE_BYTES + 1)),
+                false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "the file "
+                        + CatalogSnapshot.ROLES + ": larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes"));
+    }
+
+    @Test
+    @DisplayName("a valid change of an application list file and an application directory is saved")
+    void shouldSaveValidApplicationChange(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var systems = SYSTEMS + "- id: ledger\n  name: Ledger\n  owner: payments\n";
+        var standard = "id: nist-csf\nname: NIST CSF\nversion: '2.0'\n";
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias), List.of(
+                new GitTreeEdit.Put(SYSTEMS_FILE, systems.getBytes(UTF_8)),
+                new GitTreeEdit.Put(STANDARDS + "/nist-csf.yaml", standard.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
+                () -> assertEquals(Optional.of(systems), fileOnMain(remote.repository(), SYSTEMS_FILE),
+                        "main holds the list file"),
+                () -> assertEquals(Optional.of(standard), fileOnMain(remote.repository(),
+                        STANDARDS + "/nist-csf.yaml"), "main holds the entry file"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-10"));
+    }
+
+    @Test
+    @DisplayName("a change that adds an entry of an application list file against its schema is refused")
+    void shouldRefuseListEntryAgainstSchema(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var systems = SYSTEMS + "- id: ledger\n  name: Ledger\n";
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(SYSTEMS_FILE, systems.getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + SYSTEMS_FILE + ": [1]: does not match the schema of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change that adds an entry file of an application directory against its schema is refused")
+    void shouldRefuseDirectoryEntryAgainstSchema(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var path = STANDARDS + "/nist-csf.yaml";
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(path, "id: nist-csf\nname: NIST CSF\n".getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + path + ": the root: does not match the schema of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change that deletes the entry file of an application directory is refused and logged")
+    void shouldRefuseDeletedDirectoryEntry(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Delete(STANDARDS + "/iso-27001.yaml")), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + STANDARDS + ": " + CatalogCheck.ENTRY_DELETED));
+    }
+
+    @Test
+    @DisplayName("a change of the schema that the unchanged entries of the catalog violate is refused")
+    void shouldRefuseSchemaTheEntriesViolate(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var schema = SYSTEM_SCHEMA.replace("\"required\": [\"id\", \"name\", \"owner\"]",
+                "\"required\": [\"id\", \"name\", \"owner\", \"contact\"]");
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(SYSTEM_SCHEMA_FILE, schema.getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertTrue(schema.contains("contact"), "the schema requires a further field"),
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + SYSTEMS_FILE + ": [0]: does not match the schema of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change that removes the schema file of an application catalog is refused")
+    void shouldRefuseMissingSchema(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+
+        var outcome = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Delete(STANDARD_SCHEMA_FILE)), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + STANDARD_SCHEMA_FILE + ": missing schema file"));
+    }
+
+    /** A YAML text padded with a comment to exactly the given number of bytes; the text is ASCII. */
+    private static String padded(String yaml, int bytes) {
+        String text = yaml + "#" + "x".repeat(bytes - yaml.length() - 2) + "\n";
+        assertEquals(bytes, text.getBytes(UTF_8).length, "the padded length");
+        return text;
+    }
+
+    /** The files on {@code main} with the two application catalogs, a list file and a directory, and their schemas. */
+    private static Map<String, String> applicationFiles() {
+        Map<String, String> files = files();
+        files.put(SYSTEM_SCHEMA_FILE, SYSTEM_SCHEMA);
+        files.put(SYSTEMS_FILE, SYSTEMS);
+        files.put(STANDARD_SCHEMA_FILE, STANDARD_SCHEMA);
+        files.put(STANDARDS + "/iso-27001.yaml", "id: iso-27001\nname: ISO 27001\nversion: '2022'\n");
+        return files;
+    }
+
+    /** The section {@code directory} with the application catalogs {@code system}, a list file, and {@code standard}. */
+    private static Map<String, Object> applicationSection(String alias) {
+        Map<String, Object> section = directory(alias);
+        section.put("catalogs", List.of(
+                Map.of("name", "system", "file", SYSTEMS_FILE, "schema", SYSTEM_SCHEMA_FILE),
+                Map.of("name", "standard", "directory", STANDARDS, "schema", STANDARD_SCHEMA_FILE)));
+        return section;
     }
 
     /**

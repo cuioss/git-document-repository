@@ -42,8 +42,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * GDR-DIR-2 (PLAN-16 L2-7): {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)} walks only the scope
- * of its reader, bounded per directory, over {@code git-testing} repositories.
+ * GDR-DIR-2: {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)} walks only the scope of its reader,
+ * bounded per directory, over {@code git-testing} repositories.
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.INFO)

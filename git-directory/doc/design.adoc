@@ -244,8 +244,8 @@ changes, so a save on a tip whose catalogs are already unreadable passes only wh
 *One reader.* The reader of `CatalogSnapshot` takes a source of files: the content and the blob id of a path, and the
 files below a directory. `MainTip` is the source for the read of `main`; the check makes one source of the attempt's
 tip (`tipContent`, `tipBlobIds`, `tipModes`) and one of the produced tree (`content`, `blobIds`, `modes`). So the rules
-live once and the read of `main` is unchanged. A snapshot also records whether a readable catalog left out an entry,
-which the check refuses.
+live once, for the read of `main` and for the check alike. A snapshot also records whether a readable catalog left out
+an entry, which the check refuses.
 
 *The files the read of `main` sees.* `MainTip` takes only regular and executable files; a symbolic link is skipped, so
 a catalog file stored as a link serves no entry on `main`. The view of the attempt lists a link among its blob ids, so
@@ -256,17 +256,28 @@ already on the tip serves no entry either, so a save that replaces it with a reg
 tree alone. The modes come from one walk per directory and side, never from `mode(path)` per file, which walks the
 tree from its root for every path.
 
-*Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, and the read
-of the produced tree reuses that of the tip, each for every catalog whose files have the same blob ids at the same
-paths. An attempt therefore parses only the catalogs the draft or a new tip changed. The source lists the blob ids and
-the modes of each directory once per attempt, from the trees without reading a blob. The check needs only the
-configuration, so it also works unattached, then without a published snapshot to reuse.
+*Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, for every
+catalog whose files have the same blob ids at the same paths. The read of the produced tree reuses that of the tip for
+every such catalog the tip holds whole, readable and without an entry left out (`CatalogSnapshot.Reuse.WHOLE_CATALOGS`);
+a catalog of the tip that is not whole is parsed again, so its refusal is logged. An attempt therefore parses only the
+catalogs the draft or a new tip changed and those that are not whole. The source lists the blob ids and the modes of
+each directory once per attempt, from the trees without reading a blob. The check needs only the configuration, so it
+also works unattached, then without a published snapshot to reuse.
 
-*Log.* The read of the produced tree logs what the read of `main` logs, `GIT_DIRECTORY-100` for an entry left out and
-`GIT_DIRECTORY-101` for a refused file, with the path and the rule only
+*Log.* Every refusal of the check is logged once, with the path and the rule only
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal's detail names the target only, so the
-log is where an operator finds the file and the rule. The read of the tip is quiet, since it would log the state of
-`main`, which the read of `main` logs. The check adds no `LogRecord`.
+log is where an operator finds the file and the rule.
+
+* The read of the produced tree logs what the read of `main` logs, `GIT_DIRECTORY-100` for an entry left out and
+  `GIT_DIRECTORY-101` for a refused file, also for a broken catalog the draft leaves unchanged, since that catalog is
+  parsed again.
+* A catalog that lacks an entry the tip serves is logged as `GIT_DIRECTORY-101` with its list file, or the directory of
+  an application catalog of one file per entry, and the rule `an entry the tip serves is missing; an entry is retired,
+  never deleted`; the id is not named. It is logged only when every catalog of the produced tree is whole, so no
+  refusal is logged twice.
+* The read of the tip is quiet, since it would log the state of `main`, which the read of `main` logs.
+
+The check adds no `LogRecord` of its own; the read of `main` and its log are those of <<GDR-DIR-1>>.
 
 *Limits.* The view gives no size of a file, so the check reads a catalog file whole and bounds it then at the
 1 MiB of the YAML reader, where the read of `main` bounds before it reads. The check runs under the store's locks and
@@ -278,8 +289,17 @@ each refusal as `MALFORMED` with nothing pushed and the draft kept: a deleted en
 of two teams, a duplicate id, an entry left out for an `id` that is no string, and `catalog/roles.yaml` put as a
 symbolic link with otherwise valid content (`shouldRefuseCatalogFileAsSymbolicLink`). A valid change, a new entry and a
 retired flag set, is saved, and so is a regular `catalog/roles.yaml` with fewer entries in place of a link on the tip,
-which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal test fails without the check; the two
-tests of symbolic links failed while the check took every listed file.
+which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal test fails without the check.
+
+* The log: a draft that changes `roles.yaml` on a tip whose unchanged `teams.yaml` has a cycle, and one that changes
+  `teams.yaml` on a tip whose unchanged `roles.yaml` leaves out an entry, are refused with exactly one
+  `GIT_DIRECTORY-101` or `GIT_DIRECTORY-100` naming that file and its rule; a deleted entry with exactly one
+  `GIT_DIRECTORY-101` naming the list file or the directory.
+* The bound: a `catalog/roles.yaml` of exactly 1 MiB is saved, one byte more is refused with the rule
+  `larger than 1048576 bytes`.
+* Application catalogs, a list file and a directory with their schemas: a valid change of both is saved; a list entry
+  and an entry file that violate their schema, a deleted entry file, a schema the unchanged entries violate and a
+  removed schema file are refused.
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
@@ -365,7 +385,8 @@ repository.
   so the writer resolves it as the author of that save, and the pair answers it once the save bound it
   (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile a resolution of the pair on any other thread
   gets what it would get without the bind (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
-  does every read of `main` that finds the subject hash in an entry.
+  do every read of `main` that finds the subject hash in an entry and a `create` refused because `erasures.yaml`
+  records the held pseudonym (see below).
 . *Released.* `drop(authority, subject)` releases it when the application ends a first login without an entry. After a
   `drop` or a restart the pair gets a new one; nothing refers to the old one, since no save happened under it.
 
@@ -379,7 +400,13 @@ pseudonym, so a retry meets the same refusal until the application drops it.
 An erased pseudonym has no file under `persons/`, but `erasures.yaml` lists it. The save step of `create` therefore
 also reads `erasures.yaml` of the tip of every attempt: when an item, a broken one included, records the held
 pseudonym, `create` is `REFUSED` with `pseudonym: erased` and writes nothing. This covers a held pseudonym erased
-meanwhile by another instance, so an erased pseudonym never names a member again. A file too large to read, or one that
+meanwhile by another instance, so an erased pseudonym never names a member again. The refusal also drops the held
+pseudonym (`remove(key, value)`, so only that one goes): the pair is no longer answered the erased pseudonym, which
+would author a write of the person under a former member; `pseudonym` refuses the pair until its next `login` draws a
+new pseudonym, which nothing links to the erased one, and a `create` after that login saves under it
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
+`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`). Every other refusal of `create` keeps the held
+pseudonym. A file too large to read, or one that
 does not read as YAML, records none, as the reading reads it (<<GDR-DIR-4>>). `saveUnbound` draws a fresh pseudonym,
 which is equal to an erased one with a chance of 2^-128^; this is accepted, and such an entry resolves to the new
 member, since a member wins over an erasure item.
@@ -493,9 +520,11 @@ by the blob id the listing gave, without its size asked first. `create` and `sav
 new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
 `persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader and read by the
 blob id found. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read
-(<<scoped-read>>) and hashes nothing. The holders, refusals and edits are the same as with a read through
-`Attempt.tipContent`, and a blob larger than its bound of 16 MiB or one that cannot be read still fails the save.
-`TipViewTest` pins the reuse by the holder checks and the read of the written entry by its blob id.
+(<<scoped-read>>) and hashes nothing. A blob is read up to the bound of `Attempt.tipContent`, 16 MiB
+(`TipObjects.READ_LIMIT`): a larger one, compared by the size of its loader before its bytes are taken, or one that
+cannot be read throws an `UncheckedIOException`, which ends the save as the store's passed-on `FAILED`. `TipViewTest`
+pins the reuse by the holder checks, the read of the written entry by its blob id, and the read limit: a blob of
+exactly 16 MiB is read whole, one byte more fails.
 
 The size of a file the holder checks do not take from the index is read first, and one above 1 MiB is skipped, as the
 reading does; the entry file an edit reads is read without its size asked first. A

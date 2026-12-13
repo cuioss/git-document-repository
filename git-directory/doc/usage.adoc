@@ -153,15 +153,18 @@ Source: `CatalogCheckTest`, which saves catalog drafts through a real `StoreWrit
 The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the produced catalogs would be unreadable
 (a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
 when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
-missing: retire an entry with `retired: true`, never delete it. The detail is the store's fixed text naming the target;
-the log names the refused file and the rule (`GIT_DIRECTORY-100`, `GIT_DIRECTORY-101`). A valid change, a new entry or a
+missing: retire an entry with `retired: true`, never delete it. The check refuses whatever the draft changes, so a
+save on a tip whose catalogs are already broken passes only when it repairs them. The detail is the store's fixed text
+naming the target; every refusal is logged once, naming the refused file and the rule (`GIT_DIRECTORY-100`,
+`GIT_DIRECTORY-101`), also when the broken catalog is one the draft did not change. A missing entry is logged as
+`GIT_DIRECTORY-101` with the list file or the directory of its catalog, never the id. A valid change, a new entry or a
 retired flag set, is saved. Write every catalog file as a regular file: the read of `main` skips a symbolic link, so a
 catalog file put as a link serves no entry, and the check judges it so, refusing the save when the link would drop
 entries the tip serves.
 
 The step needs only the configuration, so it works unattached. While the catalogs are attached it reuses their
-published snapshot for every catalog file the attempt leaves unchanged. A commit made outside the libraries is not
-checked.
+published snapshot for every catalog file the attempt leaves unchanged. The check runs only when the application passes
+the step to the save; a save without it, and a commit made outside the libraries, are not checked.
 
 === Resolve persons
 
@@ -203,7 +206,12 @@ entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
 pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
-`REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again.
+`REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again. That refusal
+also drops the held pseudonym: until the next `login` of the pair, `pseudonym(authority, subject)` is `REFUSED` with
+`pseudonym: no entry and no login in progress`, so no write of the person is authored under the erased pseudonym. To
+continue the first login, call `login` again, which holds a new pseudonym that nothing links to the erased one, and
+then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
+other refusal of `create` keeps the held pseudonym.
 
 While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
 application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that

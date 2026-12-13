@@ -964,7 +964,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * subject hash already, in the index published before the save
      * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. When
      * {@code erasures.yaml} on the tip of an attempt records the pseudonym, an erasure published meanwhile, nothing is
-     * written either, so an erased pseudonym never gets an entry again. A new entry file is
+     * written either, so an erased pseudonym never gets an entry again, and the held pseudonym is dropped: the pair is
+     * refused with {@value #NO_LOGIN} until its next {@link #login(String, String)} holds a new pseudonym, which
+     * nothing links to the erased one. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
      *
@@ -977,7 +979,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NO_LOGIN} for a pair without a login in progress, with {@value #ERASED_DETAIL} for an erased
-     *         pseudonym, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
+     *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the
+     *         passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -1667,7 +1670,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Saves the edits of a first login through the attached writer and maps the result: the pseudonym held for the
-     * subject hash is dropped after a save.
+     * subject hash is dropped after a save, and so is the held pseudonym of a save refused because
+     * {@code erasures.yaml} records it, with {@code remove(key, value)}, so the pair is no longer answered an erased
+     * pseudonym and its next {@link #login(String, String)} holds a new one that nothing links to it (GDR-DIR-6).
      */
     private DirectoryResult<String> written(String operation, Caller caller, String subjectHash, String pseudonym,
             List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
@@ -1676,6 +1681,11 @@ public final class GitPersonDirectory implements PersonDirectory {
             case PersonSave.Saved saved -> {
                 heldInMemory.remove(subjectHash);
                 yield DirectoryResult.ok(pseudonym);
+            }
+            case PersonSave.Refused(PersonSave.Reason reason, String holder) when
+                reason == PersonSave.Reason.PSEUDONYM_ERASED -> {
+                heldInMemory.remove(subjectHash, pseudonym);
+                yield refusedSave(reason, holder);
             }
             case PersonSave.Refused(PersonSave.Reason reason, String holder) -> refusedSave(reason, holder);
             case PersonSave.Failed(StoreResult<?> failed) -> failedSave(subjectHash, failed);

@@ -21,10 +21,12 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,7 +42,9 @@ import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -50,7 +54,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * GDR-DIR-3 (PLAN-16 L3-5): the view of the tip of one attempt of a person save reuses what the published index parsed
+ * GDR-DIR-3: the view of the tip of one attempt of a person save reuses what the published index parsed
  * by blob id, so it reads and sizes only the entry files that changed, and it reads each by the blob id the listing of
  * the attempt gave, never through {@code tipContent}, which finds every file with a {@code TreeWalk} of its own. The
  * attempt is a hand-written {@link SaveStep.Attempt} over a commit of a {@code git-testing} remote that counts its
@@ -168,6 +172,36 @@ class TipViewTest {
                     () -> assertEquals(parsed.entryFileCount(), reused.entryFileCount(), "the entry files"),
                     () -> assertEquals(3, unindexed.reads().size(),
                             "a view without an index reads every entry file once"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: the objects of the clone read a blob of the read limit whole and refuse one byte more")
+    void shouldBoundContentAtReadLimit(@Remote LocalRemote remote) throws Exception {
+        int limit = PersonSave.TipObjects.READ_LIMIT;
+        byte[] atLimit = new byte[limit];
+        Arrays.fill(atLimit, (byte) 'a');
+        byte[] aboveLimit = new byte[limit + 1];
+        Arrays.fill(aboveLimit, (byte) 'b');
+        String atLimitId;
+        String aboveLimitId;
+        try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
+            atLimitId = inserter.insert(Constants.OBJ_BLOB, atLimit).name();
+            aboveLimitId = inserter.insert(Constants.OBJ_BLOB, aboveLimit).name();
+            inserter.flush();
+        }
+
+        try (ObjectReader reader = remote.repository().newObjectReader()) {
+            var objects = PersonSave.TipObjects.of(reader);
+
+            byte[] read = objects.content(atLimitId);
+            var refused = assertThrows(UncheckedIOException.class, () -> objects.content(aboveLimitId),
+                    "a blob above the read limit is not read");
+
+            assertAll(
+                    () -> assertArrayEquals(atLimit, read, "a blob of the read limit is read whole"),
+                    () -> assertEquals("blob larger than " + limit + " bytes", refused.getCause().getMessage(),
+                            "the failure names the limit, never the content"));
         }
     }
 
