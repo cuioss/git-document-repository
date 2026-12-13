@@ -355,10 +355,6 @@ class DataNodeTest {
             var result = validator.validate(schema, data);
             long allocated = threads.getCurrentThreadAllocatedBytes() - before;
 
-            // cui-rewrite:disable CuiLoggerStandardsRecipe
-            System.out.printf("L3-3 map-of-maps validation (%d x %d values, keys of %d characters): %d bytes "
-                    + "allocated, eager pointers at least %d bytes%n", OUTER, INNER, OUTER_KEY_LENGTH, allocated,
-                    eagerPointers);
             assertAll(
                     () -> assertEquals(new ValidationResult.Valid(), result, "the document is valid"),
                     () -> assertTrue(allocated < eagerPointers / 2,

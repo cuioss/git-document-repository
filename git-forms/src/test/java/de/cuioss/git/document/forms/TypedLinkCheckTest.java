@@ -140,10 +140,6 @@ class TypedLinkCheckTest {
             asked.add(catalog + ":" + id);
             return StoreResult.ok("team".equals(catalog) && TEAMS.containsKey(id));
         }
-
-        boolean retired(String id) {
-            return TEAMS.getOrDefault(id, false);
-        }
     }
 
     @TempDir
@@ -158,8 +154,11 @@ class TypedLinkCheckTest {
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
     }
 
-    /** A writer over the remote and the transitions of the kind whose links resolve over its index and {@link #CATALOGS}. */
-    private record Linking(DocumentTransitionsTest.Fixture fixture, DocumentTransitions transitions)
+    /**
+     * A writer over the remote, the link targets over its index and a catalog resolver, and the transitions of the kind
+     * whose links resolve through them.
+     */
+    private record Linking(DocumentTransitionsTest.Fixture fixture, LinkTargets links, DocumentTransitions transitions)
             implements AutoCloseable {
 
         /** Saves a complete item with the given link fields by {@code submit}, the save that checks the links. */
@@ -195,8 +194,8 @@ class TypedLinkCheckTest {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), catalogs);
-        return new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
+        return new Linking(fixture, links, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition,
+                links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
     }
 
     private static FormSchema locationsSchema() {
@@ -321,15 +320,18 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote, definition(), catalog)) {
             var toRetired = fixture.submit(retired, Map.of("related", "team:legacy"));
             var askedForRetired = List.copyOf(catalog.asked);
+            var resolved = fixture.links().exists(Objects.requireNonNull(TypedLink.parse("team:legacy").value()));
             var toActive = fixture.submit(active, Map.of("related", "team:payments"));
             var refusal = refused(fixture.submit(dangling, Map.of("related", "team:unknown")));
 
             assertAll(
-                    () -> assertTrue(catalog.retired("legacy"), "the catalog answers that the entry is retired"),
+                    () -> assertEquals(FormsResult.ok(true), resolved, "the retired entry resolves as existing"),
                     () -> assertTrue(askedForRetired.contains("team:legacy"),
                             "the save of the retired link asked the catalog"),
                     () -> assertTrue(catalog.asked.contains("team:unknown"), "the refused link asked the catalog"),
                     () -> performed(toRetired),
+                    () -> assertEquals("review", saved(remote, retired),
+                            "the save linking the retired entry is performed"),
                     () -> performed(toActive),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
                             TransitionStep.NO_SUCH_TARGET))), refusal.findings(), "the missing entry"),
@@ -441,7 +443,7 @@ class TypedLinkCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
                     TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
-            var linking = new Linking(fixture, transitions);
+            var linking = new Linking(fixture, links, transitions);
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
@@ -607,7 +609,7 @@ class TypedLinkCheckTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
-            var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
+            var linking = new Linking(fixture, links, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
                     definition, links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
             var link = Map.of("related", "team:payments");
 

@@ -123,8 +123,14 @@ class DocumentTransitionsTest {
     /** The collection of the test kinds. */
     static final String COLLECTION = "items";
 
-    /** The attestation of every call: one trailer, as an application might record the method of a sign-in. */
-    static final Attestation ATTESTATION = value(Attestation.of(new Trailer("Auth-Method", "mfa")));
+    /**
+     * The attestation of every call: one trailer the libraries carry and never interpret, naming no authentication
+     * method, since none is part of their contract (ADR-0009).
+     */
+    static final Attestation ATTESTATION = value(Attestation.of(new Trailer("Request-Id", "r-1")));
+
+    /** The attestation trailer as it ends a commit message. */
+    static final String ATTESTATION_LINE = "Request-Id: r-1";
 
     /** The verifier of the fixtures: it verifies every transition that requires verification. */
     static final IdentityVerifier VERIFY_EVERY = request -> VerificationResult.VERIFIED;
@@ -998,7 +1004,8 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var saved = tip(remote.repository(), target);
 
-            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish",
+                    List.of()));
 
             var versionCommit = ObjectId.fromString(republished.commitId());
             assertAll(
@@ -1022,7 +1029,8 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish",
+                    List.of()));
 
             var rewritten = tip(remote.repository(), target);
             assertAll(

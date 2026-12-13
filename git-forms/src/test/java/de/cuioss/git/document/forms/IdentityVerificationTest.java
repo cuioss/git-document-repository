@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION_LINE;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
@@ -84,7 +85,8 @@ import org.junit.jupiter.api.io.TempDir;
  * unchanged with nothing written; a workflow that requires
  * verification is refused without a verifier; the verifier sees the transition and the key, so it can decide a
  * four-eyes rule; and the save and version commits of a verified transition carry the trailer
- * {@code Identity-Verification: performed}, those of an unverified one do not, and the version commit carries
+ * {@code Identity-Verification: performed}, those of a verified stage operation, of the rewrite of a stale output and of
+ * a resumed finalize included, those of an unverified one do not, and the version commit carries
  * {@code Source-Commit} with the finalized save last.
  * <p>
  * The workflows, the outcomes and the trailer are the contract and kept as literals; ULIDs are generated.
@@ -560,16 +562,97 @@ class IdentityVerificationTest {
             var versionMessage = message(remote.repository(), versionCommit);
 
             assertAll(
-                    () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the attestation of the save"),
+                    () -> assertTrue(submitted.contains(ATTESTATION_LINE), "the attestation of the save"),
                     () -> assertFalse(submitted.contains(EVIDENCE), "an unverified save carries no evidence"),
-                    () -> assertTrue(approvedSave.endsWith("Auth-Method: mfa\n" + EVIDENCE + "\n"),
+                    () -> assertTrue(approvedSave.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
                             "the evidence last after the attestation of the verified save"),
                     () -> assertFalse(approvedSave.contains(SOURCE_COMMIT), "a save carries no Source-Commit"),
-                    () -> assertTrue(versionMessage.endsWith("Auth-Method: mfa\n" + EVIDENCE + "\n" + SOURCE_COMMIT
+                    () -> assertTrue(versionMessage.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n" + SOURCE_COMMIT
                                     + approvedTip.name() + "\n"),
                             "the evidence after the attestation of the verified finalize, then the finalized save"),
                     () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.version(key, 1)),
                             "the version reference names the version commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the save of a verified stage operation carries the evidence trailer")
+    void stageOperationVerifiedCarriesEvidence(@Remote LocalRemote remote) {
+        var key = document();
+        var working = StageOperationsTest.seed(remote, key, Map.of("relevant", true), null, null);
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, StageOperationsTest.definition(true),
+                     new TestSigning(Integer.MAX_VALUE), verifier)) {
+            value(fixture.writer().fetch());
+
+            var completed = performed(fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Complete triage")));
+
+            var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)), "the save");
+            var savedMessage = message(remote.repository(), saved);
+            assertAll(
+                    () -> assertEquals(1, verifier.requests.size(), "verified once"),
+                    () -> assertNotEquals(working, saved, "the operation saved"),
+                    () -> assertEquals(saved.name(), completed.commitId(), "the save commit is the result"),
+                    () -> assertTrue(savedMessage.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
+                            "the evidence last after the attestation of the verified operation"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the save that rewrites a stale output of a verified transition carries the evidence trailer")
+    void staleOutputRewriteCarriesEvidence(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var stale = commit(remote.repository(), target, Map.of(
+                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
+                directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
+                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote,
+                     perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
+                     verifier)) {
+            value(fixture.writer().fetch());
+
+            var republished = performed(fixture.perform(AUTHOR, ATTESTATION, key, "republish", List.of()));
+
+            var rewritten = Objects.requireNonNull(tip(remote.repository(), target), "the rewrite");
+            var rewriteMessage = message(remote.repository(), rewritten);
+            var versionMessage = message(remote.repository(), ObjectId.fromString(republished.commitId()));
+            assertAll(
+                    () -> assertEquals(1, verifier.requests.size(), "verified once"),
+                    () -> assertNotEquals(stale, rewritten, "the stale output rewritten by a second save"),
+                    () -> assertTrue(rewriteMessage.endsWith(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
+                            "the rewrite save carries the evidence after the attestation"),
+                    () -> assertTrue(versionMessage.contains(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
+                            "the version commit of the rewrite carries it as well"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: the version commit of a resumed verified finalize carries the evidence trailer")
+    void resumedFinalizeCarriesEvidence(@Remote LocalRemote remote) {
+        var key = document();
+        inReview(remote, key);
+        var signing = new TestSigning(1);
+        var verifier = new Recording(VerificationResult.VERIFIED);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+                     signing, verifier)) {
+            value(fixture.writer().fetch());
+            var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            signing.allowEvery();
+
+            var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            var versionMessage = message(remote.repository(), ObjectId.fromString(resumed.commitId()));
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), first.outcome(),
+                            "the first finalize refused by the signing key source after its save"),
+                    () -> assertEquals(2, verifier.requests.size(), "verified on each perform"),
+                    () -> assertEquals(1, Objects.requireNonNull(resumed.version()).number(), "the resumption is v1"),
+                    () -> assertTrue(versionMessage.contains(ATTESTATION_LINE + "\n" + EVIDENCE + "\n"),
+                            "the resumed version commit carries the evidence after the attestation"));
         }
     }
 
@@ -590,7 +673,7 @@ class IdentityVerificationTest {
             var submitted = message(remote.repository(), tip(remote.repository(), StoreReferences.target(key)));
             assertAll(
                     () -> assertEquals(List.of(), verifier.requests, "submit requires no verification"),
-                    () -> assertTrue(submitted.contains("Auth-Method: mfa"), "the trailers of the attestation"),
+                    () -> assertTrue(submitted.contains(ATTESTATION_LINE), "the trailers of the attestation"),
                     () -> assertFalse(submitted.contains(EVIDENCE),
                             "no evidence: only a verification of the transition marks the commits"));
         }

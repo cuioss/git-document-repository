@@ -78,8 +78,11 @@ import org.jspecify.annotations.Nullable;
  * and normalised (scheme and host lower-cased, a default port dropped, a trailing {@code /} and {@code .git} removed,
  * the scp-like {@code host:path} read as {@code ssh://host/path}, a local path and its {@code file} URL one repository,
  * a plain local path taken literally, so a {@code #} in it is part of the path, no whitespace stripped, the path compared
- * case-insensitively), so two aliases of one remote with one collection are refused as well, however each spells the
- * remote;</li>
+ * case-insensitively), so two aliases with one collection are refused as well when their remotes differ only in the
+ * spellings the key conflates: case, a default port, a trailing {@code .git} or {@code /}, the scp-like form, a
+ * {@code file} URL, a user, and for {@code http} and {@code https} a query or a fragment; a relative and an absolute
+ * path, {@code ..} or doubled {@code /} segments, symbolic links, host aliases and {@code https} against {@code ssh}
+ * are not conflated;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
@@ -281,8 +284,8 @@ public final class KindConfiguration {
      * The physical repository of an alias, as the registry exposes it: its remote ({@code StoreRepository.remote()}),
      * normalised by {@link #normalisedRemote(String)}, which parses it with JGit's {@link URIish}, as the registry and
      * {@code RemotePolicy.permits} do. Two aliases the registry holds for one remote name one repository, so they share
-     * its branch namespace, also when they spell the remote differently, a local path and its {@code file} URL
-     * included.
+     * its branch namespace, also when their remotes differ only in a spelling the key conflates (see
+     * {@link #normalisedRemote(String)}), a local path and its {@code file} URL included.
      */
     private static String physical(RepositoryRegistry repositories, String alias) {
         // kind(...) has refused an unknown alias already
@@ -294,6 +297,11 @@ public final class KindConfiguration {
      * The form of a remote two spellings of one repository share, derived from JGit's {@link URIish}, the parser the
      * registry and {@code RemotePolicy.permits} read a remote with, never from {@link java.net.URI}: a remote that
      * {@code java.net.URI} rejects, such as one with a space in its path, is normalised like any other.
+     * <p>
+     * The key conflates these spellings only: case, a default port, a trailing {@code .git} or {@code /}, the scp-like
+     * form, a {@code file} URL of a local path, a user, and for {@code http} and {@code https} a query or a fragment. It
+     * does not conflate a relative and an absolute path, {@code ..} or doubled {@code /} segments, symbolic links, host
+     * aliases or {@code https} against {@code ssh}: each of these stays a remote of its own.
      * <p>
      * A local repository, a plain path or a {@code file} URL without a host, has the key {@code file:} and its path, so
      * {@code /repos/x} and {@code file:///repos/x} are one repository. JGit 7.8.1 takes a plain path literally (its
