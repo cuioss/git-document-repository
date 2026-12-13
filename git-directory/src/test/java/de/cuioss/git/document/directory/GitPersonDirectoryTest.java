@@ -505,43 +505,6 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: the interface writes save, saveUnbound, bind and erase are REFUSED naming the attested methods and push nothing; unbound reads the index")
-    void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws Exception {
-        String pseudonym = new Pseudonyms().next();
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
-        var alias = word();
-        var persons = directoryOf(directory(alias));
-
-        try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
-            var memberships = Set.of(new Membership(TEAM, ROLE));
-
-            List<StoreResult<?>> results = List.of(
-                    persons.save(new PersonEntry.Member(pseudonym, word(), memberships)),
-                    persons.saveUnbound(word(), memberships),
-                    persons.bind(pseudonym, AUTHORITY, word()),
-                    persons.erase(pseudonym));
-            var candidates = persons.unbound(memberships);
-
-            for (int index = 0; index < results.size(); index++) {
-                var result = results.get(index);
-                String operation = List.of("save", "saveUnbound", "bind", "erase").get(index);
-                assertAll(operation,
-                        () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "the outcome"),
-                        () -> assertEquals(operation + GitPersonDirectory.WRITE_REFUSED, result.detail(),
-                                "the detail names the operation"),
-                        () -> assertTrue(String.valueOf(result.detail()).contains("attested methods"),
-                                "the detail names the attested methods"));
-            }
-            assertAll(
-                    () -> assertEquals(List.of(pseudonym), value(candidates).stream().map(PersonEntry.Member::pseudonym)
-                            .toList(), "unbound reads the published index"),
-                    () -> assertEquals(tip, remote.repository().exactRef(MainTip.MAIN).getObjectId(),
-                            "nothing pushed"));
-        }
-    }
-
-    @Test
     @DisplayName("GDR-DIR-2: StoreProviders.select with directory.persons.provider git selects the instance of from")
     void shouldBeSelectedByStoreProviders() {
         var alias = word();

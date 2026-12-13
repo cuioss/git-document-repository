@@ -45,7 +45,8 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 |`FileSigningKeySource` |The built-in signing key source `file`: an OpenSSH Ed25519 key file
 |`AnchorProvider` |Service interface: obtains a proof that an object existed at a time, and verifies it
 |`SignedAnchorProvider` |The built-in anchor provider `signed`, the store's own timestamp
-|`PersonDirectory` |Service interface of the person directory
+|`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries and holders of a role; it
+has no write
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners, and

@@ -425,9 +425,10 @@ or version commit has no note of the provider (<<_findings_of_the_anchor_verific
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
 the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
 (<<_findings_of_the_anchor_verification>>).
-|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
-entries or a binding (`NOT_SUPPORTED`), and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the
-change, an erasure included, in that source.
+|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |No operation of `git-store` or of its providers raises them today: the
+`PersonDirectory` interface only reads. `NOT_SUPPORTED` is meant for a criterion of the person search a provider
+cannot evaluate (GDR-STORE-24, not yet implemented). To write persons, use the concrete provider, such as
+`GitPersonDirectory`; over the operator's own source, the operator makes every change, an erasure included, there.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
 draft write that lost every attempt, a draft expiry while another operation holds the repository, or a skipped garbage
 collection: read again, resolve and retry.

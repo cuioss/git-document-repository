@@ -95,9 +95,7 @@ import org.jspecify.annotations.Nullable;
  * A pair with neither a bound entry nor a held pseudonym is refused with the detail {@value #NO_LOGIN}, so a write the
  * writer authors for it writes nothing.
  * <p>
- * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. The
- * writes of the interface without an attestation, {@code save}, {@code saveUnbound}, {@code bind} and {@code erase},
- * answer {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods, and write nothing. A
+ * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. A
  * refused or failed save leaves the draft reference of the attempt in the clone until the draft expiry of the store
  * removes it (GDR-STORE-7). No detail, log or
  * rendering names a name, an authority, a subject or a subject hash (GDR-NFR-3).
@@ -135,10 +133,6 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The detail of a blank team or role. */
     static final String BLANK_MEMBERSHIP = "membership: a blank team or role";
-
-    /** The detail of a write of the interface, after the name of the operation. */
-    static final String WRITE_REFUSED = ": needs an author and an attestation, use the attested methods of "
-            + "GitPersonDirectory";
 
     /** The detail of a first login of a pair without a bound entry. */
     static final String ENTRY_REQUIRED = "login: entry required";
@@ -870,38 +864,6 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Refuses to save an entry without an author and an attestation; use
-     * {@link #save(Caller, Attestation, PersonEntry.Member)}.
-     *
-     * @param entry the entry
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
-     *         written
-     * @throws NullPointerException if {@code entry} is {@code null}
-     */
-    @Override
-    public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-        Objects.requireNonNull(entry, "entry");
-        return refused("save");
-    }
-
-    /**
-     * Refuses to save an unbound entry without an author and an attestation; use
-     * {@link #saveUnbound(Caller, Attestation, String, Set)}.
-     *
-     * @param name        the name of the person
-     * @param memberships the memberships
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
-     *         written
-     * @throws NullPointerException if an argument is {@code null}
-     */
-    @Override
-    public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
-        return refused("saveUnbound");
-    }
-
-    /**
      * Returns the binding candidates of a first login (GDR-DIR-3): the unbound entries holding at least one of the
      * memberships, from the published index only.
      *
@@ -912,7 +874,6 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if {@code memberships} is {@code null}
      */
-    @Override
     public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
         Published current = state.get();
@@ -924,44 +885,6 @@ public final class GitPersonDirectory implements PersonDirectory {
             return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
         }
         return StoreResult.ok(Objects.requireNonNull(current).index().unbound(memberships));
-    }
-
-    /**
-     * Refuses to bind an entry without an author and an attestation; use
-     * {@link #bind(String, String, String, String, Set, Attestation)}.
-     *
-     * @param pseudonym the pseudonym of the unbound entry
-     * @param authority the authority the subject belongs to
-     * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
-     *         written
-     * @throws NullPointerException if an argument is {@code null}
-     */
-    @Override
-    public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        Objects.requireNonNull(authority, AUTHORITY_ARGUMENT);
-        Objects.requireNonNull(subject, SUBJECT_ARGUMENT);
-        return refused("bind");
-    }
-
-    /**
-     * Refuses to erase a person without an author and an attestation; use
-     * {@link #erase(String, Caller, Attestation)}.
-     *
-     * @param pseudonym the pseudonym
-     * @return {@link StoreOutcome#REFUSED} with a detail naming the operation and the attested methods; nothing is
-     *         written
-     * @throws NullPointerException if {@code pseudonym} is {@code null}
-     */
-    @Override
-    public StoreResult<String> erase(String pseudonym) {
-        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        return refused("erase");
-    }
-
-    private static <V> StoreResult<V> refused(String operation) {
-        return StoreResult.of(StoreOutcome.REFUSED, operation + WRITE_REFUSED);
     }
 
     /**

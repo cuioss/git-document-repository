@@ -234,9 +234,9 @@ and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`).
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
 `Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes and
-`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write: the `PersonDirectory` writes without an
-attestation (`save`, `saveUnbound`, `bind`, `erase`) answer `REFUSED` with
-`<operation>: needs an author and an attestation, use the attested methods of GitPersonDirectory`.
+`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write
+and to list the binding candidates (`unbound`): the `PersonDirectory` interface of `git-store` only reads (`id`,
+`pseudonym`, `entry`, `holders`) and declares no write.
 
 == Outcomes
 

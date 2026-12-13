@@ -70,14 +70,16 @@ public enum StoreOutcome implements StoreResult.Outcome {
     CHAIN_BROKEN,
 
     /**
-     * Not supported: raised by a {@code PersonDirectory} provider whose source the operator maintains, for saving an
-     * entry, for unbound entries and for binding.
+     * Not supported: for a {@code PersonDirectory} provider that cannot evaluate a criterion of the person search, such
+     * as unbound entries (GDR-STORE-24, not yet implemented). No operation of {@code git-store} or of its providers
+     * raises it today.
      */
     NOT_SUPPORTED,
 
     /**
-     * Managed by source: raised by a {@code PersonDirectory} provider whose source the operator maintains, for
-     * erasing a pseudonym.
+     * Managed by source: for a {@code PersonDirectory} provider whose source the operator maintains, when it is asked
+     * for a change the operator makes in that source. No operation of {@code git-store} or of its providers raises it
+     * today: {@code PersonDirectory} only reads.
      */
     MANAGED_BY_SOURCE,
 

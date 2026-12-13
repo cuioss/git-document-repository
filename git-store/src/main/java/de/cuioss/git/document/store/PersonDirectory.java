@@ -16,11 +16,12 @@
 package de.cuioss.git.document.store;
 
 import java.util.List;
-import java.util.Set;
 
 /**
- * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries, holders of a role, and
- * erasure.
+ * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries and holders of a role.
+ * <p>
+ * The interface only reads. Writing entries, a first login, binding and erasure are operations of a concrete provider,
+ * not of this interface; a provider over the operator's own source of persons writes nothing.
  * <p>
  * Exactly one provider is active, named by {@code directory.persons.provider} (default {@code git}); the author
  * pseudonym of every save comes from it. The key of a person is the pair of an authority and a subject, because a
@@ -28,16 +29,13 @@ import java.util.Set;
  * <p>
  * A pseudonym is stable for the same authority and subject as long as its entry exists. Resolving a pseudonym assigns
  * none: a provider that assigns pseudonyms assigns one to an authority and a subject in its own first login, outside
- * this interface. After an erasure the
- * provider no longer returns the person for that pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a
- * later first login with the same authority and subject receives a new pseudonym, not linked to the erased one. Outside
- * the provider's own entries, the store writes no data it obtains from the provider into a repository except
- * pseudonyms.
+ * this interface. After an erasure, an operation of the provider, the provider no longer returns the person for that
+ * pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a later first login with the same authority and
+ * subject receives a new pseudonym, not linked to the erased one. Outside the provider's own entries, the store writes
+ * no data it obtains from the provider into a repository except pseudonyms.
  * <p>
- * Every operation returns a {@link StoreResult}. A provider over the operator's own source of persons returns
- * {@link StoreOutcome#NOT_SUPPORTED} for saving an entry, for unbound entries and for binding, and
- * {@link StoreOutcome#MANAGED_BY_SOURCE} for an erasure, because the operator erases there. A detail never carries a
- * name, a subject or an e-mail address (GDR-NFR-3).
+ * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject or an e-mail address
+ * (GDR-NFR-3).
  * <p>
  * A provider reports every failure it expects, a source that cannot be read included, as a {@link StoreResult}, for
  * example {@link StoreOutcome#UNAVAILABLE}, and throws nothing beyond the {@link NullPointerException} of a
@@ -84,52 +82,4 @@ public interface PersonDirectory {
      * @return {@link StoreOutcome#OK} with the pseudonyms, possibly empty, or a non-success
      */
     StoreResult<List<String>> holders(String team, String role);
-
-    /**
-     * Saves the entry of a member.
-     *
-     * @param entry the entry
-     * @return {@link StoreOutcome#OK} with the saved entry, {@link StoreOutcome#NOT_SUPPORTED} for a provider over the
-     * operator's own source, or another non-success
-     */
-    StoreResult<PersonEntry.Member> save(PersonEntry.Member entry);
-
-    /**
-     * Saves an entry not yet bound to an authority and a subject.
-     *
-     * @param name        the name of the person
-     * @param memberships the memberships, possibly empty
-     * @return {@link StoreOutcome#OK} with the pseudonym of the new entry, {@link StoreOutcome#NOT_SUPPORTED} for a
-     * provider over the operator's own source, or another non-success
-     */
-    StoreResult<String> saveUnbound(String name, Set<Membership> memberships);
-
-    /**
-     * Returns the unbound entries holding one of the given memberships.
-     *
-     * @param memberships the memberships
-     * @return {@link StoreOutcome#OK} with the entries, possibly empty, {@link StoreOutcome#NOT_SUPPORTED} for a
-     * provider over the operator's own source, or another non-success
-     */
-    StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships);
-
-    /**
-     * Binds an unbound entry to an authority and a subject.
-     *
-     * @param pseudonym the pseudonym of the unbound entry
-     * @param authority the authority the subject belongs to
-     * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#OK} with the pseudonym, {@link StoreOutcome#NOT_SUPPORTED} for a provider over the
-     * operator's own source, or another non-success
-     */
-    StoreResult<String> bind(String pseudonym, String authority, String subject);
-
-    /**
-     * Erases the person of a pseudonym; afterwards the pseudonym resolves as a former member.
-     *
-     * @param pseudonym the pseudonym
-     * @return {@link StoreOutcome#OK} with the pseudonym, {@link StoreOutcome#MANAGED_BY_SOURCE} for a provider over
-     * the operator's own source, or another non-success
-     */
-    StoreResult<String> erase(String pseudonym);
 }

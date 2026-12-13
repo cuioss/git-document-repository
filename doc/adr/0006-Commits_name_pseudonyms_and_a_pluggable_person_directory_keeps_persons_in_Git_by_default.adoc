@@ -17,7 +17,7 @@ amends the person key of this decision: the issuer and `sub` of the identity pro
 `subject`.
 
 xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]
-amends the interface list of this decision: `holders` and `unbound` become one person search, which PLAN-19
+amends the interface list of this decision: `holders` and the unbound entries become one person search, which PLAN-19
 implements.
 
 xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
@@ -45,15 +45,15 @@ Systems Handle Erasure]).
   involved persons stay in the system handling the case, such as the ticket system, referenced by id. There is no
   encrypted field type.
 * *A person directory keeps names and memberships* behind the service interface `PersonDirectory` of `git-store`.
-  Exactly one provider is active, named by `directory.persons.provider` (default `git`). The interface offers:
+  Exactly one provider is active, named by `directory.persons.provider` (default `git`). The interface only reads; it
+  offers:
+** `id`: the id of the provider;
 ** `pseudonym`: the pseudonym of a person keyed by `authority` and `subject`;
 ** `entry`: the entry of a pseudonym;
-** `holders`: the persons holding a role in a team;
-** `save`: saving an entry;
-** `saveUnbound`: saving an entry not yet bound to a person;
-** `unbound`: the unbound entries holding a membership;
-** `bind`: binding an unbound entry;
-** `erase`: the erasure.
+** `holders`: the persons holding a role in a team.
+* *Writes are operations of the provider, not of the interface.* Saving an entry, saving an entry not yet bound to a
+  person, the unbound entries holding a membership, the first login, binding and erasure are operations of the
+  concrete provider `git` (`GitPersonDirectory`).
 * *The store finds candidates through `ServiceLoader`*, but that instance of `git` is unconfigured: the application
   builds its own from the configuration and passes it to the provider selection.
 * *The default provider `git`* (`git-directory`) keeps one plain YAML entry per person, `persons/<pseudonym>.yaml`,
@@ -64,13 +64,16 @@ Systems Handle Erasure]).
   keeps the earlier versions.
 * *Providers for the operator's own source* (for example LDAP, SCIM or the identity provider's user directory) plug
   into the same interface. Names and memberships stay there, no name enters Git, and the operator erases there. Such a
-  provider answers saving and binding as not supported, and erasure as managed by the source.
+  provider answers no write: it implements the reads of the interface only.
 * *Retention per repository:* the store carries and reports each repository's retention period and deletes nothing;
   after it, the operator deletes the repository as a whole.
 
 NOTE: Corrected on 2026-12-04: the Decision listed only part of the interface, omitted the memberships recorded on
 erasure (GDR-DIR-6) and implied the libraries delete expired repositories, which is the operator's act
 (`StoreRepository`). It also omitted that the application must build the provider `git`.
+
+NOTE: Corrected on 2026-12-13: the interface no longer declares `save`, `saveUnbound`, `unbound`, `bind` and `erase`.
+They are operations of the provider `git`; a provider over the operator's own source answers none of them (HO-13).
 
 See xref:../concepts/data-protection.adoc[Data Protection].
 

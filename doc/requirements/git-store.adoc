@@ -236,11 +236,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 ** the pseudonym of an authority and a subject;
 ** the entry of a pseudonym (name and memberships, pairs of team and role), or a former-member marker with the
    memberships the provider still knows, possibly none;
-** the pseudonyms holding a role in a team;
-** saving an entry;
-** saving an unbound entry, the unbound entries holding one of given memberships, binding one to an authority and a
-   subject;
-** erasing a pseudonym.
+** the pseudonyms holding a role in a team.
 * Exactly one provider must be active, named by `directory.persons.provider` (default `git`). The author pseudonym of
   every save must come from it.
 * A pseudonym must be stable for the same authority and subject while its entry exists.
@@ -249,8 +245,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 * Outside the provider's own entries, the store must write no data from the provider into a repository except
   pseudonyms.
 
-NOTE: <<GDR-STORE-24>> replaces the holders of a role in a team and the unbound entries holding a membership with one
-search. Both stay required here until PLAN-19 implements that search.
+NOTE: The unbound entries holding a membership are no longer part of the interface. Until PLAN-19 the provider `git`
+offers them as `unbound(memberships)` (xref:git-directory.adoc#GDR-DIR-3[GDR-DIR-3]). The person search of
+<<GDR-STORE-24>> is where PLAN-19 provides them, together with the holders of a role in a team, which stay required
+here until then.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 
@@ -352,7 +350,7 @@ Source: ADR-0010, owner's decision D3 of 2026-12-08.
 ** unbound entries;
 ** entries due for confirmation.
 * Each match, and the entry the directory returns for a pseudonym (<<GDR-STORE-19>>), must hold the person's tags.
-* The search must replace the holders of a role in a team and the unbound entries of <<GDR-STORE-19>>.
+* The search must replace the holders of a role in a team of <<GDR-STORE-19>> and the unbound entries its NOTE names.
 * A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
 
 NOTE: Not met: design, implemented by PLAN-19.

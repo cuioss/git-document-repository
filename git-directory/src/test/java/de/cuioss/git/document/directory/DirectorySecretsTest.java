@@ -174,12 +174,7 @@ class DirectorySecretsTest {
             var holders = persons.holders(TEAM, ROLE);
             rendering(holders);
             var memberships = Set.of(new Membership(TEAM, ROLE));
-            var member = new PersonEntry.Member(unbound, secrets.next(), memberships);
-            detail(persons.save(member).detail());
-            detail(persons.saveUnbound(secrets.next(), memberships).detail());
             detail(persons.unbound(memberships).detail());
-            detail(persons.bind(unbound, secrets.next(), secrets.next()).detail());
-            detail(persons.erase(unbound).detail());
             rendering(persons);
         }
 

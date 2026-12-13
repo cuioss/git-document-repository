@@ -22,9 +22,9 @@ Every requirement is implemented: <<GDR-DIR-1>> to <<GDR-DIR-8>>, with the outco
 result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The provider writes through
 its attested methods, which take the application's attestation
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
-confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author. The `PersonDirectory` writes without them
-(`save`, `saveUnbound`, `bind`, `erase`) return `REFUSED` with a detail naming the operation and the attested methods,
-and write nothing.
+confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author.
+The `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`), so writing needs the
+concrete `GitPersonDirectory`; `unbound(memberships)` is one of its own public methods (<<GDR-DIR-3>>).
 
 [#configuration]
 == Configuration

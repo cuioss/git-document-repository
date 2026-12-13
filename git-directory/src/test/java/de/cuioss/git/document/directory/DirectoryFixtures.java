@@ -50,7 +50,6 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
-import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -562,8 +561,6 @@ final class DirectoryFixtures {
     /** A person directory over the operator's own source that knows nobody. */
     private static final class EmptyDirectory implements PersonDirectory {
 
-        private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
-
         @Override
         public String id() {
             return EMPTY_DIRECTORY_ID;
@@ -582,31 +579,6 @@ final class DirectoryFixtures {
         @Override
         public StoreResult<List<String>> holders(String team, String role) {
             return StoreResult.ok(List.of());
-        }
-
-        @Override
-        public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> erase(String pseudonym) {
-            return StoreResult.of(StoreOutcome.MANAGED_BY_SOURCE, NOT_SUPPORTED);
         }
     }
 }

@@ -168,18 +168,19 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 [#_persondirectory]
 === `PersonDirectory`
 
-*Contract.* `String id()` is the value `directory.persons.provider` names. `pseudonym(authority, subject)`,
-`entry(pseudonym)` (a `PersonEntry`: `Member` or `FormerMember`), `holders(team, role)`, `save(member)`,
-`saveUnbound(name, memberships)`, `unbound(memberships)`, `bind(pseudonym, authority, subject)` and
-`erase(pseudonym)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail address.
+*Contract.* A provider implements four operations, all of them reads. `String id()` is the value
+`directory.persons.provider` names. `pseudonym(authority, subject)`, `entry(pseudonym)` (a `PersonEntry`: `Member` or
+`FormerMember`) and `holders(team, role)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail
+address.
 
 `pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry,
 or of a first login in progress, and a non-success for a pair it does not know. The store calls it with the `Caller`'s
 authority and subject before every draft, save and finalize and writes the answer as the author; a pseudonym comes
 into being only through the directory's own writes, such as a first login or a binding.
 
-A provider over the operator's own source of persons returns `NOT_SUPPORTED` for saving an entry, an unbound entry or
-a binding, and `MANAGED_BY_SOURCE` for an erasure.
+The interface has no write. Writing entries, a first login, binding and erasure are operations of the concrete
+provider, such as `GitPersonDirectory`; a provider over the operator's own source of persons implements the four reads
+only.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is
 `GitPersonDirectory` of `git-directory`; `ServiceLoader` creates it unconfigured, so the application passes the

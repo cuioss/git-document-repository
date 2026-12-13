@@ -162,9 +162,11 @@ key source that cannot be reached
 against the allowed signers or `timestamp.trust`, or the proof cannot be read
 |`CHAIN_BROKEN` |chain broken |verification of the `signed` chain: a gap in the sequence numbers, a wrong predecessor
 or a decreasing time
-|`NOT_SUPPORTED` |not supported |operator-maintained `PersonDirectory` source: saving an entry, unbound
-entries, binding
-|`MANAGED_BY_SOURCE` |managed by source |operator-maintained `PersonDirectory` source: erasing a pseudonym
+|`NOT_SUPPORTED` |not supported |person search: a `PersonDirectory` provider that cannot evaluate a criterion, such as
+unbound entries (xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24], not met); no operation raises it today
+|`MANAGED_BY_SOURCE` |managed by source |an operator-maintained `PersonDirectory` source asked for a change the
+operator makes in that source; no operation raises it today, since `PersonDirectory` only reads
+(xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19])
 |`MALFORMED` |malformed a|
 * start: a configuration that lacks a required key, or holds a malformed value, an invalid or duplicate alias, a
   remote with user information or an anchor key equal to the commit-signing key, or names a provider that is missing,
