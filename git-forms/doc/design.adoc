@@ -1687,8 +1687,9 @@ Besides `org.jspecify:jspecify`, which every module declares
 * compile: `cui-java-tools` for `CuiLogger`, `org.snakeyaml:snakeyaml-engine` 3.2 and `dev.harrel:json-schema` 1.9.1,
   both versions managed in the root POM;
 * `provided`: Lombok;
-* test: `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, and ArchUnit for the check of the domain
-  terms (approved by the owner on 2026-12-04).
+* test: `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, EasyMock for the doubles of simple
+  functional contracts (approved by the owner on 2026-12-07), and ArchUnit for the check of the domain terms (approved
+  by the owner on 2026-12-04).
 
 The owner approved both libraries on 2026-11-21. Neither adds an artifact to the compile or runtime closure.
 

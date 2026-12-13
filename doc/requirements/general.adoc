@@ -192,7 +192,7 @@ exactly its constants:
 |Constant |Outcome |Raised by
 
 |`OK` |success |every operation
-|`INVALID` |invalid |schema validation, typed links, a person field without a known pseudonym
+|`INVALID` |invalid |schema validation, typed links, a newly entered person field value that is not a current member
 |`MANDATORY_FIELDS_MISSING` |mandatory fields missing |a transition that checks `required`
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
 |`MISMATCH` |mismatch |check of the generated output
