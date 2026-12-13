@@ -46,6 +46,20 @@ one instance keeps its constructor fixture until the class has run (<<_tests_of_
 also when closing its repository fails. The first failure is kept: a later `RuntimeException` or `IOException` of the
 cleanup is suppressed in it, while an `Error` propagates (<<failure-analysis>>).
 
+The bare repositories of `@LocalRepository` and `@Remote` are created with `receive.autogc` and `gc.autoDetach` set to
+`false` in their configuration file. Without them, a push that leaves more than 51 packs starts a garbage collection
+that JGit runs in the background, and its repacking into `objects/pack` raced the deletion of the directory: once, a
+test with many pushes failed in its teardown with `DirectoryNotEmptyException` on `objects/pack`. JGit 7.8.1 checked:
+`ReceivePack#service` calls `autoGc()` after every push with commands unless `receive.autogc` is `false`;
+`FileRepository#autoGC` passes `gc.autoDetach` (default `true`) to `GC#setBackground`, and `GC#gc` then submits the
+work to its executor and returns; `GC#tooManyPacks` starts it above `gc.autopacklimit` (default 50) plus one packs
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[`ReceivePack`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[`FileRepository`],
+link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/GC.java[`GC`]).
+With `gc.autoDetach` `false`, an automatic collection another call starts on a fixture, such as a fetch into it, runs
+in the calling thread and has ended when that call returns. `LocalRepositoryExtensionTest` pushes 52 times into a
+fixture with `GC`'s executor replaced by a mock that expects no task; without the setting the 52nd push submits one.
+
 [#GDR-TEST-2]
 == GDR-TEST-2: Credential Generator
 
