@@ -389,7 +389,7 @@ class PersonFieldCheckTest {
             var refusal = refused(result);
             assertAll(
                     () -> assertEquals(new ValidationResult.Invalid(List.of(
-                            new Violation("/reviewers/1", TransitionStep.NOT_A_CURRENT_MEMBER))), refusal.findings(),
+                                    new Violation("/reviewers/1", TransitionStep.NOT_A_CURRENT_MEMBER))), refusal.findings(),
                             "the pointer of the added entry"),
                     () -> assertEquals("review", saved(remote, key), "the saved document is unchanged"),
                     () -> verify(persons));
