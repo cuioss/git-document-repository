@@ -413,7 +413,8 @@ The draft and the save of one first-login write run as one operation of the stor
 answers for the pair is resolved once and expected on both, so a binding another instance published between them,
 which the bound entry's precedence over the hold lets the save resolve, ends the save as the store's identity conflict
 and never as `NOT_FOUND` of a draft looked up under another pseudonym
-(`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`). `create` and `bind` then answer the pseudonym of
+(`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`, and on the writer's own path
+`FirstLoginTest#shouldAnswerEntryBoundBetweenDraftAndSave`). `create` and `bind` then answer the pseudonym of
 the entry that holds the pair now, as they do for a held subject hash found on the tip, and the conflict itself when
 there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays in the clone, as
 _Drafts_ below describes.

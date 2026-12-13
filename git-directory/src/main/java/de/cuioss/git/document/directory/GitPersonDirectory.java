@@ -1688,7 +1688,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * entry that holds the subject hash now, as a refused save of a held subject hash does; without such an entry the
      * conflict is the result. A directory that is stale after the read, or detached, keeps the conflict as well: it
      * answers no pseudonym, so the holder of a retained index is not recovered from it. Package-private for the test of
-     * that mapping, which no timing of a test reaches.
+     * the cases of that mapping.
      */
     DirectoryResult<String> failedSave(String subjectHash, StoreResult<?> failed) {
         if (Caller.IDENTITY_CHANGED.equals(failed.detail())) {
