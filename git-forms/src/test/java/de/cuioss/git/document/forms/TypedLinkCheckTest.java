@@ -196,7 +196,7 @@ class TypedLinkCheckTest {
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), catalogs);
         return new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                DocumentTransitionsTest.VERIFY_EVERY));
+                TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
     }
 
     private static FormSchema locationsSchema() {
@@ -440,7 +440,7 @@ class TypedLinkCheckTest {
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                    DocumentTransitionsTest.VERIFY_EVERY);
+                    TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
             var linking = new Linking(fixture, transitions);
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
@@ -530,7 +530,7 @@ class TypedLinkCheckTest {
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                    DocumentTransitionsTest.VERIFY_EVERY);
+                    TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
             check.run(approved, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve",
                     DocumentTransitions.Change.of(List.of(), "Approve")));
         }
@@ -608,7 +608,7 @@ class TypedLinkCheckTest {
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
-                    definition, links, DocumentTransitionsTest.VERIFY_EVERY));
+                    definition, links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
             var link = Map.of("related", "team:payments");
 
             var propagated = assertThrows(IllegalStateException.class, () -> linking.submit(key, link),

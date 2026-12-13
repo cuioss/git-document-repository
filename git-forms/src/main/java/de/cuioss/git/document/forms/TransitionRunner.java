@@ -29,6 +29,7 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -70,14 +71,15 @@ final class TransitionRunner {
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields
+     * @param persons    the person directory that decides about a newly entered person field (GDR-FORMS-13)
      * @param verifier   the verification of the identity of the user, {@code null} only when no transition of the
      *                   workflow requires it
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
     TransitionRunner(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
         this.writer = writer;
-        this.context = new TransitionContext(repository, definition, links);
+        this.context = new TransitionContext(repository, definition, links, persons);
         this.save = new TransitionSave(writer, context);
         this.verifier = verifier;
     }

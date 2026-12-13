@@ -74,7 +74,7 @@ keeps in a configuration directory or repository of its choice:
 (required for a per-document kind), `workflow` and the optional `numbering` with `prefix` and `digits`. Read by
 `KindConfiguration` from a directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
-a part of its own; `"format": "gdr-link"` marks a link field
+a part of its own; `"format": "gdr-link"` marks a link field, `"format": "gdr-person"` a person field
 |The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
 |The template of a kind |The own template language, at most 1 MiB
 |===
@@ -92,6 +92,8 @@ checks `isOk()` first. Defined elsewhere:
 * `configurationDirectory`: the directory holding `kinds.yaml`.
 * `schemaBytes`, `workflowBytes`, `templateBytes`: the contents of the files the kind names.
 * `catalogs` and `verifier`: the application's code (xref:extending.adoc[Extending `git-forms`]).
+* `persons`: the `PersonDirectory` of `git-store` the writer uses, by default `GitPersonDirectory` of `git-directory`
+  attached to the writer (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
 
 . Load the kinds, checked against the repository registry of the store, and pick one:
 +
@@ -172,15 +174,18 @@ LinkTargets links = new LinkTargets(kinds, Map.of(kind.repository(), index), cat
 ----
 +
 Source: `DocumentTransitionsTest.links`.
-. Build the transitions of the kind with the application's `IdentityVerifier`:
+. Build the transitions of the kind with the person directory and the application's `IdentityVerifier`:
 +
 [source,java]
 ----
-DocumentTransitions transitions = new DocumentTransitions(writer, clone, definition, links, verifier);
+DocumentTransitions transitions = new DocumentTransitions(writer, clone, definition, links, persons, verifier);
 ----
 +
-Source: `DocumentTransitionsTest.open`. The verifier may be `null` only when no transition and no stage operation of
-the workflow requires identity verification. The default workflow requires it on `approve` and `supersede`.
+Source: `DocumentTransitionsTest.open`. The person directory decides about every newly entered value of a field of
+the format `gdr-person` (see _Name persons in a document_ below); it must answer from memory, as `GitPersonDirectory`
+does, because it is asked while a save holds the store's locks. The verifier may be `null` only when no transition and
+no stage operation of the workflow requires identity verification. The default workflow requires it on `approve` and
+`supersede`.
 . On shutdown, close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`). Close
   the clone only when the application opened it itself, as above: a handle from `writer.repository()` belongs to the
   writer, which releases it on `close()`, and the application never closes it.
@@ -325,7 +330,8 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<ulid>/<property>.yaml`.
-`"format": "gdr-link"` marks a link field; any other `format` is an annotation only and asserts nothing.
+`"format": "gdr-link"` marks a link field and `"format": "gdr-person"` a person field; any other `format` is an
+annotation only and asserts nothing.
 
 === Lay out the files of a document
 
@@ -399,6 +405,22 @@ Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` tha
 refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
 `TypedLink.parse(text)` reads a link outside a save.
 
+=== Name persons in a document
+
+A field with `"format": "gdr-person"` holds the pseudonym of a person of the person directory:
+
+[source,json]
+----
+"reviewer": {"type": "string", "format": "gdr-person"},
+----
+
+Source: `PersonFieldCheckTest.SCHEMA`. Every save and every finalize checks a newly entered value through the
+`PersonDirectory` passed to `DocumentTransitions`: a value that is no current member refuses the save as `Refused`
+with a `Violation` at the field and the message `person: not a current member`, which never names the value. A value
+the document already holds at that field, on the tip the save commits on, is not checked again, so a document that
+names a person who left or was erased stays saveable. A directory that is not attached or is stale ends the save with
+the passed-on `UNAVAILABLE`.
+
 === Number entries
 
 [source,java]
@@ -454,8 +476,8 @@ stays, as every draft of the user does. The draft of a stage operation is restor
 
 |`OK` |The operation succeeded.
 |Use the value; for a new numbered entry, the key of `Result.Performed.key()` from then on.
-|`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, or a save changes
-a completed stage.
+|`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, a newly entered
+person field names no current member, or a save changes a completed stage.
 |Nothing saved. `Result.Refused` holds a `Violation` per finding at its JSON Pointer. Correct the data or reopen the
 stage, and perform again.
 |`MANDATORY_FIELDS_MISSING` |A field `required` by the schema is missing when a transition leaves the initial state,
@@ -478,9 +500,9 @@ numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which al
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
 |passed on |the non-success of the person directory for a caller it does not know, nothing written; `MALFORMED` for
-a configuration file, document or template the module refuses; `UNAVAILABLE` for a
-verifier that cannot decide; `FAILED` for a verifier that returns no result and for a catalog resolver that fails on
-its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
+a configuration file, document or template the module refuses; `UNAVAILABLE` for a verifier that cannot decide and for
+a person directory that is not attached or is stale; `FAILED` for a verifier that returns no result and for a catalog
+resolver that fails on its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
 |See <<passed-on>>.
 |===
 
@@ -493,6 +515,8 @@ Each passed-on outcome and what to do:
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.
+* *`UNAVAILABLE` of the person directory*: ends the save; the draft is handled as after any unsuccessful save. Perform
+  again once the directory is attached or has reread its source.
 * *`FAILED` of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
 * *`MALFORMED`*: refused again with the same input.
@@ -544,5 +568,5 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   A failed finalize of such a cycle is therefore not resumed (xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 * The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
   that lands between its check and its write is overwritten.
-* `format` other than `gdr-link` is an annotation only: `"format": "date"` accepts any string.
+* `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

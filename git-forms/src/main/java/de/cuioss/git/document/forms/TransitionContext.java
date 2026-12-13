@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
@@ -36,7 +37,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What one kind brings to the transitions of {@link DocumentTransitions}: the reader of the writer's bare clone, the
- * layout, the codec and the output check of the kind, the resolution of link targets of the application, and the
+ * layout, the codec and the output check of the kind, the resolution of link targets of the application, the person
+ * directory that decides about a newly entered person field (GDR-FORMS-13), and the
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
  * transition, the finalize transition a retry resumes with the commit it finalizes, decided by commit ancestry for a
@@ -57,6 +59,7 @@ final class TransitionContext {
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
     private final LinkTargets links;
+    private final PersonDirectory persons;
     private final StageChecks.@Nullable Kit stageKit;
 
     /**
@@ -65,10 +68,11 @@ final class TransitionContext {
      * @param repository the bare clone of the writer
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields, handed to every step
+     * @param persons    the person directory that decides about a newly entered person field, handed to every step
      * @throws NullPointerException     if {@code repository} is {@code null}
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
-    TransitionContext(Repository repository, Definition definition, LinkTargets links) {
+    TransitionContext(Repository repository, Definition definition, LinkTargets links, PersonDirectory persons) {
         this.clone = new CloneReader(repository);
         this.repository = repository;
         this.definition = definition;
@@ -76,6 +80,7 @@ final class TransitionContext {
         this.codec = new YamlDocumentCodec(definition.schema());
         this.output = new OutputCheck(definition.kind(), definition.schema(), definition.template());
         this.links = links;
+        this.persons = persons;
         List<Stage> stages = definition.workflow().stages();
         // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
         this.stageKit = stages.isEmpty() ? null
@@ -310,7 +315,7 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links,
+        return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links, persons,
                 call.key().id(), call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
 

@@ -375,7 +375,8 @@ class DocumentTransitionsTest {
             StoreIndex<Boolean> index = value(StoreIndex.open(writer,
                     Map.of(collection(definition.kind()), document -> Boolean.TRUE)));
             LinkTargets links = links(temp, remote, definition.kind(), index);
-            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links, verifier),
+            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links,
+                    TestPersons.DIRECTORY, verifier),
                     index);
         } catch (IOException e) {
             writer.close();

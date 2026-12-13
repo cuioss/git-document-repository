@@ -29,7 +29,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Success: the operation completed. */
     OK,
 
-    /** Invalid: raised by schema validation, by typed links and by a person field without a known pseudonym. */
+    /**
+     * Invalid: raised by schema validation, by typed links (GDR-FORMS-8) and by a newly entered person field without a
+     * known pseudonym of a current member (GDR-FORMS-13).
+     */
     INVALID,
 
     /** Mandatory fields missing: raised by a transition that checks {@code required} (GDR-FORMS-2). */

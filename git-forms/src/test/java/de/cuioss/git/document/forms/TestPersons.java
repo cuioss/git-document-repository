@@ -23,6 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -35,8 +37,10 @@ import de.cuioss.git.document.store.StoreResult;
  * resolves a subject {@value #SUBJECT_PREFIX}{@code <pseudonym>} to the pseudonym, so a test names the pseudonym it
  * expects by creating the caller with {@link #caller(String)}, and the subject always differs from the pseudonym: a
  * test fails when the subject is written where the pseudonym belongs. Any other authority is
- * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. The directory keeps no entries:
- * every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
+ * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. {@link #entry(String)} answers the
+ * entry a test scripted for a pseudonym, a current member, a former member or {@link StoreOutcome#UNAVAILABLE}, and
+ * the passed-on {@link GitOutcome#NOT_FOUND} for every other pseudonym. The directory writes nothing: every other
+ * operation is {@link StoreOutcome#NOT_SUPPORTED}.
  */
 final class TestPersons implements PersonDirectory {
 
@@ -49,10 +53,19 @@ final class TestPersons implements PersonDirectory {
     /** The directory every fixture of the package passes to its writer. */
     static final TestPersons DIRECTORY = new TestPersons();
 
-    private static final String NOT_SUPPORTED = "the test directory keeps no entries";
+    private static final String NOT_SUPPORTED = "the test directory writes no entries";
+
+    /** The detail of a pseudonym without a scripted entry. */
+    static final String NO_ENTRY = "the test directory holds no such entry";
+
+    /** The detail of a pseudonym scripted {@link StoreOutcome#UNAVAILABLE}. */
+    static final String STALE = "the test directory is stale";
 
     /** The scripted changes of an answer, keyed by subject; a test uses a subject of its own and {@link #forget}s it. */
     private final Map<String, Switch> switches = new ConcurrentHashMap<>();
+
+    /** The scripted entries, keyed by pseudonym; a test uses pseudonyms of its own and {@link #forgetEntry}s them. */
+    private final Map<String, StoreResult<PersonEntry>> entries = new ConcurrentHashMap<>();
 
     /**
      * The answer of a subject from some lookup on.
@@ -134,9 +147,54 @@ final class TestPersons implements PersonDirectory {
         return StoreResult.ok(subject.substring(SUBJECT_PREFIX.length()));
     }
 
+    /**
+     * Scripts the entry of a pseudonym as a current member, as the directory answers for a person who may be named in
+     * a person field. A test uses a pseudonym of its own and {@linkplain #forgetEntry(String) forgets} it at the end.
+     *
+     * @param pseudonym the pseudonym
+     */
+    static void member(String pseudonym) {
+        DIRECTORY.entries.put(pseudonym, StoreResult.ok(new PersonEntry.Member(pseudonym, "Name of " + pseudonym,
+                Set.of())));
+    }
+
+    /**
+     * Scripts the entry of a pseudonym as a former member, as the directory answers after an erasure or a departure.
+     *
+     * @param pseudonym the pseudonym
+     */
+    static void formerMember(String pseudonym) {
+        DIRECTORY.entries.put(pseudonym, StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of())));
+    }
+
+    /**
+     * Scripts the entry of a pseudonym as {@link StoreOutcome#UNAVAILABLE}, as a directory answers that is not
+     * attached or is stale.
+     *
+     * @param pseudonym the pseudonym
+     */
+    static void unavailable(String pseudonym) {
+        DIRECTORY.entries.put(pseudonym, StoreResult.of(StoreOutcome.UNAVAILABLE, STALE));
+    }
+
+    /**
+     * Removes the scripted entry of a pseudonym.
+     *
+     * @param pseudonym the pseudonym of {@link #member}, {@link #formerMember} or {@link #unavailable}
+     */
+    static void forgetEntry(String pseudonym) {
+        DIRECTORY.entries.remove(pseudonym);
+    }
+
+    /**
+     * The entry of a pseudonym: the scripted answer, otherwise the passed-on {@link GitOutcome#NOT_FOUND}, as the
+     * default directory answers for a pseudonym it holds no entry for.
+     */
     @Override
     public StoreResult<PersonEntry> entry(String pseudonym) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        Objects.requireNonNull(pseudonym, "pseudonym");
+        StoreResult<PersonEntry> scripted = entries.get(pseudonym);
+        return scripted != null ? scripted : StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
     }
 
     @Override

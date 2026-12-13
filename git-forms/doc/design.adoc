@@ -16,14 +16,17 @@ its only module dependency. It holds:
   (<<GDR-FORMS-6>>);
 * identity verification per transition and per stage operation (<<GDR-FORMS-7>>);
 * typed links, checked on save (<<GDR-FORMS-8>>);
-* running numbers, allocated on the first save (<<GDR-FORMS-9>>).
+* running numbers, allocated on the first save (<<GDR-FORMS-9>>);
+* person fields, checked on save against the person directory (<<GDR-FORMS-13>>).
 
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`,
 `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> is implemented.
+requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> and <<GDR-FORMS-13>> is implemented;
+xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
+xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] stay design.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -184,7 +187,8 @@ pseudonyms and have no encrypted field type
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The one exception is the person entries of the `git`
 person directory (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a
 name. A field that names a person holds a pseudonym (`p-…`), resolved for display through the `PersonDirectory` of
-`git-store`.
+`git-store`; marked `"format": "gdr-person"`, a save checks that a newly entered one names a current member
+(<<GDR-FORMS-13>>).
 
 === Parsing a Schema
 
@@ -538,8 +542,9 @@ The keyword `format` is an annotation only:
   (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/FormatEvaluatorFactory.java[`FormatEvaluatorFactory`]), which `git-forms` does not do.
 
 So `"format": "date"` accepts any string, and no message names a format. The validator does not check the link format
-`gdr-link` either. `git-forms` reads the `format` annotations the same evaluation reports and checks every link field
-after a successful validation and before `required` (<<GDR-FORMS-8>>).
+`gdr-link` or the person format `gdr-person` either. `git-forms` reads the `format` annotations the same evaluation
+reports and checks every link field (<<GDR-FORMS-8>>) and every newly entered person field (<<GDR-FORMS-13>>) after a
+successful validation and before `required`.
 
 [#GDR-FORMS-3]
 == GDR-FORMS-3: Data Layout and Serialisation
@@ -839,6 +844,7 @@ currentState)` returns the transition or `TRANSITION_REFUSED`: `transition: not 
 * the `DocumentTransitions.Definition` of the kind, created by `Definition.of` (<<stages>>): its `Kind`,
   `FormSchema`, `Workflow` and `DocumentTemplate` or none;
 * the `LinkTargets` that resolve its links (<<GDR-FORMS-8>>);
+* the `PersonDirectory` that decides about a newly entered person field (<<GDR-FORMS-13>>);
 * the application's `IdentityVerifier` (<<GDR-FORMS-7>>), `null` only for a workflow none of whose transitions
   requires identity verification.
 
@@ -1531,6 +1537,77 @@ is allocated and committed all the same. `DocumentTransitions.Result.NotPerforme
 the draft's ULID. The entry is then in the finalize transition's `to` state on the collection branch, so the retry
 resumes the finalize (<<GDR-FORMS-5>>), finalizes the entry under its number and allocates no second number.
 
+[#GDR-FORMS-13]
+== GDR-FORMS-13: Person Fields
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-13[GDR-FORMS-13].
+
+The schema marks a person field with `"format": "gdr-person"`; its value is a pseudonym of the person directory
+(<<GDR-FORMS-2>>). The application passes the `PersonDirectory` of `git-store`, usually the active directory of the
+writer, `GitPersonDirectory` of `git-directory` by default, to the constructor of `DocumentTransitions`, after the
+`LinkTargets`. `git-forms` reads it through that interface only, so the module gains no edge to `git-directory`
+(xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]). `StoreWriter` exposes no directory, so the
+application passes it explicitly.
+
+=== Collector and Tip Comparison
+
+`LinkFields.collect(data, formats, format)` collects the fields of one format from the annotations of the one
+evaluation of the schema without `required`, as for the link fields (<<GDR-FORMS-8>>): the same applied schemas, the
+same rule that a non-string value is no field, and one field for a location annotated twice. `PERSON_FORMAT` is
+`gdr-person`.
+
+The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>>), after the link check and before
+`required`, on the attempt's data joined with its parts. A field whose value equals the value at the same JSON Pointer
+in the data of the attempt's tip is held and is not checked. The tip's data are read through the same `OutputCheck`
+data path, from the files of the tip; a tip without the file of the document or entry, such as the tip of a new
+document or of a new numbered entry, holds no value. So a person who left or was erased does not block the next save
+of a document that names them, while a newly entered value is checked on every attempt, a re-applied attempt against
+its new tip. The check of an unchanged save and of a resumed finalize (`check` and `checkSaved` of `TransitionStep`)
+has the saved commit as its tip, so every value it holds counts as held. A finalize therefore checks the person fields
+of the save it writes, and a resumed finalize checks no held value again.
+
+=== Outcome Mapping
+
+For a newly entered value `PersonDirectory.entry(value)` decides:
+
+[cols="2,3"]
+|===
+|Answer of the directory |Result
+
+|`OK` with a `Member` |passes
+|`OK` with a `FormerMember`, `MALFORMED`, the passed-on `NOT_FOUND` of a pseudonym without entry
+|a `Violation` at the field's JSON Pointer with the message `person: not a current member`
+|`UNAVAILABLE` (the directory is not attached or is stale) and every other non-success
+|the attempt is refused with that outcome passed on
+|===
+
+The violations of all person fields together refuse the attempt as `Refused` with `ValidationResult.Invalid`, the
+outcome `INVALID`; nothing is committed. The message never carries the value: the pseudonym is document data and
+appears in no detail, message or log, and the pointer is data as every pointer is
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). A detail passed on is the directory's own, which
+carries no name, subject or e-mail address by the contract of `PersonDirectory`.
+
+=== The Directory Answers from Memory
+
+The step runs under the store's save locks and must return within milliseconds
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]). `GitPersonDirectory` answers `entry` from
+the index it published at its last read of `main`; it rereads on a new commit of `main` outside the call, so the check
+reads no repository, holds no lock of the clone and waits for none. A directory whose last read failed answers
+`UNAVAILABLE` (stale) at once, which ends the transition with that outcome, never with a hang. A directory of the
+application's own must answer the same way: from memory, without a remote call.
+
+=== Tests
+
+`PersonFieldCheckTest`, with a directory that answers per pseudonym:
+
+* a newly entered current member saves;
+* a newly entered unknown pseudonym is `INVALID` at the field's pointer, the value absent from the detail and the
+  message;
+* a newly entered former member is `INVALID`;
+* a held former member stays saveable;
+* a stale directory ends the save with the passed-on `UNAVAILABLE`;
+* a finalize checks a newly entered value too.
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`
 
@@ -1655,7 +1732,8 @@ written (<<GDR-FORMS-7>>).
 
 | `TransitionSave.checkResumed`, the finalize-time checks on the tip of a resumed finalize
 | The clone cannot be read (`CloneReader.ReadFailure`, the specific wrapper of an `IOException`); a callback of the
-checks, a `CatalogResolver`, fails on its I/O (`UncheckedIOException`); a callback throws otherwise.
+checks, a `CatalogResolver` or the `PersonDirectory`, fails on its I/O (`UncheckedIOException`); a callback throws
+otherwise.
 | A `ReadFailure` ends the call with the passed-on `FAILED` (`read: <simple class name of the cause>`); an
 `UncheckedIOException`
 with the passed-on `FAILED` and the detail `<target>: step: java.io.UncheckedIOException`, the result the store gives a

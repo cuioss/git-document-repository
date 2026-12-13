@@ -437,8 +437,8 @@ class IdentityVerificationTest {
             var writer = fixture.writer();
             var bareClone = fixture.bareClone();
             var refused = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(
-                    writer, bareClone, defaultDefinition, links, null));
-            var plain = new DocumentTransitions(writer, bareClone, plainDefinition, links, null);
+                    writer, bareClone, defaultDefinition, links, TestPersons.DIRECTORY, null));
+            var plain = new DocumentTransitions(writer, bareClone, plainDefinition, links, TestPersons.DIRECTORY, null);
             var submitted = plain.perform(AUTHOR, ATTESTATION, document(), "submit", DocumentTransitions.Change.of(
                     List.of(), "Submit"));
 
@@ -528,7 +528,7 @@ class IdentityVerificationTest {
             var writer = fixture.writer();
             var bareClone = fixture.bareClone();
             var refused = assertThrows(IllegalArgumentException.class,
-                    () -> new DocumentTransitions(writer, bareClone, definition, links, null));
+                    () -> new DocumentTransitions(writer, bareClone, definition, links, TestPersons.DIRECTORY, null));
 
             assertAll(
                     () -> performed(reopened),

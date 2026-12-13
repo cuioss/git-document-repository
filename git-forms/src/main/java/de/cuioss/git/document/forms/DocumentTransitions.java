@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -37,7 +38,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The transitions of the workflow of one kind of document over the mechanisms of the store (GDR-FORMS-4, GDR-FORMS-5,
- * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9).
+ * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9, GDR-FORMS-13).
  * <p>
  * {@link #perform} looks the transition up in the current state of the document, the field {@value TransitionStep#STATE}
  * of {@value DocumentLayout#DOCUMENT_FILE} or the entry file on the local target branch (else {@code main}); a missing
@@ -64,7 +65,8 @@ import org.jspecify.annotations.Nullable;
  * with a {@link TransitionStep}. On every attempt the step checks the state on the remote tip, writes the file of the
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
  * it started from, and the state), validates the data, checks that the target of every link field exists through the
- * {@link LinkTargets} of the application (GDR-FORMS-8), checks {@code required} when the transition leaves the initial
+ * {@link LinkTargets} of the application (GDR-FORMS-8), checks that every newly entered person field names a current
+ * member of the {@link PersonDirectory} (GDR-FORMS-13), checks {@code required} when the transition leaves the initial
  * state or finalizes (GDR-FORMS-2), and regenerates the output from the data of that attempt (GDR-FORMS-4). The file
  * the draft started from is read before the save: the file at the merge base of the draft and the branch of the key,
  * else the file on that branch. When the caller edits that file in the call, its content is explicit whole-file intent
@@ -164,6 +166,10 @@ public final class DocumentTransitions {
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields (GDR-FORMS-8)
+     * @param persons    the person directory that decides whether a newly entered value of a field of the format
+     *                   {@code gdr-person} names a current member (GDR-FORMS-13), read through its interface only,
+     *                   usually the active directory of the writer; it is asked while a save holds the locks of the
+     *                   store, so it must answer from memory, as {@code GitPersonDirectory} of {@code git-directory} does
      * @param verifier   the verification of the identity of the user the application decides (GDR-FORMS-7), called
      *                   for every transition and stage operation that requires it; {@code null} only for a workflow
      *                   none of whose transitions and stage operations requires it
@@ -173,11 +179,12 @@ public final class DocumentTransitions {
      *                                  and no verifier was passed; the detail names the transition or the stage
      */
     public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(definition, "definition");
         Objects.requireNonNull(links, "links");
+        Objects.requireNonNull(persons, "persons");
         if (verifier == null) {
             definition.workflow().transitions().stream().filter(Transition::verifyIdentity).findFirst()
                     .ifPresent(transition -> {
@@ -191,7 +198,7 @@ public final class DocumentTransitions {
                                 + " requires identity verification and no verifier was passed");
                     });
         }
-        this.runner = new TransitionRunner(writer, repository, definition, links, verifier);
+        this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier);
     }
 
     /**
@@ -201,7 +208,14 @@ public final class DocumentTransitions {
      * {@link CatalogResolver} of the {@link LinkTargets}, an {@link java.io.UncheckedIOException} ends the transition
      * with the passed-on {@link GitOutcome#FAILED}, as the store ends a save whose step throws one, and every other
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
-     *
+     * <p>
+     * Every save and finalize checks the fields of the format {@code gdr-person} of valid data (GDR-FORMS-13) on every
+     * attempt: a value equal to the value at the same pointer on the tip the attempt commits on is held and stays valid,
+     * also for a former member; a newly entered value must be a current member of the {@link PersonDirectory}, else it
+     * is a {@link Violation} at its JSON Pointer with the message {@code person: not a current member}, which never
+     * carries the value; a directory that is not attached or is stale ends the transition with the passed-on
+     * {@link StoreOutcome#UNAVAILABLE}.
+     * <p>
      * The pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
      * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}. Every
      * write of the store asks the person directory again for the owner of the draft and the author of its commits, and
@@ -224,7 +238,9 @@ public final class DocumentTransitions {
      *         findings
      *         for {@link FormsOutcome#INVALID} or {@link FormsOutcome#MANDATORY_FIELDS_MISSING}, a link field of the
      *         data whose text is of neither link form or whose target does not exist being a {@link Violation} at its
-     *         JSON Pointer with the message {@code link: no such target} for a missing target (GDR-FORMS-8);
+     *         JSON Pointer with the message {@code link: no such target} for a missing target (GDR-FORMS-8), and a newly
+     *         entered person field that names no current member a {@link Violation} at its JSON Pointer with the
+     *         message {@code person: not a current member} (GDR-FORMS-13);
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
@@ -235,7 +251,9 @@ public final class DocumentTransitions {
      *         {@link GitOutcome#FAILED} when it returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
-     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
+     *         target, the non-success of the person directory for a newly entered person field, among them
+     *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} for a directory that is not attached or is
+     *         stale, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
      *         allocated a running number and that failed, or that created no version of the saved state, carries the key of that
      *         number in {@link Result.NotPerformed#allocatedKey()}, under which the transition is performed again
      * @throws NullPointerException     if an argument is {@code null}
@@ -271,10 +289,10 @@ public final class DocumentTransitions {
      * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING} (the part written, the draft's edits included),
      * its JSON Pointers all starting with the part;
      * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
-     * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
-     * as by every save. The operation is never finalized. When its save saves nothing, refused, conflicting or
-     * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
-     * operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
+     * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links and the newly entered person
+     * fields checked (GDR-FORMS-13, as for {@link #perform}) and the output regenerated as by every save. The
+     * operation is never finalized. When its save saves nothing, refused, conflicting or passed on, the author's draft
+     * is restored, best effort, to the files it held before the call at the paths the operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
      * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
      * a draft write that lands between them is not detected.
      *
@@ -308,10 +326,11 @@ public final class DocumentTransitions {
      * holds none) without {@value Stages#COMPLETION} and refuses a part that
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
-     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
-     * finalized. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
-     * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
-     * (see {@link #complete}).
+     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}; the data, the links and
+     * the newly entered person fields are checked as by every save (GDR-FORMS-13, as for {@link #perform}). The
+     * operation is never finalized. When its save saves nothing, the author's draft is restored as for
+     * {@link #complete}, best effort, not at a path a later draft write of the author is seen to have changed, and
+     * without an atomic check and write (see {@link #complete}).
      *
      * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commit, resolved
      *                    once as for {@link #perform}

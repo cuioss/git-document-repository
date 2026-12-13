@@ -54,9 +54,6 @@ Design: xref:../../git-core/doc/design.adoc#GDR-GEN-2[`git-core`, Design Shared 
 * A result must carry a detail text for every non-success outcome; the detail must not contain anything
   <<GDR-NFR-3>> forbids.
 
-NOTE: Open defect: the row `INVALID` of `FormsOutcome` below and its Javadoc name "a person field without a known
-pseudonym", but no code of `git-forms` checks a person field. A fix is planned.
-
 Design: xref:../../git-core/doc/design.adoc#GDR-GEN-3[`git-core`, GDR-GEN-3] (the result shape and the outcome lists
 of the aspect modules).
 
