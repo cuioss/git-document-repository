@@ -454,7 +454,7 @@ final class PersonSave {
         public Outcome apply(Attempt attempt) {
             applied = true;
             Decision decision;
-            // one reader of the clone per attempt sizes every blob the check asks about
+            // one reader of the clone per attempt sizes and reads every blob the check asks about
             try (ObjectReader reader = clone.newObjectReader()) {
                 decision = check.decide(TipView.of(attempt, index, TipObjects.of(reader)));
             }

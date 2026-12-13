@@ -123,8 +123,7 @@ class TipViewTest {
             var attempt = new CountingAttempt(remote.repository(), people.tip());
             var objects = new CountingObjects(PersonSave.TipObjects.of(reader));
             var view = PersonSave.TipView.of(attempt, index, objects);
-            byte[] expected = attempt.tipContent(path).orElseThrow();
-            attempt.forget();
+            byte[] expected = attempt.content(path).orElseThrow();
 
             var content = view.content(path);
             var missing = view.content(PersonSave.path(new Pseudonyms().next()));
@@ -324,11 +323,6 @@ class TipViewTest {
 
         List<String> reads() {
             return List.copyOf(reads);
-        }
-
-        /** Forgets the paths read so far. */
-        void forget() {
-            reads.clear();
         }
 
         /** The blob id of a file of the tip. */
