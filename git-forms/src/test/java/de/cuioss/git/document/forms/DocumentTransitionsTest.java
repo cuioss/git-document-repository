@@ -172,6 +172,14 @@ class DocumentTransitionsTest {
         return Objects.requireNonNull(result.value());
     }
 
+    /** The definition of a kind through {@link DocumentTransitions.Definition#of}, asserted to be created. */
+    static DocumentTransitions.Definition defined(Kind kind, FormSchema schema, Workflow workflow,
+            @Nullable DocumentTemplate template) {
+        var defined = DocumentTransitions.Definition.of(kind, schema, workflow, template);
+        assertTrue(defined.isOk(), () -> "the definition is created: " + defined.detail());
+        return Objects.requireNonNull(defined.value());
+    }
+
     static DocumentKey document() {
         return new DocumentKey(value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT)),
                 Ulid.next());
@@ -376,7 +384,7 @@ class DocumentTransitionsTest {
     }
 
     static DocumentTransitions.Definition perDocumentDefinition(Workflow workflow) {
-        return new DocumentTransitions.Definition(perDocument(), schema(), workflow, template());
+        return defined(perDocument(), schema(), workflow, template());
     }
 
     private Fixture open(LocalRemote remote) {
@@ -686,7 +694,7 @@ class DocumentTransitionsTest {
         var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
         var key = new DocumentKey(collection, "R-001");
         var entry = COLLECTION + "/R-001.yaml";
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = TestPersons.caller("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
             performed(fixture.perform(author, ATTESTATION, key, "submit",
@@ -866,7 +874,7 @@ class DocumentTransitionsTest {
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new GitTreeEdit.Put(directory(key) + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
-        try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
+        try (var fixture = open(temp, remote, defined(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
             var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", edits);
 
@@ -1219,7 +1227,7 @@ class DocumentTransitionsTest {
     }
 
     private Fixture openLinking(LocalRemote remote) {
-        return open(temp, remote, new DocumentTransitions.Definition(perDocument(), linkSchema(),
+        return open(temp, remote, defined(perDocument(), linkSchema(),
                 Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE));
     }
 

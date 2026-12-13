@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Version;
@@ -347,59 +348,114 @@ public final class DocumentTransitions {
      * The stages of the workflow are checked against the schema and the template (GDR-FORMS-5): a numbered kind has
      * no stages, the part of every stage is a split part of the schema (a top-level property of type {@code object}
      * with {@value FormSchema#SPLIT} {@code true}), and every narrative name of a stage is a fragment the template
-     * inserts with {@code {{>name}}}, a kind without a template inserting none.
+     * inserts with {@code {{>name}}}, a kind without a template inserting none. A stage that breaks one of these rules
+     * is a configuration the application read, so {@link #of} returns it as a result; a template given to a kind
+     * without one, or none given to a kind with one, is a wiring error of the caller and is thrown.
      *
-     * @param kind     the kind of document
-     * @param schema   the schema of the kind
-     * @param workflow the workflow of the kind
-     * @param template the template of the kind, {@code null} exactly when the kind declares none
      * @since 0.1
      */
-    public record Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template) {
+    public static final class Definition {
+
+        private final Kind kind;
+        private final FormSchema schema;
+        private final Workflow workflow;
+        private final @Nullable DocumentTemplate template;
+
+        private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template) {
+            this.kind = kind;
+            this.schema = schema;
+            this.workflow = workflow;
+            this.template = template;
+        }
 
         /**
-         * Checks the components.
+         * Creates the definition of a kind, checking the stages of its workflow against the kind, the schema and the
+         * template (GDR-FORMS-5).
          *
-         * @param kind     the kind
-         * @param schema   the schema
-         * @param workflow the workflow
-         * @param template the template, or {@code null}
-         * @throws NullPointerException     if a component other than {@code template} is {@code null}
-         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one,
-         *                                  or a stage of the workflow does not match the kind, the schema or the
-         *                                  template; the message names the key path of the stage and the rule, never a
-         *                                  value
+         * @param kind     the kind of document
+         * @param schema   the schema of the kind
+         * @param workflow the workflow of the kind
+         * @param template the template of the kind, {@code null} exactly when the kind declares none
+         * @return {@link FormsOutcome#OK} with the definition; or the passed-on
+         *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
+         *         detail {@code stages: a numbered kind has no stages},
+         *         {@code stages[<n>].part: not a split object property of the schema} or
+         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, naming the key path and
+         *         the rule, never a value
+         * @throws NullPointerException     if an argument other than {@code template} is {@code null}
+         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
          */
-        public Definition {
+        public static FormsResult<Definition> of(Kind kind, FormSchema schema, Workflow workflow,
+                @Nullable DocumentTemplate template) {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(schema, "schema");
             Objects.requireNonNull(workflow, "workflow");
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
-            checkStages(kind, schema, workflow, template);
+            return stageMismatch(kind, schema, workflow, template)
+                    .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
+                            StoreResult.of(StoreOutcome.MALFORMED, detail)))
+                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
         }
 
-        private static void checkStages(Kind kind, FormSchema schema, Workflow workflow,
+        private static Optional<String> stageMismatch(Kind kind, FormSchema schema, Workflow workflow,
                 @Nullable DocumentTemplate template) {
             List<Stage> stages = workflow.stages();
             if (!stages.isEmpty() && kind.isNumbered()) {
-                throw new IllegalArgumentException("stages: a numbered kind has no stages");
+                return Optional.of("stages: a numbered kind has no stages");
             }
             Set<String> inserted = template == null ? Set.of() : template.fragmentNames();
             for (int index = 0; index < stages.size(); index++) {
                 Stage stage = stages.get(index);
                 String path = "stages[" + index + "]";
                 if (!schema.splitProperties().contains(stage.part())) {
-                    throw new IllegalArgumentException(path + ".part: not a split object property of the schema");
+                    return Optional.of(path + ".part: not a split object property of the schema");
                 }
                 for (int position = 0; position < stage.narrative().size(); position++) {
                     if (!inserted.contains(stage.narrative().get(position))) {
-                        throw new IllegalArgumentException(path + ".narrative[" + position
+                        return Optional.of(path + ".narrative[" + position
                                 + "]: a fragment the template does not insert");
                     }
                 }
             }
+            return Optional.empty();
+        }
+
+        /**
+         * The kind of document.
+         *
+         * @return the kind
+         */
+        public Kind kind() {
+            return kind;
+        }
+
+        /**
+         * The schema of the kind.
+         *
+         * @return the schema
+         */
+        public FormSchema schema() {
+            return schema;
+        }
+
+        /**
+         * The workflow of the kind.
+         *
+         * @return the workflow
+         */
+        public Workflow workflow() {
+            return workflow;
+        }
+
+        /**
+         * The template of the kind.
+         *
+         * @return the template, {@code null} exactly when the kind declares none
+         */
+        public @Nullable DocumentTemplate template() {
+            return template;
         }
     }
 

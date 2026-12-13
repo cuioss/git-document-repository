@@ -836,8 +836,8 @@ currentState)` returns the transition or `TRANSITION_REFUSED`: `transition: not 
 
 * the writer, and the writer's bare clone, which the caller opens on the git directory it passed to `StoreWriter.open`
   and which is only read, for the current state and the draft;
-* the record `DocumentTransitions.Definition` of the kind: its `Kind`, `FormSchema`, `Workflow` and
-  `DocumentTemplate` or none;
+* the `DocumentTransitions.Definition` of the kind, created by `Definition.of` (<<stages>>): its `Kind`,
+  `FormSchema`, `Workflow` and `DocumentTemplate` or none;
 * the `LinkTargets` that resolve its links (<<GDR-FORMS-8>>);
 * the application's `IdentityVerifier` (<<GDR-FORMS-7>>), `null` only for a workflow none of whose transitions
   requires identity verification.
@@ -1065,9 +1065,12 @@ configured value:
 * a `when` the condition language refuses;
 * a narrative name that is no name segment of <<GDR-FORMS-3>> (`stages[1].narrative[0]: not a name segment`).
 
-Creating the record `DocumentTransitions.Definition` checks the stages against the kind's schema and template, as it
-checks that the template matches the kind. A mismatch is an `IllegalArgumentException` naming the key path and the
-rule, never a value:
+`DocumentTransitions.Definition.of(kind, schema, workflow, template)` checks the stages against the kind's schema and
+template. A stage that does not match is a configuration the application read, so `of` returns it as the passed-on
+`MALFORMED` naming the key path and the rule, never a value, and creates no definition. `Definition` is a final class
+with a private constructor, so no other way of creating it skips the check. A template given to a kind without one, or
+none given to a kind with one, stays an `IllegalArgumentException`: the caller passed the wrong file, which no
+configuration of the kind causes. The stage details are:
 
 * a stage of a numbered kind, which has no split parts (`stages: a numbered kind has no stages`);
 * a part that is not a top-level schema property of `"type": "object"` with `"gdr-split": true`
@@ -1075,6 +1078,9 @@ rule, never a value:
 * a narrative name the template does not insert with `{{>name}}` (<<GDR-FORMS-4>>); a kind without a template inserts
   none (`stages[1].narrative[0]: a fragment the template does not insert`). `DocumentTemplate` gives the package the
   names it inserts for this check.
+
+`WorkflowStagesTest#crossFileRules` asserts each detail as the passed-on `MALFORMED`, and
+`WorkflowStagesTest#templateMismatchThrows` the exception of a template that does not match the kind.
 
 A stage's status is derived from the document's data joined with its parts, never stored apart. It is one of the enum
 `StageStatus`, spelled `not-applicable`, `open` and `completed`:

@@ -415,7 +415,7 @@ class DocumentTransitionsFinalizeRetryTest {
     private Fixture openRequiredInPart(LocalRemote remote, ScriptedOperations operations) {
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(REQUIRED_IN_PART))
                 .value());
-        return DocumentTransitionsTest.open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
+        return DocumentTransitionsTest.open(temp, remote, DocumentTransitionsTest.defined(perDocument(), schema,
                         WorkflowTest.workflow(SAVE_IN_APPROVED), template()), new TestSigning(Integer.MAX_VALUE),
                 DocumentTransitionsTest.VERIFY_EVERY, operations);
     }
@@ -514,7 +514,7 @@ class DocumentTransitionsFinalizeRetryTest {
     @DisplayName("GDR-FORMS-9: a failed finalize of a new entry reports its number, the retry finalizes it under that key")
     void failedFinalizeOfNewEntryReportsItsNumber(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), WorkflowTest.workflow(FINALIZE_FIRST),
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), WorkflowTest.workflow(FINALIZE_FIRST),
                 null);
         var draft = RunningNumbers.newKey(numbered());
         var number = new DocumentKey(collection(numbered()), "R-001");
@@ -548,7 +548,7 @@ class DocumentTransitionsFinalizeRetryTest {
     @DisplayName("GDR-FORMS-5: a numbered entry is compared with its highest version only")
     void numberedEntryComparedWithHighestVersion(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var draft = RunningNumbers.newKey(numbered());
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),

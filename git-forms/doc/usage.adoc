@@ -132,13 +132,22 @@ FormSchema schema = Objects.requireNonNull(FormSchema.parse(kind.schema(), schem
 Workflow workflow = Objects.requireNonNull(Workflow.parse(kind.workflow(), workflowBytes).value());
 DocumentTemplate template = Objects.requireNonNull(
         DocumentTemplate.parse(Objects.requireNonNull(kind.template()), templateBytes).value());
-var definition = new DocumentTransitions.Definition(kind, schema, workflow, template);
+FormsResult<DocumentTransitions.Definition> defined =
+        DocumentTransitions.Definition.of(kind, schema, workflow, template);
+DocumentTransitions.Definition definition = Objects.requireNonNull(defined.value());
 ----
 +
 Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and
-`DocumentTransitionsTest.perDocumentDefinition`. A file the loader refuses is the passed-on `MALFORMED` naming the
-file, the key path and the rule. The definition throws an `IllegalArgumentException` for a template given to a kind
-without one, for a missing template of a kind with one, and for stages that do not match the schema or the template.
+`DocumentTransitionsTest.defined`. An application checks `defined.isOk()` first. A file the loader refuses is the passed-on `MALFORMED` naming the
+file, the key path and the rule. `Definition.of` returns the passed-on `MALFORMED` for stages that do not match the
+kind, the schema or the template, with one of the details:
++
+* `stages: a numbered kind has no stages`;
+* `stages[<n>].part: not a split object property of the schema`;
+* `stages[<n>].narrative[<m>]: a fragment the template does not insert`.
++
+It throws an `IllegalArgumentException` for a template given to a kind without one and for a missing template of a
+kind with one: that is a wiring error, not a configuration the application read.
 . Open the bare clone the writer works on, for reading, and the index of the repository with a contributor per
   collection:
 +

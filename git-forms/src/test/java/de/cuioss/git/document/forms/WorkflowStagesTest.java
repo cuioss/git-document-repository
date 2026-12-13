@@ -38,8 +38,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The stages of a workflow (GDR-FORMS-5): the key {@code stages} read into {@link Stage} with its defaults, every load
  * rule refused as the passed-on {@link StoreOutcome#MALFORMED} naming the key path and the rule, and every cross-file
- * rule of {@link DocumentTransitions.Definition} against the kind, the schema and the template refused naming the key
- * path, never a value.
+ * rule of {@link DocumentTransitions.Definition#of} against the kind, the schema and the template returned as the
+ * passed-on {@link StoreOutcome#MALFORMED} naming the key path, never a value; a template that does not match the kind
+ * is thrown.
  * <p>
  * The workflows, schemas and templates are literals, being the contract.
  */
@@ -93,9 +94,18 @@ class WorkflowStagesTest {
                 TEMPLATE.getBytes(StandardCharsets.UTF_8)).value());
     }
 
+    static FormsResult<DocumentTransitions.Definition> define(Workflow workflow) {
+        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
+    }
+
     static DocumentTransitions.Definition definition(Workflow workflow) {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
-                template());
+        var defined = define(workflow);
+        assertTrue(defined.isOk(), () -> "the definition is created: " + defined.detail());
+        return Objects.requireNonNull(defined.value());
+    }
+
+    private static FormsResult<DocumentTransitions.Definition> malformed(String detail) {
+        return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, detail));
     }
 
     @Test
@@ -164,7 +174,7 @@ class WorkflowStagesTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the stages are checked against the schema and the template of the kind")
+    @DisplayName("GDR-FORMS-5: a stage that does not match the kind, the schema or the template is MALFORMED")
     void crossFileRules() {
         var notSplit = workflow("stages: [{ name: a, part: notes }]");
         var notInSchema = workflow("stages: [{ name: a, part: other }]");
@@ -175,19 +185,37 @@ class WorkflowStagesTest {
         var stagedSchema = schema();
 
         assertAll(
-                () -> assertEquals("stages[0].part: not a split object property of the schema",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notSplit)).getMessage(),
-                        "an object property without gdr-split"),
-                () -> assertEquals("stages[0].part: not a split object property of the schema",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notInSchema)).getMessage(),
-                        "no property of the schema"),
-                () -> assertEquals("stages[0].narrative[0]: a fragment the template does not insert",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notInserted)).getMessage(),
-                        "a fragment the template does not insert"),
-                () -> assertEquals("stages: a numbered kind has no stages",
-                        assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions.Definition(numbered,
-                                stagedSchema, fine, null)).getMessage(), "a numbered kind"),
+                () -> assertEquals(malformed("stages[0].part: not a split object property of the schema"),
+                        define(notSplit), "an object property without gdr-split"),
+                () -> assertEquals(malformed("stages[0].part: not a split object property of the schema"),
+                        define(notInSchema), "no property of the schema"),
+                () -> assertEquals(malformed("stages[0].narrative[0]: a fragment the template does not insert"),
+                        define(notInserted), "a fragment the template does not insert"),
+                () -> assertEquals(malformed("stages: a numbered kind has no stages"),
+                        DocumentTransitions.Definition.of(numbered, stagedSchema, fine, null), "a numbered kind"),
                 () -> assertEquals(fine, definition(fine).workflow(), "a fragment inserted inside a section"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a template that does not match the kind is a wiring error and is thrown")
+    void templateMismatchThrows() {
+        var fine = workflow("stages: [{ name: a, part: assessment, narrative: [assessment-notes] }]");
+        var withoutTemplate = new Kind("entry", "register", "items", "schemas/staged.schema.json", null,
+                "workflows/stages.yaml", new Numbering("R-", 3));
+        var stagedSchema = schema();
+        var stagedTemplate = template();
+
+        assertAll(
+                () -> assertEquals("template: given exactly when the kind declares one",
+                        assertThrows(IllegalArgumentException.class,
+                                () -> DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(),
+                                        stagedSchema, fine, null)).getMessage(),
+                        "no template for a kind with one"),
+                () -> assertEquals("template: given exactly when the kind declares one",
+                        assertThrows(IllegalArgumentException.class,
+                                () -> DocumentTransitions.Definition.of(withoutTemplate, stagedSchema,
+                                        Workflow.defaultWorkflow(), stagedTemplate)).getMessage(),
+                        "a template for a kind without one"));
     }
 
     @Test

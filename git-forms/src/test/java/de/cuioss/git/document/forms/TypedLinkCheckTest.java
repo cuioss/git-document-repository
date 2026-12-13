@@ -154,7 +154,7 @@ class TypedLinkCheckTest {
     }
 
     private static DocumentTransitions.Definition definition() {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
     }
 
@@ -367,7 +367,7 @@ class TypedLinkCheckTest {
     void danglingLinksAtEveryLocation(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var dangling = document();
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
@@ -392,7 +392,7 @@ class TypedLinkCheckTest {
     void resolvingLinksAtEveryLocation(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var linking = document();
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
@@ -434,7 +434,7 @@ class TypedLinkCheckTest {
         };
         var workflow = Objects.requireNonNull(Workflow.parse("workflows/self-loop.yaml", bytes(SELF_LOOP_WORKFLOW))
                 .value());
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow,
                 DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {

@@ -113,7 +113,7 @@ class DeadlinesTest {
     }
 
     private static DocumentTransitions.Definition definition() {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
                 workflow(), DocumentTransitionsTest.template());
     }
 
@@ -615,7 +615,7 @@ class DeadlinesTest {
         }
 
         private static DocumentTransitions.Definition conditional() {
-            return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), splitSchema(),
+            return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), splitSchema(),
                     Objects.requireNonNull(Workflow.parse("workflows/when.yaml", bytes(WHEN_WORKFLOW)).value()),
                     DocumentTransitionsTest.template());
         }

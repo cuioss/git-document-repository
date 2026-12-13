@@ -170,7 +170,7 @@ class StageOperationsTest {
     }
 
     static DocumentTransitions.Definition definition(Workflow workflow) {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow,
                 Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl", bytes(TEMPLATE)).value()));
     }
 
