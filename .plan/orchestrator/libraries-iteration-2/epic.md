@@ -39,20 +39,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Queue annotations
 
-- **PLAN-01** — lane is **Claude Code directly** (the operator, 2026-12-07: "implemented by claude code directly
-  without plan-marshall, not runbook as well"). The row's `lane` field says `plan-marshall` only because the lane
-  vocabulary has no other value; `next` must NOT emit a `/plan-marshall` command for it. The hand-off is the prompt in
-  the spec's `## Hand-Off Command`. It runs first and alone: it rewrites the documents every other plan edits. One PR per
-  deliverable, merged in order (owner, 2026-12-08); the other plans wait for all six. Re-emitted on 2026-12-08 with
-  the updated prompt.
-- **PLAN-02 to PLAN-06** — one container plan per module (the first epic's HO-5). Scope 2: two may run together when
-  their modules differ; PLAN-06 waits for PLAN-03 (store accessor, `PersonDirectory` interface), PLAN-04's
-  pseudonym check waits for PLAN-03's author lookup.
+- **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
 - **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
   binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
-- **PLAN-08** — documents only (concept, ADR, requirements, module structure); after PLAN-18, whose read-access ADR it
-  cites (owner, 2026-12-08, second grilling), and after PLAN-22 (same concepts; cleanup 2026-12-08); may run beside a
-  container plan.
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
 - **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
 - **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
@@ -66,12 +55,6 @@ Done when every staged plan has landed and nothing the first epic left open is u
   container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
   (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
   chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
-- **PLAN-22 (WS-07, domain terms)** — after PLAN-02, PLAN-05 and PLAN-18, and alone (owner, 2026-12-08, third
-  grilling, Q1: it renames across `git-store`, `git-forms`, `git-timestamp`, the concepts and the requirements,
-  which PLAN-02, PLAN-05, PLAN-08 and PLAN-18 also change; PLAN-08 therefore waits for it); PLAN-03 waits for it,
-  so every code plan above `git-core` is written in the new terms (finalize, version).
-- Closed: the hold of every row until the first epic's PLAN-35 landed was lifted on 2026-12-08 (PR #118,
-  `d3d2fff`); its no-broad-catch rule still binds every plan (history.md:41-44).
 
 ## Decisions
 
@@ -317,15 +300,20 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - 2026-12-14 — **Branches and worktrees cleaned** (operator): 13 local branches whose pull requests are merged and
   `feature/plan-22-domain-terms` (closed #143, work landed in #144 to #146) deleted; kept the ledger worktree and the
   running `feature/directory-leftovers` (PR #156).
+- 2026-12-14 — **PLAN-06 shipped** (`directory-leftovers`, PR #156, `1518243b`; landings/PLAN-06.md). One read-only leaf
+  read the 63 files: no blocker defect; the five deliverables are met (one modified: the catalog check needed a public
+  `SaveStep.Refusal(StoreOutcome)` the spec did not declare). Three things go beyond the spec and the owner's word: the
+  four public `SaveStep.Attempt` views (the landing says the operator did not answer), the same-tree no-commit rule as a
+  new line of GDR-STORE-3 ("approved by the owner" in the PR body, not in the ledger), and a `git-testing` flake fix.
+  A BOM inconsistency in `PersonYaml` and three catalog-check test gaps stay in the record for PLAN-07. PLAN-17 got an
+  inbound note (the commit write path still throws the raw `ArrayIndexOutOfBoundsException`). Seventeen candidate
+  lessons: six consolidated into `2026-12-14-13-001` and `-002`, one is an owner decision (`SimplifyTestThrows`, Open
+  Defects), ten concern `plan-marshall` (97 owed in total). The gate ran with `-Ppre-commit` (its rewrites are in
+  candidate 007). The plan's `review-gate` is clean; the operator waived the re-fire of three review steps.
 
 ## Open Defects
 
-- None open from the first epic: its findings are deliverables of the container plans (history.md:223-226).
-- **PLAN-01's landing is incomplete** (`plan-01-docs-readable-001.md`, `landing-check`: `complete: false`, all 17
-  required keys missing): it is a prose report with no `landing-facts` block, as expected for a direct Claude Code run.
-  Reconciled as far as git and CI bear it out (landings/PLAN-01.md); tokens, review numbers and Sonar are unknown.
-  Recurs for any plan not run through plan-marshall; fold further recurrences here.
-  [keep: open_item — a recurring defect class: any later plan not run through plan-marshall folds into it]
+- Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
   because no lifecycle step records them). Reconciled: the re-read by `review-gate` gives 0, 0, 0 (handled not
@@ -337,6 +325,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
   minor and listed in the PR body).
   **Recurred with PLAN-22** (`plan-22-domain-terms-012.md`: the three keys plus `effort`); re-read by `review-gate`
   for #143 to #146: 0 open threads, one finding on #146 not disposed.
+  **Recurred with PLAN-06** (`directory-leftovers-018.md`: `effort`, the three review keys and `sonar_open_new_issues`);
+  re-read by `review-gate` for #156: 0, 0, 0, `merge_allowed: true`.
   [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 - **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
@@ -354,11 +344,23 @@ Done when every staged plan has landed and nothing the first epic left open is u
   quality-gate` therefore still gives plain `verify` (checked after `discover --force`, 2026-12-13). Until plan-marshall
   is fixed: every staged spec except PLAN-04 and PLAN-06 (already running) carries the rule "run `verify -Ppre-commit`
   explicitly as the last task, commit what it rewrites, record the run"; at the analysis of PLAN-04 and PLAN-06 check
-  that a `-Ppre-commit` run is recorded and what it rewrote. Candidate lesson for plan-marshall written.
+  that a `-Ppre-commit` run is recorded and what it rewrote. Candidate lesson for plan-marshall written (filed as
+  `libraries-iteration-2-012`, PR #2131). **Checked 2026-12-14:** PLAN-04 ran the profile (four rewrite commits);
+  PLAN-06 ran it too (candidate 007 shows its rewrites; the rewrite commits were not read).
   [keep: open_item — plan-marshall defect; retire when the resolver returns the profile, then drop the spec lines]
+
+- **The gate's `SimplifyTestThrows` recipe contradicts the no-broad-catch rule** (PLAN-06 candidate 007, 2026-12-14):
+  `verify -Ppre-commit` (OpenRewrite `SimplifyTestThrows` from `cui-java-parent`) rewrites a specific `throws
+  IOException` of a test method back to `throws Exception` (1,071 such declarations in the test sources); CodeRabbit cites
+  the owner's rule of 2026-12-07 on each new one (`CatalogCheckTest:238`, `SaveStepTest` lines 613, 676, 713, 981,
+  1309), and a fix cannot close the finding because the next gate run undoes it. PLAN-06's operator kept the rewrite.
+  The owner decides one of: exclude the recipe in this repository's pre-commit profile, record test methods as an
+  exemption in `AGENTS.md` and tell CodeRabbit, or accept the recurring comment.
+  [keep: open_item — owner decision outstanding]
 
 ## Watches
 
+- Closed (digest): the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 — history.md:557.
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
 - **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
   during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
@@ -381,9 +383,6 @@ Done when every staged plan has landed and nothing the first epic left open is u
   GDR-STORE-7 (expiry answers a conflict at once), GDR-STORE-13 and 20 (`Source-Commit`, reserved keys). The ceiling and
   the expiry are decided; the trailer is traceable only to PLAN-29 L3-3.
   [keep: open_item — owner confirmation outstanding]
-- **Remote branch left by PLAN-22:** `feature/plan-22-domain-terms` (`874add8`, closed #143). Delete on the operator's
-  word.
-  [keep: open_item — cleanup owed]
 - **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
   `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.
   [keep: open_item — the consumer has not been told]
@@ -407,10 +406,22 @@ Done when every staged plan has landed and nothing the first epic left open is u
   is unstaged and asked at the next operator turn.
   [keep: open_item — owner questions remain unanswered]
 
-<!-- condensed: history.md -->
-
 - **GDR-FORMS-13 and the person check go beyond the owner's Q3** (PLAN-04 landing M2, 2026-12-14): the format name
   `gdr-person`, "at the field's pointer", "every save and every finalizing transition", and the list rule (a value
   held as often as the tip holds it, which `design.adoc:1671` calls "owner's decision of 2026-12-13", not in the
   ledger). Confirmation owed; the question is in PLAN-15.
   [keep: open_item — retire on the owner's word]
+- **PLAN-06 went beyond the owner's word in three places** (landings/PLAN-06.md M1, M2, m3, 2026-12-14): the public
+  `SaveStep.Attempt` views `tipBlobIds`, `blobIds`, `tipModes`, `modes` (every other implementor breaks; the operator
+  did not answer when told); the new GDR-STORE-3 line "a save whose commit would hold the tip's tree writes no commit
+  and reports saved with that tip" (the attestation of such a save is recorded nowhere; the PR body says the owner
+  approved it, the ledger holds no such decision); and `LocalRepositoryExtension.keepGarbageCollectionInForeground`
+  with a test on a JGit-internal class. Confirmation owed.
+  [keep: open_item — retire on the owner's word]
+- **PLAN-03's owner question on `pseudonym()` is still unanswered at `1518243b`** (PLAN-06's inbound note, checked in
+  its landing l1): the pseudonym a first `login()` holds in memory is answered to every thread, so a write by another
+  thread is authored under a pseudonym with no entry, orphaned if the person later binds to another one. Keep, or
+  refuse writes until an entry exists? No staged plan decides it.
+  [keep: open_item — owner question unanswered]
+
+<!-- condensed: history.md -->

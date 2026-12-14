@@ -96,9 +96,9 @@ the same). `Source-Commit` is now a reserved trailer key. Re-read `SignatureVeri
 ## Claim Labels
 
 - OBSERVED: `AllowedSigners` reads an allowed-signers file with validity periods and a namespace and has no path option (`AllowedSigners.java` 159, 283 and the `Options` class at 400 at `d48de1c`).
-  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: AllowedSigners.java read 159, check 283, Options 400; no path option in the parsed entry
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: AllowedSigners.java unchanged since d48de1c: read 163 and 199, check 268; no path option in the parsed entry
 - OBSERVED: `SignatureVerification.verify` returns the commits it cannot verify as `UnverifiedCommit(commitId, reason)` (`SignatureVerification.java` 147, 186 at `d48de1c`).
-  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: SignatureVerification.java UnverifiedCommit record 147, verify 186
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java changed by PLAN-03 only (20 lines): UnverifiedCommit record now 149, verify 188
 - HYPOTHESIS: an option the parser does not know makes the entry malformed — confirm or refute at `AllowedSigners.Options` (verify-at-outline).
 - HYPOTHESIS: no reading path of the store stops at a commit today — confirm or refute at `StoreIndex` and `StoreWriter` fetch (verify-at-outline).
 - Verify-first clause: Audit Notary's statements about its own repository (its ADR-0006 amendment and AUN-CONF-4) are not checkable here and are leads, not facts.

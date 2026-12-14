@@ -84,6 +84,31 @@ Six deliverables sit at the split guard; kept unsplit because all six answer one
 do around a propagating callback exception) over the same files, and the owner's questions of deliverables 1, 3 and 4
 were answered together (owner, 2026-12-08).
 
+## Inbound from PLAN-06's landing (2026-12-14)
+
+PLAN-06 shipped as `1518243b` and moved the cited lines again: re-read `ExplicitSave`, `PersonSave`, `GitPersonDirectory`,
+`Catalogs` and `StoreWriter` at `main`. What it changed that this plan builds on:
+
+- `PersonDirectory` is read-only (`id`, `pseudonym`, `entry`, `holders`); `GitPersonDirectory` and `Catalogs` read
+  through `CatalogSnapshot` and `MainTip`; the refresh of deliverable 2 sits there now.
+- `ExplicitSave` writes no commit for a save that leaves the tip's tree as it is (GDR-STORE-3), so the emission of
+  deliverable 4 has a second path that returns `Saved` with the tip; `SaveStep.Attempt` has the views `tipBlobIds`,
+  `blobIds`, `tipModes`, `modes`; `StoreWriter.newDraft` and `checkAttestation` exist.
+- Deliverable 5: PLAN-06 converted `ArrayIndexOutOfBoundsException` of a broken tree to `UncheckedIOException` for the
+  step's view only. The commit write path (`ExplicitSave.leavesTargetAsItIs` and `apply()`, `TreeWalk.forPath` on the tip)
+  still throws it raw: route it through the same conversion (PLAN-06's kept limit). `PersonSave` and `GitPersonDirectory`
+  already decode and read the clone through the checked paths.
+- Re-read at `1518243b` (cleanup 2026-12-14): deliverable 1 starts from a `finally` that marks the index stale when a
+  refresh does not publish (`StoreIndex.refresh`, 466-490: "the previous index stays published, and the next operation
+  retries"); a contributor that throws still ends the whole refresh and is retried at every operation, so the per-source
+  failed-tip rule is still to do. Deliverable 2 still holds, and its opposite is now written down: the Javadoc of
+  `GitPersonDirectory.refresh` (528-545) and `Catalogs.refresh` (295-310) says an unchecked exception of the read
+  propagates "and the published state is left as it was"; only a failed `load()` result marks stale. Reword that
+  Javadoc with the fix. Deliverables 3 and 4 hold (`CloneSchedules.periodicFetch` 152, `scheduledDueCheck` 242,
+  `ExplicitSave` 440 `events.emission`, `ListenerDispatch.moved` 168); `DocumentRelease` is now the finalize path of
+  `ExplicitSave`/`StoreWriter`.
+- The owner's open question of PLAN-03 (`pseudonym()` of a first login for every thread) is unanswered; do not decide it here.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
@@ -128,12 +153,12 @@ were answered together (owner, 2026-12-08).
 
 - OBSERVED: the line numbers and behaviour of deliverables 1 to 4 were re-read at `d3d2fff` by the orchestrator
   (`landings/PLAN-35.md` § Three-Layer Analysis of the first epic).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: no source file changed d3d2fff..a6d44c3
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: behaviour of deliverables 1 to 4 holds at 1518243b (StoreIndex.refresh 466, GitPersonDirectory.refresh 536, Catalogs.refresh 299, CloneSchedules 152 and 242, ExplicitSave 440, ListenerDispatch.moved 168); lines moved, see the inbound note
 - HYPOTHESIS: the readers named in deliverable 5 and the effects of L3-7 and L3-8 come from the read-only analysis and
   were not re-read by the orchestrator.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read-only analysis not re-read; the plan re-reads the readers it names
+  - verdict: unverifiable | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: readers of deliverable 5 not re-read; the plan re-reads them; CommitParsing now cites JGit 7.8.1
 - HYPOTHESIS: PLAN-01 to PLAN-06 of this epic move the cited lines before this plan runs.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim; cited lines move with PLAN-01 to PLAN-06
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: cited lines moved: StoreIndex.refresh 463-490 to 466-490, GitPersonDirectory.refresh 509-516 to 536, Catalogs.refresh 282-289 to 299
 
 ## Expected Surface
 

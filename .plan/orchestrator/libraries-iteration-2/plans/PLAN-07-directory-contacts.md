@@ -79,6 +79,16 @@ an optional image per person and assigns every person unique initials of 2 or 3 
 **Owner decisions (2026-12-08):** every question this spec raised is decided and written into deliverables 1, 4
 and 5 above.
 
+## Inbound from PLAN-06's landing (2026-12-14)
+
+PLAN-06 shipped as `1518243b`: `PersonDirectory` is read-only, `Catalogs.saveStep()` returns `CatalogCheck`, and
+`PersonSave`, `PersonYaml`, `MainTip` and `CatalogSnapshot` were rewritten. Re-read them at `main`. Two minors stay open
+for the next plan that edits `git-directory` (landings/PLAN-06.md m4, m5; not deliverables of this plan, take them if
+the files are touched anyway): `PersonYaml.holdsNoContent` skips a leading byte order mark while `isBlockSequence` and
+`withoutEmptyFlowSequence` do not, so a BOM-prefixed `erasures.yaml` lets `create` pass and refuses `erase`; and
+`CatalogCheckTest` has no save-level test for a self-parent, a cycle through a deleted parent, or a save that repairs an
+already-unreadable catalog.
+
 ## Standing Constraints
 
 - **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
