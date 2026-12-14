@@ -122,14 +122,13 @@ class ErasureTest {
     }
 
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
-    private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened)
-            throws IOException {
+    private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened) {
         return attached(remote, alias, opened, DirectoryFixtures.signing());
     }
 
     /** Opens a clone signing through the given source and attaches a directory to it, today being {@link #TODAY}. */
     private GitPersonDirectory attached(LocalRemote remote, String alias, List<DirectoryFixtures.Opened> opened,
-            SigningKeySource signing) throws IOException {
+            SigningKeySource signing) {
         Map<String, Object> tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));

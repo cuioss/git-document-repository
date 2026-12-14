@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -103,7 +102,7 @@ class ConfirmationTest {
 
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
     private GitPersonDirectory attached(LocalRemote remote, String alias, @Nullable String interval,
-            List<DirectoryFixtures.Opened> opened) throws IOException {
+            List<DirectoryFixtures.Opened> opened) {
         Map<String, Object> tree = tree(section(alias, interval), GitPersonDirectory.PROVIDER_ID);
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));

@@ -31,7 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -87,7 +86,7 @@ class PersonSaveTest {
         }
     }
 
-    private Persons attached(LocalRemote remote) throws IOException {
+    private Persons attached(LocalRemote remote) {
         var alias = word();
         var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {

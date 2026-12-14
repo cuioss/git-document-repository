@@ -173,7 +173,7 @@ class CatalogsTest {
         return value(Catalogs.from(tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID)));
     }
 
-    private DirectoryFixtures.Opened opened(LocalRemote remote, String alias) throws IOException {
+    private DirectoryFixtures.Opened opened(LocalRemote remote, String alias) {
         return open(remote, alias, tree(section(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), temp);
     }
 

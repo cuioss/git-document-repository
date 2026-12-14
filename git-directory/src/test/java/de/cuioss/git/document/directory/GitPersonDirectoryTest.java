@@ -118,7 +118,7 @@ class GitPersonDirectoryTest {
 
     /** Opens the writer of the alias, with the directory as the selected person directory. */
     private DirectoryFixtures.Opened opened(LocalRemote remote, String alias, Map<String, Object> section,
-            GitPersonDirectory persons) throws IOException {
+            GitPersonDirectory persons) {
         return open(remote, alias, tree(section, GitPersonDirectory.PROVIDER_ID), temp, List.of(persons));
     }
 
