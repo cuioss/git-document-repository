@@ -73,7 +73,8 @@ import org.jspecify.annotations.Nullable;
  * during a refresh is not caught: it ends that refresh, the previous index stays published and is marked stale, and the
  * exception propagates unchanged to the caller of the operation that refreshed the index, the save, finalize or fetch
  * of the writer, once every other index of the writer was called by that operation; the listeners of the writer are
- * then not called by it. When an index called before it threw as well, the exception is kept as suppressed instead
+ * then not called by it. When an index called before it threw as well, the exception is kept as suppressed instead,
+ * and one instance thrown by both propagates as the cause of an {@link IllegalArgumentException}
  * ({@link StoreEvents}). Before it leaves, a
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
  * its files. The next refresh, which the next operation of the writer runs because the index is stale, also one that
@@ -90,12 +91,9 @@ import org.jspecify.annotations.Nullable;
  * also when it changes back to the content it failed with. Every document of a source whose branch is gone is no
  * longer recorded. The limit of the rule: the document's entry stays at its previous content until its content
  * changes, and the same content on another source, for example after it is finalized onto {@code main}, is a new
- * document on that source, for which the contributor is called once more. Every index of the writer is called by the
- * operation also when the contributor of another one throws, so the first newly failing document of each index is
- * recorded by that same operation; the exception of each one is reachable from the exception that propagates, as
- * {@link StoreEvents} describes, including the case of two indexes throwing the very same instance. On a periodic
- * fetch the exception ends the schedule
- * ({@link StoreWriter#fetchPeriodically}).
+ * document on that source, for which the contributor is called once more. Since every index is called, the first
+ * newly failing document of each index of the writer is recorded by one and the same operation. On a periodic fetch
+ * the exception ends the schedule ({@link StoreWriter#fetchPeriodically}).
  * <p>
  * The opening of an index and a snapshot skip no document. An exception a contributor throws while
  * {@link #open(StoreWriter, Map)} builds the index closes that index before it leaves {@code open}; its record belongs to

@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -260,15 +261,15 @@ final class StoreEvents {
      */
     void emit(List<Update> updates) {
         if (updates.isEmpty()) {
-            callEach(List.copyOf(observers), 0, Observer::unchanged);
+            callEach(observers.iterator(), Observer::unchanged);
             return;
         }
         List<Update> moved = List.copyOf(updates);
         try {
             // every observer is marked outdated first, so one whose refresh does not complete is brought up to date by
             // the next operation of the writer
-            callEach(List.copyOf(observers), 0, Observer::invalidate);
-            callEach(List.copyOf(observers), 0, observer -> observer.moved(moved));
+            callEach(observers.iterator(), Observer::invalidate);
+            callEach(observers.iterator(), observer -> observer.moved(moved));
         } finally {
             // the moves are queued for the subscriptions only once every observer was called, so no other thread can
             // drain them into a listener before the indexes were called; in a finally block, so an exception of an
@@ -279,7 +280,7 @@ final class StoreEvents {
     }
 
     /**
-     * Calls every observer from the given position on, in order, also when one of them threw. Each call runs as the
+     * Calls every remaining observer, in order, also when one of them threw. Each call runs as the
      * body of a try-with-resources whose resource calls the observers after it when it is closed, so an exception
      * leaves only once every observer was called: the exception of the first observer that threw propagates, and the
      * exception of each later one is added as suppressed to the exception of the previous observer that threw, by the
@@ -288,16 +289,17 @@ final class StoreEvents {
      * the JDK does not let an exception suppress itself ({@link Throwable#addSuppressed}): an
      * {@link IllegalArgumentException} then propagates, with that instance as its cause.
      *
-     * @param each the observers, a copy taken once, so an observer registered or removed meanwhile changes no call
-     * @param from the position of the first observer to call
-     * @param call the call of one observer
+     * @param remaining the observers not yet called, from a snapshot iterator of the registered ones, so an observer
+     *                  registered or removed meanwhile changes no call
+     * @param call      the call of one observer
      */
-    private static void callEach(List<Observer> each, int from, Consumer<Observer> call) {
-        if (from == each.size()) {
+    private static void callEach(Iterator<Observer> remaining, Consumer<Observer> call) {
+        if (!remaining.hasNext()) {
             return;
         }
-        try (Rest rest = () -> callEach(each, from + 1, call)) {
-            call.accept(each.get(from));
+        Observer current = remaining.next();
+        try (Rest rest = () -> callEach(remaining, call)) {
+            call.accept(current);
         }
     }
 
