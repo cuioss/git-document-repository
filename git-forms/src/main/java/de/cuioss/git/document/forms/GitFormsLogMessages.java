@@ -77,4 +77,26 @@ public final class GitFormsLogMessages {
                 .identifier(3)
                 .build();
     }
+
+    /**
+     * Messages at level WARN.
+     *
+     * @since 0.1
+     */
+    @UtilityClass
+    public static final class WARN {
+
+        /**
+         * The author's draft was not fully restored after a stage operation that was not performed (GDR-FORMS-5), or
+         * after a transition whose draft write overtook one of the author: the mechanism it maps onto and the name of
+         * what the restore did, {@code FAILED} when nothing was put
+         * back because the clone could not be read or the draft write failed, {@code PARTLY_RESTORED} when a later
+         * draft write changed some paths; never a path, a pseudonym, a state or a value.
+         */
+        public static final LogRecord RESTORE_INCOMPLETE = LogRecordModel.builder()
+                .template("Did not fully restore the draft of a transition on the mechanism %s: %s")
+                .prefix(PREFIX)
+                .identifier(100)
+                .build();
+    }
 }

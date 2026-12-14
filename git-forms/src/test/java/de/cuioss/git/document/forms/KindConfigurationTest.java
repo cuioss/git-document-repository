@@ -81,11 +81,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * them the pair of repository and collection, the prefix form, the range of digits, the relative path form, the file
  * size bound and the symbolic link), the passed-on {@link GitOutcome#FAILED} for an I/O failure, and the Git outcome of
  * an unresolvable revision; the pair of repository and collection compares the physical repository, so two aliases of
- * one remote are refused however each spells it (a trailing {@code .git} or {@code /}, the case of the host or the
- * path, the default port, the scp-like form, a path {@code java.net.URI} rejects, a local path and its {@code file}
- * URL), two different repositories are not, a {@code #} in a plain local path included. No detail and no log record
- * carries a
- * configured value (GDR-NFR-3).
+ * one remote are refused when their remotes differ only in a spelling the key conflates (a trailing {@code .git} or
+ * {@code /}, the case of the host or the path, the default port, the scp-like form, a path {@code java.net.URI}
+ * rejects, a local path and its {@code file} URL), two different repositories are not, a {@code #} in a plain local
+ * path included. No detail and no log record carries a configured value (GDR-NFR-3).
  * <p>
  * The example of GDR-FORMS-1 is kept as a literal, being the contract, and so are the values each rule is about
  * (a prefix {@code /}, a path {@code ../x}, the bounds). Every other id, collection, alias, prefix and reference is
@@ -922,7 +921,9 @@ class KindConfigurationTest {
                             "https://GIT.EXAMPLE/" + path + ".git"),
                     Arguments.of("with the default port 443", canonical, "https://git.example:443/" + path + ".git"),
                     Arguments.of("with the path in upper case", canonical,
-                            ORIGIN + "/" + path.toUpperCase(Locale.ROOT) + ".git"));
+                            ORIGIN + "/" + path.toUpperCase(Locale.ROOT) + ".git"),
+                    Arguments.of("with a letter of the path percent-encoded", canonical,
+                            ORIGIN + "/%" + Integer.toHexString(path.charAt(0)) + path.substring(1) + ".git"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-1: two aliases of one remote, the second {0}, with one collection are refused")

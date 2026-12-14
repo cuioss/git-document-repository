@@ -30,6 +30,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Version;
+import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,12 +45,15 @@ import org.jspecify.annotations.Nullable;
  * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
  * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
  * the call wrote, as when a listener or an index contributor throws after the push
- * ({@link DraftStaging#restoreUnapplied}); an exception of the restore is added to the propagating one as suppressed,
- * never in its place.
+ * ({@link DraftStaging#restoreUnapplied}); a listener or an index contributor also runs on the fetch moves of a save
+ * that pushed nothing, and a draft such a save did not apply is restored when one of them throws there. An exception
+ * of the restore is added to the propagating one as suppressed, never in its place.
  * Every save and finalize passes the store the attestation of {@link TransitionCall#commitAttestation()}, marked as
  * verified when the transition was verified.
  */
 final class TransitionSave {
+
+    private static final CuiLogger LOGGER = new CuiLogger(DocumentTransitions.class);
 
     private final StoreWriter writer;
     private final TransitionContext context;
@@ -109,6 +113,10 @@ final class TransitionSave {
         if (ended != null) {
             return ended;
         }
+        @Nullable Result refused = drafted.refused();
+        if (refused != null) {
+            return notSaved(call, drafted, refused);
+        }
         TransitionStep step;
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
@@ -125,12 +133,21 @@ final class TransitionSave {
     }
 
     /**
-     * Ends a transition whose save saved nothing: a stage operation restores the author's draft first
-     * ({@link DraftStaging#restore}), so the part it staged leaves no change behind (GDR-FORMS-5). The restore is best
-     * effort: whatever it did, the result is that of the save.
+     * Ends a transition that saved nothing: a stage operation (GDR-FORMS-5), and a transition whose draft write
+     * overtook one of the author, restores the author's draft first ({@link DraftStaging#restore}), so what it staged
+     * leaves no change behind. The restore is best effort: whatever it did, the result is the one passed in. A restore
+     * that put nothing back because the clone could not be read or the draft write failed
+     * ({@link DraftStaging.Restoration#FAILED}), or that put back only the paths no later draft write changed
+     * ({@link DraftStaging.Restoration#PARTLY_RESTORED}), is logged as {@code GIT_FORMS-100} with the mechanism and the
+     * name of the restoration only, under the logger of {@link DocumentTransitions}.
      */
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
-        staging.restore(call, drafted);
+        DraftStaging.Restoration restoration = staging.restore(call, drafted);
+        if (restoration == DraftStaging.Restoration.FAILED
+                || restoration == DraftStaging.Restoration.PARTLY_RESTORED) {
+            LOGGER.warn(GitFormsLogMessages.WARN.RESTORE_INCOMPLETE, call.transition().mechanism().fileName(),
+                    restoration.name());
+        }
         return result;
     }
 
@@ -140,8 +157,10 @@ final class TransitionSave {
      * throws ends the save before anything is pushed, and the draft is restored as after a save that saved nothing
      * ({@link #notSaved}); a {@link de.cuioss.git.document.store.CommitListener} or an
      * {@link de.cuioss.git.document.store.IndexContributor} that throws does so after the remote accepted the push and
-     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does.
-     * The Git state decides which case it is, not the exception, and the exception propagates unchanged either way.
+     * the store settled the draft, and a draft the save applied keeps what the call staged, as the pushed commit does;
+     * it may also throw on the fetch moves of a save that pushed nothing, which applied no draft, so the draft is
+     * restored as after a save that saved nothing. The Git state decides which case it is, not the exception, and the
+     * exception propagates unchanged either way.
      * The restore runs in {@link #close()} of a try-with-resources statement, so an exception the restore itself
      * throws is added to the propagating exception as suppressed and never replaces it (JLS 21, 14.20.3.1), with no
      * catch of the propagating exception. A save that returned a result restores nothing here: its result decides.
@@ -242,12 +261,20 @@ final class TransitionSave {
      * The finalize of a transition on {@code finalize}, pinned to the commit the transition saved, or that a resumed
      * transition found on the tip: a new version commit is written only from that commit, so the version holds exactly
      * the saved state. When an earlier version of the document is merged but its reference is missing, the store only
-     * completes that version and reports {@link Version#newerSaveExists()}: its commit holds an older state, so the
-     * transition is {@link FormsOutcome#SAVED_NOT_FINALIZED} and performing it again finalizes the saved state. A
-     * failure leaves the saved state in place, and so does a branch that moved after the save, which the store refuses
-     * with the passed-on outcome it returns; no compensating write is made. A failed finalize and a finalize that
-     * created no version of the saved state carry the key of the running number the save of this call allocated, under
-     * which the caller performs the transition again: the retry resumes the finalize and allocates no second number.
+     * completes that version. It reports {@link Version#newerSaveExists()} when the saved commit is newer than what
+     * that version merged; for a numbered entry it compares only the entry's files, so a version written for an earlier
+     * save of the same bytes is reported as not newer. Such a version of a numbered entry is checked as a resumed
+     * finalize checks the highest version ({@link TransitionContext#versionHolds}): the newest commit of the saved
+     * commit's history that changed the entry's file must be in the history of the version's {@code Source-Commit},
+     * which is never compared with the saved commit for equality, because the collection branch is shared and the
+     * saved commit of a resumed finalize can be the save of another entry. A completed version of another save, newer
+     * by the store or not held by that check, leaves the transition {@link FormsOutcome#SAVED_NOT_FINALIZED}, and
+     * performing it again finalizes the saved state. A failure leaves the saved state in place, and so does a branch
+     * that moved after the save, which the store refuses with the passed-on outcome it returns; no compensating write
+     * is made. A failed finalize, a finalize whose version cannot be checked (a failed read of the clone or a history
+     * that cannot be read) and a finalize that created no version of the saved state carry the key of the running
+     * number the save of this call allocated, under which the caller performs the transition again: the retry resumes
+     * the finalize and allocates no second number.
      *
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
      *                  none, and for a resumed finalize
@@ -262,6 +289,20 @@ final class TransitionSave {
         Version version = Objects.requireNonNull(finalized.value());
         if (version.newerSaveExists()) {
             return TransitionOutcomes.savedNotFinalized(allocated);
+        }
+        if (context.numbered()) {
+            FormsResult<Boolean> holds;
+            try {
+                holds = context.versionHolds(version.commitId(), context.documentPath(key), savedCommitId);
+            } catch (ReadFailure e) {
+                return TransitionOutcomes.readFailed(e, allocated);
+            }
+            if (!holds.isOk()) {
+                return TransitionOutcomes.notPerformed(holds, allocated);
+            }
+            if (!Boolean.TRUE.equals(holds.value())) {
+                return TransitionOutcomes.savedNotFinalized(allocated);
+            }
         }
         return new Result.Performed(version.commitId(), key, version);
     }

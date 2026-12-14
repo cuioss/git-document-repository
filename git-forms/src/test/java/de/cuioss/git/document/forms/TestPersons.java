@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -33,8 +35,10 @@ import de.cuioss.git.document.store.StoreResult;
  * resolves a subject {@value #SUBJECT_PREFIX}{@code <pseudonym>} to the pseudonym, so a test names the pseudonym it
  * expects by creating the caller with {@link #caller(String)}, and the subject always differs from the pseudonym: a
  * test fails when the subject is written where the pseudonym belongs. Any other authority is
- * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. The directory keeps no entries:
- * every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
+ * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. {@link #entry(String)} answers the
+ * passed-on {@link GitOutcome#NOT_FOUND} for every pseudonym; a test that needs another answer for a person field
+ * passes an EasyMock double of {@link PersonDirectory} to {@link DocumentTransitions}, as {@code PersonFieldCheckTest}
+ * does. The directory writes nothing: every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
  */
 final class TestPersons implements PersonDirectory {
 
@@ -47,7 +51,10 @@ final class TestPersons implements PersonDirectory {
     /** The directory every fixture of the package passes to its writer. */
     static final TestPersons DIRECTORY = new TestPersons();
 
-    private static final String NOT_SUPPORTED = "the test directory keeps no entries";
+    private static final String NOT_SUPPORTED = "the test directory writes no entries";
+
+    /** The detail of the answer of {@link #entry(String)}. */
+    private static final String NO_ENTRY = "the test directory holds no entries";
 
     /** The scripted changes of an answer, keyed by subject; a test uses a subject of its own and {@link #forget}s it. */
     private final Map<String, Switch> switches = new ConcurrentHashMap<>();
@@ -61,7 +68,32 @@ final class TestPersons implements PersonDirectory {
     private record Switch(AtomicInteger remaining, String pseudonym) {
     }
 
+    /** The scripted actions run before a lookup, keyed by subject; each runs once and is removed before it runs. */
+    private final Map<String, Hook> hooks = new ConcurrentHashMap<>();
+
+    /**
+     * An action run before one lookup of a subject.
+     *
+     * @param remaining the lookups still answered before the action runs
+     * @param action    the action, run before the answer of the next lookup
+     */
+    private record Hook(AtomicInteger remaining, Runnable action) {
+    }
+
     private TestPersons() {
+    }
+
+    /**
+     * Scripts an action that runs once, before the answer of a later lookup of a caller, as a write of the same author
+     * lands between two steps of one operation. The action runs after the hook is removed, so a lookup it makes itself
+     * does not run it again. A test uses a caller of its own and {@linkplain #forget(Caller) forgets} it at the end.
+     *
+     * @param caller  a caller created by {@link #caller(String)}
+     * @param lookups the number of lookups of the caller answered before the action runs; {@code 0} runs it at the next
+     * @param action  the action
+     */
+    static void beforeLookup(Caller caller, int lookups, Runnable action) {
+        DIRECTORY.hooks.put(caller.subject(), new Hook(new AtomicInteger(lookups), action));
     }
 
     /**
@@ -79,12 +111,13 @@ final class TestPersons implements PersonDirectory {
     }
 
     /**
-     * Removes the scripted change of a caller.
+     * Removes the scripted change and the scripted action of a caller.
      *
      * @param caller the caller of {@link #switchAfter(Caller, int, String)}
      */
     static void forget(Caller caller) {
         DIRECTORY.switches.remove(caller.subject());
+        DIRECTORY.hooks.remove(caller.subject());
     }
 
     /**
@@ -125,6 +158,10 @@ final class TestPersons implements PersonDirectory {
         if (!subject.startsWith(SUBJECT_PREFIX) || subject.length() == SUBJECT_PREFIX.length()) {
             return StoreResult.of(StoreOutcome.REFUSED, "the test directory knows no such subject");
         }
+        Hook hook = hooks.get(subject);
+        if (hook != null && hook.remaining().getAndDecrement() <= 0 && hooks.remove(subject, hook)) {
+            hook.action().run();
+        }
         Switch scripted = switches.get(subject);
         if (scripted != null && scripted.remaining().getAndDecrement() <= 0) {
             return StoreResult.ok(scripted.pseudonym());
@@ -132,9 +169,14 @@ final class TestPersons implements PersonDirectory {
         return StoreResult.ok(subject.substring(SUBJECT_PREFIX.length()));
     }
 
+    /**
+     * The entry of a pseudonym: the passed-on {@link GitOutcome#NOT_FOUND} for every pseudonym, as the default directory
+     * answers for a pseudonym it holds no entry for.
+     */
     @Override
     public StoreResult<PersonEntry> entry(String pseudonym) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        Objects.requireNonNull(pseudonym, "pseudonym");
+        return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
     }
 
     @Override

@@ -29,6 +29,7 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -36,7 +37,8 @@ import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The run of one transition of {@link DocumentTransitions}: the collection check of the key, the current state, the
+ * The run of one transition of {@link DocumentTransitions}: the collection check of the key, the resolution of the
+ * pseudonym, the freeze and syntax check of the attestation ({@link TransitionCall#freeze}), the current state, the
  * lookup of the transition in that state, the resumption of a finalize transition whose finalize did not complete (a
  * transition on {@code finalize} of that name whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when no version holds the saved tip,
@@ -70,14 +72,15 @@ final class TransitionRunner {
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields
+     * @param persons    the person directory that decides about a newly entered person field (GDR-FORMS-13)
      * @param verifier   the verification of the identity of the user, {@code null} only when no transition of the
      *                   workflow requires it
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
     TransitionRunner(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
         this.writer = writer;
-        this.context = new TransitionContext(repository, definition, links);
+        this.context = new TransitionContext(repository, definition, links, persons);
         this.save = new TransitionSave(writer, context);
         this.verifier = verifier;
     }
@@ -85,7 +88,12 @@ final class TransitionRunner {
     /**
      * Performs a transition of the workflow on a document or entry, see {@link DocumentTransitions#perform}. The
      * pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
-     * check and before anything is read or written; a non-success is the transition's result, passed on.
+     * check and before anything is read or written; a non-success is the transition's result, passed on. Right after
+     * it the attestation is frozen and its syntax checked ({@link TransitionCall#freeze}), before the verifier is
+     * called and before any draft is written: a malformed attestation ends the transition with the passed-on
+     * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, and the verifier is not called. Whether the
+     * attestation carries every key of {@code commit.required-trailers} is checked by the store on the save, since the
+     * writer exposes no configuration.
      *
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
@@ -102,8 +110,13 @@ final class TransitionRunner {
             return report(NO_MECHANISM, TransitionOutcomes.passOn(resolved));
         }
         String pseudonym = Objects.requireNonNull(resolved.value());
+        StoreResult<Attestation> frozen = TransitionCall.freeze(attestation);
+        if (!frozen.isOk()) {
+            return report(NO_MECHANISM, TransitionOutcomes.passOn(frozen));
+        }
         // every write of the transition expects the pseudonym resolved here, so a binding published meanwhile ends it
-        var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation, key);
+        var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation,
+                Objects.requireNonNull(frozen.value()), key);
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
         try {
@@ -130,7 +143,8 @@ final class TransitionRunner {
      * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the one call of the verifier when the stage declares
      * {@code verify-identity} for the operation, before anything is written, then the save of the self-loop of the
      * current state on {@code save} named after the operation, whose step writes the part of the stage. The pseudonym
-     * of the caller is resolved once, as for {@link #perform}. Logged with the mechanism {@code save}.
+     * of the caller is resolved once and the attestation frozen and checked right after it, before the verifier, as
+     * for {@link #perform}. Logged with the mechanism {@code save}.
      *
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
@@ -149,6 +163,10 @@ final class TransitionRunner {
             return report(NO_MECHANISM, TransitionOutcomes.passOn(resolved));
         }
         String pseudonym = Objects.requireNonNull(resolved.value());
+        StoreResult<Attestation> frozen = TransitionCall.freeze(attestation);
+        if (!frozen.isOk()) {
+            return report(NO_MECHANISM, TransitionOutcomes.passOn(frozen));
+        }
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
         try {
@@ -175,8 +193,8 @@ final class TransitionRunner {
                 return report(mechanism, refusal);
             }
         }
-        var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, attestation, verify, key, selfLoop, change,
-                documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
+        var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, Objects.requireNonNull(frozen.value()),
+                verify, key, selfLoop, change, documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
         return report(mechanism, save.perform(call));
     }
 
@@ -185,10 +203,12 @@ final class TransitionRunner {
      *
      * @param caller      the caller
      * @param pseudonym   the pseudonym of the caller, resolved once through {@link StoreWriter#pseudonym(Caller)}
-     * @param attestation what the caller attests about themselves
+     * @param attestation what the caller attests about themselves, as the caller passed it, for the verifier
+     * @param frozen      the attestation frozen through {@link TransitionCall#freeze}, for the commits
      * @param key         the document or entry
      */
-    private record Invocation(Caller caller, String pseudonym, Attestation attestation, DocumentKey key) {
+    private record Invocation(Caller caller, String pseudonym, Attestation attestation, Attestation frozen,
+    DocumentKey key) {
     }
 
     /** How the lookup of a transition in the current state ended: a transition to run, or a result that ends it. */
@@ -306,7 +326,7 @@ final class TransitionRunner {
             }
             verified = true;
         }
-        var call = new TransitionCall(invocation.caller(), invocation.pseudonym(), invocation.attestation(), verified,
+        var call = new TransitionCall(invocation.caller(), invocation.pseudonym(), invocation.frozen(), verified,
                 key, allowed, change, documentPath);
         return report(mechanism, unfinalized == null ? save.perform(call) : save.resumeFinalize(call, unfinalized));
     }

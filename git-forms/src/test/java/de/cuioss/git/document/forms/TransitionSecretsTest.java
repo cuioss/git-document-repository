@@ -100,16 +100,16 @@ class TransitionSecretsTest {
         var title = WORDS.next();
         var owner = WORDS.next();
         var tooLong = WORDS.next() + "x".repeat(40);
-        var method = WORDS.next();
+        var requestId = WORDS.next();
         var subject = WORDS.next();
-        var attestation = DocumentTransitionsTest.value(Attestation.of(new Trailer("Auth-Method", method),
+        var attestation = DocumentTransitionsTest.value(Attestation.of(new Trailer("Request-Id", requestId),
                 new Trailer("Subject", subject)));
         var failure = "verifier-" + WORDS.next();
         Deque<VerificationResult> decisions = new ArrayDeque<>(List.of(VerificationResult.NOT_VERIFIED));
         IdentityVerifier verifier = request -> {
             if (decisions.isEmpty()) {
                 decisions.add(VerificationResult.VERIFIED);
-                throw new IllegalStateException(failure + " " + method);
+                throw new IllegalStateException(failure + " " + requestId);
             }
             return decisions.removeFirst();
         };
@@ -146,7 +146,7 @@ class TransitionSecretsTest {
                     () -> assertEquals(FormsOutcome.OK, edited.outcome(), "edited"),
                     () -> assertEquals(FormsOutcome.OK, submitted.outcome(), "submitted"),
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, notVerified.outcome(), "not verified"),
-                    () -> assertEquals(failure + " " + method, thrown.getMessage(),
+                    () -> assertEquals(failure + " " + requestId, thrown.getMessage(),
                             "the verifier's own exception, not a wrapper"),
                     () -> assertEquals(beforeThrow, afterThrow, "nothing written before the verifier threw"),
                     () -> assertEquals(FormsOutcome.OK, approved.outcome(), "approved"),
@@ -155,7 +155,7 @@ class TransitionSecretsTest {
                             GitFormsLogMessages.INFO.TRANSITION_NOT_PERFORMED.resolveIdentifierString()),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                             GitFormsLogMessages.INFO.TRANSITION_PERFORMED.resolveIdentifierString()));
-            for (String secret : List.of(pseudonym, title, owner, tooLong, method, subject, failure, "/owner",
+            for (String secret : List.of(pseudonym, title, owner, tooLong, requestId, subject, failure, "/owner",
                     "/title")) {
                 assertTrue(texts.stream().noneMatch(text -> text.contains(secret)),
                         () -> "a log record or a detail carries a pseudonym, an attested value, a message of the "

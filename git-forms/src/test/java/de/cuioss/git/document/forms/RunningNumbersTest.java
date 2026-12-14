@@ -142,7 +142,7 @@ class RunningNumbersTest {
     @DisplayName("GDR-FORMS-9: the first save of an entry commits its number, the counter and no ULID file at once")
     void firstSaveAllocates(@Remote LocalRemote remote) {
         ObjectId main = seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var first = RunningNumbers.newKey(numbered());
         var second = RunningNumbers.newKey(numbered());
         var author = TestPersons.caller("p-author");

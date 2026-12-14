@@ -211,9 +211,65 @@ final class CloneReader {
      */
     Optional<GitTreeEdit.Put> file(String ref, String path) {
         ObjectId commit = commitOf(ref);
-        if (commit == null) {
-            return Optional.empty();
+        return commit == null ? Optional.empty() : file(commit, path);
+    }
+
+    /**
+     * Reads a file of a commit given by its id together with its mode, as {@link #file(String, String)} does for the
+     * commit of a reference.
+     *
+     * @param commitId the full id of the commit
+     * @param path     the repository-relative path of the file
+     * @return the file as a put of its content with its mode, or empty when the file is absent or the path is a
+     *         directory
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included, for a gitlink at the path, and
+     *                     for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
+     */
+    Optional<GitTreeEdit.Put> fileAt(String commitId, String path) {
+        return file(ObjectId.fromString(commitId), path);
+    }
+
+    /**
+     * The values of a trailer of a commit: {@link RevCommit#getFooterLines(String)} of JGit 7.8.1 (checked against its
+     * source), which reads the footer lines of the last paragraph of the message and compares the key without regard
+     * to case, as Git compares trailer keys; {@link RevWalk#parseCommit} peels an annotated tag to its commit.
+     *
+     * @param commitId the full id of the commit, or of an annotated tag of it
+     * @param key      the key of the trailer
+     * @return the values in the order of the message, empty when the commit carries no such trailer
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<String> trailerValues(String commitId, String key) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            return List.copyOf(walk.parseCommit(ObjectId.fromString(commitId)).getFooterLines(key));
+        } catch (IOException e) {
+            throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * The first parent of a commit.
+     *
+     * @param commitId the full id of the commit
+     * @return the full id of its first parent, or empty for a root commit
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    Optional<String> firstParent(String commitId) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+            return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * Reads a file of a commit together with its mode.
+     *
+     * @throws ReadFailure for an I/O failure, for a gitlink at the path, and for a file larger than
+     *                     {@link OutputCheck#MAX_FILE_BYTES}
+     */
+    private Optional<GitTreeEdit.Put> file(ObjectId commit, String path) {
         try (RevWalk walk = new RevWalk(repository);
              TreeWalk file = TreeWalk.forPath(repository, path, walk.parseCommit(commit).getTree())) {
             if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {

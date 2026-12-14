@@ -85,7 +85,9 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 `YamlDocumentCodec` and `CounterCodec`. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`.
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `TypedLink` with `LinkTargets` and
 `CatalogResolver`, and `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
-`StoreWriter`. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
+`StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
+template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
+`PersonDirectory` the transitions take (GDR-FORMS-13). Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
 `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`

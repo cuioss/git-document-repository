@@ -192,3 +192,16 @@ Source: ADR-0013, operator's requirement D14 R1 of 2026-12-09.
 * The check of such a target need not be atomic with the push either (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 
 NOTE: Not met: design, implemented by PLAN-20.
+
+[#GDR-FORMS-13]
+== GDR-FORMS-13: Person Fields
+
+Source: owner's decision Q3 of 2026-12-08 (third grilling).
+
+* A schema must be able to declare a field of the format `gdr-person`, whose value is a pseudonym.
+* Every save and every finalizing transition must refuse, as invalid at the field's pointer, a newly entered value that
+  is not a current member of the person directory.
+* A value the document already holds there must stay valid.
+* A stale directory must answer unavailable.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-13[GDR-FORMS-13].

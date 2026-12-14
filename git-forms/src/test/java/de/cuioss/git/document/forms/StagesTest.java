@@ -63,7 +63,7 @@ class StagesTest {
     private static DocumentTransitions.Definition definition() {
         String schema = WorkflowStagesTest.SCHEMA.replace("\"notes\": {\"type\": \"object\"}",
                 "\"notes-part\": {\"type\": \"object\", \"gdr-split\": true}");
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
                 Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(schema)).value()),
                 WorkflowStagesTest.workflow(STAGES), WorkflowStagesTest.template());
     }

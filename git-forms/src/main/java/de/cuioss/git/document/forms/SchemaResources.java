@@ -313,14 +313,37 @@ final class SchemaResources {
             return node;
         }
         for (String segment : pointer.substring(1).split("/", -1)) {
-            String name = segment.replace("~1", "/").replace("~0", "~");
-            node = switch (node) {
-                case Map<?, ?> map -> map.get(name);
-                case List<?> list -> index(list, name);
-                case null, default -> null;
-            };
+            node = child(node, segment);
         }
         return node;
+    }
+
+    /**
+     * The value one segment of a JSON Pointer (RFC 6901) selects below a value: the member of an object, or the item
+     * of an array at the canonical form of an index ({@link #index(List, String)}).
+     *
+     * @param node    the value, {@code null} for none
+     * @param segment the segment, its escapes not yet resolved
+     * @return the selected value, or {@code null} when the segment selects nothing
+     */
+    static @Nullable Object child(@Nullable Object node, String segment) {
+        String name = decodeSegment(segment);
+        return switch (node) {
+            case Map<?, ?> map -> map.get(name);
+            case List<?> list -> index(list, name);
+            case null, default -> null;
+        };
+    }
+
+    /**
+     * A segment of a JSON Pointer with its escapes resolved, {@code ~1} to {@code /} and then {@code ~0} to
+     * {@code ~} (RFC 6901, section 4).
+     *
+     * @param segment the segment as written in the pointer
+     * @return the member name or array index the segment stands for
+     */
+    static String decodeSegment(String segment) {
+        return segment.replace("~1", "/").replace("~0", "~");
     }
 
     /**

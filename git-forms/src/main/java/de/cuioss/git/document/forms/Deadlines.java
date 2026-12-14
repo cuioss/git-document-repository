@@ -61,11 +61,12 @@ import org.jspecify.annotations.Nullable;
  * hold for the document joined with its parts, never other data. {@link #due(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
  * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
- * without those whose condition does not hold, by the rules of {@link Deadline}. The instant a document entered its current state is the commit time of the oldest
- * commit of the trailing run of commits that changed its file and whose file holds that state, read with
- * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the
- * source; a save that keeps the state continues the run, and a state left and entered again starts a new one. It is
- * computed on every call and read only for a state with a {@code within} or {@code review-interval} rule; the walk ends
+ * without those whose condition does not hold, by the rules of {@link Deadline}. The instant a document entered its
+ * current state is the commit time of the oldest commit of the trailing run of commits that changed its file and whose
+ * file holds that state, read with {@link RepositoryReader#history(Repository, String, String, int)} of
+ * {@code git-core} from the indexed commit of the source; a save that keeps the state continues the run, and a state
+ * left and entered again starts a new one. It is computed on every call and read only for a state with a
+ * {@code within} or {@code review-interval} rule; the walk ends
  * at the first commit whose file holds another state, or no file, and reads the history in pages of
  * {@value #FIRST_PAGE} commits that double while the run goes on.
  * <p>
@@ -200,8 +201,8 @@ public final class Deadlines {
      * @return {@link FormsOutcome#OK} with every due deadline, sorted by due instant and then by key; the passed-on
      *         {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git outcome of a history
      *         that cannot be read passed on; the detail names the key and the problem, never a value. The first such
-     *         failure ends the whole listing, by the owner's decision: one unreadable document yields no partial list,
-     *         so a caller never takes an incomplete listing for a complete one
+     *         failure ends the whole listing, by the lane design decision of PLAN-29: one unreadable document yields no
+     *         partial list, so a caller never takes an incomplete listing for a complete one
      * @throws NullPointerException if an argument is {@code null}
      */
     public FormsResult<List<Due>> due(StoreIndex<Entry> index, Repository clone, Instant at) {
