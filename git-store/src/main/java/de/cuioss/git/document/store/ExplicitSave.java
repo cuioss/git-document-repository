@@ -155,8 +155,11 @@ import org.jspecify.annotations.Nullable;
  * {@link ReferenceUpdater#compareAndDelete} expecting the applied draft commit, so a newer draft is kept; for a kept
  * draft the applied-draft reference records the applied commit, otherwise it is deleted with the draft. A draft
  * without changes is saved as the tip of an existing target branch, with no commit and no push; without the target
- * branch it is {@link GitOutcome#NOT_FOUND} and kept. The save commit is the only commit pushed; no other commit the
- * store writes is combined with it.
+ * branch it is {@link GitOutcome#NOT_FOUND} and kept. The same holds for an attempt whose edits, the draft's and the
+ * step's together, leave the tree of an existing target branch as it is, because another writer made the same change
+ * or the step restores it (GDR-STORE-3): nothing is signed or pushed, the draft is settled and the save is
+ * {@link SaveResult.Saved} with the tip that attempt fetched. The save commit is the only commit pushed; no other
+ * commit the store writes is combined with it.
  * <p>
  * After the save released every lock, the references its fetches moved in the clone and the commit its push placed
  * on the target branch are emitted to the {@link StoreEvents} of the writer, so the index refreshes (GDR-STORE-9); a
@@ -609,6 +612,9 @@ final class ExplicitSave {
      */
     private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits)
             throws IOException {
+        if (leavesTargetAsItIs(clone.repository(), base, edits)) {
+            return Optional.of(unchanged(request, drafted.draft(), base));
+        }
         var prepared = drafted.signing().get();
         if (!prepared.isOk()) {
             return Optional.of(SaveResult.NotSaved.of(prepared));
@@ -655,9 +661,44 @@ final class ExplicitSave {
     }
 
     /**
-     * A draft without changes. On an existing target branch it is saved as the branch tip itself, with no commit and
-     * no push, and the draft is settled; without the target branch nothing is saved and the draft is kept, because no
-     * branch exists that a {@link SaveResult.Saved} could name.
+     * Whether the commit of the edits would hold the tree the target branch already holds: the branch exists, every put
+     * sets a file of its tip to the content and mode the tip holds it in, and every delete names a path the tip holds
+     * nothing at. Without the target branch the save commit creates it, so it is written whatever its tree. No blob is
+     * read: the id of the content of a put is computed by {@link ObjectInserter.Formatter}, which writes no object
+     * (JGit 7.8.1).
+     */
+    private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
+            throws IOException {
+        @Nullable ObjectId tip = base.commit();
+        if (tip == null || ObjectId.zeroId().equals(base.lease())) {
+            return false;
+        }
+        try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
+            RevTree tree = walk.parseCommit(tip).getTree();
+            for (GitTreeEdit edit : edits) {
+                // JGit 7.8.1 TreeWalk.forPath returns null for a path the tree does not hold
+                try (TreeWalk held = TreeWalk.forPath(repository, edit.path(), tree)) {
+                    boolean same = switch (edit) {
+                        case GitTreeEdit.Delete delete -> held == null;
+                        // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
+                        case GitTreeEdit.Put put -> held != null
+                                && held.getObjectId(0).equals(formatter.idFor(Constants.OBJ_BLOB, put.content()))
+                                && DocumentFinalization.mode(held.getRawMode(0)) == put.mode();
+                    };
+                    if (!same) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A save that changes nothing: a draft without changes, or edits that leave the tree of the target branch as it is.
+     * On an existing target branch it is saved as the branch tip itself, with no commit and no push, and the draft is
+     * settled; without the target branch, which only a draft without changes reaches, nothing is saved and the draft
+     * is kept, because no branch exists that a {@link SaveResult.Saved} could name.
      */
     private SaveResult unchanged(Request request, ObjectId draft, Base base) {
         @Nullable ObjectId tip = base.commit();

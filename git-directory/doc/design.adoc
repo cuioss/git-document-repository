@@ -592,8 +592,10 @@ of every attempt. Refused, nothing written:
 
 A confirmation that changes no file writes no commit and answers `OK`: the save compares the tree its edits and the
 edits its step adds would produce with the tip, both before the draft and on the fetched tip, so a same-day
-re-confirmation of an entry an operator extended, whose step rewrites the file to the bytes it holds, makes no empty
-signed commit. The store itself commits an unchanged tree, so the module checks it before it saves.
+re-confirmation of an entry an operator extended, whose step rewrites the file to the bytes it holds, writes no draft.
+A clone that has not yet fetched the first confirmation passes that check on its old tip; the store then writes no
+commit, since the tip it fetches already holds the change
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]).
 
 `ConfirmationTest` covers the periodic confirmation.
 

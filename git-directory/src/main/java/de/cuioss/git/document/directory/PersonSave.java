@@ -63,7 +63,8 @@ import org.jspecify.annotations.Nullable;
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
  * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
- * check adds changes nothing, which the store would otherwise save as a signed commit that changes no file.
+ * check adds changes nothing, which then write no draft either. A tip that holds them only after the fetch of the save
+ * itself is left to the store, which writes no commit for a tree the tip already holds.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}.
@@ -342,9 +343,8 @@ final class PersonSave {
      * Tells whether a save would change nothing on a tip: its edits change nothing, or the check accepts the tip and
      * the edits merged with those it adds change nothing. The second case is a canonical put whose content differs
      * from an entry file an operator extended, while the check writes the owned keys into that file in place and so
-     * leaves it as it is; such a save writes no commit, since the store would otherwise sign and push one that changes
-     * no file. A refusal of the check is not decided here: the draft's edits change something, so the store's step
-     * decides it on every attempt.
+     * leaves it as it is; such a save writes no draft and no commit. A refusal of the check is not decided here: the
+     * draft's edits change something, so the store's step decides it on every attempt.
      *
      * @throws IOException if a blob of the tip cannot be read
      */
@@ -387,8 +387,7 @@ final class PersonSave {
         var step = new Step(check, index, target.repository());
         SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
-            // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
-            case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);
+            case SaveResult.Saved(String commitId) -> new Saved(commitId, step.wrote(commitId));
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
                     && step.refusal() instanceof Refuse(Reason reason, String holder) -> new Refused(reason, holder);
             default -> new Failed(saved.toResult());
@@ -433,8 +432,8 @@ final class PersonSave {
     }
 
     /**
-     * The step of one save: runs the check on every attempt and records the refusal of the last one, and whether an
-     * attempt ran at all, which the store skips for a draft without changes.
+     * The step of one save: runs the check on every attempt and records the refusal of the last one, the tip of the
+     * last one, and whether an attempt ran at all, which the store skips for a draft without changes.
      */
     private static final class Step implements SaveStep {
 
@@ -443,6 +442,7 @@ final class PersonSave {
         private final Repository clone;
         private final AtomicReference<@Nullable Refuse> refusal = new AtomicReference<>();
         private volatile boolean applied;
+        private volatile @Nullable String tip;
 
         Step(Check check, @Nullable PersonIndex index, Repository clone) {
             this.check = check;
@@ -453,6 +453,7 @@ final class PersonSave {
         @Override
         public Outcome apply(Attempt attempt) {
             applied = true;
+            tip = attempt.tip();
             Decision decision;
             // one reader of the clone per attempt sizes and reads every blob the check asks about
             try (ObjectReader reader = clone.newObjectReader()) {
@@ -464,6 +465,14 @@ final class PersonSave {
             }
             refusal.set(null);
             return new Edits(((Proceed) decision).edits());
+        }
+
+        /**
+         * Whether the save that ended at a commit wrote it: an attempt ran, and the commit is not the tip of the last
+         * one, which the store reports for edits that leave that tip as it is.
+         */
+        boolean wrote(String commitId) {
+            return applied && !commitId.equals(tip);
         }
 
         /** The refusal of the last attempt, or {@code null} when it went ahead or none ran. */

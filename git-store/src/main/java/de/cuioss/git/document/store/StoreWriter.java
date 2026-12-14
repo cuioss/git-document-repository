@@ -245,12 +245,16 @@ public final class StoreWriter implements AutoCloseable {
      * expected blob id that differs on the fetched tip is a conflict (GDR-STORE-4, GDR-STORE-5); a changed path
      * without one overwrites a concurrent change.
      * <p>
+     * An attempt whose commit would hold the tree the existing target branch already holds, because another writer made
+     * the same change first or a step's edits restore the tip, writes and pushes none: the draft is deleted and the save
+     * is {@link SaveResult.Saved} with that tip, and the attestation is recorded nowhere.
+     * <p>
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
      * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
      * (GDR-STORE-13); a blank message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
      * subject of a finalize of the document ({@code Finalize <collection>/<id> v<n>}) is
      * {@link StoreOutcome#MALFORMED}. The public key is fetched once, by the first attempt that writes a commit, so a
-     * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
+     * save that writes none, a draft without changes included, never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
      * still have updated the clone, a moved remote target included, and those references are emitted to the index and
      * the listeners as after any fetch. A source that throws ends the save the same way, its exception propagating

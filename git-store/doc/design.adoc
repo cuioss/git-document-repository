@@ -467,6 +467,15 @@ refuses it as the finalize does (<<GDR-STORE-6>>), instead of failing to read an
 the existing target's tip, with no commit, push or step call; without a target it is `NotSaved`, passed-on
 `NOT_FOUND`, detail `draft: no changes and no target branch`, draft kept.
 
+*Nothing left to change.* A draft with changes can still leave the tree of the tip as it is: another writer made the
+same change first, or the step's edits restore the tip. After the conflict check and the step, every attempt compares
+each edit with the fetched tip: a put with the blob id of its content and the file mode, a delete with the absence of
+its path. When all of them hold on an existing target, the attempt writes no commit. Nothing is signed or pushed, so
+the attestation of this save is recorded nowhere; the draft is settled and the save is `Saved` with that tip
+(`ExplicitSaveTest.changesAlreadyOnTheTip`, `stepRestoringTheTip`). A changed mode alone is a change, and a missing
+target is created with a commit of its own, also when `main` already holds the content (`modeChangeIsWritten`,
+`createsTargetBranchHeldByMain`).
+
 *After the push.* The local target moves by an update that expects the base and writes no reflog. An I/O failure there
 does not undo the save: it stays `Saved`, is logged as `GIT_STORE-103` with the error class only, and the next fetch
 mirrors the remote branch. Then the draft is deleted by compare-and-delete expecting the applied draft commit.

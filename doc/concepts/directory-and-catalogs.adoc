@@ -302,7 +302,8 @@ entries:
 * An entry of a tag catalog holds no tags, so tag hierarchies stay open.
 * A team's tags do not reach its members; inheritance is open (<<_open_questions>>).
 * An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
-* Whoever edits a catalog must add no retired tag. The libraries only read catalogs and cannot enforce this rule.
+* Whoever edits a catalog must add no retired tag. The libraries write no catalog, and the check they offer for a
+  catalog save does not refuse a retired tag, so they do not enforce this rule.
 * While a tag catalog cannot be read, the catalogs carrying its tags stay usable (owner, 2026-12-10). Only those tags
   cannot be checked or searched.
 

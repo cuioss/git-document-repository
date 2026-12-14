@@ -70,10 +70,10 @@ public sealed interface SaveResult permits SaveResult.Saved, SaveResult.Conflict
     }
 
     /**
-     * A save the remote accepted, or a draft without changes, which needs no commit.
+     * A save the remote accepted, or one that changes nothing and needs no commit.
      *
      * @param commitId the full id of the commit the target branch points at after the save: the new commit, or the
-     *                 unchanged base for a draft without changes
+     *                 tip the save found when the draft, with the edits of a step, leaves it as it is
      * @since 0.1
      */
     record Saved(String commitId) implements SaveResult {

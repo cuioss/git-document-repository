@@ -41,7 +41,8 @@ import org.jspecify.annotations.Nullable;
  * ({@link Class#getName()}) only, and is not retried. Every other exception of the step, a {@code null} returned
  * included, is not caught: it propagates unchanged to the caller of {@link StoreWriter#save}, with nothing pushed, the
  * draft and the target branch on the remote unchanged and the locks of the save released (GDR-STORE-3). A draft
- * without changes writes no commit, so its save calls no step.
+ * without changes writes no commit, so its save calls no step. A step is still called for a save that then writes no
+ * commit because the draft's changes and the step's edits together leave the tip of the target branch as it is.
  * <p>
  * The step runs under the locks of the save: the shared side of the clone's maintenance lock, the lock of the draft and
  * the transport lock. Every other save, finalize and fetch of the clone waits while it runs, so a step is expected to

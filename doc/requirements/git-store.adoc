@@ -35,6 +35,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 
 * An explicit save must apply the draft's changes path by path onto the working branch's remote tip, as one commit
   with that tip as only parent. No draft commit may become reachable from a pushed reference.
+* Where that commit would hold the same tree as the tip of the working branch, an explicit save must write no commit
+  and report saved with that tip.
 * It must push with lease. After a lease refused by a lost race on the remote reference, it must fetch and re-apply
   onto the new tip, up to `save.max-attempts`, with bounded backoff between attempts and no transport lock held
   while pausing.

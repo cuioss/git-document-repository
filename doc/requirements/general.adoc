@@ -147,7 +147,8 @@ constants:
 remote holds at another commit (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]). A version the remote refused because it
 already holds it at the version commit completes the finalize
 |`UNAVAILABLE` |unavailable |anchor proof: the provider cannot be reached, the subject stays pending; a signing
-key source that cannot be reached
+key source that cannot be reached; a save whose per-attempt step refused with it, nothing pushed
+(xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
 |`REFUSED` |refused a|
 * anchor proof: the provider refuses (`signed` because its clock is behind, an RFC 3161 authority by an
   error response); the subject stays pending

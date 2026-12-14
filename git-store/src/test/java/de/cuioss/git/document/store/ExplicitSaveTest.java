@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -1217,6 +1218,104 @@ class ExplicitSaveTest {
                 assertAll(
                         () -> assertEquals(new SaveResult.Saved(tipId.name()), result, "saved as the base"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: changes the fetched tip already holds are saved as that tip, with no commit, push or signing")
+        void changesAlreadyOnTheTip(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var base = files(word(), word() + "d");
+            var start = commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+            var kept = base.keySet().iterator().next();
+            var deleted = base.keySet().stream().filter(name -> !name.equals(kept)).findFirst().orElseThrow();
+            var changed = contents("changed", kept);
+
+            try (var fixture = open(remote, configuration(null, ATTEMPTS), user(null), new UnavailableSource())) {
+                fixture.draft(author, key,
+                        List.of(puts(changed).getFirst(), new GitTreeEdit.Delete(deleted)));
+                var moved = commit(remote.repository(), target, changed, start);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.Saved(moved.name()), result, "saved as the fetched tip"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
+                        () -> assertEquals(moved, tip(remote.repository(), target), "the remote has no further commit"),
+                        () -> assertNull(fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                                "the draft is deleted"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a step whose edits leave the tip as it is writes no commit")
+        void stepRestoringTheTip(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var base = files(word());
+            var tipId = commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+            var changed = contents("changed", base.keySet().iterator().next());
+            var steps = new AtomicBoolean();
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(changed));
+
+                var result = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(), word(),
+                        attempt -> {
+                            steps.set(true);
+                            return new SaveStep.Edits(puts(base));
+                        });
+
+                assertAll(
+                        () -> assertTrue(steps.get(), "the step is called"),
+                        () -> assertEquals(new SaveResult.Saved(tipId.name()), result, "saved as the tip"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a mode change of an unchanged content writes a commit")
+        void modeChangeIsWritten(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var name = word();
+            var base = files(name);
+            var tipId = commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, List.of(new GitTreeEdit.Put(name,
+                        base.get(name).getBytes(StandardCharsets.UTF_8), GitTreeEdit.Mode.EXECUTABLE_FILE)));
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
+
+                assertNotEquals(tipId.name(), saved.commitId(), "a commit");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a missing target branch is created although main already holds the changes")
+        void createsTargetBranchHeldByMain(@Remote LocalRemote remote) throws Exception {
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var author = Author.of(pseudonym());
+            var changes = files(word() + "x");
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(changes));
+                var moved = commit(remote.repository(), StoreReferences.MAIN, merged(base, changes), start);
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
+
+                assertAll(
+                        () -> assertEquals(ObjectId.fromString(saved.commitId()), tip(remote.repository(), target),
+                                "the branch is created"),
+                        () -> assertNotEquals(moved.name(), saved.commitId(), "with a commit of its own"));
             }
         }
 

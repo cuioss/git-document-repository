@@ -201,6 +201,32 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: a same-day re-confirmation on a clone that has not fetched the first one is OK and writes no commit")
+    void shouldWriteNoCommitForReconfirmationOnAStaleClone(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(due), bound(subject, TODAY.minusYears(2))));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var first = attached(remote, alias, INTERVAL, opened);
+            var stale = attached(remote, alias, INTERVAL, opened);
+            value(first.confirm(due, caller(subject), attestation()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+
+            var again = stale.confirm(due, caller(subject), attestation());
+
+            assertAll(
+                    () -> assertEquals(due, value(again), () -> "the re-confirmation is OK: " + again.detail()),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no further commit"),
+                    () -> assertEquals(List.of(), value(stale.unconfirmed()), "and the stale clone caught up"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: confirming an entry whose quoted memberships hold a # succeeds, in place and through the canonical form")
     void shouldConfirmEntryWithHashInQuotedMembership(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();

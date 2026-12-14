@@ -616,10 +616,10 @@ final class PersonYaml {
 
     /**
      * Appends an item to the content of {@code erasures.yaml}: the earlier items are kept byte for byte, and a missing
-     * line feed at the end is added before the item. A file whose only content, blank lines, comments and document
-     * markers aside, is the empty flow sequence {@code []} on a line of its own, which the reading reads as no item, is
-     * appended to as an empty sequence: that line gives way to the item, its trailing comment staying on a line of its
-     * own, and every other line is kept. The size of the result is not bounded here; the caller checks it against
+     * line feed at the end is added before the item. A file whose only content, blank lines, comments, directives and
+     * the document start marker aside, is the empty flow sequence {@code []} on a line of its own, which the reading
+     * reads as no item, is appended to as an empty sequence: that line gives way to the item, its trailing comment
+     * staying on a line of its own, and every other line is kept. The size of the result is not bounded here; the caller checks it against
      * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
      * @param erasures the content of {@code erasures.yaml}, or {@code null} when the tip holds none

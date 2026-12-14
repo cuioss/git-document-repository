@@ -214,6 +214,10 @@ The `SaveResult` is branched on with a `switch`:
 
 `toResult()` gives the `StoreResult`.
 
+A save that would leave the tip of an existing target as it is writes no commit: the draft has no changes, another
+writer made the same change first, or a save step restores the tip. It is `Saved` with that tip, the draft is deleted,
+and the attestation is recorded nowhere. So the commit id of `Saved` is not always a commit this save wrote.
+
 === Add edits on every attempt with a save step
 
 [source,java]
@@ -426,7 +430,8 @@ or a save step refused the produced content with it (detail `<target>: step: ref
 input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
 callback holding a lock of the clone; call again after the callback returned.
-|`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
+|`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
+`<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
 the next due check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
 |`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
