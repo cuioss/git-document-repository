@@ -20,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -28,8 +29,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -46,11 +49,14 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectChecker;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
@@ -116,7 +122,8 @@ import org.jspecify.annotations.Nullable;
  * of the edits counting as changed, so a step put that would replace a directory of the base, or turn a file into a
  * directory, is a conflict as well, while a step edit disjoint from the base's files, such as a counter, stays valid;
  * its refusal
- * ends the save with {@link StoreOutcome#REFUSED}, and an {@link UncheckedIOException} it throws, or the view throws
+ * ends the save with the outcome the refusal carries, {@link StoreOutcome#REFUSED} by default, and a fixed detail
+ * naming the target only, and an {@link UncheckedIOException} it throws, or the view throws
  * for a blob of the attempt it cannot read, with the passed-on {@link GitOutcome#FAILED} naming the class of the
  * exception by {@link Class#getName()} only, without a further attempt. Every other exception of the step is not
  * caught and propagates unchanged to the caller of the save. In all three cases nothing is written or pushed, and the
@@ -150,8 +157,11 @@ import org.jspecify.annotations.Nullable;
  * {@link ReferenceUpdater#compareAndDelete} expecting the applied draft commit, so a newer draft is kept; for a kept
  * draft the applied-draft reference records the applied commit, otherwise it is deleted with the draft. A draft
  * without changes is saved as the tip of an existing target branch, with no commit and no push; without the target
- * branch it is {@link GitOutcome#NOT_FOUND} and kept. The save commit is the only commit pushed; no other commit the
- * store writes is combined with it.
+ * branch it is {@link GitOutcome#NOT_FOUND} and kept. The same holds for an attempt whose edits, the draft's and the
+ * step's together, leave the tree of an existing target branch as it is, because another writer made the same change
+ * or the step restores it (GDR-STORE-3): nothing is signed or pushed, the draft is settled and the save is
+ * {@link SaveResult.Saved} with the tip that attempt fetched. The save commit is the only commit pushed; no other
+ * commit the store writes is combined with it.
  * <p>
  * After the save released every lock, the references its fetches moved in the clone and the commit its push placed
  * on the target branch are emitted to the {@link StoreEvents} of the writer, so the index refreshes (GDR-STORE-9); a
@@ -379,8 +389,9 @@ final class ExplicitSave {
      *         message (of the document, and onto {@code main} of any document), a message with a line that starts with
      *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
-     *         {@link StoreOutcome#REFUSED} for a refusal
-     *         of the step or of the signing key source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
+     *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
+     *         {@code <target>}{@value #STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the signing key
+     *         source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
      *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
@@ -535,7 +546,8 @@ final class ExplicitSave {
     }
 
     /**
-     * Calls the per-attempt step. A refusal ends the save with {@link StoreOutcome#REFUSED}; an
+     * Calls the per-attempt step. A refusal ends the save with the outcome it carries, {@link StoreOutcome#REFUSED} by
+     * default, and the fixed detail {@code <target>}{@value #STEP_REFUSED}; an
      * {@link UncheckedIOException}, thrown by the store's own {@link AttemptView} for a blob of the attempt it cannot
      * read or by the step for its own I/O failure, with the passed-on {@link GitOutcome#FAILED}, naming its class by
      * {@link Class#getName()} only and attaching no throwable to a log record. Every other exception of the step, a
@@ -553,8 +565,8 @@ final class ExplicitSave {
         }
         return switch (outcome) {
             case SaveStep.Edits(List<GitTreeEdit> edits) -> new Stepped(edits, null);
-            case SaveStep.Refusal refusal -> new Stepped(null,
-                    new SaveResult.NotSaved(StoreOutcome.REFUSED, request.target() + STEP_REFUSED));
+            case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
+                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED));
         };
     }
 
@@ -602,6 +614,9 @@ final class ExplicitSave {
      */
     private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits)
             throws IOException {
+        if (leavesTargetAsItIs(clone.repository(), base, edits)) {
+            return Optional.of(unchanged(request, drafted.draft(), base));
+        }
         var prepared = drafted.signing().get();
         if (!prepared.isOk()) {
             return Optional.of(SaveResult.NotSaved.of(prepared));
@@ -648,9 +663,66 @@ final class ExplicitSave {
     }
 
     /**
-     * A draft without changes. On an existing target branch it is saved as the branch tip itself, with no commit and
-     * no push, and the draft is settled; without the target branch nothing is saved and the draft is kept, because no
-     * branch exists that a {@link SaveResult.Saved} could name.
+     * Whether the commit of the edits would hold the tree the target branch already holds: the branch exists, every put
+     * sets a file of its tip to the content and mode the tip holds it in, and every delete names a path the tip holds
+     * no file at, a directory included (JGit 7.8.1 {@code DirCacheEditor.DeletePath} removes a single file entry).
+     * An edit whose path {@code InCoreWriter.write} refuses is never taken as unchanged, so the writer refuses it; the
+     * rules between two paths apply only to a commit that is written. Without the target branch the save commit creates
+     * it, so it is written whatever its tree. No blob is read: the id of the content of a put is computed by
+     * {@link ObjectInserter.Formatter}, which writes no object (JGit 7.8.1).
+     */
+    private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
+            throws IOException {
+        @Nullable ObjectId tip = base.commit();
+        if (tip == null || ObjectId.zeroId().equals(base.lease())) {
+            return false;
+        }
+        try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
+            RevTree tree = walk.parseCommit(tip).getTree();
+            for (GitTreeEdit edit : edits) {
+                if (!isWritablePath(edit)) {
+                    return false;
+                }
+                // JGit 7.8.1 TreeWalk.forPath returns null for a path the tree does not hold
+                try (TreeWalk held = TreeWalk.forPath(repository, edit.path(), tree)) {
+                    boolean same = switch (edit) {
+                        case GitTreeEdit.Delete delete -> held == null || held.isSubtree();
+                        // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
+                        case GitTreeEdit.Put put -> held != null
+                                && held.getObjectId(0).equals(formatter.idFor(Constants.OBJ_BLOB, put.content()))
+                                && DocumentFinalization.mode(held.getRawMode(0)) == put.mode();
+                    };
+                    if (!same) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the path of an edit passes the check {@code InCoreWriter.write} applies to it: a put's path the checks for
+     * every host, those of Windows and macOS included, a delete's path those JGit applies on every host.
+     */
+    private static boolean isWritablePath(GitTreeEdit edit) {
+        ObjectChecker checker = switch (edit) {
+            case GitTreeEdit.Put put -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.Delete delete -> new ObjectChecker();
+        };
+        try {
+            checker.checkPath(edit.path());
+            return true;
+        } catch (CorruptObjectException e) {
+            return false;
+        }
+    }
+
+    /**
+     * A save that changes nothing: a draft without changes, or edits that leave the tree of the target branch as it is.
+     * On an existing target branch it is saved as the branch tip itself, with no commit and no push, and the draft is
+     * settled; without the target branch, which only a draft without changes reaches, nothing is saved and the draft
+     * is kept, because no branch exists that a {@link SaveResult.Saved} could name.
      */
     private SaveResult unchanged(Request request, ObjectId draft, Base base) {
         @Nullable ObjectId tip = base.commit();
@@ -992,10 +1064,17 @@ final class ExplicitSave {
 
     /**
      * The read-only view of one attempt given to the per-attempt step: the base tree overlaid with the draft's edits,
-     * read on demand, writing no object. A read failure surfaces as an {@link UncheckedIOException}, which ends the
-     * save like any exception of the step.
+     * read on demand, writing no object. The blob ids of a directory come from one walk of the base tree, overlaid
+     * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object, and its
+     * modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure surfaces as
+     * an {@link UncheckedIOException}, which ends the save with the passed-on {@link GitOutcome#FAILED}. That includes
+     * a tree of the base that ends inside an entry, for which the {@code CanonicalTreeParser} of JGit 7.8.1 raises
+     * {@link ArrayIndexOutOfBoundsException}.
      */
     private static final class AttemptView implements SaveStep.Attempt {
+
+        /** The name of the argument the directory reads take, as their null checks report it. */
+        private static final String DIRECTORY = "directory";
 
         private final Repository repository;
         private final @Nullable RevCommit base;
@@ -1057,12 +1136,14 @@ final class ExplicitSave {
                 return Optional.of(DocumentFinalization.mode(rawMode));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new UncheckedIOException(brokenTree(base));
             }
         }
 
         @Override
         public List<String> paths(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Set<String> paths = new TreeSet<>();
             if (base != null) {
@@ -1081,11 +1162,107 @@ final class ExplicitSave {
                     }
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
+                } catch (ArrayIndexOutOfBoundsException e) {
+                    throw new UncheckedIOException(brokenTree(base));
                 }
             }
             edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
                     .filter(path -> path.startsWith(prefix)).forEach(paths::add);
             return List.copyOf(paths);
+        }
+
+        @Override
+        public Map<String, String> tipBlobIds(String directory) {
+            Objects.requireNonNull(directory, DIRECTORY);
+            return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::blobId));
+        }
+
+        @Override
+        public Map<String, String> blobIds(String directory) {
+            Objects.requireNonNull(directory, DIRECTORY);
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, String> ids = baseFiles(directory, true, AttemptView::blobId);
+            // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
+            try (var formatter = new ObjectInserter.Formatter()) {
+                for (GitTreeEdit edit : edits.values()) {
+                    if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
+                        ids.put(put.path(), formatter.idFor(Constants.OBJ_BLOB, put.content()).name());
+                    }
+                }
+            }
+            return Collections.unmodifiableMap(ids);
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
+            Objects.requireNonNull(directory, DIRECTORY);
+            return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::fileMode));
+        }
+
+        @Override
+        public Map<String, GitTreeEdit.Mode> modes(String directory) {
+            Objects.requireNonNull(directory, DIRECTORY);
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, GitTreeEdit.Mode> modes = baseFiles(directory, true, AttemptView::fileMode);
+            for (GitTreeEdit edit : edits.values()) {
+                if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
+                    modes.put(put.path(), put.mode());
+                }
+            }
+            return Collections.unmodifiableMap(modes);
+        }
+
+        /** The mode of the file the walk stands on, which is no directory and no gitlink. */
+        private static GitTreeEdit.Mode fileMode(TreeWalk walk) {
+            return DocumentFinalization.mode(walk.getRawMode(0));
+        }
+
+        /** The blob id of the file the walk stands on. */
+        private static String blobId(TreeWalk walk) {
+            return walk.getObjectId(0).name();
+        }
+
+        /**
+         * What one walk of the trees of the base reads of every file below a directory, by path in path order, without
+         * a blob; a gitlink is not listed. With {@code overlaid}, a path the draft edits, or that a put of the draft
+         * replaced or turned into a directory, is left out as well.
+         */
+        private <V> Map<String, V> baseFiles(String directory, boolean overlaid, Function<TreeWalk, V> read) {
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            Map<String, V> files = new TreeMap<>();
+            if (base == null) {
+                return files;
+            }
+            try (TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(base.getTree());
+                walk.setRecursive(true);
+                if (!directory.isEmpty()) {
+                    // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                    walk.setFilter(PathFilter.create(directory));
+                }
+                while (walk.next()) {
+                    String path = walk.getPathString();
+                    // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
+                    boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
+                    boolean kept = !overlaid || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);
+                    if (file && kept && path.startsWith(prefix)) {
+                        files.put(path, read.apply(walk));
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new UncheckedIOException(brokenTree(base));
+            }
+            return files;
+        }
+
+        /**
+         * What the {@code CanonicalTreeParser} of JGit 7.8.1 means with {@link ArrayIndexOutOfBoundsException}: a tree
+         * of the commit ends inside an entry.
+         */
+        private static CorruptObjectException brokenTree(RevCommit commit) {
+            return new CorruptObjectException(commit.getTree(), "tree");
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
@@ -1114,6 +1291,8 @@ final class ExplicitSave {
                     return Optional.empty();
                 }
                 return Optional.of(readBlob(repository, found.getObjectId(0)));
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw brokenTree(base);
             }
         }
     }

@@ -54,8 +54,7 @@ The owner's decisions of 2026-12-08 that this ADR records:
 
 * *D3, the person search is mandatory.* `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, so every
   provider answers it. A provider over the operator's own source, such as LDAP or SCIM, maps its own attributes. A
-  criterion it cannot answer, such as unbound entries, is `NOT_SUPPORTED`, as the interface states for unbound entries
-  today.
+  criterion it cannot answer, such as unbound entries, is `NOT_SUPPORTED`.
 * *D5, an unknown or malformed tag is refused.* A query naming a malformed reference, or a tag no tag catalog holds,
   is `MALFORMED`. It is never answered with an empty result, so a typo cannot pass as "nobody".
 * *D6, the existing searches move now.* The migration below is breaking before 1.0. Moving the searches needs no
@@ -83,7 +82,7 @@ The migration, made by PLAN-19 and PLAN-20:
 |`PersonDirectory.holders(team, role)`
 |`PersonDirectory.find(PersonQuery)` with a membership criterion
 
-|`GitPersonDirectory.unbound(memberships)`, `PersonDirectory.unbound`
+|`GitPersonDirectory.unbound(memberships)`
 |`PersonDirectory.find(PersonQuery)` with the criterion "unbound"
 
 |`GitPersonDirectory.unconfirmed()`

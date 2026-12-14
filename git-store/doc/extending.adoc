@@ -168,18 +168,19 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 [#_persondirectory]
 === `PersonDirectory`
 
-*Contract.* `String id()` is the value `directory.persons.provider` names. `pseudonym(authority, subject)`,
-`entry(pseudonym)` (a `PersonEntry`: `Member` or `FormerMember`), `holders(team, role)`, `save(member)`,
-`saveUnbound(name, memberships)`, `unbound(memberships)`, `bind(pseudonym, authority, subject)` and
-`erase(pseudonym)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail address.
+*Contract.* A provider implements four operations, all of them reads. `String id()` is the value
+`directory.persons.provider` names. `pseudonym(authority, subject)`, `entry(pseudonym)` (a `PersonEntry`: `Member` or
+`FormerMember`) and `holders(team, role)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail
+address.
 
 `pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry,
 or of a first login in progress, and a non-success for a pair it does not know. The store calls it with the `Caller`'s
 authority and subject before every draft, save and finalize and writes the answer as the author; a pseudonym comes
 into being only through the directory's own writes, such as a first login or a binding.
 
-A provider over the operator's own source of persons returns `NOT_SUPPORTED` for saving an entry, an unbound entry or
-a binding, and `MANAGED_BY_SOURCE` for an erasure.
+The interface has no write. Writing entries, a first login, binding and erasure are operations of the concrete
+provider, such as `GitPersonDirectory`; a provider over the operator's own source of persons implements the four reads
+only.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is
 `GitPersonDirectory` of `git-directory`; `ServiceLoader` creates it unconfigured, so the application passes the
@@ -244,9 +245,17 @@ ends the schedule.
 
 *Contract.* `Outcome apply(Attempt attempt)`, called on every attempt of a save (the first and each re-application
 onto a new tip), after the conflict check and before the save commit is written. The read-only `SaveStep.Attempt`
-offers `tip()`, `tipContent(path)`, `content(path)`, `mode(path)` and `paths(directory)` during the call. The step
-returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal`. It runs under the save's
-locks, so it reads its view only and calls no remote service.
+offers `tip()`, `tipContent(path)`, `content(path)`, `mode(path)`, `paths(directory)`, `tipBlobIds(directory)`,
+`blobIds(directory)`, `tipModes(directory)` and `modes(directory)` during the call. `tipBlobIds` and `blobIds` give the
+full blob id by path of every file below the directory, on the tip and in the produced tree, read from the trees
+without reading a blob and without a gitlink, so a step that parses a directory on every attempt reuses what it parsed
+for every unchanged id. `tipModes` and `modes` give the mode of the same files by one walk, so a step that reads only
+regular and executable files leaves out a symbolic link without asking `mode` path by path. The step
+returns `SaveStep.Edits` (possibly empty) for the one save commit, or `SaveStep.Refusal` with the `StoreOutcome` the
+save ends with: `new Refusal()` for `REFUSED`, or for example `new Refusal(StoreOutcome.MALFORMED)` for a step that
+checks the produced content. A refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`, the constants a save may
+report (GDR-STORE-3): any other one is an `IllegalArgumentException`, `null` a `NullPointerException`. It carries no
+text of the caller. The step runs under the save's locks, so it reads its view only and calls no remote service.
 
 *How to implement.* A lambda:
 
@@ -257,14 +266,16 @@ SaveStep step = attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, 
 
 Source: `SaveStepTest.editsLandInTheSaveCommit`; `path` and `content` stand for the file the step writes. `git-forms`
 uses a step to write the state and regenerate the output on every attempt. An external implementor of
-`SaveStep.Attempt`, such as a test double, implements every method, `mode` included.
+`SaveStep.Attempt`, such as a test double, implements every method, `mode`, `tipBlobIds`, `blobIds`, `tipModes` and
+`modes` included; the interface has no default method.
 
 *Registration.* None; the step is the last argument of the six-argument `StoreWriter.save`.
 
 *Failure behaviour.* Nothing is written or pushed and the draft is kept in each case:
 
-* A `Refusal` ends the save as `REFUSED` with the detail `<target>: step: refused`.
-* An `UncheckedIOException`, from the `Attempt` view for an unreadable blob or from the step for its own I/O failure,
+* A `Refusal` ends the save with the outcome it carries, `REFUSED` by default, and the fixed detail
+  `<target>: step: refused`.
+* An `UncheckedIOException`, from the `Attempt` view for an unreadable blob or tree or from the step for its own I/O failure,
   ends it as the passed-on `FAILED` with `<target>: step: java.io.UncheckedIOException`, without a further attempt.
 * Every other exception of the step, a returned `null` included, is not caught and propagates out of `save`.
 * Step edits that overlap the tip as file and directory end the save as `Conflicting`.

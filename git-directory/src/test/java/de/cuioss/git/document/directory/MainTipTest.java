@@ -1,0 +1,147 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * GDR-DIR-2: {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)} walks only the scope of its reader,
+ * bounded per directory, over {@code git-testing} repositories.
+ */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@DisplayName("MainTip: GDR-DIR-2, the scoped and bounded read of the tip")
+class MainTipTest {
+
+    /** How many files the tests put outside the scope. */
+    private static final int OUTSIDE = 50;
+
+    @Test
+    @DisplayName("GDR-DIR-2: files outside the persons' scope and nested below persons/ are never collected")
+    void shouldCollectOnlyTheScope(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String first = PersonSave.path(pseudonyms.next());
+        String second = PersonSave.path(pseudonyms.next());
+        Map<String, String> files = new TreeMap<>();
+        files.put(first, GitPersonDirectoryTest.unbound(word()));
+        files.put(second, GitPersonDirectoryTest.unbound(word()));
+        files.put(PersonIndex.ERASURES, "[]\n");
+        for (int index = 0; index < OUTSIDE; index++) {
+            files.put("documents/" + index + "/data.yaml", word());
+            files.put(PersonIndex.PERSONS + "archive/" + index + ".yaml", word());
+        }
+        files.put(PersonIndex.PERSONS + "README.md", word());
+        files.put("persons.yaml", word());
+        files.put(CatalogSnapshot.ROLES, "[]\n");
+        var commit = commitOnMain(remote.repository(), files);
+
+        var tip = value(MainTip.read(remote.repository(), PersonIndex.SCOPE));
+
+        assertAll(
+                () -> assertEquals(commit.name(), tip.commitId(), "the tip commit"),
+                () -> assertEquals(Set.of(first, second, PersonIndex.ERASURES), tip.files().keySet(),
+                        "only the entry files directly below persons/ and erasures.yaml are collected"),
+                () -> assertTrue(tip.has(first), "an entry file is held"),
+                () -> assertTrue(tip.blobIds("documents").isEmpty(), "no file outside the scope"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: persons and catalogs sharing one repository each collect only their own files")
+    void shouldCollectEachScopeOfASharedRepository(@Remote LocalRemote remote) throws Exception {
+        String entry = PersonSave.path(new Pseudonyms().next());
+        Map<String, String> files = new TreeMap<>();
+        files.put(entry, GitPersonDirectoryTest.unbound(word()));
+        files.put(CatalogSnapshot.ROLES, "[]\n");
+        files.put(CatalogSnapshot.TEAMS, "[]\n");
+        files.put("catalog/standards/iso.yaml", word());
+        files.put("catalog/standards/nested/deep.yaml", word());
+        files.put("catalog/standard.schema.json", "{}");
+        files.put("catalog/other.yaml", word());
+        for (int index = 0; index < OUTSIDE; index++) {
+            files.put("documents/" + index + ".yaml", word());
+        }
+        commitOnMain(remote.repository(), files);
+        String alias = word();
+        Map<String, Object> section = new LinkedHashMap<>(directory(alias));
+        section.put("catalogs", List.of(Map.of("name", "standard", "directory", "catalog/standards", "schema",
+                "catalog/standard.schema.json")));
+        var configuration = value(DirectoryConfiguration.from(tree(section, DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        var persons = value(MainTip.read(remote.repository(), PersonIndex.SCOPE));
+        var catalogs = value(MainTip.read(remote.repository(), CatalogSnapshot.scope(configuration)));
+
+        assertAll(
+                () -> assertEquals(Set.of(entry), persons.files().keySet(), "the persons' read"),
+                () -> assertEquals(Set.of(CatalogSnapshot.ROLES, CatalogSnapshot.TEAMS, "catalog/standards/iso.yaml",
+                                "catalog/standard.schema.json"), catalogs.files().keySet(),
+                        "the catalogs' read: list files, the direct entry files of the directory and the schema"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: more than MAX_ENTRY_FILES entry files are still TOO_MANY_ENTRIES, collecting at most one beyond the bound")
+    void shouldStopCollectingOneBeyondTheBound(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = new TreeMap<>();
+        // one content, so the many files share one blob
+        String content = GitPersonDirectoryTest.unbound(word());
+        for (int index = 0; index < PersonIndex.MAX_ENTRY_FILES + OUTSIDE; index++) {
+            files.put(PersonIndex.PERSONS + "entry-" + index + ".yaml", content);
+        }
+        commitOnMain(remote.repository(), files);
+
+        var tip = value(MainTip.read(remote.repository(), PersonIndex.SCOPE));
+        var index = PersonIndex.read(tip, word(), null);
+
+        assertAll(
+                () -> assertEquals(PersonIndex.MAX_ENTRY_FILES + 1, tip.files().size(),
+                        "the walk collected the bound plus one"),
+                () -> assertEquals(StoreOutcome.MALFORMED, index.outcome(), "the read still fails"),
+                () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, index.detail(), "as too many entries"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a clone without main reads as an empty tip")
+    void shouldReadCloneWithoutMainAsEmptyTip(@Remote LocalRemote remote) {
+        var tip = value(MainTip.read(remote.repository(), PersonIndex.SCOPE));
+
+        assertAll(
+                () -> assertNull(tip.commitId(), "no commit"),
+                () -> assertTrue(tip.files().isEmpty(), "no file"));
+    }
+}

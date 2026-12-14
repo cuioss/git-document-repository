@@ -17,42 +17,65 @@ package de.cuioss.git.document.directory;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.RepositoryReader;
-import de.cuioss.git.document.core.RepositoryReader.Snapshot;
-import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevTree;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.filter.PathFilterGroup;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The tip of {@code refs/heads/main} of a bare clone: its commit id and its files, read through
- * {@link RepositoryReader#snapshot(Repository, String)} of {@code git-core}, and the bounded read of a file's content.
+ * The tip of {@code refs/heads/main} of a bare clone as one reader needs it: its commit id and the files of the
+ * reader's {@link Scope}, and the bounded read of a file's content.
+ * <p>
+ * The read walks only the scope, never the whole tree: a {@link TreeWalk} over the tip tree, filtered with
+ * {@link PathFilterGroup#createFromStrings(java.util.Collection)} to the scope's files and directories, enters only the
+ * directories of the scope and those on the way to them, and takes from a directory of the scope only its direct entry
+ * files {@code <name>.yaml}, at most one beyond the directory's bound. A file nested deeper or outside the scope is never
+ * walked, so the cost of a read is bounded by the scope, not by the tree (checked against JGit 7.8.1: a
+ * {@code PathFilterGroup} includes a path that is a scope path, lies below one, or is a directory on the way to one;
+ * {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree} descend into a directory only when called).
  * <p>
  * A clone without {@code main} has an empty tip: no commit and no file. Every blob is read only after
  * {@link ObjectLoader#getSize()} showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
  * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit (as {@code KindConfiguration} of
  * {@code git-forms} notes).
+ * <p>
+ * The tip read with the scope of {@link CatalogSnapshot#scope(DirectoryConfiguration)} is the
+ * {@link CatalogSnapshot.Source} {@link Catalogs} reads its catalogs from; the tip read with {@link PersonIndex#SCOPE}
+ * is the one {@link PersonIndex} and the person-save step read.
  *
  * @param repository the clone the tip was read from
  * @param commitId   the full id of the tip commit, or {@code null} when the clone has no {@code main}
- * @param files      the blob id of every regular and executable file of the tip, by its repository-relative path
+ * @param files      the blob id of every regular and executable file of the tip the scope took, by its
+ *                   repository-relative path
  */
-record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files) {
+record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files)
+        implements CatalogSnapshot.Source {
 
     /** The full name of the branch read. */
     static final String MAIN = Constants.R_HEADS + "main";
+
+    /** The suffix of an entry file, the only file a directory of a scope takes. */
+    private static final String YAML = ".yaml";
 
     MainTip {
         Objects.requireNonNull(repository, "repository");
@@ -60,33 +83,118 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
     }
 
     /**
-     * Reads the tip of {@code main} of a clone.
+     * What one reader reads of a tip: single files by their paths, and directories whose direct entry files
+     * {@code <name>.yaml} it reads, each with a bound. A read takes at most one entry file beyond the bound of a
+     * directory, so a reader that refuses a directory above its bound still sees it above the bound. Every path is
+     * repository-relative, without a leading or trailing {@code /}.
+     *
+     * @param directories the bound of every directory, by its path
+     * @param files       the paths of the single files
+     */
+    record Scope(Map<String, Integer> directories, Set<String> files) {
+
+        /**
+         * Copies the paths.
+         *
+         * @param directories the bound of every directory, by its path
+         * @param files       the paths of the single files
+         * @throws NullPointerException if an argument or one of its elements is {@code null}
+         */
+        Scope {
+            directories = Map.copyOf(directories);
+            files = Set.copyOf(files);
+        }
+
+        /** Every path of the scope, the paths of the filter of the walk. */
+        private Set<String> paths() {
+            Set<String> paths = new TreeSet<>(files);
+            paths.addAll(directories.keySet());
+            return paths;
+        }
+
+        /** Tells whether the walk enters a directory: one of the scope, or one on the way to a path of the scope. */
+        private boolean enters(String directory) {
+            String prefix = directory + "/";
+            return directories.containsKey(directory)
+                    || directories.keySet().stream().anyMatch(path -> path.startsWith(prefix))
+                    || files.stream().anyMatch(path -> path.startsWith(prefix));
+        }
+    }
+
+    /**
+     * Reads the tip of {@code main} of a clone, walking only a scope.
      *
      * @param repository the clone
+     * @param scope      what the reader of the tip reads
      * @return {@link de.cuioss.git.document.store.StoreOutcome#OK} with the tip, empty when the clone has no
-     *         {@code main}; or the passed-on Git outcome of the read, for example {@link GitOutcome#FAILED} naming the
-     *         exception class
-     * @throws NullPointerException if {@code repository} is {@code null}
+     *         {@code main}; or the passed-on {@link GitOutcome#FAILED} naming the exception class when the reference,
+     *         the commit or a tree cannot be read
+     * @throws NullPointerException if an argument is {@code null}
      */
-    static StoreResult<MainTip> read(Repository repository) {
+    static StoreResult<MainTip> read(Repository repository, Scope scope) {
         Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(scope, "scope");
         try {
-            if (repository.exactRef(MAIN) == null) {
+            Ref main = repository.exactRef(MAIN);
+            @Nullable ObjectId commitId = main == null ? null : main.getObjectId();
+            if (commitId == null) {
                 return StoreResult.ok(new MainTip(repository, null, Map.of()));
+            }
+            try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = new RevWalk(reader)) {
+                RevTree tree = commits.parseCommit(commitId).getTree();
+                return StoreResult.ok(new MainTip(repository, commitId.name(), walk(reader, tree, scope)));
             }
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, MAIN + ": " + e.getClass().getSimpleName()));
         }
-        GitResult<Snapshot> snapshot = new RepositoryReader().snapshot(repository, MAIN);
-        if (!snapshot.isOk()) {
-            return StoreResult.passOn(snapshot);
-        }
-        Snapshot commit = Objects.requireNonNull(snapshot.value());
+    }
+
+    /**
+     * Walks the scope of a tree: enters the directories of the scope and those on the way to its paths only, takes a
+     * single file of the scope and, per directory of the scope, its direct entry files up to one beyond the bound. The
+     * calls are those of JGit 7.8.1: {@code TreeWalk.setFilter} with {@code PathFilterGroup.createFromStrings}, and in a
+     * walk that is not recursive {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree}.
+     *
+     * @return the blob id of every file taken, by path, in the order of the walk
+     * @throws IOException if a tree cannot be read
+     */
+    private static Map<String, String> walk(ObjectReader reader, RevTree tree, Scope scope) throws IOException {
         Map<String, String> files = new LinkedHashMap<>();
-        for (SnapshotFile file : commit.files()) {
-            files.put(file.path(), file.blobId());
+        Map<String, Integer> taken = new HashMap<>();
+        try (TreeWalk walk = new TreeWalk(reader)) {
+            walk.addTree(tree);
+            walk.setRecursive(false);
+            walk.setFilter(PathFilterGroup.createFromStrings(scope.paths()));
+            while (walk.next()) {
+                String path = walk.getPathString();
+                if (!walk.isSubtree()) {
+                    FileMode mode = walk.getFileMode(0);
+                    if ((FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode))
+                            && takes(scope, path, taken)) {
+                        files.put(path, walk.getObjectId(0).name());
+                    }
+                } else if (scope.enters(path)) {
+                    walk.enterSubtree();
+                }
+            }
         }
-        return StoreResult.ok(new MainTip(repository, commit.commitId(), files));
+        return files;
+    }
+
+    /**
+     * Whether the walk of a scope takes a file, counting it when a directory of the scope takes it: a {@value #YAML}
+     * file of such a directory up to one beyond its bound, else a file the scope names.
+     */
+    private static boolean takes(Scope scope, String path, Map<String, Integer> taken) {
+        int slash = path.lastIndexOf('/');
+        String parent = slash < 0 ? "" : path.substring(0, slash);
+        Integer bound = scope.directories().get(parent);
+        int count = taken.getOrDefault(parent, 0);
+        if (bound != null && path.endsWith(YAML) && count <= bound) {
+            taken.put(parent, count + 1);
+            return true;
+        }
+        return scope.files().contains(path);
     }
 
     /**
@@ -99,7 +207,8 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @throws NullPointerException if {@code path} is {@code null}
      * @throws IllegalArgumentException if the tip holds no file at {@code path}
      */
-    Optional<byte[]> content(String path) throws IOException {
+    @Override
+    public Optional<byte[]> content(String path) throws IOException {
         String blobId = files.get(Objects.requireNonNull(path, "path"));
         if (blobId == null) {
             throw new IllegalArgumentException("no file at the path");
@@ -120,16 +229,36 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @param path the repository-relative path
      * @return the full blob id, or {@code null} when the tip holds no regular or executable file at {@code path}
      */
+    @Override
     @Nullable
-    String blobId(String path) {
+    public String blobId(String path) {
         return files.get(path);
+    }
+
+    /**
+     * Returns the blob id of every file of the tip below a directory that the scope took; no object is read.
+     *
+     * @param directory the repository-relative directory
+     * @return the full blob id by repository-relative path, in the order of {@link #files()}, possibly none
+     * @throws NullPointerException if {@code directory} is {@code null}
+     */
+    @Override
+    public Map<String, String> blobIds(String directory) {
+        String prefix = Objects.requireNonNull(directory, "directory") + "/";
+        Map<String, String> below = new LinkedHashMap<>();
+        files.forEach((path, blobId) -> {
+            if (path.startsWith(prefix)) {
+                below.put(path, blobId);
+            }
+        });
+        return below;
     }
 
     /**
      * Tells whether the tip holds a file at a path.
      *
      * @param path the repository-relative path
-     * @return whether a regular or executable file lies there
+     * @return whether a regular or executable file the scope took lies there
      */
     boolean has(String path) {
         return files.containsKey(path);

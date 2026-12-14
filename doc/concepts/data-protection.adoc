@@ -64,7 +64,7 @@ and confirms them periodically
 |An operator's own source (extension point, for example LDAP, SCIM or another directory service)
 |In that source; the application keeps names and memberships in memory only. The provider maps login to pseudonym
 itself; no name enters Git
-|In that source, by the operator; the provider reports that erasure is managed there
+|In that source, by the operator; the provider only reads, since the `PersonDirectory` interface has no write
 |===
 
 === How Comparable Systems Handle Erasure

@@ -38,6 +38,9 @@ final class AuthoredWrites {
     /** The name of the caller argument in the null check of every operation that takes one. */
     private static final String CALLER = "caller";
 
+    /** The name of the attestation argument in the null check of every operation that takes one. */
+    private static final String ATTESTATION = "attestation";
+
     private final CloneWrites writes;
 
     private final PersonDirectory persons;
@@ -109,6 +112,35 @@ final class AuthoredWrites {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return draft(caller, key, edits, message, false);
+    }
+
+    /**
+     * Writes a draft only where the caller holds none; see {@link StoreWriter#newDraft}.
+     *
+     * @param caller  the caller
+     * @param key     the document or entry
+     * @param edits   the edits
+     * @param message the commit message
+     * @return the result of the draft, or the non-success of the directory
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return draft(caller, key, edits, message, true);
+    }
+
+    /**
+     * Checks an attestation as a save checks it; see {@link StoreWriter#checkAttestation}.
+     *
+     * @param attestation what the application attests about the caller
+     * @return the result of the check
+     */
+    StoreResult<Void> checkAttestation(Attestation attestation) {
+        return writes.checkAttestation(Objects.requireNonNull(attestation, ATTESTATION));
+    }
+
+    private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message,
+            boolean onlyNew) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
@@ -117,7 +149,8 @@ final class AuthoredWrites {
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
-        return writes.draft(Objects.requireNonNull(author.value()), key, edits, message);
+        Author resolved = Objects.requireNonNull(author.value());
+        return onlyNew ? writes.newDraft(resolved, key, edits, message) : writes.draft(resolved, key, edits, message);
     }
 
     /**
@@ -137,7 +170,7 @@ final class AuthoredWrites {
     SaveResult save(Caller caller, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
             String message, @Nullable SaveStep step) {
         Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
@@ -163,7 +196,7 @@ final class AuthoredWrites {
     StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId) {
         Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {

@@ -19,7 +19,9 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.nio.file.Path;
 import java.util.List;
+import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -151,6 +153,7 @@ public final class LocalRepositoryExtension implements ParameterResolver {
         try {
             repository = new FileRepositoryBuilder().setGitDir(directory.toFile()).setBare().build();
             repository.create(true);
+            keepGarbageCollectionInForeground(repository);
             return new TemporaryRepository(repository, directory);
         }
         // framework code by the owner's decision of 2026-12-07: the extension is JUnit infrastructure, so the rollback
@@ -162,6 +165,29 @@ public final class LocalRepositoryExtension implements ParameterResolver {
             rollBack(repository, directory, failure);
             throw failure;
         }
+    }
+
+    /**
+     * Configures a new repository so that no automatic garbage collection writes into its directory after the call
+     * that triggered it has returned, which would race the deletion of the directory when the test ends. Checked
+     * against JGit 7.8.1:
+     * <ul>
+     * <li>{@code ReceivePack#service} runs an automatic garbage collection after every push that carried commands,
+     * unless {@code receive.autogc} is {@code false}. The repository of an in-process push is opened afresh from this
+     * directory ({@code TransportLocal#openPush}), so the setting is saved to the repository's configuration file.</li>
+     * <li>{@code FileRepository#autoGC}, which also serves a fetch, a merge and a rebase, hands the collection to
+     * {@code GC}'s executor and returns, unless {@code gc.autoDetach} is {@code false}; then it runs in the calling
+     * thread and has ended when that call returns.</li>
+     * </ul>
+     *
+     * @param repository the new repository
+     * @throws IOException if the configuration file cannot be written
+     */
+    private static void keepGarbageCollectionInForeground(Repository repository) throws IOException {
+        StoredConfig config = repository.getConfig();
+        config.setBoolean(ConfigConstants.CONFIG_RECEIVE_SECTION, null, ConfigConstants.CONFIG_KEY_AUTOGC, false);
+        config.setBoolean(ConfigConstants.CONFIG_GC_SECTION, null, ConfigConstants.CONFIG_KEY_AUTODETACH, false);
+        config.save();
     }
 
     /**

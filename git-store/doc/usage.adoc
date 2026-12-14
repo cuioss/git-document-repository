@@ -195,6 +195,12 @@ numbered collection takes a readable id such as `R-042` instead of the ULID.
 A draft commit lies on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone only. It is unsigned, carries no
 trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one user.
 
+`writer.draft` adds onto a draft the user already holds. `writer.newDraft`, with the same arguments, writes only where
+the user holds none, and answers the passed-on `CONFLICT` with that draft kept otherwise.
+
+An application that answers a change as saved without calling `save` checks the attestation with
+`writer.checkAttestation(attestation)`, which answers `MALFORMED` where `save` would.
+
 === Save a draft
 
 [source,java]
@@ -214,6 +220,10 @@ The `SaveResult` is branched on with a `switch`:
 
 `toResult()` gives the `StoreResult`.
 
+A save that would leave the tip of an existing target as it is writes no commit: the draft has no changes, another
+writer made the same change first, or a save step restores the tip. It is `Saved` with that tip, the draft is deleted,
+and the attestation is recorded nowhere. So the commit id of `Saved` is not always a commit this save wrote.
+
 === Add edits on every attempt with a save step
 
 [source,java]
@@ -223,9 +233,17 @@ SaveResult result = writer.save(caller, attestation, key, Map.of(), message,
 ----
 
 Source: `SaveStepTest.editsLandInTheSaveCommit`. The step sees the tip of each attempt and the tree the draft produces
-on it (`SaveStep.Attempt`). Its edits land in the one save commit.
+on it (`SaveStep.Attempt`). Its edits land in the one save commit. A step that parses the files of a directory on
+every attempt reads their blob ids first, `attempt.tipBlobIds(directory)` on the tip and `attempt.blobIds(directory)` in
+the produced tree, and parses again only the files whose id it has not seen: the ids come from the trees, so a
+re-application onto a new tip reads only what changed. `attempt.tipModes(directory)` and `attempt.modes(directory)` give
+the modes of the same files, so a step that reads only regular and executable files, as `git-directory` reads its
+catalogs, leaves out a symbolic link.
 
-* `new SaveStep.Refusal()` ends the save as `REFUSED`.
+* A `SaveStep.Refusal` ends the save with the outcome it carries and the fixed detail `<target>: step: refused`,
+  nothing pushed and the draft kept: `new SaveStep.Refusal()` as `REFUSED`, and for example
+  `new SaveStep.Refusal(StoreOutcome.MALFORMED)` as `MALFORMED` for a step that checks the produced content. A
+  refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
 
@@ -413,11 +431,13 @@ name the draft reference, which holds the pseudonym of its user.
 |Outcome |Handling
 
 |`OK` |Use the value.
-|`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail.
-Not retryable with the same input.
+|`MALFORMED` |An argument, attestation or configuration value violates its rule, named with the field in the detail,
+or a save step refused the produced content with it (detail `<target>: step: refused`). Not retryable with the same
+input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
 callback holding a lock of the clone; call again after the callback returned.
-|`UNAVAILABLE` |A key source or a provider cannot be reached; retry later.
+|`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
+`<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
 the next due check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
 |`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
@@ -425,9 +445,10 @@ or version commit has no note of the provider (<<_findings_of_the_anchor_verific
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
 the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
 (<<_findings_of_the_anchor_verification>>).
-|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |A person directory over the operator's own source refuses a save, the unbound
-entries or a binding (`NOT_SUPPORTED`), and an erasure (`MANAGED_BY_SOURCE`). Not retryable: the operator makes the
-change, an erasure included, in that source.
+|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |No operation of `git-store` or of its providers raises them today: the
+`PersonDirectory` interface only reads. `NOT_SUPPORTED` is meant for a criterion of the person search a provider
+cannot evaluate (GDR-STORE-24, not yet implemented). To write persons, use the concrete provider, such as
+`GitPersonDirectory`; over the operator's own source, the operator makes every change, an erasure included, there.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
 draft write that lost every attempt, a draft expiry while another operation holds the repository, or a skipped garbage
 collection: read again, resolve and retry.

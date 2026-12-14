@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Parameter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -46,13 +47,27 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.eclipse.jgit.errors.ConfigInvalidException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.internal.storage.file.GC;
+import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Config;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.NullProgressMonitor;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
+import org.eclipse.jgit.transport.Transport;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.SystemReader;
 import org.jspecify.annotations.Nullable;
@@ -348,6 +363,100 @@ class LocalRepositoryExtensionTest {
             var message = thrown.getMessage();
             assertTrue(message.startsWith(FAILURE_PREFIX), "The failure names the annotation: " + message);
             return Path.of(message.substring(FAILURE_PREFIX.length()));
+        }
+    }
+
+    /**
+     * A push into a local repository fixture starts no garbage collection that outlives the push. JGit 7.8.1
+     * {@code ReceivePack#service} calls {@code autoGc()} after every push that carried commands, unless
+     * {@code receive.autogc} is {@code false}; {@code FileRepository#autoGC} runs it in the background unless
+     * {@code gc.autoDetach} is {@code false}, and {@code GC#gc} then hands the work to {@code GC}'s executor and
+     * returns. That work repacks into {@code objects/pack} while the fixture may already be deleting the directory,
+     * which then fails with {@code DirectoryNotEmptyException}. {@code GC#tooManyPacks} starts it when the repository
+     * holds more than {@code gc.autopacklimit} (default 50) plus one packs, and every push of the in-process transport
+     * adds one pack, so the 52nd push reaches the limit.
+     * <p>
+     * The test replaces {@code GC}'s executor, which is global, with a strict EasyMock mock that expects no task, so a
+     * garbage collection started for any push fails the test instead of running; the class runs isolated for that
+     * reason and restores JGit's own executor afterwards.
+     */
+    @Nested
+    @Isolated
+    @DisplayName("Garbage collection after a push")
+    class GarbageCollectionAfterPush {
+
+        /** JGit's default {@code gc.autopacklimit} plus the one pack it tolerates plus one: the first push to trigger. */
+        private static final int PUSHES = 52;
+
+        private static final String BRANCH = "refs/heads/main";
+
+        @Test
+        @DisplayName("Should start no background garbage collection when a push exceeds the pack limit")
+        void shouldStartNoBackgroundGarbageCollection(@LocalRepository Repository remote,
+                @LocalRepository Repository source) throws Exception {
+            recordDirectory(remote.getDirectory().toPath());
+            recordDirectory(source.getDirectory().toPath());
+            var uri = new URIish(remote.getDirectory().toPath().toUri().toString());
+            ExecutorService executor = createMock(ExecutorService.class);
+            replay(executor);
+
+            GC.setExecutor(executor);
+            try {
+                ObjectId tip = null;
+                for (int push = 0; push < PUSHES; push++) {
+                    tip = commitOnto(source, tip, push);
+                    assertEquals(RemoteRefUpdate.Status.OK, push(source, uri), "push " + push + " is accepted");
+                }
+            } finally {
+                // null restores JGit's own WorkQueue executor (JGit 7.8.1, GC#setExecutor)
+                GC.setExecutor(null);
+            }
+
+            var packs = countPacks(remote);
+            assertAll("pushes beyond the pack limit",
+                    () -> assertEquals(PUSHES, packs, "every push added one pack, so the limit was exceeded"),
+                    () -> verify(executor));
+        }
+
+        private static ObjectId commitOnto(Repository repository, @Nullable ObjectId parent, int index)
+                throws IOException {
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var tree = new TreeFormatter();
+                tree.append("file", FileMode.REGULAR_FILE,
+                        inserter.insert(Constants.OBJ_BLOB, ("push " + index).getBytes(StandardCharsets.UTF_8)));
+                var commit = new CommitBuilder();
+                var ident = new PersonIdent("fixture", "fixture@example.invalid");
+                commit.setTreeId(inserter.insert(tree));
+                if (parent != null) {
+                    commit.setParentId(parent);
+                }
+                commit.setAuthor(ident);
+                commit.setCommitter(ident);
+                commit.setMessage("push " + index);
+                var id = inserter.insert(commit);
+                inserter.flush();
+                RefUpdate update = repository.updateRef(BRANCH);
+                update.setNewObjectId(id);
+                update.setForceUpdate(true);
+                var result = update.update();
+                assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
+                        || result == RefUpdate.Result.FAST_FORWARD, () -> "the source branch is written: " + result);
+                return id;
+            }
+        }
+
+        private static RemoteRefUpdate.Status push(Repository source, URIish uri) throws IOException {
+            try (Transport transport = Transport.open(source, uri)) {
+                var update = new RemoteRefUpdate(source, BRANCH, BRANCH, true, null, null);
+                var result = transport.push(NullProgressMonitor.INSTANCE, List.of(update));
+                return result.getRemoteUpdate(BRANCH).getStatus();
+            }
+        }
+
+        private static long countPacks(Repository repository) throws IOException {
+            try (Stream<Path> files = Files.list(repository.getDirectory().toPath().resolve("objects/pack"))) {
+                return files.filter(file -> file.getFileName().toString().endsWith(".pack")).count();
+            }
         }
     }
 

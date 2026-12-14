@@ -67,8 +67,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class PersonIndex {
 
-    /** The directory of the person entries. */
-    static final String PERSONS = "persons/";
+    /** The directory of the person entries, as a path. */
+    private static final String DIRECTORY = "persons";
+
+    /** The directory of the person entries, as the prefix of their paths. */
+    static final String PERSONS = DIRECTORY + "/";
 
     /** The list of the erased pseudonyms. */
     static final String ERASURES = "erasures.yaml";
@@ -81,6 +84,13 @@ final class PersonIndex {
 
     /** The detail of a read of a tip with more than {@value #MAX_ENTRY_FILES} entry files. */
     static final String TOO_MANY_ENTRIES = PERSONS + ": more than " + MAX_ENTRY_FILES + " entry files";
+
+    /**
+     * What a read of the person directory reads of a tip: the entry files directly below {@value #PERSONS}, bound
+     * {@value #MAX_ENTRY_FILES}, and {@value #ERASURES}. The tip of {@link #read} is read with it, also where the
+     * persons and the catalogs share one repository.
+     */
+    static final MainTip.Scope SCOPE = new MainTip.Scope(Map.of(DIRECTORY, MAX_ENTRY_FILES), Set.of(ERASURES));
 
     private static final CuiLogger LOGGER = new CuiLogger(PersonIndex.class);
 
@@ -154,9 +164,11 @@ final class PersonIndex {
     }
 
     /**
-     * Reads the person directory from a tip, reusing what the previous index parsed of every unchanged file.
+     * Reads the person directory from a tip, reusing what the previous index parsed of every unchanged file. The tip
+     * holds the files of {@link #SCOPE} only, at most one entry file beyond {@value #MAX_ENTRY_FILES}, so the read sorts
+     * and filters the persons' paths and no other.
      *
-     * @param tip      the tip of {@code main} of the persons' repository
+     * @param tip      the tip of {@code main} of the persons' repository, read with {@link #SCOPE}
      * @param alias    the alias of the persons' repository, for the log
      * @param previous the index read before, or {@code null} for none
      * @return {@link StoreOutcome#OK} with the index, or {@link StoreOutcome#MALFORMED} with the detail
@@ -329,6 +341,43 @@ final class PersonIndex {
         }
     }
 
+    /** What {@value #ERASURES} says about a pseudonym. */
+    enum Erasure {
+
+        /** An item records the pseudonym. */
+        RECORDED,
+
+        /** No item records the pseudonym. */
+        NOT_RECORDED,
+
+        /** The file does not read as a sequence, so whether it records the pseudonym cannot be told. */
+        UNREADABLE
+    }
+
+    /**
+     * Tells what the content of {@value #ERASURES} says about a pseudonym, without logging; the check of a save step
+     * that must not write an entry under an erased pseudonym. An item records the pseudonym when it is a mapping whose
+     * {@code pseudonym} is that pseudonym, also an item the reading leaves out for another rule, so an erasure is never
+     * undone by a broken date. A file that holds only blank lines, comments, directives and document start markers
+     * records none. Any other file that the reading reads as empty, larger than {@value DirectoryYaml#MAX_FILE_BYTES}
+     * bytes, no YAML or no sequence at its root, is {@link Erasure#UNREADABLE}.
+     *
+     * @param content   the content of {@value #ERASURES}
+     * @param pseudonym the pseudonym
+     * @return what the file says about it
+     */
+    static Erasure erasure(byte[] content, String pseudonym) {
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (read.isOk() && read.value() instanceof List<?> items) {
+            boolean recorded = items.stream()
+                    .anyMatch(item -> item instanceof Map<?, ?> keys && pseudonym.equals(keys.get(PSEUDONYM)));
+            return recorded ? Erasure.RECORDED : Erasure.NOT_RECORDED;
+        }
+        return content.length <= DirectoryYaml.MAX_FILE_BYTES && PersonYaml.holdsNoContent(content)
+                ? Erasure.NOT_RECORDED
+                : Erasure.UNREADABLE;
+    }
+
     /** Checks a required ISO 8601 calendar date and returns it. */
     private static LocalDate date(Map<?, ?> keys, String key, String at) {
         String keyPath = ROOT.equals(at) ? key : at + "." + key;
@@ -495,6 +544,20 @@ final class PersonIndex {
         Parsed before = parsed.get(path);
         return before != null && before.blobId().equals(blobId) ? Optional.ofNullable(before.entry())
                 : Optional.empty();
+    }
+
+    /**
+     * Tells whether this index parsed an entry file with the given blob id, an entry it left out included: what
+     * {@link #parsedAt(String, String)} returns of it is then the answer the reading gives for that file, so a save step
+     * that reuses it reads, sizes and hashes nothing of the file.
+     *
+     * @param path   the repository-relative path of the entry file
+     * @param blobId the full blob id of the file on the tip
+     * @return whether this index read that blob at the path
+     */
+    boolean parsed(String path, String blobId) {
+        Parsed before = parsed.get(path);
+        return before != null && before.blobId().equals(blobId);
     }
 
     /**

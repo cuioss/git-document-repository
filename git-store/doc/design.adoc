@@ -69,7 +69,7 @@ configuration names each provider. `SigningKeySource` and `PersonDirectory` have
 KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
 `git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
-|`PersonDirectory` |Pseudonyms, person entries, holders of a role, erasure (<<GDR-STORE-19>>) |`git` in
+|`PersonDirectory` |Reads pseudonyms, person entries and holders of a role (<<GDR-STORE-19>>) |`git` in
 xref:../../git-directory/doc/design.adoc[`git-directory`], or a provider for the operator's own source
 |===
 
@@ -97,11 +97,11 @@ Each interface has `String id()`, the value configuration names the provider by.
 ** A provider whose `id()` lies outside the alphabet can never be selected; the start stops with
    `AnchorProvider: no provider with the id of anchor.provider`.
 * `PersonDirectory`:
-** `pseudonym(authority, subject)`, `holders(team, role)`, `save(member)`, `unbound(memberships)`,
-   `bind(pseudonym, authority, subject)`, `erase(pseudonym)`.
+** `pseudonym(authority, subject)` and `holders(team, role)`.
 ** `entry(pseudonym)` returns a `PersonEntry`: a `Member` (pseudonym, name, memberships) or a `FormerMember`
    (pseudonym, the memberships still known, possibly none).
-** `saveUnbound(name, memberships)` returns the new entry's pseudonym.
+** The interface only reads. Writing entries, binding and erasure are operations of a concrete provider, such as
+   `GitPersonDirectory` of `git-directory`.
 ** A `Membership` is team and role, neither blank. Memberships are copied immutably; `Member.toString()` renders no
    name (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -251,6 +251,10 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
   (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
 * Drafts live only in the bare clone. The remote never secures them; they are lost with the clone unless the operator
   backs up its storage.
+* `StoreWriter.draft` adds a commit onto the draft the user holds, else starts one. `StoreWriter.newDraft` only
+  starts one: where a draft exists, also one published during the call, it writes nothing and answers the passed-on
+  `CONFLICT` (`ExplicitSaveTest#newDraftKeepsAnExistingDraft`). A caller that must not add onto a draft it has not
+  seen uses it.
 
 `StoreReferences` builds the layout: `MAIN`, the prefix `DRAFTS`, `target(key)`, `draft(pseudonym, key)`, and the
 versions of <<GDR-STORE-6>>: `versions(key)` is `refs/tags/<collection>/<id>/` below `GIT_TAGS`, `version(key, n)` the
@@ -437,7 +441,8 @@ detail `identity: the pseudonym of the caller changed during the operation` |non
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
 that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
-|step or signing key source refuses |`REFUSED` |one
+|step refuses |the outcome its `Refusal` carries, `REFUSED` by default, such as `MALFORMED` |one
+|signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
 |step, or the view it reads, throws `UncheckedIOException` |passed-on `FAILED` |one
@@ -466,6 +471,17 @@ refuses it as the finalize does (<<GDR-STORE-6>>), instead of failing to read an
 the existing target's tip, with no commit, push or step call; without a target it is `NotSaved`, passed-on
 `NOT_FOUND`, detail `draft: no changes and no target branch`, draft kept.
 
+*Nothing left to change.* A draft with changes can still leave the tree of the tip as it is: another writer made the
+same change first, or the step's edits restore the tip. After the conflict check and the step, every attempt compares
+each edit with the fetched tip: a put with the blob id of its content and the file mode, a delete with the absence of
+a file at its path, a directory there included (`deleteOfADirectoryWritesNoCommit`). An edit whose path the writer
+refuses is never one of them, so the save ends with the writer's `NOT_FOUND` (`invalidDeleteIsRefused`). When all of
+them hold on an existing target, the attempt writes no commit. Nothing is signed or pushed, so
+the attestation of this save is recorded nowhere; the draft is settled and the save is `Saved` with that tip
+(`ExplicitSaveTest.changesAlreadyOnTheTip`, `stepRestoringTheTip`). A changed mode alone is a change, and a missing
+target is created with a commit of its own, also when `main` already holds the content (`modeChangeIsWritten`,
+`createsTargetBranchHeldByMain`).
+
 *After the push.* The local target moves by an update that expects the base and writes no reflog. An I/O failure there
 does not undo the save: it stays `Saved`, is logged as `GIT_STORE-103` with the error class only, and the next fetch
 mirrors the remote branch. Then the draft is deleted by compare-and-delete expecting the applied draft commit.
@@ -484,7 +500,28 @@ The step receives a read-only `SaveStep.Attempt`, the tip's tree overlaid with t
 * the full id of the tip (`null` for a root commit);
 * the content of a path on the tip;
 * the content and mode (`GitTreeEdit.Mode`) of a path in the tree the draft's edits produce on the tip;
-* the paths of the files below a directory of that produced tree.
+* the paths of the files below a directory of that produced tree;
+* the blob ids of the files below a directory, on the tip (`tipBlobIds`) and in the produced tree (`blobIds`);
+* the modes of the same files, on the tip (`tipModes`) and in the produced tree (`modes`).
+
+*Blob ids.* `tipBlobIds(directory)` and `blobIds(directory)` return the full lowercase hexadecimal blob id by
+repository-relative path, in path order; the empty string is the whole tree. A regular file, an executable file and a
+symbolic link count; a gitlink is not listed. `tipBlobIds` is empty when the tip is absent. The keys of `blobIds` are
+those of `paths(directory)`, a gitlink of the tip excepted. Each call walks the tip's tree once with a JGit 7.8.1
+`TreeWalk`, restricted by `PathFilter.create(directory)` when the directory is not empty, and skips an entry of mode
+`FileMode.GITLINK`; `blobIds` then overlays the draft's edits: a deleted or replaced path leaves, and the id of a put
+is computed by `ObjectInserter.Formatter.idFor(Constants.OBJ_BLOB, content)`, which hashes the content as Git does
+without writing an object (link:{jgit-src}/lib/ObjectInserter.java[JGit 7.8.1 `ObjectInserter`], checked in the
+sources jar of `org.eclipse.jgit` 7.8.1.202611041320-r). No blob is read. So a step that parses the files of a
+directory on every attempt can reuse what it parsed for every id it has seen and read only the files the new tip or
+the draft changed. An unreadable tree is an
+`UncheckedIOException`, which ends the save as the step failures below.
+
+*Modes.* `tipModes(directory)` and `modes(directory)` return the `GitTreeEdit.Mode` of the files of `tipBlobIds` and
+`blobIds` for the same directory, with the same keys, by the same kind of walk: the mode of the tip's entry, and in
+`modes` that of a draft's put for a path the draft puts, each as `mode(path)` answers it. A reader that takes only
+regular and executable files, as `git-directory` reads its catalogs from `main`, leaves out a symbolic link through
+them without calling `mode` path by path, which walks the tree from its root for each path. No blob is read.
 
 Every put of the draft keeps its mode (an executable stays `100755`, a symbolic link `120000`), and the view reports
 it. The view knows only the modes of `GitTreeEdit.Mode`; a gitlink of the tip is no file and, like a directory, has no
@@ -497,9 +534,13 @@ The step returns the sealed `SaveStep.Outcome`:
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
   `Conflicting` naming the step's path. A step edit disjoint from the tip's files, such as a counter, stays valid.
-* `Refusal`, carrying no caller text: `NotSaved`, `StoreOutcome.REFUSED`, fixed detail `<target>: step: refused`.
+* `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
+  `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
+  `new Refusal(StoreOutcome.MALFORMED)`. The record accepts `REFUSED`, `UNAVAILABLE` and `MALFORMED`, the constants of
+  `StoreOutcome` that <<GDR-STORE-3>> lets a save report. It refuses a `null` outcome with a
+  `NullPointerException` and any other constant with an `IllegalArgumentException`.
 
-*Step failures.* A failure to read the view reaches the step as an `UncheckedIOException`. That exception, or one the
+*Step failures.* A failure to read the view, a blob or a tree, reaches the step as an `UncheckedIOException`. That exception, or one the
 step throws for its own I/O failure, ends the save without retry as `NotSaved`, passed-on `FAILED`, detail
 `<target>: step: java.io.UncheckedIOException` (`Class.getName()`). No log record attaches the exception or names its
 message (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). Every other exception of the step, including
@@ -1592,8 +1633,9 @@ A detail never carries a name, a subject or an e-mail address
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A provider for the operator's own source of persons, such as a directory service, reads names and memberships there
-and keeps its own mapping to pseudonyms. It returns not supported for saving an entry, an unbound entry or a binding,
-and managed by source for an erasure, because the operator erases there. Rationale:
+and keeps its own mapping to pseudonyms. It implements the four reads of the interface and answers no write, because
+the operator writes and erases there. The writes of the provider `git`, its first login, binding and erasure, are
+methods of `GitPersonDirectory`, not of the interface. Rationale:
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
 
 `StoreProviders` selects exactly one `PersonDirectory`, the one with the id `directory.persons.provider`; a start

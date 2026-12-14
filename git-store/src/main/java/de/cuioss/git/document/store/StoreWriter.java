@@ -224,6 +224,39 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Writes the first intermediate save of a document: {@link #draft} only where the caller holds no draft of it. An
+     * existing draft, also one another writer publishes during this call, is kept as it is and nothing is written, so
+     * none of its edits is replaced (GDR-STORE-2). A caller that must not add onto a draft it has not seen uses this
+     * call, such as one that saves again after a save of its own settled the draft.
+     *
+     * @param caller  the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key     the document or entry
+     * @param edits   the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param message the commit message
+     * @return the results of {@link #draft}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT}
+     *         when the caller holds a draft of the document
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return authored.newDraft(caller, key, edits, message);
+    }
+
+    /**
+     * Checks an attestation by the rules {@link #save} applies to it (GDR-STORE-13), saving nothing. An application
+     * that answers a change that needs no save as saved uses this call, so a bad attestation gets the same answer
+     * whether or not a commit is written.
+     *
+     * @param attestation what the application attests about the caller
+     * @return {@link StoreOutcome#OK} without a value, or {@link StoreOutcome#MALFORMED} for a malformed attestation or
+     *         one without a required trailer, with the detail {@link #save} returns for it
+     * @throws NullPointerException if {@code attestation} is {@code null}; an exception of
+     *                              {@link Attestation#trailers()} propagates unchanged
+     */
+    public StoreResult<Void> checkAttestation(Attestation attestation) {
+        return authored.checkAttestation(attestation);
+    }
+
+    /**
      * Lists the drafts of a user, sorted by reference name (GDR-STORE-2).
      *
      * @param pseudonym the pseudonym of the user
@@ -245,12 +278,16 @@ public final class StoreWriter implements AutoCloseable {
      * expected blob id that differs on the fetched tip is a conflict (GDR-STORE-4, GDR-STORE-5); a changed path
      * without one overwrites a concurrent change.
      * <p>
+     * An attempt whose commit would hold the tree the existing target branch already holds, because another writer made
+     * the same change first or a step's edits restore the tip, writes and pushes none: the draft is deleted and the save
+     * is {@link SaveResult.Saved} with that tip, and the attestation is recorded nowhere.
+     * <p>
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
      * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
      * (GDR-STORE-13); a blank message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
      * subject of a finalize of the document ({@code Finalize <collection>/<id> v<n>}) is
      * {@link StoreOutcome#MALFORMED}. The public key is fetched once, by the first attempt that writes a commit, so a
-     * save of a draft without changes never asks the source. A source that refuses or cannot be reached, and a
+     * save that writes none, a draft without changes included, never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
      * still have updated the clone, a moved remote target included, and those references are emitted to the index and
      * the listeners as after any fetch. A source that throws ends the save the same way, its exception propagating
@@ -329,7 +366,9 @@ public final class StoreWriter implements AutoCloseable {
      * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}, the non-success of the
      *         directory included, and
      *         {@link SaveResult.NotSaved} with
-     *         {@link StoreOutcome#REFUSED} and the detail {@code <target>: step: refused} for a {@link SaveStep.Refusal},
+     *         the outcome a {@link SaveStep.Refusal} carries, {@link StoreOutcome#REFUSED} by default and for example
+     *         {@link StoreOutcome#MALFORMED} for a step that checks the produced content, and the fixed detail
+     *         {@code <target>: step: refused} for that refusal,
      *         or with the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} and the detail
      *         {@code <target>: step: java.io.UncheckedIOException} for a step, or a read of its
      *         {@link SaveStep.Attempt}, that threw an {@link java.io.UncheckedIOException}, without a further

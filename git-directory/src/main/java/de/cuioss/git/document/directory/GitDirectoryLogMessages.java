@@ -98,7 +98,11 @@ public final class GitDirectoryLogMessages {
                 .identifier(100)
                 .build();
 
-        /** A file was refused as a whole: the alias, its repository-relative path and the rule it violates. */
+        /**
+         * A file was refused as a whole: the alias, its repository-relative path and the rule it violates; also a
+         * catalog of a checked save that lacks an entry of the tip, with its list file or directory as the path and a
+         * rule that names no id.
+         */
         public static final LogRecord FILE_REFUSED = LogRecordModel.builder()
                 .template("Refused in repository %s the file %s: %s")
                 .prefix(PREFIX)

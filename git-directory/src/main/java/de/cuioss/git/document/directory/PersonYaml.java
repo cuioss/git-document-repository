@@ -18,6 +18,8 @@ package de.cuioss.git.document.directory;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -54,6 +56,15 @@ final class PersonYaml {
 
     /** A line that starts a top-level key of a block mapping, the key a plain name; group 1 is the name. */
     private static final Pattern TOP_LEVEL_KEY = Pattern.compile("([A-Za-z][A-Za-z0-9_-]*):(?:[ \\t]|\\r?\\n|$)");
+
+    /**
+     * A line that holds only the empty flow sequence {@code []}, with optional whitespace and a trailing comment;
+     * group 1 is the comment with the whitespace before it.
+     */
+    // every quantifier is possessive: what follows each cannot match what it consumed, so a line that does not match
+    // fails in one pass, also a comment with a long run of spaces before a stray carriage return
+    private static final Pattern EMPTY_FLOW_SEQUENCE = Pattern
+            .compile("[ \\t]*+\\[[ \\t]*+\\](?:([ \\t]++#[^\\r]*+)|[ \\t]*+)\\r?+");
 
     /** U+2028, the line separator. */
     private static final char LINE_SEPARATOR = (char) 0x2028;
@@ -610,26 +621,34 @@ final class PersonYaml {
 
     /**
      * Appends an item to the content of {@code erasures.yaml}: the earlier items are kept byte for byte, and a missing
-     * line feed at the end is added before the item. The size of the result is not bounded here; the caller checks it
-     * against {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
+     * line feed at the end is added before the item. A file whose only content, blank lines, comments, directives and
+     * the document start marker aside, is the empty flow sequence {@code []} on a line of its own, which the reading
+     * reads as no item, is appended to as an empty sequence: that line gives way to the item, its trailing comment
+     * staying on a line of its own, and every other line is kept. The size of the result is not bounded here; the caller checks it against
+     * {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
      *
      * @param erasures the content of {@code erasures.yaml}, or {@code null} when the tip holds none
      * @param item     the item, as {@link #erasureItem} emits it
-     * @return the new content, or {@code null} when the existing content is not a block sequence at its root, or the
-     *         content with the item, being within that bound, would not read as one block sequence (a file ending with
-     *         a document-end marker, after which the item would start a second document), so that the item cannot be
-     *         appended as its next element
+     * @return the new content, or {@code null} when the existing content is neither a block sequence at its root nor the
+     *         empty flow sequence, or the content with the item, being within that bound, would not read as one block
+     *         sequence (a file ending with a document-end marker, after which the item would start a second document),
+     *         so that the item cannot be appended as its next element
      */
     static byte @Nullable [] appendErasure(byte @Nullable [] erasures, byte[] item) {
         if (erasures == null) {
             return item.clone();
         }
-        if (!isBlockSequence(erasures)) {
-            return null;
+        byte[] sequence = erasures;
+        if (!isBlockSequence(sequence)) {
+            byte @Nullable [] emptied = withoutEmptyFlowSequence(sequence);
+            if (emptied == null) {
+                return null;
+            }
+            sequence = emptied;
         }
-        var appended = new ByteArrayOutputStream(erasures.length + item.length + 1);
-        appended.writeBytes(erasures);
-        if (erasures.length > 0 && erasures[erasures.length - 1] != '\n') {
+        var appended = new ByteArrayOutputStream(sequence.length + item.length + 1);
+        appended.writeBytes(sequence);
+        if (sequence.length > 0 && sequence[sequence.length - 1] != '\n') {
             appended.write('\n');
         }
         appended.writeBytes(item);
@@ -638,6 +657,86 @@ final class PersonYaml {
             return null;
         }
         return content;
+    }
+
+    /**
+     * The content of a file whose only content, blank lines, comments, directives and the document start marker
+     * aside, is the empty flow sequence {@code []} on a line of its own, with that line removed and its trailing
+     * comment kept on a line of its own; every other line stays as written.
+     *
+     * @return the content without the empty flow sequence, or {@code null} for any other file, one that is no valid
+     *         UTF-8 included: rewriting it would replace its bytes
+     */
+    private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
+        @Nullable String text = decoded(content);
+        if (text == null) {
+            return null;
+        }
+        String[] lines = text.split("\n", -1);
+        int found = -1;
+        for (int index = 0; index < lines.length; index++) {
+            if (EMPTY_FLOW_SEQUENCE.matcher(lines[index]).matches()) {
+                if (found >= 0) {
+                    return null;
+                }
+                found = index;
+            } else if (!isOutsideContent(lines[index])) {
+                return null;
+            }
+        }
+        return found < 0 ? null : withoutLine(lines, found).getBytes(UTF_8);
+    }
+
+    /** The lines joined again, the line of the empty flow sequence removed and its trailing comment kept. */
+    private static String withoutLine(String[] lines, int found) {
+        Matcher flow = EMPTY_FLOW_SEQUENCE.matcher(lines[found]);
+        @Nullable String comment = flow.matches() ? flow.group(1) : null;
+        var kept = new StringBuilder();
+        for (int index = 0; index < lines.length; index++) {
+            String line = lines[index];
+            if (index == found) {
+                if (comment == null) {
+                    continue;
+                }
+                line = comment.strip();
+            }
+            kept.append(line);
+            if (index < lines.length - 1) {
+                kept.append('\n');
+            }
+        }
+        return kept.toString();
+    }
+
+    /**
+     * Tells whether a content holds no document content: every line is blank, a comment, a directive or a start marker,
+     * after a byte order mark if it starts with one. A content that is no valid UTF-8 holds no such lines: it is not
+     * decoded with replacement characters, which would take a comment with a broken byte for empty.
+     */
+    static boolean holdsNoContent(byte[] content) {
+        @Nullable String text = decoded(content);
+        if (text == null) {
+            return false;
+        }
+        if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
+            text = text.substring(1);
+        }
+        return text.lines().allMatch(PersonYaml::isOutsideContent);
+    }
+
+    /** The content as text, or {@code null} when it is no valid UTF-8. */
+    private static @Nullable String decoded(byte[] content) {
+        try {
+            return UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /** Tells whether a line holds no content of the document: blank, a comment, a directive or the start marker. */
+    private static boolean isOutsideContent(String line) {
+        String trimmed = line.strip();
+        return trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("%") || "---".equals(trimmed);
     }
 
     /** Tells whether a content reads as one YAML document whose root is a sequence. */
@@ -655,7 +754,7 @@ final class PersonYaml {
         String text = new String(content, UTF_8);
         for (String line : text.split("\n", -1)) {
             String trimmed = line.strip();
-            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("%") || "---".equals(trimmed)) {
+            if (isOutsideContent(line)) {
                 continue;
             }
             if (!line.startsWith("-") || !(trimmed.length() == 1 || Character.isWhitespace(trimmed.charAt(1)))) {

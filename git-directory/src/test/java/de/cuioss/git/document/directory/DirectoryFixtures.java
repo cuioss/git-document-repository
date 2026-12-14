@@ -50,7 +50,6 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
-import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -64,6 +63,7 @@ import de.cuioss.git.document.store.TechnicalUser;
 import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.test.generator.Generators;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
@@ -78,7 +78,6 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -181,19 +180,41 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Writes a commit holding exactly the files, given as bytes, onto {@code main} of a repository.
+     * Writes a commit holding exactly the files, given as bytes and all regular files, onto {@code main} of a
+     * repository.
      *
      * @param repository the repository
      * @param files      the content of every file by its repository-relative path
      * @return the id of the commit
      */
     static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files) throws IOException {
+        return commitBytesOnMain(repository, files, Set.of());
+    }
+
+    /**
+     * Writes a commit holding exactly the files onto {@code main} of a repository, those at the given paths as symbolic
+     * links whose target is their content, every other one as a regular file.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @param symlinks   the paths among {@code files} written as symbolic links
+     * @return the id of the commit
+     */
+    static ObjectId commitOnMain(Repository repository, Map<String, String> files, Set<String> symlinks)
+            throws IOException {
+        Map<String, byte[]> content = new TreeMap<>();
+        files.forEach((path, text) -> content.put(path, text.getBytes(UTF_8)));
+        return commitBytesOnMain(repository, content, symlinks);
+    }
+
+    private static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setFileMode(symlinks.contains(file.getKey()) ? FileMode.SYMLINK : FileMode.REGULAR_FILE);
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }
@@ -300,7 +321,8 @@ final class DirectoryFixtures {
     }
 
     /**
-     * The opened writer of a repository and the JGit repository of its bare clone.
+     * The opened writer of a repository and the JGit repository of its bare clone, the very instance
+     * {@link StoreWriter#repository()} returns, which the writer owns and closes.
      *
      * @param writer     the writer
      * @param repository the repository of the writer's bare clone
@@ -309,7 +331,6 @@ final class DirectoryFixtures {
 
         @Override
         public void close() {
-            repository.close();
             writer.close();
         }
     }
@@ -326,7 +347,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            List<? extends PersonDirectory> directories) throws IOException {
+            List<? extends PersonDirectory> directories) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
                 directories));
@@ -335,8 +356,7 @@ final class DirectoryFixtures {
         Path gitDir = temp.resolve(alias + "-" + word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, List.of(), providers,
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.systemUTC()));
-        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-        return new Opened(writer, clone);
+        return new Opened(writer, writer.repository());
     }
 
     /**
@@ -352,7 +372,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            PersonDirectory persons) throws IOException {
+            PersonDirectory persons) {
         return openPersons(remote, alias, tree, temp, persons, signing());
     }
 
@@ -369,7 +389,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            PersonDirectory persons, SigningKeySource signing) throws IOException {
+            PersonDirectory persons, SigningKeySource signing) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing), List.of(),
                 List.of(persons)));
@@ -379,8 +399,7 @@ final class DirectoryFixtures {
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
                 List.of(PersonSave.PERSONS), providers, new JGitRepositoryOperations(RemotePolicy.localOnly()),
                 Clock.systemUTC()));
-        Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-        return new Opened(writer, clone);
+        return new Opened(writer, writer.repository());
     }
 
     /**
@@ -447,7 +466,7 @@ final class DirectoryFixtures {
      * @param temp   a temporary directory for the bare clone
      * @return the writer and the repository of its clone
      */
-    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp) throws IOException {
+    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp) {
         return open(remote, alias, tree, temp, List.of(emptyDirectory()));
     }
 
@@ -477,15 +496,30 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}.
+     * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}: an EasyMock mock in replay
+     * state whose scripted answers are an unavailable pseudonym, a former member without memberships for any pseudonym,
+     * and no holders of any role.
      *
      * @return the directory
      */
     static PersonDirectory emptyDirectory() {
-        return new EmptyDirectory();
+        PersonDirectory directory = EasyMock.mock(PersonDirectory.class);
+        EasyMock.expect(directory.id()).andStubReturn(EMPTY_DIRECTORY_ID);
+        EasyMock.expect(directory.pseudonym(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym"));
+        EasyMock.expect(directory.entry(EasyMock.anyString())).andStubAnswer(
+                () -> StoreResult.ok(new PersonEntry.FormerMember((String) EasyMock.getCurrentArgument(0), Set.of())));
+        EasyMock.expect(directory.holders(EasyMock.anyString(), EasyMock.anyString()))
+                .andStubReturn(StoreResult.ok(List.of()));
+        EasyMock.replay(directory);
+        return directory;
     }
 
-    /** A signing key source over one Ed25519 key pair. */
+    /**
+     * A signing key source over one Ed25519 key pair. It stays written by hand: it is a real implementation that signs
+     * with a JDK key pair, whose signatures the signature verification of {@code git-store} checks, not a scripted
+     * answer.
+     */
     private static final class Ed25519Source implements SigningKeySource {
 
         private final KeyPair keys;
@@ -530,7 +564,11 @@ final class DirectoryFixtures {
         }
     }
 
-    /** A signing key source that runs a hook, once, before it signs, and signs through another source. */
+    /**
+     * A signing key source that runs a hook, once, before it signs, and signs through another source. It stays written
+     * by hand: it delegates every call to a real source and adds a one-time side effect, which a mock would have to
+     * re-implement as that delegation.
+     */
     private static final class HookedSigning implements SigningKeySource {
 
         private final SigningKeySource signing;
@@ -556,57 +594,6 @@ final class DirectoryFixtures {
         @Override
         public StoreResult<String> publicKey(String keyReference) {
             return signing.publicKey(keyReference);
-        }
-    }
-
-    /** A person directory over the operator's own source that knows nobody. */
-    private static final class EmptyDirectory implements PersonDirectory {
-
-        private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
-
-        @Override
-        public String id() {
-            return EMPTY_DIRECTORY_ID;
-        }
-
-        @Override
-        public StoreResult<String> pseudonym(String authority, String subject) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym");
-        }
-
-        @Override
-        public StoreResult<PersonEntry> entry(String pseudonym) {
-            return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
-        }
-
-        @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return StoreResult.ok(List.of());
-        }
-
-        @Override
-        public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> erase(String pseudonym) {
-            return StoreResult.of(StoreOutcome.MANAGED_BY_SOURCE, NOT_SUPPORTED);
         }
     }
 }

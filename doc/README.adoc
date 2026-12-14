@@ -251,8 +251,8 @@ and domain terms, repositories of an installation, rotation of `persons`
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: met. `git-forms` checks a newly entered person field for a
 current member of the person directory (xref:requirements/git-forms.adoc#GDR-FORMS-13[GDR-FORMS-13]).
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
-* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-directory` declares no EasyMock and writes
-doubles of simple functional contracts by hand; `git-forms` still writes some fixed-answer doubles by hand.
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. Every module declares EasyMock; `git-forms` still
+writes some fixed-answer doubles by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, finalize, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification)
