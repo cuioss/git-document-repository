@@ -129,7 +129,9 @@ path, is therefore normalised like any other
   path of a `file` URL is unescaped.
 * No whitespace is stripped: the registry holds a remote verbatim and `URIish` trims nothing, so `/repos/x` and
   `/repos/x ` (a trailing space) are two repositories.
-* Every other remote: the scp-like `host:path`, which `URIish` parses with no scheme, is read as `ssh://host/path`.
+* Every other remote: the scp-like `host:path`, which `URIish` parses with no scheme, is read as `ssh://host/path`, so
+  its relative and its absolute path are one key. No `RemotePolicy` permits such a remote
+  (xref:../../doc/requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2]), so the registry holds none.
   Scheme and host are lower-cased, the scheme before parsing, since `URIish` recognises a lower-case scheme only. The
   user is dropped, and so is the default port of the scheme (80, 443, 22, 9418 for `http`, `https`, `ssh`, `git`).
   The path of an `http` or `https` URL is cut at its first `?` or `#`.
@@ -137,9 +139,10 @@ path, is therefore normalised like any other
 
 So two aliases with one collection are refused when their remotes differ only in the spellings this key conflates:
 case, a default port, a trailing `.git` or `/`, the scp-like form, a `file` URL, percent-encoding in a URL, a user,
-and for `http` and `https` a query or a fragment. The registry accepts two such aliases. The key does not conflate a relative and an absolute
-path, `..` or doubled `/` segments, symbolic links, host aliases, or `https` against `ssh`: two aliases whose remotes
-differ in one of these are two repositories, and may share a collection. The refusal names the key path, never the remote
+and for `http` and `https` a query or a fragment. The registry accepts two such aliases. Outside the scp-like form, the
+key does not conflate a relative and an absolute path, `..` or doubled `/` segments, symbolic links, host aliases, or
+`https` against `ssh`: two aliases whose remotes differ in one of these are two repositories, and may share a
+collection. The refusal names the key path, never the remote
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The case-insensitive path is the safe direction: two
 remotes a case-sensitive server tells apart cost a configuration a rename, whereas the opposite error would let two
 kinds share one repository's branches.

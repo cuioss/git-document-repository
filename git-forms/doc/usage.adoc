@@ -322,7 +322,7 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
   change which alternative holds. Stages give conditional mandatory fields instead;
 * a reference cycle that returns to the same value, and a chain of more than 11 schemas applied to the same value
   (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
-  of up to 128 levels of the data, would exhaust the default thread stack;
+  of up to 128 levels of the data, could exhaust the default thread stack;
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`);
 * a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the

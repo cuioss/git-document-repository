@@ -82,8 +82,8 @@ import org.jspecify.annotations.Nullable;
  * spellings the key conflates: case, a default port, a trailing {@code .git} or {@code /}, the scp-like form, a
  * {@code file} URL, percent-encoding in a URL, a user, and for {@code http} and {@code https} a query or a
  * fragment; a relative and an absolute
- * path, {@code ..} or doubled {@code /} segments, symbolic links, host aliases and {@code https} against {@code ssh}
- * are not conflated;</li>
+ * path (outside the scp-like form), {@code ..} or doubled {@code /} segments, symbolic links, host aliases and
+ * {@code https} against {@code ssh} are not conflated;</li>
  * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
@@ -303,7 +303,9 @@ public final class KindConfiguration {
      * form, a {@code file} URL of a local path, percent-encoding in a URL, a user, and for {@code http} and
      * {@code https} a query or a fragment. It
      * does not conflate a relative and an absolute path, {@code ..} or doubled {@code /} segments, symbolic links, host
-     * aliases or {@code https} against {@code ssh}: each of these stays a remote of its own.
+     * aliases or {@code https} against {@code ssh}: each of these stays a remote of its own. The one exception is the
+     * scp-like form, whose relative and absolute path are one key; no {@code RemotePolicy} permits such a remote, so the
+     * registry holds none.
      * <p>
      * A local repository, a plain path or a {@code file} URL without a host, has the key {@code file:} and its path, so
      * {@code /repos/x} and {@code file:///repos/x} are one repository. JGit 7.8.1 takes a plain path literally (its
