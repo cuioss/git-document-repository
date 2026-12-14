@@ -172,9 +172,12 @@ import org.jspecify.annotations.Nullable;
  * Every blob the save reads, of the draft and of the fetched base, is read bounded by {@link #BLOB_LIMIT}; a larger one
  * ends the attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the
  * exception only. So does a commit of the draft or of the fetched history that JGit 7.8.1 cannot parse, and a tree of
- * the draft or of the fetched base that ends inside an entry: every commit parse and commit walk of an attempt, and
- * every read of those trees, goes through {@link CommitParsing}, which turns JGit's unchecked parse failure into a
- * {@link CorruptObjectException} keeping it as the cause, so no raw JGit exception leaves the save.
+ * the draft or of the fetched base that ends inside an entry where the save reads it: every commit parse and commit
+ * walk of an attempt, and every read of those trees by the save itself, goes through {@link CommitParsing}, which turns
+ * JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it as the cause. One read does not: the
+ * save commit is written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree
+ * of the fetched base and does not convert {@link ArrayIndexOutOfBoundsException}, so a truncated subtree of the base
+ * outside the paths the save reads leaves the save as that raw exception.
  * <p>
  * A detail names a reference or a field, never a path, a content, a pseudonym or an address (GDR-NFR-3).
  */

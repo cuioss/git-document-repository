@@ -20,6 +20,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -164,6 +166,23 @@ final class MalformedObjects {
             inserter.flush();
             return id;
         }
+    }
+
+    /**
+     * Points a reference of a repository on disk at an object by writing its loose reference file, without the parse
+     * of the new target that a {@code RefUpdate} of JGit 7.8.1 makes ({@code RefUpdate.safeParseNew}), so a reference
+     * can name a commit such as {@link #invalidTreeIdCommit} that JGit cannot parse. A loose reference takes precedence
+     * over a packed one of the same name.
+     *
+     * @param repository the repository, stored in its git directory
+     * @param ref        the full name of the reference
+     * @param id         the object the reference names
+     * @throws IOException if the reference file cannot be written
+     */
+    static void writeLooseRef(Repository repository, String ref, ObjectId id) throws IOException {
+        Path file = repository.getDirectory().toPath().resolve(ref);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, id.name() + "\n", US_ASCII);
     }
 
     /**

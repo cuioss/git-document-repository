@@ -1943,5 +1943,36 @@ class FinalizeVersionTest {
                         () -> assertNothingLeaks(result.detail(), List.of(directory, name)));
             }
         }
+
+        /**
+         * A working branch in the writer's clone that names a commit whose tree line is no object id: the finalize
+         * parses the source commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
+         * {@code InvalidObjectIdException}, and {@code CommitParsing} converts it. The finalize ends as the passed-on
+         * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings such
+         * a commit in, so the reference is written into the clone directly and the fetch of the attempt changes nothing.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a working branch on an unparseable commit ends the finalize as FAILED")
+        void unparseableSourceCommitIsPassedOn(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var target = StoreReferences.target(key);
+            commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().repository();
+                MalformedObjects.writeLooseRef(clone, target, MalformedObjects.invalidTreeIdCommit(clone));
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
+                                "naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"));
+            }
+        }
     }
 }

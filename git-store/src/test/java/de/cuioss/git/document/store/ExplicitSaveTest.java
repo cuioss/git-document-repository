@@ -2066,5 +2066,38 @@ class ExplicitSaveTest {
                         () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
             }
         }
+
+        /**
+         * A draft reference in the writer's own bare clone that names a commit whose tree line is no object id: the save
+         * parses the draft commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
+         * {@code InvalidObjectIdException}, and {@code CommitParsing} converts it. The save ends as the passed-on
+         * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings
+         * such a commit in, so the reference is written into the clone directly.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft on an unparseable commit ends the save as FAILED, nothing pushed")
+        void unparseableDraftCommitIsPassedOn(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(word())));
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                try (Repository clone = fixture.openClone()) {
+                    MalformedObjects.writeLooseRef(clone, draftRef, MalformedObjects.invalidTreeIdCommit(clone));
+                }
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                        target + ": " + CorruptObjectException.class.getSimpleName()), result,
+                                "failed, naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
+            }
+        }
     }
 }

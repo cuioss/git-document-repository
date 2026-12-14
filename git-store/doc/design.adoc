@@ -2031,11 +2031,16 @@ seconds lie beyond `Instant.MAX` (`DateTimeException`).
 | `ExplicitSave` and `DocumentFinalization`, the reads of a fetched or clone commit
 | A fetched tip, draft or base commit is malformed, or a tree of it ends inside an entry. JGit's fetch refuses a
 truncated tree it receives, so a damaged clone or a local process writes one.
-| Every commit parse (`parseCommit`, `parseAny`, `next`, `isMergedInto`) and every tree walk of the tip, the base and
-the source goes through `CommitParsing`, so the failure is a `CorruptObjectException` with the JGit exception as its
-cause. It ends the save as the passed-on `FAILED` (`<target>: CorruptObjectException`) and the finalize as the
-passed-on `FAILED` naming the class (`<source>: org.eclipse.jgit.errors.CorruptObjectException`); nothing is pushed
-(`ExplicitSaveTest`, `FinalizeVersionTest`, both on a truncated tree of the fetched tip).
+| Every commit parse (`parseCommit`, `parseAny`, `next`, `isMergedInto`) and every tree walk the store makes of the tip,
+the base and the source goes through `CommitParsing`, so the failure is a `CorruptObjectException` with the JGit
+exception as its cause. It ends the save as the passed-on `FAILED` (`<target>: CorruptObjectException`) and the
+finalize as the passed-on `FAILED` naming the class (`<source>: org.eclipse.jgit.errors.CorruptObjectException`);
+nothing is pushed (`ExplicitSaveTest` and `FinalizeVersionTest` on a truncated tree of the fetched tip, and
+`ExplicitSaveTest.unparseableDraftCommitIsPassedOn` and `FinalizeVersionTest.unparseableSourceCommitIsPassedOn` on a
+commit whose tree line is no object id). One read is not the store's: the commit is written by `InCoreWriter.write` of
+`git-core`, whose JGit 7.8.1 `DirCache.read` reads every subtree of the first parent, the fetched base of a save, and
+does not convert `ArrayIndexOutOfBoundsException`. A truncated subtree of the base outside the paths the save reads
+therefore leaves the save as that raw exception.
 
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (a contributor or a listener).
