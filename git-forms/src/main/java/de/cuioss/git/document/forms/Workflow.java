@@ -289,8 +289,8 @@ public final class Workflow {
      * one. One linear pass of Kahn's algorithm, with the number of unsettled predecessors per stage and a queue of the
      * stages whose predecessors are all settled, settles every stage no cycle reaches, in time linear in the stages and
      * their {@code after} entries. Only when stages remain, each on a cycle or after one, are they searched once more,
-     * again in linear time ({@link #onCycle}), for the stages that lie on a cycle. The number of stages and entries is
-     * bounded by the size of the workflow file, at most {@value #MAX_FILE_BYTES} bytes; there is no further limit.
+     * again in linear time ({@link CycleSearch}), for the stages that lie on a cycle. The number of stages and entries
+     * is bounded by the size of the workflow file, at most {@value #MAX_FILE_BYTES} bytes; there is no further limit.
      */
     private static void refuseCycles(List<Stage> stages) {
         Map<String, List<String>> after = new LinkedHashMap<>();
@@ -322,7 +322,7 @@ public final class Workflow {
         if (settled.size() == stages.size()) {
             return;
         }
-        Set<String> cyclic = onCycle(after, settled);
+        Set<String> cyclic = new CycleSearch(after, settled).run();
         for (int index = 0; index < stages.size(); index++) {
             if (cyclic.contains(stages.get(index).name())) {
                 throw new Malformed(STAGES + "[" + index + "]." + AFTER + ": a cycle of after");
@@ -331,21 +331,10 @@ public final class Workflow {
     }
 
     /**
-     * The stages that lie on a cycle of {@code after}: those of a strongly connected component of more than one stage,
-     * and a stage after itself, found among the stages Kahn's pass left unsettled by Tarjan's algorithm over an explicit
-     * stack, in time linear in those stages and their {@code after} entries.
-     *
-     * @param after   the predecessors of every stage
-     * @param settled the stages no cycle reaches
-     * @return the stages on a cycle
-     */
-    private static Set<String> onCycle(Map<String, List<String>> after, Set<String> settled) {
-        return new CycleSearch(after, settled).run();
-    }
-
-    /**
-     * Tarjan's algorithm of {@link #onCycle} over an explicit stack of {@link Visit}s, each stage entered once and each
-     * of its {@code after} entries followed once, so the search is linear in the unsettled stages and their entries.
+     * The search for the stages that lie on a cycle of {@code after}: those of a strongly connected component of more
+     * than one stage, and a stage after itself, found among the stages Kahn's pass left unsettled by Tarjan's algorithm
+     * over an explicit stack of {@link Visit}s, each stage entered once and each of its {@code after} entries followed
+     * once, so the search is linear in the unsettled stages and their entries.
      */
     private static final class CycleSearch {
 
@@ -440,7 +429,7 @@ public final class Workflow {
     }
 
     /**
-     * A stage of {@link #onCycle} under visit, with the predecessors not yet followed.
+     * A stage of {@link CycleSearch} under visit, with the predecessors not yet followed.
      *
      * @param stage        the stage
      * @param predecessors its {@code after} entries not yet followed
