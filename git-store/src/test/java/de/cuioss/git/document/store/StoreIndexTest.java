@@ -1019,6 +1019,51 @@ class StoreIndexTest {
             }
         }
 
+        /**
+         * A new document whose contributor throws, removed again before the next refresh: no path of it changed between
+         * the indexed commit and the new one, so only a lookup in the tree finds it gone. When it comes back with the
+         * same content, which the contributor now accepts, it is contributed and indexed; a record kept for it would
+         * leave it out as the unchanged content of a failure.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a failing new document removed before the next refresh drops its record")
+        void failingNewDocumentRemovedBeforeTheNextRefreshDropsItsRecord(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> failingFiles = Map.of(path(failing, ".json"), poison);
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var added = commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(), failingFiles),
+                        layout.mainTip());
+                var writer = fixture.writer();
+
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the contributor reaches the caller of the fetch");
+                var removed = commit(remote.repository(), StoreReferences.MAIN, layout.main(), added);
+                assertDoesNotThrow(() -> value(writer.fetch()), "the fetch of the removal does not throw");
+                var mainAfterRemoval = fixture.index().commitId(StoreReferences.MAIN);
+                fixture.recorder().poison = null;
+                fixture.recorder().reset();
+                var readded = commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(), failingFiles),
+                        removed);
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(Optional.of(removed.name()), mainAfterRemoval,
+                                "main is indexed at the removal"),
+                        () -> assertEquals(Optional.of(readded.name()), fixture.index().commitId(StoreReferences.MAIN),
+                                "main is indexed at the re-added document"),
+                        () -> assertEquals(List.of(failing), fixture.recorder().calls(),
+                                "the contributor is called for the re-added document"),
+                        () -> assertEquals(entry(failingFiles),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "the re-added document is indexed"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-9: a contributor throwing for a changed document on main keeps its previous entry")
         void throwingContributorKeepsThePreviousEntryOnMain(@Remote LocalRemote remote) {

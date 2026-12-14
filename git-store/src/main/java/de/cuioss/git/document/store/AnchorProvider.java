@@ -34,8 +34,10 @@ import org.eclipse.jgit.lib.ObjectId;
  * exception: a refusal is {@link StoreOutcome#REFUSED} and an authority that cannot be reached
  * {@link StoreOutcome#UNAVAILABLE}. The store catches nothing around a call of the provider. An exception of
  * {@link #obtain} ends the due check with its subject pending and propagates unchanged to the caller of
- * {@link StoreWriter#anchor()}, or to the caller's executor, where it ends the periodic anchoring: the store logs that
- * end once ({@code GIT_STORE-115}) and {@link AnchorSchedule#failure()} returns the exception; an exception of
+ * {@link StoreWriter#anchor()}, or to the caller's executor. There, in the periodic due check, it ends the periodic
+ * anchoring: the store logs that end once ({@code GIT_STORE-115}) and {@link AnchorSchedule#failure()} returns the
+ * exception; in a due check handed over after a save, a finalize or a fetch, it ends only that due check, ends no
+ * schedule and logs no end. An exception of
  * {@link #id()} or {@link #verify} ends the verification of {@link AnchorVerification} and propagates unchanged to its
  * caller.
  *

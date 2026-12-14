@@ -21,8 +21,9 @@ each reports an expected failure as a result where its contract has one, and wha
 the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
 `UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
 what an exception costs without catching it: an index holds a contributor failure to its document, a listener left
-uncalled catches up with the next operation, a save or finalize fills the caller's `SaveReceipt` before it calls either,
-and a schedule that ends is logged and readable through `failure()`.
+uncalled catches up with the next operation that moves a reference (an operation that moves none dispatches nothing),
+a save or finalize fills the caller's `SaveReceipt` before it calls either, and a schedule that ends is logged and
+readable through `failure()`.
 
 == Extension points
 

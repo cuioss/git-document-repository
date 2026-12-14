@@ -642,7 +642,9 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * Re-reads the documents of the source with a changed path and keeps every other entry. The files of a collection
      * are enumerated once per collection, however many of its documents changed. A changed document recorded as failed
-     * with its current content keeps its entry; a document that is gone drops its record.
+     * with its current content keeps its entry; a document that is gone drops its record. That includes a recorded
+     * document no changed path names: a document added by a commit whose refresh failed, and removed again before the
+     * next refresh, has no changed path between the indexed commit and the new one, so it is looked up in the tree.
      */
     private Map<DocumentCollection, Map<DocumentKey, E>> reread(String source, Scope scope, Source<E> indexed,
             RevTree tree, List<String> changedPaths) throws IOException {
@@ -653,11 +655,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (!scope.covers(key)) {
                 continue;
             }
-            CollectionFiles collectionFiles = enumerated.get(key.collection());
-            if (collectionFiles == null) {
-                collectionFiles = enumerate(tree, key.collection());
-                enumerated.put(key.collection(), collectionFiles);
-            }
+            CollectionFiles collectionFiles = collectionFiles(enumerated, tree, key.collection());
             Map<String, ObjectId> files = new LinkedHashMap<>();
             for (String path : collectionFiles.documents().getOrDefault(key, List.of())) {
                 files.put(path, collectionFiles.files().get(path));
@@ -676,7 +674,27 @@ public final class StoreIndex<E> implements AutoCloseable {
                 values.put(key, value);
             }
         }
+        @Nullable Map<DocumentKey, Map<String, ObjectId>> recorded = failures.get(source);
+        if (recorded != null) {
+            for (DocumentKey key : List.copyOf(recorded.keySet())) {
+                if (scope.covers(key)
+                        && !collectionFiles(enumerated, tree, key.collection()).documents().containsKey(key)) {
+                    forget(source, key);
+                }
+            }
+        }
         return immutable(entries);
+    }
+
+    /** The files of one collection of a tree, enumerated on the first request and kept for the next. */
+    private CollectionFiles collectionFiles(Map<DocumentCollection, CollectionFiles> enumerated, RevTree tree,
+            DocumentCollection collection) throws IOException {
+        CollectionFiles collectionFiles = enumerated.get(collection);
+        if (collectionFiles == null) {
+            collectionFiles = enumerate(tree, collection);
+            enumerated.put(collection, collectionFiles);
+        }
+        return collectionFiles;
     }
 
     /** Enumerates the files of one collection of a tree once and groups them into its documents. */
