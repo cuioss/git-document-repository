@@ -456,16 +456,21 @@ try {
 } catch (IllegalStateException e) {
     // the listener's exception replaced the result; the entry is saved
 }
-DocumentKey saved = receipt.key().orElseThrow();       // the key of the allocated number, R-001
-Optional<String> commitId = receipt.commitId();        // the pushed save commit
+Optional<String> commitId = receipt.commitId();        // the pushed save commit, empty when nothing was pushed
+Optional<DocumentKey> saved = commitId.isPresent()
+        ? receipt.key()                                // the key of the allocated number, R-001
+        : Optional.empty();                            // nothing pushed: no number was allocated
 ----
 
 Source: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt`, where a listener on the collection branch
 throws an `IllegalStateException`; the `try` stands for the application's handling of what its own callback throws.
-The caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the
-receipt holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`). A save that pushed
-nothing, for example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
-(`RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall`).
+Once the first save of a new entry pushed, the receipt holds its commit and the key of the allocated number, and the
+caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the receipt
+holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`). A save that pushed nothing, for
+example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
+(`RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall`): the entry keeps its draft under that key and
+has no number. A call that ends before the store recorded a key, such as one refused by the person directory, leaves
+the receipt empty.
 
 An `intermediate-save` writes a draft only and records nothing. When a save changed nothing and the output on the
 saved commit is stale, the second save that rewrites the output records its commit in the same receipt

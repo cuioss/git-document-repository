@@ -428,12 +428,13 @@ receives every new commit of its branch, oldest first, after a save, finalize or
 
 A listener handles its own failures. An exception it throws propagates to the caller of the save, finalize or fetch,
 whose commit stays pushed; the listeners after it are not called then. They receive the commit with a later save,
-finalize or fetch of the writer that moves a reference and is not made from within a listener call, whichever branch
-it moves (`CommitListenerTest`). Each other listener and each newly failing document of an index can delay that by at
-most one such operation, and a listener that keeps failing never keeps them from being handed their commits. A save a
-listener makes from within its call delivers only the branches it moves. A listener of such a branch that throws ends
-that save and, unless the calling listener handles the exception, the calling listener's call, and the commit it was
-handed counts as delivered. The indexes are called before any listener, but when a
+finalize or fetch of the writer that moves a reference, whichever branch it moves, also one another listener makes
+from within its call (`CommitListenerTest`). Each other listener whose call an exception leaves and each newly failing
+document of an index can delay that by at most one such operation, and a listener that keeps failing never keeps them
+from being handed their commits. A save a listener makes from within its call delivers the branches it moves and
+catches the other listeners up, except those whose call is in progress on that thread. A listener called there that
+throws ends that save and, unless the calling listener handles the exception, the calling listener's call, and the
+commit the calling listener was handed counts as delivered. The indexes are called before any listener, but when a
 contributor threw, an index may not hold the commit when the listener gets it: an index whose refresh threw keeps its
 previous state until a later operation refreshes it, and the document the contributor threw on keeps its previous
 entry while its content is unchanged. A caller that
@@ -573,9 +574,11 @@ configuration report the finding again; the stored proof is the operator's to ex
      content is unchanged and reads the rest, so the exception reaches a caller once; a refresh ends at the first
      document that throws, so each failing document costs one operation; `StoreIndex.open` and `snapshot` throw each
      time;
-  ** a listener left uncalled receives the commit with a later operation of the writer that moves a reference and
-     is not made from within a listener call; each other listener and each newly failing document can delay it by at most one such operation, and a listener that
-     keeps failing never keeps it from its commits.
+  ** a listener left uncalled receives the commit with a later operation of the writer that moves a reference, also
+     one made from within another listener's call; each other listener whose call an exception leaves and each newly
+     failing document can delay it by at most one such operation, and a listener that keeps failing never keeps it
+     from its commits; an exception of a listener reached by an operation made from within another listener's call
+     also leaves that call, unless that listener handles it.
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, finalized or indexed. A blob within the bound stored as a delta against
   a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or

@@ -770,57 +770,139 @@ class CommitListenerTest {
         }
     }
 
+    /** A second document of the collection of the layout, whose working branch the remote does not hold yet. */
+    private static DocumentKey otherDocument(Layout layout) {
+        return value(DocumentKey.of(layout.key().collection(), Ulid.next()));
+    }
+
+    private static String file(DocumentKey key) {
+        return key.collection().name() + "/" + key.id() + ".json";
+    }
+
     /**
-     * A listener whose call moves another branch, as a save from within the call does, while another subscription has
-     * a move queued: the nested dispatch does not catch that subscription up, so its exception cannot cut the call
-     * short; the outer dispatch catches it up after the call returned.
+     * A listener of a second document saves that document again from within its first call, while a subscription of
+     * the first document was skipped by a throwing listener: the dispatch of the save made within the call catches the
+     * skipped subscription up, so it receives its commit before the calling listener returns.
      */
     @Test
-    @DisplayName("GDR-STORE-10: a dispatch within a listener call does not catch up another subscription")
-    void nestedDispatchCatchesNoOtherSubscriptionUp(@Remote LocalRemote remote) {
-        var repository = remote.repository();
-        var queuedBranch = branch();
-        var callingBranch = branch();
-        var nestedBranch = branch();
-        var queuedTip = commit(repository, queuedBranch, files());
-        var callingTip = commit(repository, callingBranch, files());
-        var nestedTip = commit(repository, nestedBranch, files());
-        var dispatch = new ListenerDispatch(word(), repository);
-        List<String> events = Collections.synchronizedList(new ArrayList<>());
+    @DisplayName("GDR-STORE-10: a save made within a listener call catches up a skipped subscription")
+    void saveWithinAListenerCallCatchesUpASkippedSubscription(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());
-        int[] queuedCalls = new int[1];
-        CommitListener failingTwice = (name, commitId) -> {
-            events.add("queued " + commitId);
-            queuedCalls[0]++;
-            if (queuedCalls[0] <= 2) {
-                throw thrown;
+        var other = otherDocument(layout);
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        List<SaveResult> inner = Collections.synchronizedList(new ArrayList<>());
+        CommitListener throwing = (branch, commitId) -> {
+            throw thrown;
+        };
+        CommitListener skipped = (branch, commitId) -> events.add("skipped " + commitId);
+
+        try (var writer = open(remote)) {
+            CommitListener saving = (branch, commitId) -> {
+                events.add("start " + commitId);
+                if (inner.isEmpty()) {
+                    inner.add(save(writer, author, other, file(other), content()));
+                }
+                events.add("end " + commitId);
+            };
+            try (var calling = writer.subscribe(StoreReferences.target(other), saving);
+                 var first = writer.subscribe(layout.working(), throwing);
+                 var second = writer.subscribe(layout.working(), skipped)) {
+                var key = layout.key();
+                var file = layout.file();
+                var text = content();
+                assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                        "the throwing listener ends the dispatch of the first save");
+                var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
+                        "the working branch").getObjectId().name();
+                List<String> beforeNext = List.copyOf(events);
+
+                var outer = saved(save(writer, author, other, file(other), content()));
+
+                var innerCommit = saved(inner.getFirst());
+                assertAll(
+                        () -> assertEquals(List.of(), beforeNext, "the second listener was skipped"),
+                        () -> assertEquals(List.of("start " + outer, "skipped " + pushed, "end " + outer,
+                                        "start " + innerCommit, "end " + innerCommit), List.copyOf(events),
+                                "the skipped listener received its commit with the save made within the call"));
+            }
+        }
+    }
+
+    /**
+     * As {@link #saveWithinAListenerCallCatchesUpASkippedSubscription}, but the skipped listener throws when it is
+     * caught up: its exception leaves the save made within the call and, unhandled there, the call of the calling
+     * listener and the outer save. The commit the calling listener was handed counts as delivered; the commit of the
+     * save made within the call reaches it with a later operation.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: an exception of a listener caught up within another listener's call leaves that call")
+    void listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var caughtUpFailure = new IllegalStateException(content());
+        var other = otherDocument(layout);
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        boolean[] saved = new boolean[1];
+        boolean[] threw = new boolean[1];
+        CommitListener throwing = (branch, commitId) -> {
+            throw thrown;
+        };
+        CommitListener throwingOnce = (branch, commitId) -> {
+            events.add("skipped " + commitId);
+            if (!threw[0]) {
+                threw[0] = true;
+                throw caughtUpFailure;
             }
         };
-        var nested = commit(repository, nestedBranch, files(), nestedTip);
-        CommitListener moving = (name, commitId) -> {
-            events.add("start " + commitId);
-            dispatch.moved(List.of(new StoreEvents.Update(nestedBranch, nestedTip.name(), nested.name())));
-            events.add("end " + commitId);
-        };
 
-        try (var queued = dispatch.subscribe(queuedBranch, failingTwice);
-             var calling = dispatch.subscribe(callingBranch, moving)) {
-            var one = commit(repository, queuedBranch, files(), queuedTip);
-            var two = commit(repository, queuedBranch, files(), one);
-            var queuedMove = List.of(new StoreEvents.Update(queuedBranch, queuedTip.name(), two.name()));
-            assertThrows(IllegalStateException.class, () -> dispatch.moved(queuedMove),
-                    "the first call throws and leaves the second commit queued");
-            var called = commit(repository, callingBranch, files(), callingTip);
-            var callingMove = List.of(new StoreEvents.Update(callingBranch, callingTip.name(), called.name()));
+        try (var writer = open(remote)) {
+            CommitListener saving = (branch, commitId) -> {
+                events.add("start " + commitId);
+                if (!saved[0]) {
+                    saved[0] = true;
+                    save(writer, author, other, file(other), content());
+                }
+                events.add("end " + commitId);
+            };
+            try (var calling = writer.subscribe(StoreReferences.target(other), saving)) {
+                var first = writer.subscribe(layout.working(), throwing);
+                try (var second = writer.subscribe(layout.working(), throwingOnce)) {
+                    var key = layout.key();
+                    var file = layout.file();
+                    var text = content();
+                    assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                            "the throwing listener ends the dispatch of the first save");
+                    var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
+                            "the working branch").getObjectId().name();
+                    first.close();
+                    var otherFile = file(other);
+                    var otherText = content();
 
-            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(callingMove),
-                    "the queued subscription throws again when the outer dispatch catches it up");
+                    var failure = assertThrows(IllegalStateException.class,
+                            () -> save(writer, author, other, otherFile, otherText),
+                            "the exception of the caught-up listener reaches the caller of the outer save");
+                    var innerCommit = Objects.requireNonNull(
+                            remote.repository().exactRef(StoreReferences.target(other)), "the other working branch")
+                            .getObjectId().name();
+                    List<String> afterFailure = List.copyOf(events);
+                    var outer = afterFailure.getFirst().substring("start ".length());
 
-            assertAll(
-                    () -> assertSame(thrown, failure, "unchanged"),
-                    () -> assertEquals(List.of("queued " + one.name(), "start " + called.name(), "end " + called.name(),
-                                    "queued " + two.name()), List.copyOf(events),
-                            "the call that moved another branch ran to its end before the queued commit was delivered"));
+                    var moved = moveMainAndFetch(remote, writer, layout);
+
+                    assertAll(
+                            () -> assertSame(caughtUpFailure, failure, "the exception passes unchanged"),
+                            () -> assertEquals(List.of("start " + outer, "skipped " + pushed), afterFailure,
+                                    "the exception left the call of the calling listener before its end"),
+                            () -> assertEquals(List.of(StoreReferences.MAIN), moved, "the next dispatch moved main"),
+                            () -> assertEquals(List.of("start " + outer, "skipped " + pushed, "start " + innerCommit,
+                                            "end " + innerCommit), List.copyOf(events),
+                                    "the commit the calling listener was handed is not handed again; the commit of"
+                                            + " the save made within its call follows with the next dispatch"));
+                }
+            }
         }
     }
 

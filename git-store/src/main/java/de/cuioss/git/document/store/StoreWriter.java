@@ -90,10 +90,13 @@ import org.eclipse.jgit.lib.Repository;
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
  * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
  * a contributor or listener throws; the remaining observers and listeners of that operation are not called, and a
- * listener so skipped receives the commit with a later operation of the writer that moves a reference and is not
- * made from within a listener call, whichever branch that is; each other listener and each document whose contributor newly fails can delay it by at most one
- * such operation, and a listener that keeps failing never keeps it from its commits. A save or finalize given a {@link SaveReceipt} records what it wrote there before the events are
- * emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
+ * listener so skipped receives the commit with a later operation of the writer that moves a reference, whichever branch
+ * that is, also one another listener makes from within its call; each other listener whose call an exception leaves
+ * and each document whose contributor newly fails can delay it by at most one such operation, and a listener that keeps
+ * failing never keeps it from its commits. An operation made from within a listener call can call other listeners,
+ * and an exception one of them throws leaves that operation and, unless the calling listener handles it, the call of
+ * the calling listener ({@link CommitListener}). A save or finalize given a {@link SaveReceipt} records what it wrote
+ * there before the events are emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
  * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it; the writer logs
  * that end once ({@code GIT_STORE-115}), and {@link FetchSchedule#failure()} or {@link AnchorSchedule#failure()}
  * returns the exception.
@@ -357,7 +360,9 @@ public final class StoreWriter implements AutoCloseable {
     /**
      * Saves the draft of the caller for the document onto its target branch like
      * {@link #save(Caller, Attestation, DocumentKey, Map, String)} and records what it wrote in the caller's receipt
-     * (GDR-STORE-10). The key is recorded before anything is read or written; the commit the target branch points at
+     * (GDR-STORE-10). The key is recorded once the pseudonym was resolved and the attestation's trailers were read and
+     * checked, before anything is read from or written to the clone, so a save that ends before records no key; the
+     * commit the target branch points at
      * after a {@link SaveResult.Saved}, the save commit or the tip of a save that wrote none, is recorded before the
      * moved references reach the indexes and the listeners. When an {@link IndexContributor} or a
      * {@link CommitListener} throws there, its exception replaces the result as in the receipt-less form, and the
@@ -803,16 +808,17 @@ public final class StoreWriter implements AutoCloseable {
      * pushed and the remaining listeners of that commit are not called. The move is queued for every subscription of
      * the branch once every index was called, also when one threw, and before any listener is called, so a
      * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
-     * receives the commit with a later save, finalize or fetch of this writer that moves a reference and is not made
-     * from within a listener call, whichever branch it moves; each other listener and each document whose contributor
-     * newly fails can delay it by at most one such operation. An operation a listener makes from within its call
-     * delivers only the branches it moves and catches no other subscription up; a listener of a moved branch called
-     * within it that throws ends that operation and, unless the calling listener handles the exception, the calling
-     * listener's call. The listeners are called in ascending order of when they last threw, one that never threw first
-     * and equal ones in the order they subscribed, so a listener that threw goes behind every listener that has not
-     * thrown since, and a listener that keeps failing never keeps another from being handed its commits. Every commit
-     * of the move the
-     * listener was handed, the one it threw on included, counts as delivered and is not delivered again; the later
+     * receives the commit with a later save, finalize or fetch of this writer that moves a reference, whichever branch
+     * it moves, also one another listener makes from within its call; each other listener whose call an exception
+     * leaves and each document whose contributor newly fails can delay it by at most one such operation. An operation a
+     * listener makes from within its call can call other listeners, those of the branches it moves and those it catches
+     * up, but no listener whose call is in progress on that thread; an exception one of them throws ends that operation
+     * and, unless the calling listener handles it, the calling listener's call, which then counts as a call left by an
+     * exception. The listeners are called in ascending order of when a call of theirs was last left by an exception,
+     * one whose calls never were first and equal ones in the order they subscribed, so such a listener goes behind every
+     * listener whose call no exception has left since, and a listener that keeps failing never keeps another from being
+     * handed its commits. Every commit of the move a listener was handed when an exception left its call, the one of
+     * that call included, counts as delivered and is not delivered again; the later
      * commits of that move stay queued and are delivered, oldest first, by the next delivery of the subscription, also
      * when its move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller

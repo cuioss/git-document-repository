@@ -34,7 +34,9 @@ import org.jspecify.annotations.Nullable;
  * The store fills it on the calling thread before the emission, so the receipt holds what was written whether the call
  * returns its result or throws:
  * <ul>
- * <li>{@link #key()}: the document or entry of the call, recorded before anything is read or written; a component above
+ * <li>{@link #key()}: the document or entry of the call, recorded once the author's pseudonym was resolved and the
+ * attestation's trailers were read and checked, before anything is read from or written to the clone, so a call that
+ * ends before, by a non-success or an exception of the directory or the attestation, records none; a component above
  * the store replaces it with the key under which the write is found from then on, as {@code git-forms} does with the
  * running number a save allocated to a new entry (GDR-FORMS-9).</li>
  * <li>{@link #commitId()}: the commit the last write of the call left its branch at: the save commit, or the tip of the

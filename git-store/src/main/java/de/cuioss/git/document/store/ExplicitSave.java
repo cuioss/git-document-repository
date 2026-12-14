@@ -390,7 +390,8 @@ final class ExplicitSave {
      * @param message         the commit message, before the trailers; a blank one is replaced by
      *                        {@link #defaultSubject}
      * @param step            the per-attempt step; {@code null} for none
-     * @param receipt         the receipt of the call: the key is recorded before anything is read, the commit of a
+     * @param receipt         the receipt of the call: the key is recorded before anything is read from the clone,
+     *                        after the caller resolved the pseudonym and checked the trailers, the commit of a
      *                        {@link SaveResult.Saved} before the events of the save are emitted, so it holds the commit
      *                        also when an observer of that emission throws
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}

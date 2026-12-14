@@ -69,34 +69,36 @@ import org.jspecify.annotations.Nullable;
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
  * queued while it started. The commit stays pushed, and the listeners of the subscriptions after it are not called.
- * A dispatch calls the subscriptions in ascending order of when their listener last threw, a listener that never threw
- * first and equal ones in the order of subscription, so a subscription whose listener threw goes behind every one
- * whose listener has not thrown since, and a listener that throws on every commit keeps no other from its commits. A move is
- * queued for every subscription of its branch once every index was called, also when one threw, and before any
- * listener is called ({@link #queue}), and every dispatch outside a listener call drains every subscription with a
- * queued move, not only those of the branches it moved ({@link #moved}), so a subscription skipped because another
- * listener or an {@link IndexContributor} threw receives its commits with a later such dispatch of the writer,
- * whichever branch that dispatch moved: each other listener, which goes behind it once it threw, and each document
- * whose contributor newly fails, which ends its emission before the dispatch, can delay that by at most one operation
- * outside a listener call that moves a reference. A dispatch within a listener call, of a save the listener makes,
- * delivers only the branches its operation moved and catches no other subscription up. A listener of a moved branch can
- * be called within it, and an exception it throws propagates out of that save and, unless the calling listener handles
- * it, out of the calling listener's call.
+ * A dispatch within a listener call, of a save the listener makes, works like any other, except that it walks no
+ * subscription whose lock the thread holds, the one of that call among them: it delivers the branches its operation
+ * moved and catches the other subscriptions up, so it can call another listener, and an exception that listener throws
+ * propagates out of that save and, unless the calling listener handles it, out of the calling listener's call, which
+ * then counts as left by an exception, as if its listener had thrown.
+ * A dispatch calls the subscriptions in ascending order of when a call of their listener was last left by an
+ * exception, one never left so first and equal ones in the order of subscription, so such a subscription goes behind
+ * every one whose call no exception has left since, and a listener that throws on every commit keeps no other from
+ * being handed its commits. A move is queued for every subscription of its branch once every index was called, also
+ * when one threw, and before any listener is called ({@link #queue}), and every dispatch, also one within a listener
+ * call, drains every subscription with a queued move, not only those of the branches it moved ({@link #moved}), so a
+ * subscription skipped because another listener or an {@link IndexContributor} threw receives its commits with a later
+ * dispatch of the writer, whichever branch that dispatch moved: each other subscription, which goes behind it once an
+ * exception left a call of its listener, and each document whose contributor newly fails, which ends its emission
+ * before the dispatch, can delay that by at most one operation that moves a reference.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
  * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor
- * threw on keeps its previous entry while its content is unchanged. Every commit of the move the listener was
- * handed, the one it threw on included, counts as delivered, so none is delivered again; the later commits of that
- * move stay queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription,
- * also when the next move of the branch no longer reaches them. Queuing never waits, and a queued move is walked only
- * under the lock of its subscription, so it is neither lost nor delivered twice; a subscription the dispatch did not
- * move is drained only while its lock is free ({@code tryLock}), and the thread that holds it drains the queue before
- * it lets go, so the catch-up never waits for another subscription and cannot deadlock. A subscription whose listener throws inside
- * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
- * for no later move, and the commits still queued are never delivered. A walk
- * that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the walk is parsed through
- * {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a
- * failure ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
- * committer time nor a tree.
+ * threw on keeps its previous entry while its content is unchanged. Every commit of the move a listener was handed
+ * when an exception left its call, the one of that call included, counts as delivered, so none is delivered again;
+ * the later commits of that move stay queued, its new id put back, and are delivered, oldest first, by the next
+ * delivery of the subscription, also when the next move of the branch no longer reaches them. Queuing never waits,
+ * and a queued move is walked only under the lock of its subscription, so it is neither lost nor delivered twice;
+ * a subscription the dispatch did not move is drained only while its lock is free ({@code tryLock}), and the thread
+ * that holds it drains the queue before it lets go, so the catch-up never waits for another subscription and cannot
+ * deadlock. A subscription whose listener throws inside {@code subscribe} is closed before the exception propagates,
+ * since no handle reaches its caller: it stays registered for no later move, and the commits still queued are never
+ * delivered. A walk that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the
+ * walk is parsed through {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an
+ * unchecked exception, is such a failure ({@code CorruptObjectException}) and never reaches the caller of the
+ * operation. The dispatch reads neither a committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -109,7 +111,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final Repository repository;
     private final List<Subscription> subscriptions = new CopyOnWriteArrayList<>();
 
-    /** The numbers of the exceptions the listeners of this dispatch threw, ascending from 1. */
+    /** The numbers of the exceptions that left calls of the listeners of this dispatch, ascending from 1. */
     private final AtomicLong failures = new AtomicLong();
 
     /**
@@ -203,16 +205,17 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
     /**
      * Delivers the moves of one operation and catches up every other subscription. A move not queued yet by
-     * {@link #queue} is queued first. Then every subscription with a queued id is drained, those whose listener never
-     * threw first, in the order of subscription, then the others, the one whose listener threw longest ago first: one
-     * of a branch this operation moved as a delivery does it, waiting for its lock outside a listener call; any other
-     * while its lock is free, so a subscription whose delivery an exception skipped before receives its commits now,
-     * whichever branch moved, and no thread waits for the lock of a subscription it did not move. An operation within
-     * a listener call catches no other subscription up: its exception would leave the call of a listener that did not
-     * throw, so that subscription waits for the next dispatch outside a listener call. The first listener
-     * that throws ends the loop, and the subscriptions after it keep their queue for the next operation; since that
-     * listener then comes after them, a listener that throws on every commit keeps no other from its commits for
-     * more than one operation.
+     * {@link #queue} is queued first. Then every subscription with a queued id is drained, those no call of whose
+     * listener an exception left first, in the order of subscription, then the others, the one whose call was left so
+     * longest ago first: one of a branch this operation moved as a delivery does it, waiting for its lock outside a
+     * listener call; any other while its lock is free, so a subscription whose delivery an exception skipped before
+     * receives its commits now, whichever branch moved, and no thread waits for the lock of a subscription it did not
+     * move. Within a listener call the same holds, also for the catch-up, except that no subscription whose lock the
+     * thread holds is walked, so the calls of one subscription never overlap; an exception of a listener caught up there
+     * leaves this operation and, unless the calling listener handles it, the call of that listener. The first exception
+     * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next operation; since
+     * the subscription of that call then comes after them, a subscription whose calls an exception keeps leaving keeps
+     * no other from its commits for more than one operation.
      *
      * @param updates the moved references of one operation
      */
@@ -228,12 +231,11 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 movedHere.add(subscription);
             }
         });
-        boolean nested = inCallback();
         for (Turn turn : turns()) {
             Subscription subscription = turn.subscription();
             if (movedHere.contains(subscription)) {
                 subscription.deliver();
-            } else if (!nested) {
+            } else {
                 subscription.catchUp();
             }
         }
@@ -260,7 +262,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * A subscription with the number it had when a dispatch took its snapshot.
      *
      * @param subscription the subscription
-     * @param lastFailure  the number of the last exception its listener threw, {@code 0} for none
+     * @param lastFailure  the number of the last exception that left a call of its listener, {@code 0} for none
      */
     private record Turn(Subscription subscription, long lastFailure) {
     }
@@ -354,8 +356,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private volatile boolean closed;
 
         /**
-         * The number of the last exception its listener threw, drawn from {@link #failures} in a finally block of the
-         * call; {@code 0} while it threw none. Orders the subscriptions of a dispatch ({@link #turns}).
+         * The number of the last exception that left a call of its listener, drawn from {@link #failures} in a finally
+         * block of the call; {@code 0} while none did. Orders the subscriptions of a dispatch ({@link #turns}).
          */
         private volatile long lastFailure;
 
@@ -439,8 +441,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     returned = true;
                 } finally {
                     if (!returned) {
-                        // the listener threw: its subscription moves behind every one whose listener did not throw
-                        // since, so a listener that throws on every commit keeps no other from its commits
+                        // an exception left the call, thrown by the listener or by one a save within the call
+                        // reached: its subscription moves behind every one whose call no exception left since
                         lastFailure = failures.incrementAndGet();
                         // every commit of this move it was handed, the one that threw included,
                         // counts as delivered, also one that is no ancestor of the one that threw (a parent of a merge
