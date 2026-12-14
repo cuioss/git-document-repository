@@ -38,7 +38,8 @@ import org.jspecify.annotations.Nullable;
  * conditions, and a {@code pattern} or a key of {@code patternProperties} that does not compile as a regular expression
  * ({@link #checkPatterns}). The checks reach every schema of the file a validator may apply, those that only a
  * reference selects (also under a keyword the dialect does not define) included. Every reason is fixed and quotes
- * nothing of the schema; the reason of a pattern names its keyword location, never the pattern.
+ * nothing of the schema; the reason of a pattern names its keyword location, never the pattern, with every key of an
+ * enclosing {@code patternProperties} named {@code *}, since such a key is a pattern as well.
  * <p>
  * The chain bound is checked from every schema object of the file, so a chain that only a sub-schema deep under
  * {@code properties} or {@code items} starts is refused as well. With the nesting limit {@value DataNode#MAX_DEPTH} of
@@ -136,12 +137,13 @@ final class SchemaChecks {
      * meta-schema is an annotation only. Refused at parse, no validation and no walk of {@code required}
      * ({@link MandatoryFields}, {@link EvaluatedLocations}) ever meets a pattern that does not compile.
      *
-     * @return the reason naming the keyword location, the JSON Pointer of the schema with the keyword, and never the
+     * @return the reason naming the keyword location, the JSON Pointer of the schema with the keyword in which every
+     *         key of an enclosing {@value #PATTERN_PROPERTIES} is {@code *} ({@link #withoutPatternKeys}), and never a
      *         pattern; {@code null} when every pattern compiles
      */
     private static @Nullable String checkPatterns(SchemaResources resources, Map<?, ?> schema) {
         @Nullable String pointer = resources.pointerOf(schema);
-        String location = pointer == null ? "" : pointer;
+        String location = pointer == null ? "" : withoutPatternKeys(pointer);
         if (schema.get(PATTERN) instanceof String pattern && !compiles(pattern)) {
             return location + "/" + PATTERN + ": " + NOT_A_PATTERN;
         }
@@ -153,6 +155,30 @@ final class SchemaChecks {
             }
         }
         return null;
+    }
+
+    /**
+     * A JSON Pointer with every segment that directly follows a {@value #PATTERN_PROPERTIES} segment replaced by
+     * {@code *}: that segment is a key of {@value #PATTERN_PROPERTIES}, a pattern of the schema, which a reason never
+     * names (GDR-NFR-3). The segment after a replaced key is a keyword again. A segment that only looks like the
+     * keyword, such as a property named {@value #PATTERN_PROPERTIES}, makes the next segment {@code *} as well, which
+     * hides more, never less.
+     *
+     * @param pointer a JSON Pointer of the file, {@code ""} for the root
+     * @return the pointer with those segments replaced
+     */
+    private static String withoutPatternKeys(String pointer) {
+        String[] segments = pointer.split("/", -1);
+        boolean key = false;
+        for (int index = 0; index < segments.length; index++) {
+            if (key) {
+                segments[index] = "*";
+                key = false;
+            } else {
+                key = PATTERN_PROPERTIES.equals(segments[index]);
+            }
+        }
+        return String.join("/", segments);
     }
 
     /** Whether a text compiles as a regular expression of {@link Pattern}, without flags. */

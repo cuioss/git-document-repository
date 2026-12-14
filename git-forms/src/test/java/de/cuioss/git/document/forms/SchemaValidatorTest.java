@@ -345,7 +345,15 @@ class SchemaValidatorTest {
                     Arguments.of("a patternProperties key that does not compile",
                             "{ \"type\": \"object\", \"patternProperties\": { \"[\": { \"type\": \"string\" } },"
                                     + " \"required\": [\"a\"] }",
-                            "/patternProperties: a key not a regular expression that compiles"));
+                            "/patternProperties: a key not a regular expression that compiles"),
+                    Arguments.of("a pattern that does not compile below an e-mail shaped patternProperties key",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } }",
+                            "/patternProperties/*/pattern: not a regular expression that compiles"),
+                    Arguments.of("a patternProperties key that does not compile below an e-mail shaped key",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"object\", \"patternProperties\": { \"[\": {} } } } }",
+                            "/patternProperties/*/patternProperties: a key not a regular expression that compiles"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-2: {0} is MALFORMED, naming the schema file")
