@@ -497,7 +497,8 @@ does not apply, is already completed or is not completed.
 choose a transition or stage operation it allows.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
-|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize.
+|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds
+an earlier save: for a numbered entry also when that save has the same data.
 |The saved state stays on the working or collection branch; perform the same transition again to finalize it. A new
 numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number.
 |`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or finalizes, or a predecessor
@@ -520,8 +521,11 @@ Each passed-on outcome and what to do:
 * *Conflicting save*: `Result.Conflicting` with the paths. Read again, resolve, perform again.
 * *Autosave overtaken*: `Result.Conflicting` with the paths, when a file the call had read changed before its draft
 write: the author wrote the draft while the call ran, or, where there was no draft yet, the branch the new draft starts
-from moved. Nothing is saved. The draft is restored, best effort, to what it held right before the write. A restore that
-fails or is skipped leaves the write of the call in the draft, so read the draft before performing again.
+from moved. Nothing is saved. The draft is restored, best effort, to what it held right before the write. A restore
+that fails, or that is skipped because the person directory now answers another pseudonym for the caller, leaves the
+write of the call in the draft. A restore skipped for another reason writes nothing, and the draft is as later writes
+left it: a later draft write of the author changed every path the call wrote, the draft no longer exists, or it was
+written again after a save deleted it. Either way, read the draft before performing again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.

@@ -925,12 +925,29 @@ transition was verified.
   moved after it, for example by another writer's or clone's save of the same document.
 
 The pin guards only the writing of a new version commit. When an earlier finalize of the document is merged into
-`main` but its version is missing, the store completes that finalize by creating the version, whose commit holds an
-older state, and reports `Version.newerSaveExists()`. The transition then returns `NotPerformed` with
-`SAVED_NOT_FINALIZED` and the detail `finalize: an earlier finalize was completed, the saved state is not finalized`.
-`Performed` is returned only for a version of the saved state. A finalize that fails after the save is returned as the
-passed-on outcome of the store and leaves the saved state in place, with no compensating write. The pin's refusal is the passed-on `CONFLICT` with the
-detail `<branch>: no longer points to the saved commit`.
+`main` but its version is missing, the store completes that finalize by creating the version, whose commit holds the
+state of an earlier save. It reports `Version.newerSaveExists()` when the saved commit is newer than what that version
+merged; for a numbered entry it compares only the entry's files, so an earlier save with the same bytes is not newer
+(xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). `TransitionSave.finalizeVersion` therefore
+checks a version of a numbered entry that the store does not report newer by the rule a resumed finalize uses for the
+highest version (`TransitionContext.versionHolds`, below): the newest commit of the saved commit's history that changed
+the entry's file must be in the history of the version commit's `Source-Commit`. The trailer is never compared with the
+saved commit for equality: the collection branch is shared, and a resumed finalize pins the tip, which can be the save
+of another entry. A per-document version needs no such check, because its merged parent is compared by the store.
+
+The transition returns `NotPerformed` with `SAVED_NOT_FINALIZED` and the detail
+`finalize: an earlier finalize was completed, the saved state is not finalized` when the store reports
+`newerSaveExists`, or when a numbered version does not hold the saved state by that rule. For example, a finalize of
+`approve` whose version was not pushed, a cycle without a change, and a second `approve`: the store completes the first
+`approve`'s version for the second, and the second's saved state has none
+(`DocumentTransitionsFinalizeRetryTest#numberedCompletionOfEarlierSaveIsNotFinalized`). A completed version of the
+entry's own save after a save of another entry holds it and is `Performed`
+(`DocumentTransitionsFinalizeRetryTest#numberedCompletionAfterOtherEntrySaveIsPerformed`). A failed read of the clone
+or a history that cannot be read during that check ends the call with the passed-on failure. `Performed` is returned
+only for a version of the saved state. A finalize that fails after the save is returned as the passed-on outcome of
+the store and leaves the saved state in place, with no compensating write; so does a version that cannot be checked.
+Either carries the key a save of the call allocated (<<GDR-FORMS-9>>). The pin's refusal is the passed-on `CONFLICT`
+with the detail `<branch>: no longer points to the saved commit`.
 
 === Resuming an Incomplete Finalize
 
@@ -972,7 +989,8 @@ Completeness is decided per kind of key:
   with `RevCommit.getFooterLines` of JGit 7.8.1, which compares the key without regard to case. The collection branch
   is shared by every entry, so its tip moves without the entry changing. The finalize is complete when the newest
   commit of the tip's history that changed the entry's file (`RepositoryReader.history` of `git-core`) is in the
-  history of the commit the trailer of the key's highest version names. Older versions are ignored. So a save of
+  history of the commit the trailer of the key's highest version names (`TransitionContext.versionHolds`, the rule a
+  finalize also applies to a version the store completed). Older versions are ignored. So a save of
   another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
   version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
   trailer falls back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry
@@ -1219,10 +1237,13 @@ operation, and the file of the document or entry when the caller does not edit i
 autosave it never read. `DraftStaging` therefore compares what it read with what the parent of the written commit
 holds, for every transition, not only a stage operation. When they differ, nothing is saved, the draft is restored as
 above and the result is `Conflicting` at those paths. They also differ when there was no draft yet and the branch the
-new draft starts from moved between the read and the write. The restore is best effort, as below: when it fails or is
-skipped, the draft keeps the write of the call, and the autosave stays only in the history of the draft. After a
-restore, the transition performed again reads the autosave. A file the caller edits is not compared: the caller's
-content is meant to replace it.
+new draft starts from moved between the read and the write. The restore is best effort, as below. When it fails, or
+is skipped because the person directory now answers another pseudonym for the caller, the draft keeps the write of
+the call, and the autosave stays only in the history of the draft. When it is skipped for another reason, it writes
+nothing and the draft is as later writes left it: a later draft write of the author changed every path the call wrote,
+the draft no longer exists, or its tip lacks the call's draft commit in its history. After a restore, the transition
+performed again reads the autosave. A file the caller edits is not compared: the caller's content is meant to replace
+it.
 
 Draft writes take no lock against a running save, so the author may write the draft again while the operation runs.
 The restore does not overwrite a write it sees:

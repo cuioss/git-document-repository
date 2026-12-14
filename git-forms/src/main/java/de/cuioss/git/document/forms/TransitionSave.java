@@ -261,12 +261,20 @@ final class TransitionSave {
      * The finalize of a transition on {@code finalize}, pinned to the commit the transition saved, or that a resumed
      * transition found on the tip: a new version commit is written only from that commit, so the version holds exactly
      * the saved state. When an earlier version of the document is merged but its reference is missing, the store only
-     * completes that version and reports {@link Version#newerSaveExists()}: its commit holds an older state, so the
-     * transition is {@link FormsOutcome#SAVED_NOT_FINALIZED} and performing it again finalizes the saved state. A
-     * failure leaves the saved state in place, and so does a branch that moved after the save, which the store refuses
-     * with the passed-on outcome it returns; no compensating write is made. A failed finalize and a finalize that
-     * created no version of the saved state carry the key of the running number the save of this call allocated, under
-     * which the caller performs the transition again: the retry resumes the finalize and allocates no second number.
+     * completes that version. It reports {@link Version#newerSaveExists()} when the saved commit is newer than what
+     * that version merged; for a numbered entry it compares only the entry's files, so a version written for an earlier
+     * save of the same bytes is reported as not newer. Such a version of a numbered entry is checked as a resumed
+     * finalize checks the highest version ({@link TransitionContext#versionHolds}): the newest commit of the saved
+     * commit's history that changed the entry's file must be in the history of the version's {@code Source-Commit},
+     * which is never compared with the saved commit for equality, because the collection branch is shared and the
+     * saved commit of a resumed finalize can be the save of another entry. A completed version of another save, newer
+     * by the store or not held by that check, leaves the transition {@link FormsOutcome#SAVED_NOT_FINALIZED}, and
+     * performing it again finalizes the saved state. A failure leaves the saved state in place, and so does a branch
+     * that moved after the save, which the store refuses with the passed-on outcome it returns; no compensating write
+     * is made. A failed finalize, a finalize whose version cannot be checked (a failed read of the clone or a history
+     * that cannot be read) and a finalize that created no version of the saved state carry the key of the running
+     * number the save of this call allocated, under which the caller performs the transition again: the retry resumes
+     * the finalize and allocates no second number.
      *
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
      *                  none, and for a resumed finalize
@@ -281,6 +289,20 @@ final class TransitionSave {
         Version version = Objects.requireNonNull(finalized.value());
         if (version.newerSaveExists()) {
             return TransitionOutcomes.savedNotFinalized(allocated);
+        }
+        if (context.numbered()) {
+            FormsResult<Boolean> holds;
+            try {
+                holds = context.versionHolds(version.commitId(), context.documentPath(key), savedCommitId);
+            } catch (ReadFailure e) {
+                return TransitionOutcomes.readFailed(e, allocated);
+            }
+            if (!holds.isOk()) {
+                return TransitionOutcomes.notPerformed(holds, allocated);
+            }
+            if (!Boolean.TRUE.equals(holds.value())) {
+                return TransitionOutcomes.savedNotFinalized(allocated);
+            }
         }
         return new Result.Performed(version.commitId(), key, version);
     }

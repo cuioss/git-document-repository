@@ -249,7 +249,7 @@ final class TransitionContext {
             return FormsResult.ok(Optional.empty());
         }
         FormsResult<Boolean> finalized = definition.kind().isNumbered()
-                ? latestVersionHolds(key, documentPath, tip.get(), saved.get())
+                ? latestVersionHolds(key, documentPath, tip.get())
                 : FormsResult.ok(anyVersionContains(key, tip.get()));
         if (!finalized.isOk()) {
             return new FormsResult<>(finalized.outcome(), null, finalized.detail());
@@ -310,30 +310,62 @@ final class TransitionContext {
     }
 
     /**
-     * Whether the highest version of a numbered key holds the saved state of the tip: the newest commit of the tip's
-     * history that changed the entry's file is in the history of the commit the trailer {@value #SOURCE_COMMIT} of its
-     * version commit names; only for a version commit without that trailer, the file of the version is byte for byte
-     * the saved file. The history is read with {@link RepositoryReader#history(Repository, String, String, int)}.
+     * Whether the highest version of a numbered key holds the saved state of the tip, by the rule of
+     * {@link #versionHolds}.
      *
-     * @return {@link FormsOutcome#OK} with whether it does, or the passed-on outcome of a history that cannot be read
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version, or the
+     *         passed-on outcome of a history that cannot be read
      */
-    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String documentPath, String tipCommitId,
-            byte[] saved) {
+    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String documentPath, String tipCommitId) {
         Optional<String> latest = clone.latestVersionTarget(key);
         if (latest.isEmpty()) {
             return FormsResult.ok(false);
         }
-        List<String> sources = clone.trailerValues(latest.get(), SOURCE_COMMIT);
+        return versionHolds(latest.get(), documentPath, tipCommitId);
+    }
+
+    /**
+     * Whether the kind is numbered (GDR-FORMS-9).
+     *
+     * @return whether the entries of the kind carry running numbers
+     */
+    boolean numbered() {
+        return definition.kind().isNumbered();
+    }
+
+    /**
+     * Whether a version commit of a numbered entry holds the saved state of a commit (GDR-FORMS-5): the newest commit
+     * of the saved commit's history that changed the entry's file is in the history of the commit the trailer
+     * {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by every
+     * entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
+     * equality. Only for a version commit without that trailer, the file of the version is byte for byte the file of
+     * the saved commit. The history is read with {@link RepositoryReader#history(Repository, String, String, int)}.
+     *
+     * @param versionCommitId the full id of the version commit, or of a Git tag of it
+     * @param documentPath    the path of the entry's file
+     * @param savedCommitId   the full id of the saved commit, which holds the entry's file
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no such file;
+     *         or the passed-on outcome of a history that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
+     *                                 does not hold included
+     */
+    FormsResult<Boolean> versionHolds(String versionCommitId, String documentPath, String savedCommitId) {
+        List<String> sources = clone.trailerValues(versionCommitId, SOURCE_COMMIT);
         if (sources.isEmpty()) {
-            Optional<byte[]> finalized = clone.readAt(latest.get(), documentPath);
-            return FormsResult.ok(finalized.isPresent() && Arrays.equals(finalized.get(), saved));
+            Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);
+            Optional<byte[]> saved = clone.readAt(savedCommitId, documentPath);
+            return FormsResult.ok(finalized.isPresent() && saved.isPresent()
+                    && Arrays.equals(finalized.get(), saved.get()));
         }
-        GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, documentPath, 1);
+        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, documentPath, 1);
         if (!history.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(history));
         }
-        // the tip holds the file, so at least one commit of its history changed it
-        String changed = Objects.requireNonNull(history.value()).getFirst().id();
+        List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
+        if (changes.isEmpty()) {
+            return FormsResult.ok(false);
+        }
+        String changed = changes.getFirst().id();
         return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed)));
     }
 

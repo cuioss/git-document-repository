@@ -75,10 +75,13 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code finalize} is the same single save, whose commit carries the state and the regenerated output, followed by
  * {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
- * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds an
- * older state, and reports {@link Version#newerSaveExists()}: the transition is then
- * {@link FormsOutcome#SAVED_NOT_FINALIZED}, and {@link Result.Performed} is returned only for a version of the saved
- * state. A finalize that fails after the save is passed on and leaves the saved state in place; a branch that moved
+ * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds the
+ * state of an earlier save. The transition is then {@link FormsOutcome#SAVED_NOT_FINALIZED} when the store reports
+ * {@link Version#newerSaveExists()}, and, for a numbered entry, also when the version's {@code Source-Commit} does not
+ * have in its history the newest commit of the saved commit that changed the entry's file, although the entry's file
+ * has the same bytes: the store compares only those bytes for a numbered entry. {@link Result.Performed} is returned
+ * only for a version of the saved state. A finalize that fails after the save is passed on and leaves the saved state
+ * in place; a branch that moved
  * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
  * compensating write is made.</li>
  * </ul>
@@ -154,7 +157,7 @@ public final class DocumentTransitions {
     /** The detail of a transition whose verifier returned no result. */
     static final String VERIFIER_NO_RESULT_DETAIL = "identity: verifier: no result";
 
-    /** The detail of a finalize that only completed an earlier finalize of an older state. */
+    /** The detail of a finalize that only completed an earlier finalize of another save. */
     static final String SAVED_NOT_FINALIZED_DETAIL = "finalize: an earlier finalize was completed, the saved state is not"
             + " finalized";
 
@@ -250,8 +253,8 @@ public final class DocumentTransitions {
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
-     *         finalize that only completed an earlier finalize of an older state, the saved state staying on the branch until the
-     *         transition is performed again, or the passed-on outcome of the store or of Git, for example
+     *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
+     *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         the non-success of the person directory that resolves the pseudonym of the caller,
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
      *         {@link GitOutcome#FAILED} when it returned no result,
@@ -665,8 +668,13 @@ public final class DocumentTransitions {
          * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5), or a transition whose draft write
          * overtook a change it had not read, at those paths (GDR-FORMS-5): an autosave of the author, or, where there
          * was no draft yet, a commit that moved the branch the new draft started from. Nothing was saved. In the second
-         * case the draft is restored, best effort, to what it held right before the write. A restore that fails or is
-         * skipped leaves the write of the transition in the draft, so read the draft before performing again.
+         * case the draft is restored, best effort, to what it held right before the write. A restore that fails leaves
+         * the draft as it is, the write of the transition included, and so does one that is skipped because the person
+         * directory now answers another pseudonym for the caller. A restore skipped for any other reason writes
+         * nothing and leaves the draft as later writes left it: a later draft write of the author changed every path
+         * the transition wrote, the draft no longer exists, or it was written again from a commit that does not have
+         * the transition's draft commit in its history. A path a later draft write changed is left as that write left
+         * it also when the other paths are restored. Either way, read the draft before performing again.
          *
          * @param paths the conflicting paths, repository-relative, sorted and distinct; never empty
          * @since 0.1
