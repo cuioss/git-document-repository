@@ -148,11 +148,21 @@ class AnchorEngineTest {
 
     private static StoreConfiguration configuration(@Nullable String provider, @Nullable Boolean versions,
             Duration retry) {
+        return configuration(provider, versions, retry, null);
+    }
+
+    private static StoreConfiguration configuration(@Nullable String provider, @Nullable Boolean versions,
+            Duration retry, @Nullable Path allowedSigners) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
-        tree.put("signing", Map.of("key", word()));
+        Map<String, Object> signing = new LinkedHashMap<>();
+        signing.put("key", word());
+        if (allowedSigners != null) {
+            signing.put("allowed-signers", allowedSigners.toString());
+        }
+        tree.put("signing", signing);
         Map<String, Object> anchor = new LinkedHashMap<>();
         if (provider != null) {
             anchor.put("provider", provider);
@@ -228,6 +238,19 @@ class AnchorEngineTest {
 
     private Fixture open(LocalRemote remote) {
         return open(remote, new ScriptedAnchorProvider("a" + word()), null, NO_RETRY);
+    }
+
+    /** A writer whose configuration names an allowed-signers file and which signs with the key of the source. */
+    private Fixture open(LocalRemote remote, ScriptedAnchorProvider provider, Path allowedSigners,
+            TestKeys.Source source) {
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+        var operations = new ScriptedRepositoryOperations();
+        var clock = new MovableClock(Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next()));
+        var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
+                configuration(provider.id(), null, NO_RETRY, allowedSigners), List.of(),
+                new StoreProviders(source, persons, provider), operations, clock));
+        return new Fixture(writer, operations, provider, clock);
     }
 
     /** Writes a commit holding one generated file onto a reference of a repository, forcing the reference. */
@@ -399,6 +422,52 @@ class AnchorEngineTest {
                     () -> assertTrue(open.isOk(), () -> "the writer stays open: " + open.detail()),
                     () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, "anchor: the writer is closed"), closed,
                             "a close after the due check closes the writer"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Held branches (GDR-STORE-26)")
+    class Held {
+
+        @Test
+        @DisplayName("GDR-STORE-26: no checkpoint while a branch is held, a version is anchored, the checkpoint follows")
+        void noCheckpointWhileHeld(@Remote LocalRemote remote) throws Exception {
+            var keys = BranchHoldTest.Keys.generate();
+            var paths = BranchHoldTest.Paths.generate();
+            Map<String, String> base = new LinkedHashMap<>();
+            base.put(paths.inside(), word());
+            base.put(paths.outside(), word());
+            var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, keys.unrestricted(), base);
+            var key = document();
+            BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), keys.unrestricted(),
+                    BranchHoldTest.files(base, paths.inside(), word()), main);
+            var heldBranch = StoreReferences.HEADS + "c" + word();
+            var offending = BranchHoldTest.commit(remote.repository(), heldBranch, keys.restricted(),
+                    BranchHoldTest.files(base, paths.outside(), word()), main);
+            var file = temp.resolve(word() + ".allowed");
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+
+            try (var fixture = open(remote, new ScriptedAnchorProvider("a" + word()), file, keys.writer())) {
+                var version = value(fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key));
+                var whileHeld = fixture.anchor();
+                var checkpointsWhileHeld = refs(remote.repository(), StoreReferences.CHECKPOINTS);
+                var held = fixture.writer().heldBranches();
+                BranchHoldTest.commit(remote.repository(), heldBranch, keys.unrestricted(), base, offending);
+                fixture.clock().advance(INTERVAL.plusMinutes(1));
+
+                var afterRelease = fixture.anchor();
+
+                var checkpoint = checkpoint(remote.repository(), 1);
+                assertAll(
+                        () -> assertEquals(List.of(new StoreWriter.HeldBranch(heldBranch, main.name(),
+                                offending.name())), held, "the branch was held"),
+                        () -> assertEquals(List.of(version.commitId()), whileHeld.anchored(),
+                                "the version commit is anchored while the branch is held"),
+                        () -> assertTrue(checkpointsWhileHeld.isEmpty(), "no checkpoint tag while held"),
+                        () -> assertEquals(List.of(), fixture.writer().heldBranches(), "released"),
+                        () -> assertEquals(List.of(checkpoint.name()), afterRelease.anchored(),
+                                "the checkpoint is created after the release"));
+            }
         }
     }
 

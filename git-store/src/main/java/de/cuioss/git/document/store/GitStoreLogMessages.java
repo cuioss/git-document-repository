@@ -137,6 +137,17 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(10)
                 .build();
+
+        /**
+         * A branch of the clone no longer held before an offending commit reads on (GDR-STORE-26): the repository alias,
+         * the offending commit id that held it and the commit id the branch points at now, never the branch, whose name
+         * may carry a document id, a key, a principal or a path.
+         */
+        public static final LogRecord HOLD_RELEASED = LogRecordModel.builder()
+                .template("Released the hold of a branch of repository %s before commit %s, now at commit %s")
+                .prefix(PREFIX)
+                .identifier(11)
+                .build();
     }
 
     /**
@@ -282,6 +293,19 @@ public final class GitStoreLogMessages {
                 .template("Did not close the writer of repository %s, close it after the callback returned: %s")
                 .prefix(PREFIX)
                 .identifier(114)
+                .build();
+
+        /**
+         * A branch of the clone is held before a commit signed with a key restricted to paths that changes a path
+         * outside them (GDR-STORE-26); the store reads and writes the branch no further until a commit signed with an
+         * unrestricted key restores the files: the repository alias, the commit id the branch is held at ({@code none}
+         * when no commit of it can be read) and the offending commit id, never the branch, a key, a principal or a
+         * path.
+         */
+        public static final LogRecord BRANCH_HELD = LogRecordModel.builder()
+                .template("Held a branch of repository %s at commit %s before the commit %s outside the paths of its key")
+                .prefix(PREFIX)
+                .identifier(115)
                 .build();
     }
 }

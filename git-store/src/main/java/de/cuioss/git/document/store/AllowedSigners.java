@@ -165,8 +165,12 @@ public final class AllowedSigners {
 
     private final List<Entry> entries;
 
-    private AllowedSigners(List<Entry> entries) {
+    /** The stripped lines that list a key, in file order; compared only, never logged or returned (GDR-NFR-3). */
+    private final List<String> lines;
+
+    private AllowedSigners(List<Entry> entries, List<String> lines) {
         this.entries = List.copyOf(entries);
+        this.lines = List.copyOf(lines);
     }
 
     /**
@@ -280,6 +284,28 @@ public final class AllowedSigners {
      */
     public int size() {
         return entries.size();
+    }
+
+    /**
+     * Tells whether an entry restricts its key to paths (GDR-STORE-26); without one no commit can be
+     * {@link SignatureVerification.Reason#OUTSIDE_PATHS}, so the store checks nothing to hold a branch.
+     *
+     * @return whether a line carries {@code paths}
+     */
+    boolean restricted() {
+        return entries.stream().anyMatch(entry -> entry.paths() != null);
+    }
+
+    /**
+     * Tells whether another read lists the same keys: the same lines that list a key, stripped, in the same order,
+     * comments and blank lines left out. The store checks every commit of a branch again when the file changed
+     * ({@link BranchHold}).
+     *
+     * @param other the other read, or {@code null}
+     * @return whether both list the same lines
+     */
+    boolean sameLines(@Nullable AllowedSigners other) {
+        return other != null && lines.equals(other.lines);
     }
 
     /**
@@ -421,11 +447,13 @@ public final class AllowedSigners {
 
     private static StoreResult<AllowedSigners> parse(List<String> lines, boolean pathsAllowed) {
         List<Entry> entries = new ArrayList<>();
+        List<String> listed = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index).strip();
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
             }
+            listed.add(line);
             var parsed = parseLine(line);
             if (parsed instanceof Line.Refused(String reason)) {
                 return StoreResult.of(StoreOutcome.MALFORMED, "line " + (index + 1) + ": " + reason);
@@ -436,7 +464,7 @@ public final class AllowedSigners {
             }
             entries.add(entry);
         }
-        return StoreResult.ok(new AllowedSigners(entries));
+        return StoreResult.ok(new AllowedSigners(entries, listed));
     }
 
     private static Line parseLine(String line) {

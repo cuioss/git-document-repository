@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
 
 /**
  * The reference layout of a repository of the store (GDR-STORE-2): the finalized state, the working and collection
- * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts and the push
- * reference specifications.
+ * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts, the push reference
+ * specifications, and the clone-only fetched branches with the fetch reference specifications (GDR-STORE-26).
  * <p>
  * Every reference name is built from segments that contain no character git-check-ref-format(1) forbids, no dot and no
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
@@ -90,6 +90,24 @@ public final class StoreReferences {
 
     /** The prefix of every branch; the one home of the constant in {@code git-store}. */
     static final String HEADS = "refs/heads/";
+
+    /**
+     * The prefix of the clone-only references of the fetched branches, {@code refs/fetched/heads/} (GDR-STORE-26): every
+     * fetch of the store writes the remote branch {@code refs/heads/<branch>} to {@code refs/fetched/heads/<branch>},
+     * and the store moves its own {@code refs/heads/<branch>} only to a checked commit ({@link BranchHold}), so no
+     * reader of the clone sees an unchecked tip. Outside {@code refs/heads/}, {@code refs/tags/} and
+     * {@code refs/notes/}, so it is never pushed and never listed by a checkpoint.
+     */
+    static final String FETCHED_HEADS = "refs/fetched/heads/";
+
+    /**
+     * The fetch reference specifications of every fetch of the store's branches, Git tags and notes: the branches into
+     * {@link #FETCHED_HEADS}, the Git tags and the notes mirrored to the same name, each forced. A pruning fetch with
+     * them deletes only references below these destinations, never a draft, an applied-draft reference or a branch of
+     * the clone, which {@link BranchHold} deletes when its fetched reference is gone.
+     */
+    static final List<String> FETCH_REF_SPECS = List.of("+" + HEADS + "*:" + FETCHED_HEADS + "*",
+            "+refs/tags/*:refs/tags/*", "+refs/notes/*:refs/notes/*");
 
     /** The remote of every bare clone of the store; the one home of the constant in {@code git-store}. */
     static final String ORIGIN = "origin";

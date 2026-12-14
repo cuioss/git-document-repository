@@ -304,9 +304,12 @@ public final class SignatureVerification {
      * @param outsidePaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths, sorted; empty
      *                     for every other result. They are for the store's own comparison and never logged or
      *                     returned in a detail (GDR-NFR-3)
+     * @param unrestricted whether the signature is valid and its key counts for every path at the committer time: no
+     *                     valid entry of the key carries {@code paths}, or one valid entry carries none; {@code false}
+     *                     for every unverified commit and for a valid one of a restricted key
      */
     record CommitCheck(ObjectId id, long time, List<ObjectId> parents, @Nullable Reason reason,
-            List<String> outsidePaths) {
+            List<String> outsidePaths, boolean unrestricted) {
 
         CommitCheck {
             parents = List.copyOf(parents);
@@ -315,7 +318,8 @@ public final class SignatureVerification {
 
         @Override
         public String toString() {
-            return "CommitCheck[id=" + id.name() + ", reason=" + reason + ", outsidePaths=" + outsidePaths.size() + "]";
+            return "CommitCheck[id=" + id.name() + ", reason=" + reason + ", outsidePaths=" + outsidePaths.size()
+                    + ", unrestricted=" + unrestricted + "]";
         }
     }
 
@@ -379,11 +383,11 @@ public final class SignatureVerification {
             ObjectLoader large = reader.open(id, ObjectReader.OBJ_ANY);
             if (large.getType() != Constants.OBJ_COMMIT) {
                 // an annotated tag or another object above the bound is not parsed, so nothing behind it is reached
-                return new CommitCheck(id, 0, List.of(), Reason.MALFORMED, List.of());
+                return new CommitCheck(id, 0, List.of(), Reason.MALFORMED, List.of(), false);
             }
             try (InputStream in = new BufferedInputStream(large.openStream())) {
                 CommitHeader header = CommitHeader.read(id, in);
-                return new CommitCheck(id, header.time(), header.parents(), Reason.MALFORMED, List.of());
+                return new CommitCheck(id, header.time(), header.parents(), Reason.MALFORMED, List.of(), false);
             }
         }
         byte[] raw = reader.open(id, Constants.OBJ_COMMIT).getBytes(ExplicitSave.BLOB_LIMIT);
@@ -394,7 +398,8 @@ public final class SignatureVerification {
         try {
             List<ObjectId> parents = Arrays.stream(commit.getParents()).map(AnyObjectId::copy).toList();
             Verdict verdict = check(reader, raw, commit, allowedSigners);
-            return new CommitCheck(id, commit.getCommitTime(), parents, verdict.reason(), verdict.outsidePaths());
+            return new CommitCheck(id, commit.getCommitTime(), parents, verdict.reason(), verdict.outsidePaths(),
+                    verdict.unrestricted());
         } finally {
             commit.disposeBody();
         }
@@ -405,13 +410,18 @@ public final class SignatureVerification {
      *
      * @param reason       why its signature is not valid; {@code null} for a valid one
      * @param outsidePaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths
+     * @param unrestricted whether the signature is valid and its key counts for every path
      */
-    private record Verdict(@Nullable Reason reason, List<String> outsidePaths) {
+    private record Verdict(@Nullable Reason reason, List<String> outsidePaths, boolean unrestricted) {
 
-        static final Verdict VALID = new Verdict(null, List.of());
+        /** A valid signature of a key that counts for every path. */
+        static final Verdict VALID = new Verdict(null, List.of(), true);
+
+        /** A valid signature of a restricted key whose commit changes only paths inside its scope. */
+        static final Verdict VALID_IN_SCOPE = new Verdict(null, List.of(), false);
 
         static Verdict of(Reason reason) {
-            return new Verdict(reason, List.of());
+            return new Verdict(reason, List.of(), false);
         }
     }
 
@@ -460,7 +470,7 @@ public final class SignatureVerification {
     private static Verdict scoped(ObjectReader reader, RevCommit commit, AllowedSigners.PathScope scope)
             throws IOException {
         List<String> outside = changedPaths(reader, commit).stream().filter(path -> !scope.contains(path)).toList();
-        return outside.isEmpty() ? Verdict.VALID : new Verdict(Reason.OUTSIDE_PATHS, outside);
+        return outside.isEmpty() ? Verdict.VALID_IN_SCOPE : new Verdict(Reason.OUTSIDE_PATHS, outside, false);
     }
 
     /**

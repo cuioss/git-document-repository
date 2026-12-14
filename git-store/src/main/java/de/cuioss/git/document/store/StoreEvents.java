@@ -196,7 +196,9 @@ final class StoreEvents {
     }
 
     /**
-     * Collects the reference updates of a fetch, leaving out every reference whose id did not change.
+     * Collects the reference updates of a fetch, leaving out every reference whose id did not change and every
+     * clone-only fetched branch below {@link StoreReferences#FETCHED_HEADS}, which no reader of the clone reads: the
+     * moves of the branches of the clone are added by {@link BranchHold} (GDR-STORE-26).
      *
      * @param updates the updated references of the fetch
      * @param into    the updates of the operation
@@ -206,7 +208,8 @@ final class StoreEvents {
             return;
         }
         for (RepositoryOperations.RefUpdate update : updates) {
-            if (!Objects.equals(update.oldId(), update.newId())) {
+            if (!Objects.equals(update.oldId(), update.newId())
+                    && !update.ref().startsWith(StoreReferences.FETCHED_HEADS)) {
                 into.add(new Update(update.ref(), update.oldId(), update.newId()));
             }
         }

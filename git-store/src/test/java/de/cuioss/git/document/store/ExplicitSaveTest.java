@@ -52,7 +52,6 @@ import java.util.stream.IntStream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -919,9 +918,9 @@ class ExplicitSaveTest {
                         () -> assertEquals(kept, fixture.localTip(keptRef), "the unsaved draft is kept"),
                         () -> assertEquals(kept, fixture.localTip(keptApplied),
                                 "its applied-draft reference is kept"),
-                        () -> assertEquals(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS,
+                        () -> assertEquals(StoreReferences.FETCH_REF_SPECS,
                                 fixture.operations().fetches().getLast().refSpecs(),
-                                "the save fetches the mirrored namespaces only"));
+                                "the save fetches the branches below refs/fetched/heads/, the Git tags and notes only"));
             }
         }
 

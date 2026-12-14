@@ -29,6 +29,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
 import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -122,6 +123,10 @@ public final class StoreWriter implements AutoCloseable {
      * {@code signing.key}, the person directory resolves the author pseudonym of every draft, save and finalize
      * (GDR-STORE-19), and the anchor provider, when one is active, anchors the version commits and checkpoints of the
      * repository (GDR-STORE-15).
+     * <p>
+     * Before the writer is returned, every branch of the clone is checked against the configured
+     * {@code signing.allowed-signers} and held before a commit outside the paths of its key (GDR-STORE-26,
+     * {@link #heldBranches()}).
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -140,7 +145,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link GitOutcome#UNREACHABLE}, {@link GitOutcome#CREDENTIALS_INVALID},
      *         {@link GitOutcome#REFUSED_BY_POLICY}, {@link GitOutcome#FAILED}, or {@link GitOutcome#NOT_A_REPOSITORY}
      *         with the detail {@code <alias>: clone: remote does not match the registry} for an existing clone whose
-     *         remote is not the registered one; no detail names a URL, a credential, a key reference, a collection or
+     *         remote is not the registered one; the non-success of reading a configured
+     *         {@code signing.allowed-signers}, or the passed-on {@link GitOutcome#FAILED} of a clone whose branches
+     *         cannot be checked, the clone released; no detail names a URL, a credential, a key reference, a collection or
      *         a path
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
@@ -319,7 +326,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code message: a line starts with ---}, never the message) or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
      *         kept), {@link StoreOutcome#REFUSED} for a
-     *         signing key source that refuses or a key of another type than Ed25519,
+     *         signing key source that refuses or a key of another type than Ed25519, or with the detail
+     *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
+     *         ({@link #heldBranches()}, GDR-STORE-26), nothing pushed,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
@@ -446,7 +455,10 @@ public final class StoreWriter implements AutoCloseable {
      *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
      *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} with the detail
      *         {@code version: the highest version number 999999999 is reached} when the next version would exceed
-     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} or
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} with
+     *         the detail {@code <branch>: held before <commit id>} when the working or collection branch or
+     *         {@code main} is held after the fetch of an attempt ({@link #heldBranches()}, GDR-STORE-26), nothing
+     *         written or pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -544,19 +556,26 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Fetches the remote into the clone (GDR-STORE-9): every branch, Git tag and note of the remote mirrored, with the
-     * credentials of the technical user, and every local branch, Git tag and note the remote deleted pruned; drafts
-     * and applied-draft references are never pruned. The fetch runs under the shared side of the clone's maintenance
+     * Fetches the remote into the clone (GDR-STORE-9): every branch of the remote into the clone-only
+     * {@code refs/fetched/heads/<branch>}, every Git tag and note mirrored, with the credentials of the technical user,
+     * and every fetched branch, Git tag and note the remote deleted pruned; drafts and applied-draft references are
+     * never pruned. Then every branch of the clone moves to its fetched tip, or is deleted when the remote deleted it,
+     * unless it is held before a commit outside the paths of its key (GDR-STORE-26, {@link #heldBranches()}): the
+     * configured {@code signing.allowed-signers} is read again, and a held branch moves to its held tip only. The
+     * fetch runs under the shared side of the clone's maintenance
      * lock and under its transport lock; after both were released, the moved references are handed to every
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
      * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
      * {@link IndexContributor} or a {@link CommitListener} propagates unchanged to the caller; the clone keeps what the
      * fetch mirrored, and the remaining indexes and listeners of the fetch are not called.
      *
-     * @return {@link StoreOutcome#OK} with the full names of the references the fetch moved, created or deleted, sorted,
-     *         possibly none; or the passed-on Git outcome of the fetch, for example
+     * @return {@link StoreOutcome#OK} with the full names of the references of the clone the fetch moved, created or
+     *         deleted, sorted, possibly none, never a {@code refs/fetched/} reference; the non-success of reading a
+     *         configured {@code signing.allowed-signers}, for example {@link StoreOutcome#MALFORMED}, with no branch
+     *         moved; or the passed-on Git outcome of the fetch, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
-     *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
+     *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read
      */
     public StoreResult<List<String>> fetch() {
         return clone.schedules().fetch();
@@ -698,10 +717,59 @@ public final class StoreWriter implements AutoCloseable {
      * signature and the events of the store. The repository belongs to the writer, which releases it on
      * {@link #close()}; the caller never closes it, and does not use it after the writer was closed.
      *
+     * <p>
+     * A branch of the returned repository, {@code refs/heads/<branch>}, points only at a commit the writer checked: a
+     * branch held before a commit outside the paths of its key (GDR-STORE-26) stays at its held tip, or is absent when
+     * no commit of it can be read, and the commits the remote holds beyond are below the clone-only
+     * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}).
+     *
      * @return the opened bare clone
      */
     public Repository repository() {
         return clone.repository();
+    }
+
+    /**
+     * Returns the branches of the clone held before a commit outside the paths of its key (GDR-STORE-26), sorted by
+     * branch, as the last open or fetch of the writer left them. A branch is held when the configured
+     * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with
+     * that key, valid at its committer time, changes a path outside them, and no later commit signed with an
+     * unrestricted key restores the files it changed outside its paths. The clone's branch stays at the newest commit
+     * of its first-parent chain that reaches no such commit, the index and the listeners read nothing beyond, and a
+     * save or finalize onto the branch is refused with {@link StoreOutcome#REFUSED}; a new checkpoint is not created
+     * while any branch is held. The hold is released by the fetch after which the remote branch no longer reaches an
+     * unrestored commit. The list names commit ids only, never a key, a principal or a path.
+     *
+     * @return the held branches, possibly none
+     */
+    public List<HeldBranch> heldBranches() {
+        return clone.hold().heldBranches();
+    }
+
+    /**
+     * A branch of the clone held before a commit outside the paths of its key (GDR-STORE-26).
+     *
+     * @param branch            the full name of the branch, {@code refs/heads/<branch>}
+     * @param heldCommitId      the full id of the commit the branch of the clone points at; {@code null} when no commit
+     *                          of the branch can be read and the branch is absent from the clone
+     * @param offendingCommitId the full id of the oldest commit after the held one that changes a path outside the
+     *                          paths of its key and is not restored
+     * @since 0.1
+     */
+    public record HeldBranch(String branch, @Nullable String heldCommitId, String offendingCommitId) {
+
+        /**
+         * Checks the components.
+         *
+         * @param branch            the branch
+         * @param heldCommitId      the held commit, or {@code null}
+         * @param offendingCommitId the offending commit
+         * @throws NullPointerException if {@code branch} or {@code offendingCommitId} is {@code null}
+         */
+        public HeldBranch {
+            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(offendingCommitId, "offendingCommitId");
+        }
     }
 
     /**

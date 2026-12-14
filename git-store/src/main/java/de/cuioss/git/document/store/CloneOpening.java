@@ -47,7 +47,10 @@ import org.jspecify.annotations.Nullable;
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
  * user, the guard and the clock, and the {@link ExplicitSave} and {@link DocumentFinalization} with the {@link LeasePause}
- * of the arguments.
+ * of the arguments. Before the parts are built, the {@link BranchHold} of the clone checks every branch
+ * ({@link BranchHold#open}, GDR-STORE-26) under the shared maintenance lock and the transport lock; a hold that fails
+ * releases the clone and ends the open with its result. The hold is shared by every fetch, save, finalize and due
+ * check of the clone.
  */
 final class CloneOpening {
 
@@ -162,20 +165,29 @@ final class CloneOpening {
         var events = new StoreEvents(listeners, guard::insideCallback);
         var signatures = new CommitSignatures(storeRepository.alias(), signing, keyReference);
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
+        var hold = new BranchHold(bareClone, operations, user, configuration);
+        // the branches are held before the writer is returned, under the locks every fetch takes
+        StoreResult<Boolean> held = guard.shared(() -> guard.transport(hold::open));
+        if (!held.isOk()) {
+            repository.close();
+            return new StoreResult<>(held.outcome(), null, held.detail());
+        }
         var schedules = new CloneSchedules(bareClone,
                 new CloneSchedules.Transport(operations, user, configuration.fetch().interval(),
                         configuration.anchor().retryInterval()),
                 events, new AnchorEngine(bareClone, new AnchorEngine.Selection(anchor, configuration.anchor()),
-                        operations, user, committing, attempts, events),
-                closed);
+                        operations, user, committing, attempts, events, hold),
+                closed, hold);
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
-                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events),
-                        new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events),
+                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold),
+                        new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
+                                hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
-        return StoreResult.ok(new StoreClone(bareClone, events, listeners, writes, schedules));
+        return StoreResult.ok(new StoreClone(bareClone, events, listeners,
+                new StoreClone.Parts(writes, schedules, hold)));
     }
 
     /**

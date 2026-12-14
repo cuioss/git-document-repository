@@ -28,9 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -57,6 +55,7 @@ final class CloneSchedules {
     private final StoreEvents events;
     private final AnchorEngine anchors;
     private final AtomicBoolean closed;
+    private final BranchHold hold;
 
     /**
      * The registration of the schedule whose executor runs the due checks after a save, a finalize or a fetch;
@@ -100,15 +99,17 @@ final class CloneSchedules {
      * @param events    the notification seam of the clone
      * @param anchors   the anchoring engine of the clone
      * @param closed    the closed flag of the clone, set by {@link StoreClone#close()} under the anchoring lock
+     * @param hold      the hold of the branches of the clone, through which every fetch runs (GDR-STORE-26)
      * @throws NullPointerException if an argument is {@code null}
      */
     CloneSchedules(ExplicitSave.Clone clone, Transport transport, StoreEvents events, AnchorEngine anchors,
-            AtomicBoolean closed) {
+            AtomicBoolean closed, BranchHold hold) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.transport = Objects.requireNonNull(transport, "transport");
         this.events = Objects.requireNonNull(events, "events");
         this.anchors = Objects.requireNonNull(anchors, "anchors");
         this.closed = Objects.requireNonNull(closed, "closed");
+        this.hold = Objects.requireNonNull(hold, "hold");
     }
 
     /**
@@ -126,14 +127,14 @@ final class CloneSchedules {
         return result;
     }
 
+    /**
+     * Fetches through the hold of the clone, which moves every branch to its checked tip (GDR-STORE-26).
+     */
     private StoreResult<List<String>> mirror(List<StoreEvents.Update> updates) {
-        var fetched = transport.operations().fetch(FetchInput.builder().root(clone.gitDir())
-                .remote(StoreReferences.ORIGIN).refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS)
-                .credentials(transport.user().credentials()).prune(true).build());
+        StoreResult<Boolean> fetched = hold.fetch(updates);
         if (!fetched.isOk()) {
-            return StoreResult.passOn(fetched);
+            return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
-        StoreEvents.fetched(fetched.value(), updates);
         return StoreResult.ok(updates.stream().map(StoreEvents.Update::ref).sorted().toList());
     }
 

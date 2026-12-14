@@ -28,9 +28,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -49,9 +47,11 @@ import org.jspecify.annotations.Nullable;
  * A due check runs under the anchoring lock of the clone, so two due checks never request a proof for the same subject,
  * and in three phases:
  * <ol>
- * <li>under the shared side of the maintenance lock and the transport lock: a fetch that mirrors the remote and
- * prunes; the push of the tag of a checkpoint and of the note of a proof an earlier due check kept because its push
- * failed; a new checkpoint when one is due ({@link Checkpoints#due}) and no kept checkpoint waits for its tag push; and
+ * <li>under the shared side of the maintenance lock and the transport lock: a fetch through the {@link BranchHold} of
+ * the clone that prunes and moves every branch to its checked tip; the push of the tag of a checkpoint and of the note
+ * of a proof an earlier due check kept because its push failed; a new checkpoint when one is due
+ * ({@link Checkpoints#due}), no kept checkpoint waits for its tag push and no branch of the clone is held
+ * (GDR-STORE-26), since a checkpoint lists the branches of the clone; and
  * the pending subjects, derived from Git state only: the commit of every version (unless {@code anchor.versions}
  * is {@code false}) and every checkpoint without a note in the notes reference of the provider as the fetch mirrored
  * it, oldest commit time first;</li>
@@ -124,6 +124,7 @@ final class AnchorEngine {
     private final TechnicalUser user;
     private final ExplicitSave.Committing committing;
     private final StoreEvents events;
+    private final BranchHold hold;
     private final Checkpoints checkpoints;
     private final @Nullable AnchorNotes notes;
 
@@ -157,10 +158,15 @@ final class AnchorEngine {
      * @param committing the identities, the signing seam and the clock of the checkpoint and notes commits
      * @param attempts   the attempts of a compare-and-swap ({@code save.max-attempts}), at least 1
      * @param events     the notification seam of the clone, for the reference updates of the fetch of a due check
+     * @param hold       the hold of the branches of the clone, through which the due check fetches and which keeps
+     *                   a new checkpoint from being made while a branch is held (GDR-STORE-26)
      * @throws NullPointerException if an argument is {@code null}
      */
+    // the seams of one due check, each a part of the clone the opening builds once
+    @SuppressWarnings("java:S107")
     AnchorEngine(ExplicitSave.Clone clone, Selection selection, RepositoryOperations operations, TechnicalUser user,
-            ExplicitSave.Committing committing, int attempts, StoreEvents events) {
+            ExplicitSave.Committing committing, int attempts, StoreEvents events, BranchHold hold) {
+        this.hold = Objects.requireNonNull(hold, "hold");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.provider = Objects.requireNonNull(selection, "selection").provider();
         this.configuration = selection.configuration();
@@ -338,13 +344,10 @@ final class AnchorEngine {
      * derive the pending subjects with the notes tip.
      */
     private StoreResult<Plan> prepare(AnchorNotes proofs, List<String> anchored, List<StoreEvents.Update> updates) {
-        var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                .refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).credentials(user.credentials())
-                .prune(true).build());
+        var fetched = hold.fetch(updates);
         if (!fetched.isOk()) {
-            return StoreResult.passOn(fetched);
+            return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
-        StoreEvents.fetched(fetched.value(), updates);
         try {
             Checkpoints.Standing standing = checkpoint();
             if (standing == Checkpoints.Standing.STRANDED) {
@@ -400,6 +403,12 @@ final class AnchorEngine {
         }
         if (!repair.pushed().isEmpty()) {
             latest = checkpoints.latest();
+        }
+        if (hold.anyHeld()) {
+            // a checkpoint lists the branches of the clone, and a held branch does not stand for the remote
+            // (GDR-STORE-26); the versions are still anchored
+            LOGGER.debug("A branch is held; no checkpoint is made");
+            return Checkpoints.Standing.CURRENT;
         }
         byte[] listed = Checkpoints.refsFile(clone.repository());
         if (!checkpoints.due(latest, listed, committing.clock().instant(), configuration.checkpointInterval())) {
