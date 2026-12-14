@@ -171,9 +171,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
 == GDR-STORE-14: Signature Verification
 
 * The library must verify a reference's commit signatures against `signing.allowed-signers`: a file in Git's
-  `allowed_signers` format with a validity period per key, from configuration, never from the repository.
-* The verification must list every commit without a signature valid at its commit time and run from CI without the
-  application.
+  `allowed_signers` format with a validity period per key and an optional path restriction (<<GDR-STORE-26>>), from
+  configuration, never from the repository.
+* The verification must list every commit without a signature valid at its commit time, and every commit whose
+  restricted key changed a path outside its paths (<<GDR-STORE-26>>). It must run from CI without the application.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 
@@ -195,7 +196,8 @@ With an active provider the store must:
 
 * anchor every version's commit once the version exists, unless `anchor.versions` is `false`;
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
-  reference changed since; checkpoint tags and anchor notes, which the anchoring moves, must not make a checkpoint due;
+  reference changed since, unless a branch is held (<<GDR-STORE-26>>); checkpoint tags and anchor notes, which the
+  anchoring moves, must not make a checkpoint due;
 * record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
 
 An existing checkpoint tag must never be moved or deleted, whether or not a provider is active.
@@ -228,6 +230,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-17[GDR-STORE-17].
 * Every proof must be logged (INFO) with repository alias, object id, time, sequence number and the proof's SHA-256.
 * The verification must check the signature against `anchor.signed.allowed-signers` and the chain: sequence numbers
   without gaps, every proof referring to its predecessor, times never decreasing.
+* `anchor.signed.allowed-signers` takes no path restriction: a line with one must make the file unreadable
+  (<<GDR-STORE-26>>).
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 
@@ -367,3 +371,41 @@ Source: ADR-0010, owner's decision of 2026-12-10.
 * That search must replace `StoreWriter.drafts`.
 
 NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-STORE-26]
+== GDR-STORE-26: Allowed signers scoped by path
+
+Source: the owner's decisions q1 to q6 of 2026-12-14, recorded in
+xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
+
+* An entry of `signing.allowed-signers` may carry the option `paths="..."`: a non-empty, comma-separated list of
+  repository-relative paths. Each is a file, or a directory with a trailing `/`.
+* A malformed restriction must make the whole file unreadable (`MALFORMED`). The detail must name the line, never a
+  key, a principal or a path.
+* The changed paths of a commit must be every path that differs from any of its parents. A root commit changes every
+  file; a rename changes both names.
+* A path lies inside a key's paths when it equals a listed file or lies below a listed directory.
+* Several entries of one key valid at the commit time must add up their paths. One valid entry without `paths` must
+  allow every path.
+* A commit signed with a valid, restricted key that changes a path outside its paths must be unverified, with a
+  reason of its own (<<GDR-STORE-14>>).
+* For this reason only, the store must hold the branch before the commit and report the commit:
+** every reader of the branch must read the last commit before it, the index and the listeners included;
+** a save onto the branch, and a finalize whose working or collection branch or `main` is held, must be refused with
+   nothing pushed;
+** drafts may still be written.
+* Every other unverified commit must only be listed by the verification, never hold a branch.
+* The store must read on once a later commit, signed with a key valid and without restriction at its time, has
+  restored every file the offending commit changed outside its paths:
+** after an offending commit with one parent, as that parent holds the file, and absent where the parent lacks it;
+** after an offending merge, as a clean three-way merge of its parents gives the file;
+** for a file on which the parents of an offending merge conflict, as either parent holds it.
+* No configuration may override the hold.
+* Without `signing.allowed-signers`, or with no restricted entry in it, the store must check nothing.
+* A configured `signing.allowed-signers` that cannot be read must end the opening or fetch with the result of that
+  read.
+* A path restriction in `anchor.signed.allowed-signers` must make that file unreadable (<<GDR-STORE-18>>).
+* While any branch is held, the store must create no new checkpoint (<<GDR-STORE-16>>), and must still anchor every
+  version.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-26[GDR-STORE-26].

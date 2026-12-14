@@ -112,6 +112,90 @@ attestation. It records the caller's statement that a verification ran; the stor
 application holds the signing key. Through `git-forms` the statement follows a verified result. Who may approve is a
 matter of access (see <<_one_technical_user>>).
 
+[[_paths_of_a_signing_key]]
+== Paths of a Signing Key
+
+This section records why a key can count for some paths of a repository only, and what the store does when it signs
+outside them. An administrator may push configuration commits signed with their own key, while documents share the
+repository. That key should count only under the configuration's paths
+(xref:../requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]).
+
+----
+<principal> namespaces="git",paths="config/,kinds.yaml" ssh-ed25519 AAAA...
+----
+
+=== Decisions
+
+The owner decided the following on 2026-12-14 through the question tool.
+
+[cols="1,3,3"]
+|===
+|Question |Decision |Reason
+
+|q1: the form of the restriction
+|A new option of the entry, `paths="..."`: repository-relative paths, each a file or a directory with a trailing `/`.
+|Stock tools refuse such a line instead of ignoring the restriction (<<_stock_tools>>).
+
+|q2: the changed paths of a commit
+|Every path that differs from any parent. A root commit counts every file, a rename both names.
+|Counting the first parent only would let a restricted key bring back an older file through a merge.
+
+|q3: an offending commit
+|The store stops reading and writing the branch before it and reports it. Every other unverified commit is only
+listed by the verification.
+|The stop restricts what a restricted key signs, not who can push.
+
+|q4: reading on
+|Once a later commit signed with an unrestricted key has restored every file the offending commit changed outside its
+paths. No configuration override.
+|Recorded without a reason.
+
+|q5: a restored file after an offending merge
+|The content a clean three-way merge of its parents gives; for a file on which the parents conflict, either parent's
+content.
+|Recorded without a reason.
+
+|q6: checkpoints while a branch is held
+|The store creates no new checkpoint; versions are still anchored.
+|A checkpoint lists every pushed reference
+(xref:../adr/0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]). It would list a
+held tip that differs from the remote, or anchor a tip past an offending commit. A version needs a finalize, which a hold already refuses on its branches.
+|===
+
+=== Consequences
+
+The decisions have these consequences, which an operator has to know.
+
+* *A merge of `main` by a restricted key.* It counts every file that differs from either parent. When `main` changed a
+  file outside the key's paths, the merge offends.
+* *No hold for other commits.* An unsigned commit, one with an unknown key or one with an expired key is listed by the
+  verification, but holds no branch.
+* *Only a signed repair.* A commit signed with an unrestricted key resumes reading; an unsigned revert does not.
+* *How commits reach `main`.* Only the technical user pushes to `main`
+  (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). An administrator's commit, and a repair, therefore
+  reach `main` only through a push with the technical user's credential; other branches take them as the Git server's
+  rights allow.
+
+[[_stock_tools]]
+=== Stock Tools
+
+Stock tools verify no key listed only on a line with `paths`, so none of them silently ignores the restriction.
+
+* `ssh-keygen -Y verify` refuses such a line with `bad options: unknown key option`, checked with OpenSSH 8.9p1 on
+  2026-12-14. The other lines of the file still verify.
+* `git verify-commit` checks SSH signatures through `ssh-keygen` (`gpg.ssh.program`,
+  link:https://git-scm.com/docs/git-config[git-config(1)]). `GitVerifyCommitCompatibilityTest` shows it does not
+  verify such a key.
+
+=== Answer to Audit Notary
+
+Audit Notary asked the libraries to confirm or counter that the store stops reading at the last commit before an
+offending commit and reports it, so that an administrator repairs it with a revert. The operator sends this answer back:
+
+* Confirmed: the store stops reading the branch before the offending commit and reports that commit.
+* Extended: it also refuses saves and finalizes onto that branch, and creates no new checkpoint until every hold ends.
+* Qualified: a revert repairs only when a key without restriction signs it; an unsigned revert does not.
+
 == What Has to Be Done Right
 
 The signature holds only when the operator gets five things right.
@@ -184,7 +268,8 @@ a handwritten signature (eIDAS, Art. 25(2)); a document needing one is signed ou
   -- the technical user and the signature.
 * xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]
   -- the attestation and the verifier.
-* xref:../requirements/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14] and
+* xref:../requirements/git-store.adoc#GDR-STORE-12[`git-store`, GDR-STORE-12 – GDR-STORE-14],
+  xref:../requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26] and
   xref:../requirements/git-forms.adoc#GDR-FORMS-7[`git-forms`, GDR-FORMS-7] -- the requirements.
 
 == Sources
