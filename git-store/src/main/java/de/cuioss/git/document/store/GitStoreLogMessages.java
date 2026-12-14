@@ -283,5 +283,17 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(114)
                 .build();
+
+        /**
+         * A scheduled run of the periodic fetch or of the periodic anchoring did not complete, so its executor ended the
+         * schedule (GDR-STORE-9, GDR-STORE-15): the schedule ({@code fetch} or {@code anchoring}) and the repository
+         * alias, never the exception, whose class and message the caller reads from {@code failure()} of the schedule.
+         * A due check handed over after a save, a finalize or a fetch is no scheduled run and is not logged here.
+         */
+        public static final LogRecord SCHEDULE_ENDED = LogRecordModel.builder()
+                .template("The %s schedule of repository %s ended without completing")
+                .prefix(PREFIX)
+                .identifier(115)
+                .build();
     }
 }

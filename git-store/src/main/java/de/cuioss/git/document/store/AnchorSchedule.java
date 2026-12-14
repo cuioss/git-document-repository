@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 
 /**
@@ -28,6 +29,10 @@ import java.util.concurrent.ScheduledFuture;
  * the due checks the writer hands to the executor after a save, a finalize or a fetch, those already handed over and not
  * started yet included. Each schedule ends only its own registration: cancelling an earlier schedule, also again and on
  * the executor of a later one, leaves the later schedule in place.
+ * <p>
+ * A scheduled due check that throws, for example through an exception of the {@link AnchorProvider}, ends the
+ * schedule; the store logs that once ({@code GIT_STORE-115}) and {@link #failure()} returns the exception. A due check
+ * handed over after a save, a finalize or a fetch that throws does not end the schedule and is not logged as its end.
  *
  * @since 0.1
  */
@@ -69,6 +74,17 @@ public final class AnchorSchedule {
      */
     public boolean isDone() {
         return future.isDone();
+    }
+
+    /**
+     * Returns the exception that ended the schedule, without blocking, as {@link FetchSchedule#failure()} does.
+     *
+     * @return the exception a scheduled due check threw, which ended the schedule; empty while the schedule runs, and
+     *         when it was cancelled, by {@link #cancel()} or by its executor
+     * @since 0.1
+     */
+    public Optional<Throwable> failure() {
+        return FetchSchedule.failureOf(future);
     }
 
     /**

@@ -119,6 +119,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
   after every fetch, save and finalize.
 * The consumer must supply the index content through an index interface.
 * The store must fetch every `fetch.interval`, so outside changes reach the index.
+* The schedule of that fetch may end, when a run throws. Its end must be logged and its caller must be able to read
+  that it ended and the exception that ended it.
 * It must build an index from a version or commit for a reporting date, keeping the current index.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
@@ -185,6 +187,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 * At most one provider must be active, named by `anchor.provider`; without one the store must anchor nothing.
 * The store must decide which subjects are anchored (<<GDR-STORE-16>>); a provider must only obtain and verify proofs.
 * A failing or unreachable provider must not block or fail a save, finalize or fetch.
+* The periodic anchoring may end, when a scheduled due check throws. Its end must be logged and its caller must be
+  able to read that it ended and the exception that ended it.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-15[GDR-STORE-15].
 

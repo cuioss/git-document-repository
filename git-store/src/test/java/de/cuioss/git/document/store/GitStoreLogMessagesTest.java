@@ -85,6 +85,20 @@ class GitStoreLogMessagesTest {
                 () -> assertEquals(5, violations.size(), "each violation is reported once"));
     }
 
+    @Test
+    @DisplayName("GDR-GEN-4: the end of a schedule is GIT_STORE-115 and names the schedule and the alias only")
+    void scheduleEndedNamesScheduleAndAlias() {
+        var record = GitStoreLogMessages.WARN.SCHEDULE_ENDED;
+
+        assertAll(
+                () -> assertEquals("GIT_STORE-115", record.resolveIdentifierString(), "the identifier"),
+                () -> assertEquals("GIT_STORE-115: The fetch schedule of repository main-docs ended without completing",
+                        record.format(CloneSchedules.FETCH, "main-docs"), "the fetch schedule"),
+                () -> assertEquals(
+                        "GIT_STORE-115: The anchoring schedule of repository main-docs ended without completing",
+                        record.format(CloneSchedules.ANCHORING, "main-docs"), "the anchoring schedule"));
+    }
+
     /**
      * Collects every static {@link LogRecord} field of every nested class of a holder. A nested class named after no
      * level is reported as a violation by {@link #violations(Class, List, String)} whether or not it holds a record.
